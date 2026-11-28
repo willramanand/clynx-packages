@@ -407,6 +407,15 @@ pub fn FocusManager.push_scope(self: &mut FocusManager, root: NodeId, trap: bool
     });
 }
 
+pub fn FocusManager.has_trap(self: &FocusManager): bool {
+    for (var i: usize = 0; i < self.scopes.len(); i += 1) {
+        if (self.scopes[i].trap) {
+            return true;
+        }
+    }
+    return false;
+}
+
 pub fn FocusManager.pop_scope(self: &mut FocusManager, store: &NodeStore) {
     if let scope = self.scopes.pop() {
         if (scope.restore_to.is_valid() && store.is_alive(scope.restore_to)) {

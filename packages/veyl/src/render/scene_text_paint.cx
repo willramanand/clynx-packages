@@ -1,0 +1,1076 @@
+// SceneHost text shaping/painting, media/SVG resolution, and anchored overlay positioning.
+module render::scene_text_paint;
+
+import behavior::overlay::Placement;
+import behavior::overlay::compute_anchored_rect;
+import behavior::scroll::RectF;
+import bundle::format::ELEM_SLIDER;
+import layout::engine::AVAIL_DEFINITE;
+import layout::engine::AvailableSpace;
+import layout::engine::LeafMeasurer;
+import layout::engine::MeasuredSize;
+import render::backend::DamageRect;
+import render::backend::PaintList;
+import render::backend::TextPaintSink;
+import render::desktop_host::SceneHost;
+import render::desktop_host::SvgCacheEntry;
+import render::desktop_host::ensure_media_decoded;
+import render::desktop_host::find_node_by_element_id_rec;
+import render::path::PathMeshTable;
+import render::path::compile_svg_icon_mesh;
+import render::rhift_renderer::RhiftRenderer;
+import rhift::Backend;
+import rhift::GpuError;
+import std::string::String;
+import std::string::StringView;
+import text::atlas::GlyphAtlas;
+import text::backend::FontId;
+import text::backend::ParagraphReq;
+import text::backend::ShapedParagraph;
+import text::backend::TextBackend;
+import tree::node_store::DIRTY_ALL_OWN;
+import tree::node_store::DIRTY_ALL_SUBTREE;
+import tree::node_store::DIRTY_OWN_A11Y;
+import tree::node_store::DIRTY_SUBTREE_A11Y;
+import tree::node_store::DISPLAY_NONE;
+import tree::node_store::FLAG_HIDDEN;
+import tree::node_store::FLAG_VISIBLE;
+import tree::node_store::NONE_SLOT;
+import tree::node_store::NodeId;
+import tree::node_store::NodeStore;
+
+fn clear_dirty_recursive(store: &mut NodeStore, slot: u32) {
+    store.clear_dirty_slot(slot, DIRTY_ALL_OWN | DIRTY_ALL_SUBTREE);
+    var child = store.link_at(slot).first_child;
+    while (child != NONE_SLOT) {
+        clear_dirty_recursive(store, child);
+        child = store.link_at(child).next_sibling;
+    }
+}
+
+fn intersect_clip4(ax: f32, ay: f32, aw: f32, ah: f32, bx: f32, by: f32, bw: f32, bh: f32): f32[4] {
+    var x0 = ax;
+    if (bx > x0) { x0 = bx; }
+    var y0 = ay;
+    if (by > y0) { y0 = by; }
+    var x1 = ax + aw;
+    if (bx + bw < x1) { x1 = bx + bw; }
+    var y1 = ay + ah;
+    if (by + bh < y1) { y1 = by + bh; }
+    var w = x1 - x0;
+    if (w < 0.0) { w = 0.0; }
+    var h = y1 - y0;
+    if (h < 0.0) { h = 0.0; }
+    return [x0, y0, w, h];
+}
+
+pub interface TextSyncSink {
+    fn shape_text(
+        self: &mut Self,
+        text: StringView,
+        font_id: FontId,
+        font_family: StringView,
+        font_size: f32,
+        font_weight: u16,
+        max_w: f32?,
+        nowrap: bool,
+        tabular_nums: bool,
+        font_italic: bool,
+        dpi_scale: f32,
+        out: &mut ShapedParagraph,
+    );
+    fn pack_glyphs_at(
+        self: &mut Self,
+        para: &ShapedParagraph,
+        font_size: f32,
+        dpi_scale: f32,
+        origin_x: f32,
+        atlas: &mut GlyphAtlas,
+    );
+}
+
+fn resolve_inherited_font_family(store: &NodeStore, slot: u32): StringView from store {
+    var cur = slot;
+    var depth: usize = 0;
+    while (cur != NONE_SLOT && depth < 64) {
+        if let te = store.text_ext_at(cur) {
+            if (!te.font_family.is_empty()) {
+                return te.font_family.view();
+            }
+        }
+        cur = store.link_at(cur).parent;
+        depth += 1;
+    }
+    return "";
+}
+
+pub fn measure_text_with_backend_dpi<T: TextBackend>(
+    backend: &mut T,
+    store: &NodeStore,
+    node: NodeId,
+    known_w: f32?,
+    known_h: f32?,
+    avail: AvailableSpace,
+    dpi_scale: f32,
+): MeasuredSize {
+    let slot = node.index();
+    if let te = store.text_ext_at(slot) {
+        if (!te.text.is_empty()) {
+            var mw: f32? = known_w;
+            if (mw == null && avail.w_kind == AVAIL_DEFINITE && avail.w_val > 0.0) {
+                mw = avail.w_val;
+            }
+            var para = ShapedParagraph.new();
+            let req = ParagraphReq {
+                text: te.text.view(),
+                font_id: FontId.from_repr(te.font_id),
+                font_family: resolve_inherited_font_family(store, slot),
+                font_size: te.font_size,
+                font_weight: te.font_weight,
+                line_height: te.line_height,
+                max_width: mw,
+                nowrap: te.nowrap,
+                tabular_nums: te.tabular_nums,
+                font_italic: te.font_italic,
+                dpi_scale: dpi_scale,
+            };
+            backend.shape_paragraph(&req, &mut para);
+            var w = para.width + 1.0;
+            var h = para.height;
+            if (h < te.font_size * 1.2) { h = te.font_size * 1.2; }
+            if let kw = known_w { w = kw; }
+            if let kh = known_h { h = kh; }
+            return MeasuredSize { width: w, height: h, baseline: para.first_baseline };
+        }
+    }
+    return MeasuredSize { width: known_w ?? 0.0, height: known_h ?? 0.0, baseline: -1.0 };
+}
+
+pub fn measure_text_with_backend<T: TextBackend>(
+    backend: &mut T,
+    store: &NodeStore,
+    node: NodeId,
+    known_w: f32?,
+    known_h: f32?,
+    avail: AvailableSpace,
+): MeasuredSize {
+    return measure_text_with_backend_dpi<T>(backend, store, node, known_w, known_h, avail, 1.0);
+}
+
+fn text_offset_x_in_para(para: &ShapedParagraph, byte_off: usize): f32 {
+    if (byte_off == 0 || para.glyphs.is_empty()) { return 0.0; }
+    var pen_x: f32 = 0.0;
+    var g1 = para.glyphs.len();
+    if (!para.lines.is_empty()) {
+        g1 = (para.lines[0].glyph_start + para.lines[0].glyph_count) as usize;
+        if (g1 > para.glyphs.len()) { g1 = para.glyphs.len(); }
+    }
+    for (var gi: usize = 0; gi < g1; gi += 1) {
+        let sg = &para.glyphs[gi];
+        if ((sg.cluster as usize) >= byte_off) {
+            return pen_x;
+        }
+        pen_x += sg.x_advance;
+    }
+    return pen_x;
+}
+
+fn hit_test_para_x(para: &ShapedParagraph, text: StringView, local_x: f32): usize {
+    let blen = text.bytes().len();
+    if (local_x <= 0.0 || para.glyphs.is_empty() || blen == 0) { return 0; }
+    var pen_x: f32 = 0.0;
+    var g1 = para.glyphs.len();
+    if (!para.lines.is_empty()) {
+        g1 = (para.lines[0].glyph_start + para.lines[0].glyph_count) as usize;
+        if (g1 > para.glyphs.len()) { g1 = para.glyphs.len(); }
+    }
+    for (var gi: usize = 0; gi < g1; gi += 1) {
+        let sg = &para.glyphs[gi];
+        let mid = pen_x + sg.x_advance * 0.5;
+        if (local_x < mid) {
+            let cl = sg.cluster as usize;
+            if (cl <= blen) { return cl; }
+            return blen;
+        }
+        pen_x += sg.x_advance;
+    }
+    return blen;
+}
+
+fn caret_xy_in_para(para: &ShapedParagraph, text: StringView, byte_off: usize, def_lh: f32): f32[3] {
+    if (para.lines.is_empty()) {
+        return [text_offset_x_in_para(para, byte_off), 0.0, def_lh];
+    }
+    var cur_y: f32 = 0.0;
+    let nlines = para.lines.len();
+    for (var li: usize = 0; li < nlines; li += 1) {
+        let ln = &para.lines[li];
+        var lh = def_lh;
+        if (ln.line_height > 0.0) { lh = ln.line_height; }
+        let b0 = ln.byte_start as usize;
+        let b1 = ln.byte_end as usize;
+        let is_last = (li + 1) == nlines;
+        if (byte_off < b1 || is_last) {
+            var pen_x: f32 = 0.0;
+            let gs = ln.glyph_start as usize;
+            var ge = gs + (ln.glyph_count as usize);
+            if (ge > para.glyphs.len()) { ge = para.glyphs.len(); }
+            for (var gi: usize = gs; gi < ge; gi += 1) {
+                let sg = &para.glyphs[gi];
+                if ((sg.cluster as usize) >= byte_off) { break; }
+                pen_x += sg.x_advance;
+            }
+            if (is_last && byte_off >= b1 && !text.bytes().is_empty()) {
+                let tb = text.bytes();
+                if (byte_off == tb.len() && tb[tb.len() - 1] == 10 && b1 <= tb.len()) {
+                    // DirectWrite may place trailing newline without an extra ShapedLine
+                    if (b0 < b1) { return [0.0, cur_y + lh, lh]; }
+                }
+            }
+            return [pen_x, cur_y, lh];
+        }
+        cur_y += lh;
+    }
+    return [0.0, 0.0, def_lh];
+}
+
+fn hit_test_para_xy(para: &ShapedParagraph, text: StringView, local_x: f32, local_y: f32, def_lh: f32): usize {
+    let blen = text.bytes().len();
+    if (blen == 0) { return 0; }
+    if (para.lines.is_empty()) {
+        return hit_test_para_x(para, text, local_x);
+    }
+    var cur_y: f32 = 0.0;
+    var target_li: usize = para.lines.len() - 1;
+    for (var li: usize = 0; li < para.lines.len(); li += 1) {
+        var lh = def_lh;
+        if (para.lines[li].line_height > 0.0) { lh = para.lines[li].line_height; }
+        if (local_y < cur_y + lh) {
+            target_li = li;
+            break;
+        }
+        cur_y += lh;
+    }
+    let ln = &para.lines[target_li];
+    var pen_x: f32 = 0.0;
+    let gs = ln.glyph_start as usize;
+    var ge = gs + (ln.glyph_count as usize);
+    if (ge > para.glyphs.len()) { ge = para.glyphs.len(); }
+    for (var gi: usize = gs; gi < ge; gi += 1) {
+        let sg = &para.glyphs[gi];
+        let mid = pen_x + sg.x_advance * 0.5;
+        if (local_x < mid) {
+            let cl = sg.cluster as usize;
+            if (cl <= blen) { return cl; }
+            return blen;
+        }
+        pen_x += sg.x_advance;
+    }
+    var b_end = ln.byte_end as usize;
+    if (b_end > blen) { b_end = blen; }
+    if (b_end > (ln.byte_start as usize) && text.bytes()[b_end - 1] == 10) {
+        b_end -= 1;
+    }
+    return b_end;
+}
+
+pub struct SceneTextPainter<S: TextSyncSink> impl TextPaintSink {
+    pub atlas: GlyphAtlas*;
+    pub sink: S*;
+    pub dpi_scale: f32;
+    pub focused_text_slot: u32;
+    pub is_multiline: bool;
+    pub is_composing: bool;
+    pub comp_start_byte: usize;
+    pub comp_len_byte: usize;
+    pub focused_override_text: String;
+    pub caret_byte: usize;
+    pub sel_start_byte: usize;
+    pub sel_end_byte: usize;
+    pub caret_visible: bool;
+    pub text_scroll_x: f32;
+    pub text_scroll_y: f32;
+    pub click_streak: u8;
+    pub pending_click_x: f32?;
+    pub pending_click_y: f32?;
+    pub pending_drag_x: f32?;
+    pub pending_drag_y: f32?;
+    pub clicked_caret_byte: usize?;
+    pub drag_caret_byte: usize?;
+    pub word_sel_byte: usize?;
+    pub line_sel_byte: usize?;
+    pub has_ime_caret: bool;
+    pub ime_caret_rect: f32[4];
+}
+
+pub fn SceneTextPainter.emit_node_text(
+    self: &mut SceneTextPainter<S>,
+    store: &NodeStore,
+    slot: u32,
+    ax: f32,
+    ay: f32,
+    bw: f32,
+    bh: f32,
+    cx: f32,
+    cy: f32,
+    cw: f32,
+    ch: f32,
+    eff_op: f32,
+    paint: &mut PaintList,
+) {
+    if let te = store.text_ext_at(slot) {
+        let is_focused = slot == self.focused_text_slot;
+        var display_sv = te.text.view();
+        if (is_focused && self.is_composing && !self.focused_override_text.is_empty()) {
+            display_sv = self.focused_override_text.view();
+        }
+        let has_placeholder = display_sv.bytes().is_empty() && !te.placeholder.is_empty();
+        if ((te.fg_rgba & 0xFF) == 0 || (display_sv.bytes().is_empty() && !has_placeholder && !is_focused)) {
+            return;
+        }
+        let st = store.style_at(slot);
+        let px = ax + st.pad[3];
+        let py = ay + st.pad[0];
+        var pw = bw - st.pad[3] - st.pad[1];
+        if (pw < 0.0) { pw = 0.0; }
+        var ph = bh - st.pad[0] - st.pad[2];
+        if (ph < 0.0) { ph = 0.0; }
+
+        let fam = resolve_inherited_font_family(store, slot);
+        let iclip = intersect_clip4(cx, cy, cw, ch, px, py, pw, ph);
+
+        if (display_sv.bytes().is_empty()) {
+            var caret_h = te.font_size * 1.25;
+            if (has_placeholder && pw > 0.0 && ph > 0.0) {
+                var ppara = ShapedParagraph.new();
+                unsafe {
+                    (*self.sink).shape_text(
+                        te.placeholder.view(),
+                        FontId.from_repr(te.font_id),
+                        fam,
+                        te.font_size,
+                        te.font_weight,
+                        null,
+                        true,
+                        te.tabular_nums,
+                        te.font_italic,
+                        self.dpi_scale,
+                        &mut ppara,
+                    );
+                }
+                if (ppara.height > 0.0) { caret_h = ppara.height; }
+                var pty = py;
+                if (!self.is_multiline && ph > ppara.height) { pty = py + (ph - ppara.height) * 0.5; }
+                var ph_rgba = te.placeholder_rgba;
+                if (ph_rgba == 0) { ph_rgba = (te.fg_rgba & 0xFFFF_FF00) | 0x80; }
+                unsafe {
+                    (*self.sink).pack_glyphs_at(&ppara, te.font_size, self.dpi_scale, px, &mut *self.atlas);
+                    paint.push_shaped_paragraph_scaled(
+                        &ppara, px, pty, iclip[0], iclip[1], iclip[2], iclip[3],
+                        te.font_size, ph_rgba, eff_op, self.dpi_scale, &*self.atlas,
+                    );
+                }
+            }
+            if (is_focused) {
+                self.text_scroll_x = 0.0;
+                self.text_scroll_y = 0.0;
+                if (self.pending_click_x != null) {
+                    self.clicked_caret_byte = 0;
+                    self.pending_click_x = null;
+                    self.pending_click_y = null;
+                }
+                if (self.pending_drag_x != null) {
+                    self.drag_caret_byte = 0;
+                    self.pending_drag_x = null;
+                    self.pending_drag_y = null;
+                }
+                var caret_y = py;
+                if (!self.is_multiline && ph > caret_h) { caret_y = py + (ph - caret_h) * 0.5; }
+                self.has_ime_caret = true;
+                self.ime_caret_rect = [px, caret_y, 2.0, caret_h];
+                if (self.caret_visible && caret_h > 0.0) {
+                    paint.push_solid_rect(px, caret_y, 2.0, caret_h, iclip[0], iclip[1], iclip[2], iclip[3], 0, 0x00A8_96FF, eff_op);
+                }
+            }
+            return;
+        }
+
+        let focused_wrap = is_focused && self.is_multiline;
+        var max_w: f32? = null;
+        if ((!te.nowrap && !is_focused && pw > 1.0) || (focused_wrap && pw > 1.0)) { max_w = pw; }
+        let use_nowrap = te.nowrap || (is_focused && !self.is_multiline);
+        var para = ShapedParagraph.new();
+        unsafe {
+            (*self.sink).shape_text(
+                display_sv,
+                FontId.from_repr(te.font_id),
+                fam,
+                te.font_size,
+                te.font_weight,
+                max_w,
+                use_nowrap,
+                te.tabular_nums,
+                te.font_italic,
+                self.dpi_scale,
+                &mut para,
+            );
+        }
+        var tx = px;
+        if (!is_focused) {
+            if (te.align == 1 && pw > para.width) {
+                tx = px + (pw - para.width) * 0.5;
+            } else if (te.align == 2 && pw > para.width) {
+                tx = px + (pw - para.width);
+            } else if (te.align == 0 && para.lines.len() <= 1 && pw > para.width && (pw - para.width) <= 1.5) {
+                tx = px + (pw - para.width) * 0.5;
+            }
+        }
+        var ty = py;
+        if (ph > para.height && para.lines.len() <= 1 && !(is_focused && self.is_multiline)) {
+            ty = py + (ph - para.height) * 0.5;
+        }
+        if (!is_focused && para.lines.len() == 1 && !(is_focused && self.is_multiline) && ph >= para.height - 1.0) {
+            let l0 = &para.lines[0];
+            if (l0.ascent > 0.0 && l0.line_height > 0.0) {
+                let cap_center = l0.ascent - te.font_size * 0.35;
+                var v_adj = para.height * 0.5 - cap_center;
+                if (v_adj > 1.5) { v_adj = 1.5; }
+                if (v_adj < -1.5) { v_adj = -1.5; }
+                ty = py + (ph - para.height) * 0.5 + v_adj;
+            }
+        }
+
+        if (is_focused) {
+            var cur_caret = self.caret_byte;
+            let def_lh = te.font_size * 1.25;
+            if let click_x = self.pending_click_x {
+                if (self.is_multiline) {
+                    let click_y = self.pending_click_y ?? 0.0;
+                    cur_caret = hit_test_para_xy(&para, display_sv, click_x, click_y, def_lh);
+                } else {
+                    cur_caret = hit_test_para_x(&para, display_sv, click_x);
+                }
+                if (self.click_streak == 2) { self.word_sel_byte = cur_caret; }
+                else if (self.click_streak == 3) { self.line_sel_byte = cur_caret; }
+                else { self.clicked_caret_byte = cur_caret; }
+                self.pending_click_x = null;
+                self.pending_click_y = null;
+            }
+            if let drag_x = self.pending_drag_x {
+                if (self.is_multiline) {
+                    let drag_y = self.pending_drag_y ?? 0.0;
+                    cur_caret = hit_test_para_xy(&para, display_sv, drag_x, drag_y, def_lh);
+                } else {
+                    cur_caret = hit_test_para_x(&para, display_sv, drag_x);
+                }
+                self.drag_caret_byte = cur_caret;
+                self.pending_drag_x = null;
+                self.pending_drag_y = null;
+            }
+            if (self.is_multiline) {
+                self.text_scroll_x = 0.0;
+                tx = px;
+                let cxy = caret_xy_in_para(&para, display_sv, cur_caret, def_lh);
+                var sy = self.text_scroll_y;
+                if (ph > 4.0) {
+                    if (cxy[1] + cxy[2] - sy > ph) { sy = cxy[1] + cxy[2] - ph; }
+                    if (cxy[1] - sy < 0.0) { sy = cxy[1]; }
+                    if (para.height <= ph) { sy = 0.0; }
+                    if (sy < 0.0) { sy = 0.0; }
+                } else {
+                    sy = 0.0;
+                }
+                self.text_scroll_y = sy;
+                let draw_ty = ty - sy;
+                if (self.sel_start_byte < self.sel_end_byte) {
+                    if (para.lines.is_empty()) {
+                        let s0x = text_offset_x_in_para(&para, self.sel_start_byte);
+                        let s1x = text_offset_x_in_para(&para, self.sel_end_byte);
+                        if (s1x > s0x) {
+                            paint.push_solid_rect(tx + s0x, draw_ty, s1x - s0x, def_lh, iclip[0], iclip[1], iclip[2], iclip[3], 0, 0x00A8_9640, eff_op);
+                        }
+                    } else {
+                        var ly: f32 = 0.0;
+                        for (var li: usize = 0; li < para.lines.len(); li += 1) {
+                            let ln = &para.lines[li];
+                            var lh = def_lh;
+                            if (ln.line_height > 0.0) { lh = ln.line_height; }
+                            let b0 = ln.byte_start as usize;
+                            let b1 = ln.byte_end as usize;
+                            var a0 = b0;
+                            if (self.sel_start_byte > b0) { a0 = self.sel_start_byte; }
+                            var a1 = b1;
+                            if (self.sel_end_byte < b1) { a1 = self.sel_end_byte; }
+                            if (a1 > a0) {
+                                let x0 = caret_xy_in_para(&para, display_sv, a0, def_lh)[0];
+                                let x1 = caret_xy_in_para(&para, display_sv, a1, def_lh)[0];
+                                if (x1 > x0) {
+                                    paint.push_solid_rect(tx + x0, draw_ty + ly, x1 - x0, lh, iclip[0], iclip[1], iclip[2], iclip[3], 0, 0x00A8_9640, eff_op);
+                                }
+                            }
+                            ly += lh;
+                        }
+                    }
+                }
+                if (self.is_composing && self.comp_len_byte > 0) {
+                    let im0 = caret_xy_in_para(&para, display_sv, self.comp_start_byte, def_lh);
+                    let im1 = caret_xy_in_para(&para, display_sv, self.comp_start_byte + self.comp_len_byte, def_lh);
+                    if (im1[0] > im0[0]) {
+                        paint.push_solid_rect(
+                            tx + im0[0], draw_ty + im0[1] + im0[2] - 1.5, im1[0] - im0[0], 1.5,
+                            iclip[0], iclip[1], iclip[2], iclip[3], 0, 0x00A8_96FF, eff_op,
+                        );
+                    }
+                }
+                unsafe {
+                    (*self.sink).pack_glyphs_at(&para, te.font_size, self.dpi_scale, tx, &mut *self.atlas);
+                    paint.push_shaped_paragraph_scaled(
+                        &para, tx, draw_ty, iclip[0], iclip[1], iclip[2], iclip[3],
+                        te.font_size, te.fg_rgba, eff_op, self.dpi_scale, &*self.atlas,
+                    );
+                }
+                self.has_ime_caret = true;
+                self.ime_caret_rect = [tx + cxy[0], draw_ty + cxy[1], 2.0, cxy[2]];
+                if (self.caret_visible) {
+                    paint.push_solid_rect(
+                        tx + cxy[0], draw_ty + cxy[1], 2.0, cxy[2],
+                        iclip[0], iclip[1], iclip[2], iclip[3],
+                        0, 0x00A8_96FF, eff_op,
+                    );
+                }
+                return;
+            }
+            let caret_x = text_offset_x_in_para(&para, cur_caret);
+            var sx = self.text_scroll_x;
+            if (pw > 4.0) {
+                if (caret_x - sx > pw - 2.0) { sx = caret_x - (pw - 2.0); }
+                if (caret_x - sx < 0.0) { sx = caret_x; }
+                if (para.width <= pw - 2.0) { sx = 0.0; }
+                if (sx < 0.0) { sx = 0.0; }
+            } else {
+                sx = 0.0;
+            }
+            self.text_scroll_x = sx;
+            tx = px - sx;
+
+            var line_h = def_lh;
+            if (!para.lines.is_empty() && para.lines[0].line_height > 0.0) {
+                line_h = para.lines[0].line_height;
+            }
+            if (self.sel_start_byte < self.sel_end_byte) {
+                let s0x = text_offset_x_in_para(&para, self.sel_start_byte);
+                let s1x = text_offset_x_in_para(&para, self.sel_end_byte);
+                if (s1x > s0x) {
+                    paint.push_solid_rect(
+                        tx + s0x, ty, s1x - s0x, line_h,
+                        iclip[0], iclip[1], iclip[2], iclip[3],
+                        0, 0x00A8_9640, eff_op,
+                    );
+                }
+            }
+            if (self.is_composing && self.comp_len_byte > 0) {
+                let u0x = text_offset_x_in_para(&para, self.comp_start_byte);
+                let u1x = text_offset_x_in_para(&para, self.comp_start_byte + self.comp_len_byte);
+                if (u1x > u0x) {
+                    paint.push_solid_rect(
+                        tx + u0x, ty + line_h - 1.5, u1x - u0x, 1.5,
+                        iclip[0], iclip[1], iclip[2], iclip[3],
+                        0, 0x00A8_96FF, eff_op,
+                    );
+                }
+            }
+            unsafe {
+                (*self.sink).pack_glyphs_at(&para, te.font_size, self.dpi_scale, tx, &mut *self.atlas);
+                paint.push_shaped_paragraph_scaled(
+                    &para, tx, ty, iclip[0], iclip[1], iclip[2], iclip[3],
+                    te.font_size, te.fg_rgba, eff_op, self.dpi_scale, &*self.atlas,
+                );
+            }
+            self.has_ime_caret = true;
+            self.ime_caret_rect = [tx + caret_x, ty, 2.0, line_h];
+            if (self.caret_visible) {
+                paint.push_solid_rect(
+                    tx + caret_x, ty, 2.0, line_h,
+                    iclip[0], iclip[1], iclip[2], iclip[3],
+                    0, 0x00A8_96FF, eff_op,
+                );
+            }
+            return;
+        }
+
+        unsafe {
+            (*self.sink).pack_glyphs_at(&para, te.font_size, self.dpi_scale, tx, &mut *self.atlas);
+            paint.push_shaped_paragraph_scaled(
+                &para,
+                tx,
+                ty,
+                cx,
+                cy,
+                cw,
+                ch,
+                te.font_size,
+                te.fg_rgba,
+                eff_op,
+                self.dpi_scale,
+                &*self.atlas,
+            );
+        }
+    }
+}
+
+fn resolve_inherited_fg_rgba(store: &NodeStore, slot: u32): u32 {
+    var cur = slot;
+    var depth: usize = 0;
+    while (cur != NONE_SLOT && depth < 64) {
+        if let te = store.text_ext_at(cur) {
+            if ((te.fg_rgba & 0xFF) != 0) {
+                return te.fg_rgba;
+            }
+        }
+        cur = store.link_at(cur).parent;
+        depth += 1;
+    }
+    return 0x111A_1CFF;
+}
+
+fn abs_f32_host(v: f32): f32 {
+    if (v < 0.0) { return -v; }
+    return v;
+}
+
+pub fn resolve_scene_media_and_svgs(scene: &mut SceneHost, slot: u32, anc_visible: bool) {
+    let vis = anc_visible && (scene.store.link_at(slot).flags & FLAG_HIDDEN) == 0;
+    let has_pe = scene.store.paint_ext_at(slot) != null;
+    if (has_pe) {
+        let nid = scene.store.node_id_at(slot);
+        let bw = scene.store.box_at(slot).w;
+        let bh = scene.store.box_at(slot).h;
+        let fg = resolve_inherited_fg_rgba(&scene.store, slot);
+
+        var img_src = String.new();
+        var obj_fit: u8 = 1;
+        var svg_d = String.new();
+        var svg_sw: f32 = 1.75;
+        var svg_vb: f32 = 24.0;
+        var svg_fm: u8 = 0;
+        var rot_deg: f32 = 0.0;
+        if let pe = scene.store.paint_ext_at(slot) {
+            if (!pe.image_src.is_empty()) {
+                img_src = String.from(pe.image_src.view());
+                obj_fit = pe.object_fit;
+            }
+            if (!pe.svg_path.is_empty()) {
+                svg_d = String.from(pe.svg_path.view());
+                svg_sw = pe.svg_stroke_w;
+                svg_vb = pe.svg_viewbox;
+                svg_fm = pe.svg_fill_mode;
+                rot_deg = pe.transform_rotate_deg;
+            }
+        }
+
+        if (!img_src.is_empty()) {
+            var found_gid: u32 = 0;
+            var mw: u32 = 0;
+            var mh: u32 = 0;
+            for (var mi: usize = 0; mi < scene.media_items.len(); mi += 1) {
+                if (scene.media_items[mi].name == img_src.view()) {
+                    if (vis) {
+                        scene.media_items[mi].used_in_scene = true;
+                        discard ensure_media_decoded(&mut scene.media_items[mi]);
+                    }
+                    found_gid = scene.media_items[mi].gpu_id;
+                    mw = scene.media_items[mi].width;
+                    mh = scene.media_items[mi].height;
+                    break;
+                }
+            }
+            if (found_gid != 0) {
+                var u0: f32 = 0.0;
+                var v0: f32 = 0.0;
+                var u1: f32 = 1.0;
+                var v1: f32 = 1.0;
+                if (obj_fit == 2 && bw > 0.0 && bh > 0.0 && mw > 0 && mh > 0) {
+                    let bar = bw / bh;
+                    let iar = (mw as f32) / (mh as f32);
+                    if (iar > bar) {
+                        let s = bar / iar;
+                        let d = (1.0 - s) * 0.5;
+                        u0 = d; u1 = 1.0 - d;
+                    } else {
+                        let s = iar / bar;
+                        let d = (1.0 - s) * 0.5;
+                        v0 = d; v1 = 1.0 - d;
+                    }
+                }
+                match scene.store.ensure_paint_ext_mut(nid) {
+                    ok(pe) => {
+                        pe.image_id = found_gid;
+                        pe.image_uv[0] = u0;
+                        pe.image_uv[1] = v0;
+                        pe.image_uv[2] = u1;
+                        pe.image_uv[3] = v1;
+                    },
+                    err(_) => {},
+                };
+            }
+        }
+
+        if (!svg_d.is_empty()) {
+            var tw = bw;
+            var th = bh;
+            if (tw <= 0.0) { tw = svg_vb; }
+            if (th <= 0.0) { th = svg_vb; }
+
+            var cache_pos: usize? = null;
+            var cache_hit = false;
+            var cached_pid: u32 = 0;
+            for (var ci: usize = 0; ci < scene.svg_cache.len(); ci += 1) {
+                let ce = &scene.svg_cache[ci];
+                if (ce.slot == slot) {
+                    cache_pos = ci;
+                    cached_pid = ce.path_id;
+                    if (abs_f32_host(ce.w - tw) < 0.1
+                        && abs_f32_host(ce.h - th) < 0.1
+                        && abs_f32_host(ce.rot - rot_deg) < 0.1
+                        && abs_f32_host(ce.stroke_w - svg_sw) < 0.01
+                        && abs_f32_host(ce.viewbox - svg_vb) < 0.1
+                        && ce.fill_mode == svg_fm
+                        && ce.d == svg_d.view())
+                    {
+                        cache_hit = true;
+                    }
+                    break;
+                }
+            }
+
+            var final_pid = cached_pid;
+            if (!cache_hit) {
+                match compile_svg_icon_mesh(svg_d.view(), svg_vb, tw, th, svg_sw, svg_fm != 0, rot_deg) {
+                    ok(mesh) => {
+                        if let cp = cache_pos {
+                            scene.paths.replace(cached_pid, move mesh);
+                            scene.svg_cache[cp].w = tw;
+                            scene.svg_cache[cp].h = th;
+                            scene.svg_cache[cp].rot = rot_deg;
+                            scene.svg_cache[cp].stroke_w = svg_sw;
+                            scene.svg_cache[cp].viewbox = svg_vb;
+                            scene.svg_cache[cp].fill_mode = svg_fm;
+                            scene.svg_cache[cp].d = String.from(svg_d.view());
+                        } else {
+                            final_pid = scene.paths.add(move mesh);
+                            scene.svg_cache.push(SvgCacheEntry {
+                                slot: slot,
+                                path_id: final_pid,
+                                w: tw,
+                                h: th,
+                                rot: rot_deg,
+                                stroke_w: svg_sw,
+                                viewbox: svg_vb,
+                                fill_mode: svg_fm,
+                                d: move svg_d,
+                            });
+                        }
+                    },
+                    err(_) => {},
+                };
+            }
+            match scene.store.ensure_paint_ext_mut(nid) {
+                ok(pe) => {
+                    pe.path_id = final_pid;
+                    pe.path_rgba = fg;
+                },
+                err(_) => {},
+            };
+        }
+    }
+    var ch = scene.store.link_at(slot).first_child;
+    while (ch != NONE_SLOT) {
+        resolve_scene_media_and_svgs(scene, ch, vis);
+        ch = scene.store.link_at(ch).next_sibling;
+    }
+}
+
+fn placement_from_u8(p: u8): Placement {
+    if (p == 1) { return .bottom_end; }
+    if (p == 2) { return .top_start; }
+    if (p == 3) { return .top_end; }
+    if (p == 4) { return .right_start; }
+    if (p == 5) { return .left_start; }
+    return .bottom_start;
+}
+
+fn node_screen_xy(store: &NodeStore, id: NodeId): f32[2] {
+    if (!store.is_alive(id)) { return [0.0, 0.0]; }
+    var ax = store.box_at(id.index()).x;
+    var ay = store.box_at(id.index()).y;
+    var cur = id;
+    while (cur.is_valid()) {
+        var p_nid = NodeId.invalid();
+        match store.parent(cur) { ok(p) => { p_nid = p; }, err(_) => { break; }, };
+        if (!p_nid.is_valid() || !store.is_alive(p_nid)) { break; }
+        let pb = store.box_at(p_nid.index());
+        ax += pb.x - pb.scroll_x;
+        ay += pb.y - pb.scroll_y;
+        cur = p_nid;
+    }
+    return [ax, ay];
+}
+
+pub fn position_anchored_overlays_rec(store: &mut NodeStore, root_slot: u32, cur_slot: u32, vw: f32, vh: f32) {
+    let lf = store.link_at(cur_slot).flags;
+    let st = store.style_at(cur_slot);
+    if (st.display == DISPLAY_NONE || (lf & FLAG_VISIBLE) == 0 || (lf & FLAG_HIDDEN) != 0) {
+        return;
+    }
+    var anchor_id = String.new();
+    var plac: u8 = 0;
+    if let pe = store.paint_ext_at(cur_slot) {
+        if (!pe.anchor_target.is_empty()) {
+            anchor_id = String.from(pe.anchor_target.view());
+            plac = pe.placement;
+        }
+    }
+    if (!anchor_id.is_empty()) {
+        let anid = find_node_by_element_id_rec(&*store, root_slot, anchor_id.view());
+        if (anid.is_valid()) {
+            let ap = node_screen_xy(&*store, anid);
+            let ab = store.box_at(anid.index());
+            let ob = store.box_at(cur_slot);
+            if (ob.w > 0.0 && ob.h > 0.0) {
+                let placed = compute_anchored_rect(
+                    RectF { x: ap[0], y: ap[1], w: ab.w, h: ab.h },
+                    ob.w,
+                    ob.h,
+                    RectF { x: 0.0, y: 0.0, w: vw, h: vh },
+                    placement_from_u8(plac),
+                    6.0,
+                );
+                let nid = store.node_id_at(cur_slot);
+                var par_xy: f32[2] = [0.0, 0.0];
+                match store.parent(nid) {
+                    ok(p) => {
+                        if (p.is_valid()) {
+                            par_xy = node_screen_xy(&*store, p);
+                        }
+                    },
+                    err(_) => {},
+                };
+                store.box_mut_at(cur_slot).x = placed.x - par_xy[0];
+                store.box_mut_at(cur_slot).y = placed.y - par_xy[1];
+            }
+        }
+    }
+    var ch = store.link_at(cur_slot).first_child;
+    while (ch != NONE_SLOT) {
+        position_anchored_overlays_rec(store, root_slot, ch, vw, vh);
+        ch = store.link_at(ch).next_sibling;
+    }
+}
+
+pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
+    scene: &mut SceneHost,
+    renderer: &mut RhiftRenderer<B>,
+    sink: &mut S,
+    meas: &mut M,
+) fails GpuError {
+    if (scene.width == 0 || scene.height == 0) { return ok(); }
+    if (!scene.needs_layout && !scene.needs_paint) {
+        return ok();
+    }
+    var layout_ran = false;
+    if (scene.needs_layout && scene.store.is_alive(scene.root)) {
+        scene.layout.compute(&mut scene.store, scene.root, scene.width as f32, scene.height as f32, meas);
+        if (scene.has_comp && scene.comp.update_container_queries(&mut scene.store)) {
+            scene.layout.compute(&mut scene.store, scene.root, scene.width as f32, scene.height as f32, meas);
+        }
+        position_anchored_overlays_rec(&mut scene.store, scene.root.index(), scene.root.index(), scene.width as f32, scene.height as f32);
+        scene.needs_layout = false;
+        layout_ran = true;
+    }
+    if (scene.store.is_alive(scene.root)) {
+        for (var mi: usize = 0; mi < scene.media_items.len(); mi += 1) {
+            scene.media_items[mi].used_in_scene = false;
+        }
+        let root_slot = scene.root.index();
+        resolve_scene_media_and_svgs(scene, root_slot, true);
+        let root_dirty = scene.store.link_at(root_slot).dirty;
+        if (layout_ran || scene.a11y_dirty || (root_dirty & (DIRTY_OWN_A11Y | DIRTY_SUBTREE_A11Y)) != 0) {
+            discard scene.a11y.publish(&scene.store, scene.root, scene.focus.focused);
+            scene.a11y_dirty = false;
+            scene.uia_dirty = true;
+        }
+    }
+    for (var mi: usize = 0; mi < scene.media_items.len(); mi += 1) {
+        let m = &mut scene.media_items[mi];
+        if (m.needs_upload && m.decoded) {
+            if (!m.anim.frames.is_empty()) {
+                let fi = m.frame_idx % m.anim.frames.len();
+                try renderer.upload_image_rgba(m.gpu_id, m.width, m.height, m.anim.frames[fi].rgba.as_slice());
+            } else if (!m.static_rgba.is_empty()) {
+                try renderer.upload_image_rgba(m.gpu_id, m.width, m.height, m.static_rgba.as_slice());
+            }
+            m.needs_upload = false;
+        }
+    }
+    if (scene.store.is_alive(scene.root)) {
+        var fslot: u32 = NONE_SLOT;
+        var caret_b: usize = 0;
+        var sel_s: usize = 0;
+        var sel_e: usize = 0;
+        var is_ml = false;
+        var is_comp = false;
+        var c_start: usize = 0;
+        var c_len: usize = 0;
+        var disp_str = String.new();
+        if (scene.focused_is_text_input() && scene.store.is_alive(scene.focus.focused)) {
+            fslot = scene.focus.focused.index();
+            is_ml = scene.focused_is_multiline();
+            if (scene.uses_comp_edit()) {
+                caret_b = scene.comp.edit_ctrl.caret();
+                sel_s = scene.comp.edit_ctrl.sel_start();
+                sel_e = scene.comp.edit_ctrl.sel_end();
+                is_comp = scene.comp.edit_ctrl.is_composing();
+                if (is_comp) {
+                    c_start = scene.comp.edit_ctrl.comp_start_byte();
+                    c_len = scene.comp.edit_ctrl.comp_preview_bytes();
+                    disp_str = scene.comp.edit_ctrl.displayed_text();
+                }
+            } else {
+                scene.ensure_edit_bound();
+                caret_b = scene.edit.caret();
+                sel_s = scene.edit.sel_start();
+                sel_e = scene.edit.sel_end();
+                is_comp = scene.edit.is_composing();
+                if (is_comp) {
+                    c_start = scene.edit.comp_start_byte();
+                    c_len = scene.edit.comp_preview_bytes();
+                    disp_str = scene.edit.displayed_text();
+                }
+            }
+        }
+        var painter = SceneTextPainter<S> {
+            atlas: &raw mut scene.atlas,
+            sink: &raw mut *sink,
+            dpi_scale: scene.dpi_scale,
+            focused_text_slot: fslot,
+            is_multiline: is_ml,
+            is_composing: is_comp,
+            comp_start_byte: c_start,
+            comp_len_byte: c_len,
+            focused_override_text: move disp_str,
+            caret_byte: caret_b,
+            sel_start_byte: sel_s,
+            sel_end_byte: sel_e,
+            caret_visible: scene.caret_visible,
+            text_scroll_x: scene.text_scroll_x,
+            text_scroll_y: scene.text_scroll_y,
+            click_streak: scene.pending_click_streak,
+            pending_click_x: scene.pending_click_caret_x,
+            pending_click_y: scene.pending_click_caret_y,
+            pending_drag_x: scene.pending_drag_caret_x,
+            pending_drag_y: scene.pending_drag_caret_y,
+            clicked_caret_byte: null,
+            drag_caret_byte: null,
+            word_sel_byte: null,
+            line_sel_byte: null,
+            has_ime_caret: false,
+            ime_caret_rect: [0.0; 4],
+        };
+        let atlas_epoch_before = scene.atlas.epoch;
+        scene.paint.build_from_tree_with_text<PathMeshTable, SceneTextPainter<S>>(
+            &scene.store,
+            scene.root,
+            scene.width as f32,
+            scene.height as f32,
+            &scene.paths,
+            &mut painter,
+            &mut scene.damage,
+            renderer.cfg.reduce_transparency,
+        );
+        if (scene.atlas.epoch != atlas_epoch_before) {
+            scene.paint.build_from_tree_with_text<PathMeshTable, SceneTextPainter<S>>(
+                &scene.store,
+                scene.root,
+                scene.width as f32,
+                scene.height as f32,
+                &scene.paths,
+                &mut painter,
+                &mut scene.damage,
+                renderer.cfg.reduce_transparency,
+            );
+        }
+        if (scene.dnd.is_dragging()) {
+            if (scene.dnd_drop_hover.is_valid() && scene.store.is_alive(scene.dnd_drop_hover)) {
+                let hp = scene.node_screen_pos(scene.dnd_drop_hover);
+                let hb = *scene.store.box_at(scene.dnd_drop_hover.index());
+                scene.paint.push_solid_rect(hp[0], hp[1], hb.w, hb.h, 0.0, 0.0, scene.width as f32, scene.height as f32, 0x0606_0606, 0x0EA5_E944, 1.0);
+            }
+            scene.paint.push_solid_rect(
+                scene.dnd.pointer_x + 8.0,
+                scene.dnd.pointer_y + 8.0,
+                140.0,
+                32.0,
+                0.0,
+                0.0,
+                scene.width as f32,
+                scene.height as f32,
+                0x0808_0808,
+                0x0B7A_70B0,
+                0.9,
+            );
+        }
+        scene.inspector.emit_overlay(
+            &scene.store,
+            scene.root,
+            scene.width as f32,
+            scene.height as f32,
+            &mut scene.paint,
+        );
+        scene.text_scroll_x = painter.text_scroll_x;
+        scene.text_scroll_y = painter.text_scroll_y;
+        scene.has_ime_caret = painter.has_ime_caret;
+        scene.ime_caret_rect = painter.ime_caret_rect;
+        scene.pending_click_caret_x = null;
+        scene.pending_click_caret_y = null;
+        scene.pending_drag_caret_x = null;
+        scene.pending_drag_caret_y = null;
+        if let clicked_cb = painter.clicked_caret_byte {
+            if (scene.uses_comp_edit()) {
+                scene.comp.edit_ctrl.set_caret(clicked_cb, false);
+            } else if (fslot != NONE_SLOT) {
+                scene.edit.set_caret(clicked_cb, false);
+            }
+        }
+        if let drag_cb = painter.drag_caret_byte {
+            if (scene.uses_comp_edit()) {
+                scene.comp.edit_ctrl.set_caret(drag_cb, true);
+            } else if (fslot != NONE_SLOT) {
+                scene.edit.set_caret(drag_cb, true);
+            }
+        }
+        if let wsb = painter.word_sel_byte {
+            if (scene.uses_comp_edit()) {
+                scene.comp.edit_ctrl.select_word_at(wsb);
+            } else if (fslot != NONE_SLOT) {
+                scene.edit.select_word_at(wsb);
+            }
+        }
+        if let lsb = painter.line_sel_byte {
+            if (scene.uses_comp_edit()) {
+                scene.comp.edit_ctrl.select_line_at(lsb);
+            } else if (fslot != NONE_SLOT) {
+                scene.edit.select_line_at(lsb);
+            }
+        }
+        if (scene.paint.damage.is_empty() && scene.needs_paint) {
+            let full = DamageRect { x: 0, y: 0, w: scene.width, h: scene.height };
+            scene.damage.add_rect(full);
+            scene.paint.damage.push(full);
+        }
+        clear_dirty_recursive(&mut scene.store, scene.root.index());
+    }
+    try renderer.sync_glyph_atlas(&mut scene.atlas);
+    return ok();
+}
+
+pub fn host_demo_uix(): StringView => "@ui 1\n@component veyl.HostDemo\n@state i64 clicks = 0\n@state string input_text = \"\"\n@derived string label_text = \"Clicks: \" + str(clicks)\n<column class=\"host-root p-4 gap-3\">\n  <row class=\"host-bar gap-2\">\n    <text class=\"host-title\">@label_text</text>\n    <button class=\"host-btn\" on:click=\"clicks = clicks + 1\">Increment</button>\n  </row>\n  <text-input class=\"host-input\" @bind:value=\"input_text\" aria-label=\"Host Input\"/>\n</column>\n<style>\n.host-root { width: 320px; height: 200px; background-color: #161822ff; }\n.host-bar { width: 288px; height: 48px; background-color: #202436ff; }\n.host-title { width: 140px; height: 28px; color: #f8fafcff; font-size: 16px; }\n.host-btn { width: 120px; height: 32px; background-color: #3b82f6ff; color: #ffffffff; font-size: 15px; }\n.host-input { width: 200px; height: 30px; background-color: #10121aff; color: #e2e8f0ff; }\n</style>\n";

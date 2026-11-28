@@ -1,0 +1,499 @@
+// Window-free, swapchain-free host adapter (`EmbeddedHost<B>`) for embedding Veyl HUDs and
+// overlays inside external engines (e.g. Vortex). Platform text-backed convenience wrappers
+// (`Win32EmbeddedHost<B>`, `LinuxEmbeddedHost<B>`) live in `render::win32_host` / `render::linux_host`.
+module render::embedded_host;
+
+import input::router::surface_hit;
+import layout::engine::NoopMeasurer;
+import layout::engine::LeafMeasurer;
+import render::backend::DamageRect;
+import render::backend::PaintList;
+import render::desktop_host::SceneHost;
+import render::rhift_cache::TransientBgPool;
+import render::rhift_resources::RenderFrameResult;
+import render::rhift_resources::RendererConfig;
+import render::rhift_renderer::RecordedUiFrame;
+import render::rhift_renderer::RhiftRenderer;
+import render::scene_text_paint::TextSyncSink;
+import render::scene_text_paint::prepare_scene_with_text;
+import rhift::Backend;
+import rhift::Buffer;
+import rhift::BufferDesc;
+import rhift::CLEAR_COLOR_UNSPECIFIED;
+import rhift::CommandList;
+import rhift::CommandPool;
+import rhift::DebugLevel;
+import rhift::Format;
+import rhift::GpuError;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::LoadOp;
+import rhift::MemoryUsage;
+import rhift::Null;
+import rhift::QueueKind;
+import rhift::ResourceState;
+import rhift::Texture;
+import rhift::TextureDesc;
+import rhift::TextureUsageFlags;
+import rhift::TextureView;
+import rhift::TextureViewDesc;
+import rhift::UploadRing;
+import rhift::Validated;
+import rhift::Vulkan;
+import std::collection::ArrayList;
+import std::string::StringView;
+import text::atlas::GlyphAtlas;
+import text::backend::FontId;
+import text::backend::ShapedParagraph;
+
+@target::os("windows")
+import rhift::D3d12;
+
+/// Host-driven, swapchain-free HUD/UI embedding surface pairing `SceneHost` and `RhiftRenderer<B>`.
+pub struct EmbeddedHost<B: Backend> {
+    pub scene: SceneHost;
+    pub renderer: RhiftRenderer<B>;
+}
+
+pub fn EmbeddedHost.from_renderer(
+    renderer: RhiftRenderer<B>,
+    width: u32,
+    height: u32,
+    max_nodes: u32,
+): EmbeddedHost<B> {
+    return EmbeddedHost<B> {
+        scene: SceneHost.new(width, height, max_nodes),
+        renderer: move renderer,
+    };
+}
+
+pub fn EmbeddedHost.new(
+    inst: &Instance<B>,
+    adapter_idx: usize,
+    width: u32,
+    height: u32,
+    max_nodes: u32,
+    cfg: RendererConfig,
+): EmbeddedHost<B> fails GpuError {
+    let r = try RhiftRenderer<B>.new(inst, adapter_idx, move cfg);
+    return ok(EmbeddedHost<B>.from_renderer(move r, width, height, max_nodes));
+}
+
+pub fn EmbeddedHost.wants_pointer(self: &EmbeddedHost<B>, x: f32, y: f32): bool {
+    if (self.scene.captured_node.is_valid() || self.scene.active_slider_node.is_valid()) {
+        return true;
+    }
+    return surface_hit(&self.scene.store, self.scene.root, x, y);
+}
+
+pub fn EmbeddedHost.wants_keyboard(self: &EmbeddedHost<B>): bool {
+    return self.scene.is_text_input_focused() || self.scene.focus.has_trap();
+}
+
+pub fn EmbeddedHost.resize(self: &mut EmbeddedHost<B>, width: u32, height: u32, dpi_scale: f32) {
+    var scale = dpi_scale;
+    if (scale <= 0.0) { scale = 1.0; }
+    var diff = scale - self.scene.dpi_scale;
+    if (diff < 0.0) { diff = -diff; }
+    self.scene.dpi_scale = scale;
+    if (diff > 0.05) {
+        self.scene.atlas.reset_pages();
+    }
+    self.scene.resize(width, height);
+}
+
+pub fn EmbeddedHost.pointer_move(self: &mut EmbeddedHost<B>, x: f32, y: f32) {
+    self.scene.dispatch_pointer_move(x, y);
+}
+
+pub fn EmbeddedHost.pointer_down(self: &mut EmbeddedHost<B>, x: f32, y: f32, button: u8, now_ms: u64) {
+    self.scene.dispatch_pointer_down_at(x, y, button, now_ms);
+}
+
+pub fn EmbeddedHost.pointer_up(self: &mut EmbeddedHost<B>, x: f32, y: f32, button: u8) {
+    self.scene.dispatch_pointer_up(x, y, button);
+}
+
+pub fn EmbeddedHost.scroll(self: &mut EmbeddedHost<B>, x: f32, y: f32, dx: i32, dy: i32) {
+    self.scene.dispatch_scroll_at(x, y, dx, dy);
+}
+
+pub fn EmbeddedHost.key_down(self: &mut EmbeddedHost<B>, key: u32, mods: u8) {
+    self.scene.dispatch_key_down(key, mods);
+}
+
+pub fn EmbeddedHost.key_up(self: &mut EmbeddedHost<B>, key: u32) {
+    self.scene.dispatch_key_up(key);
+}
+
+pub fn EmbeddedHost.text_input(self: &mut EmbeddedHost<B>, text: StringView) {
+    self.scene.dispatch_text_str(text);
+}
+
+pub fn EmbeddedHost.prepare_with_text<S: TextSyncSink, M: LeafMeasurer>(
+    self: &mut EmbeddedHost<B>,
+    now_ms: u64,
+    sink: &mut S,
+    measurer: &mut M,
+): bool fails GpuError {
+    self.scene.now_ms = now_ms;
+    discard self.scene.tick_animations(now_ms);
+    discard self.scene.tick_media(now_ms);
+    if (!self.scene.needs_layout && !self.scene.needs_paint) {
+        return ok(false);
+    }
+    try prepare_scene_with_text<S, M, B>(&mut self.scene, &mut self.renderer, sink, measurer);
+    self.scene.frames_rendered += 1;
+    self.scene.needs_paint = false;
+    return ok(true);
+}
+
+pub fn EmbeddedHost.render_into_texture(
+    self: &mut EmbeddedHost<B>,
+    target_tex: &Texture,
+    target_view: &TextureView,
+    initial_state: ResourceState,
+    final_state: ResourceState,
+    load_op: LoadOp,
+    clear_color: f32[4],
+): RenderFrameResult fails GpuError {
+    return self.renderer.render_into_texture_ex(
+        target_tex,
+        target_view,
+        initial_state,
+        final_state,
+        &self.scene.paint,
+        load_op,
+        clear_color,
+    );
+}
+
+pub fn EmbeddedHost.record_into_command_list(
+    self: &mut EmbeddedHost<B>,
+    cl: &mut CommandList<B>,
+    upload: &mut UploadRing,
+    bgs: &mut TransientBgPool,
+    target_tex: &Texture,
+    target_view: &TextureView,
+    initial_state: ResourceState,
+    final_state: ResourceState,
+    load_op: LoadOp,
+    clear_color: f32[4],
+): RecordedUiFrame fails GpuError {
+    return self.renderer.record_into_command_list(
+        cl,
+        upload,
+        bgs,
+        target_tex,
+        target_view,
+        initial_state,
+        final_state,
+        &self.scene.paint,
+        load_op,
+        clear_color,
+    );
+}
+
+pub fn EmbeddedHost.close(self: EmbeddedHost<B>) {
+    let EmbeddedHost { renderer, .. } = move self;
+    (move renderer).close();
+}
+
+// =========================================================================
+// Vortex Embedded Host Tests
+// =========================================================================
+
+struct HeadlessEmbSink impl TextSyncSink {
+    pad: u8;
+}
+
+fn HeadlessEmbSink.shape_text(
+    self: &mut HeadlessEmbSink,
+    text: StringView,
+    font_id: FontId,
+    font_family: StringView,
+    font_size: f32,
+    font_weight: u16,
+    max_w: f32?,
+    nowrap: bool,
+    tabular_nums: bool,
+    font_italic: bool,
+    dpi_scale: f32,
+    out: &mut ShapedParagraph,
+) {
+    discard self.pad;
+    discard text;
+    discard font_id;
+    discard font_family;
+    discard font_size;
+    discard font_weight;
+    discard max_w;
+    discard nowrap;
+    discard tabular_nums;
+    discard font_italic;
+    discard dpi_scale;
+    out.clear();
+}
+
+fn HeadlessEmbSink.pack_glyphs_at(
+    self: &mut HeadlessEmbSink,
+    para: &ShapedParagraph,
+    font_size: f32,
+    dpi_scale: f32,
+    origin_x: f32,
+    atlas: &mut GlyphAtlas,
+) {
+    discard self.pad;
+    discard para;
+    discard font_size;
+    discard dpi_scale;
+    discard origin_x;
+    discard atlas.page_count();
+}
+
+fn run_embedded_overlay_backend<B: Backend>(inst: &Instance<B>, check_pixels: bool, label: StringView) {
+    discard label;
+    let w: u32 = 128;
+    let h: u32 = 128;
+    var eh_opt: EmbeddedHost<B>? = null;
+    match EmbeddedHost<B>.new(inst, 0, w, h, 256, RendererConfig.defaults()) {
+        ok(eh) => { eh_opt = move eh; },
+        err(_) => { assert(false, "EmbeddedHost.new failed"); return; },
+    }
+    if let eh_init = move eh_opt {
+        var eh = move eh_init;
+        let hud_uix = "@ui 1\n"
+            + "@component veyl.VortexHudOverlay\n"
+            + "<box class=\"hud-root\">\n"
+            + "  <box class=\"hud-panel\"/>\n"
+            + "</box>\n"
+            + "<style>\n"
+            + ".hud-root { width: 128px; height: 128px; pointer-events: none; }\n"
+            + ".hud-panel { position: absolute; left: 8px; top: 8px; width: 48px; height: 32px; background-color: #e03030ff; }\n"
+            + "</style>\n";
+        assert(eh.scene.compile_and_mount_uix(hud_uix), "compile HUD overlay");
+        var sink = HeadlessEmbSink { pad: 0 };
+        var meas = NoopMeasurer {};
+        match eh.prepare_with_text<HeadlessEmbSink, NoopMeasurer>(16, &mut sink, &mut meas) {
+            ok(_) => {},
+            err(_) => { assert(false, "prepare HUD"); },
+        }
+
+        // 1. Allocate offscreen target simulating Vortex's rendered 3D scene
+        let rt_usage: TextureUsageFlags = .color_attachment | .copy_src | .copy_dst | .sampled;
+        var tex_opt: Texture? = null;
+        match eh.renderer.dev.core.create_texture(TextureDesc {
+            width: w, height: h, depth: 1, mip_levels: 1, sample_count: 1,
+            format: Format.rgba8_unorm, usage: rt_usage,
+            clear_color: CLEAR_COLOR_UNSPECIFIED, clear_depth: 1.0,
+        }) {
+            ok(t) => { tex_opt = move t; },
+            err(_) => { assert(false, "create target tex"); },
+        }
+        if let tex = move tex_opt {
+            var view_opt: TextureView? = null;
+            match eh.renderer.dev.core.create_texture_view(&tex, TextureViewDesc { .. }) {
+                ok(v) => { view_opt = move v; },
+                err(_) => { assert(false, "create target view"); },
+            }
+            if let view = move view_opt {
+                // Step A: simulate 3D pass clearing target texture to solid blue (0, 0, 255, 255)
+                var blue_list = PaintList.new();
+                blue_list.damage.push(DamageRect { x: 0, y: 0, w: w, h: h });
+                match eh.renderer.render_into_texture_ex(
+                    &tex, &view, ResourceState.undefined, ResourceState.render_target,
+                    &blue_list, LoadOp.clear, [0.0, 0.0, 1.0, 1.0],
+                ) {
+                    ok(_) => {},
+                    err(_) => { assert(false, "3D background clear"); },
+                }
+
+                // Step B: overlay Veyl HUD directly onto blue scene via LoadOp.load (non-blocking submit)
+                match eh.render_into_texture(
+                    &tex, &view, ResourceState.render_target, ResourceState.copy_src,
+                    LoadOp.load, [0.0, 0.0, 0.0, 0.0],
+                ) {
+                    ok(rf) => {
+                        discard eh.renderer.dev.core.wait(rf.submission, 10_000_000_000);
+                    },
+                    err(_) => { assert(false, "HUD overlay LoadOp.load"); },
+                }
+
+                // Step C: also verify record_into_command_list composes into an external CommandList
+                var bgs = TransientBgPool.new();
+                var pool_opt: CommandPool<B>? = null;
+                match eh.renderer.dev.core.create_command_pool(QueueKind.graphics) {
+                    ok(p) => { pool_opt = move p; },
+                    err(_) => { assert(false, "ext pool"); },
+                }
+                if let pool_init = move pool_opt {
+                    var pool = move pool_init;
+                    var up_opt: UploadRing? = null;
+                    match UploadRing.new(&eh.renderer.dev.core, 64 * 1024) {
+                        ok(u) => { up_opt = move u; },
+                        err(_) => { assert(false, "ext upload"); },
+                    }
+                    if let up_init = move up_opt {
+                        var up = move up_init;
+                        up.reset();
+                        match pool.begin(&eh.renderer.dev.core) {
+                            ok(cl_val) => {
+                                var cl = move cl_val;
+                                match eh.record_into_command_list(
+                                    &mut cl, &mut up, &mut bgs,
+                                    &tex, &view,
+                                    ResourceState.copy_src, ResourceState.copy_src,
+                                    LoadOp.load, [0.0, 0.0, 0.0, 0.0],
+                                ) {
+                                    ok(rec) => {
+                                        discard up.flush(&eh.renderer.dev.core);
+                                        match eh.renderer.dev.graphics.submit(&eh.renderer.dev.core, move cl) {
+                                            ok(s) => {
+                                                eh.renderer.last_sub = s;
+                                                discard (move rec).retire<B>(&eh.renderer.dev.core, s);
+                                                discard bgs.retire_all<B>(&eh.renderer.dev.core, s);
+                                                discard eh.renderer.dev.core.wait(s, 10_000_000_000);
+                                            },
+                                            err(_) => { (move rec).abandon(); assert(false, "ext submit"); },
+                                        }
+                                    },
+                                    err(_) => { (move cl).abandon(); assert(false, "record_into_command_list"); },
+                                }
+                            },
+                            err(_) => { assert(false, "ext cl begin"); },
+                        }
+                        discard (move up).retire(&eh.renderer.dev.core, eh.renderer.last_sub);
+                    }
+                }
+
+                if (check_pixels) {
+                    let pitch: u32 = 512; // 128 * 4, already 256-aligned
+                    let rb_bytes = (pitch as u64) * (h as u64);
+                    var rb_opt: Buffer? = null;
+                    match eh.renderer.dev.core.create_buffer(BufferDesc {
+                        size: rb_bytes, usage: .copy_dst, memory: MemoryUsage.readback,
+                    }) {
+                        ok(b) => { rb_opt = move b; },
+                        err(_) => { assert(false, "rb buf"); },
+                    }
+                    if let rb = move rb_opt {
+                        var cpool_opt: CommandPool<B>? = null;
+                        match eh.renderer.dev.core.create_command_pool(QueueKind.graphics) {
+                            ok(p) => { cpool_opt = move p; },
+                            err(_) => {},
+                        }
+                        if let cpool_init = move cpool_opt {
+                            var cpool = move cpool_init;
+                            match cpool.begin(&eh.renderer.dev.core) {
+                                ok(cl2_val) => {
+                                    var cl2 = move cl2_val;
+                                    cl2.buffer_barrier(&rb, ResourceState.common, ResourceState.copy_dst);
+                                    cl2.copy_texture_to_buffer(&tex, &rb, w, h, pitch, 0);
+                                    cl2.buffer_barrier(&rb, ResourceState.copy_dst, ResourceState.common);
+                                    match eh.renderer.dev.graphics.submit(&eh.renderer.dev.core, move cl2) {
+                                        ok(s2) => {
+                                            eh.renderer.last_sub = s2;
+                                            discard eh.renderer.dev.core.wait(s2, 10_000_000_000);
+                                        },
+                                        err(_) => {},
+                                    }
+                                },
+                                err(_) => {},
+                            }
+                        }
+                        var raw = ArrayList<u8>.new();
+                        discard raw.try_resize_zeroed(rb_bytes as usize);
+                        discard eh.renderer.dev.core.read_buffer(&rb, 0, raw.as_mut_slice());
+                        // HUD panel inside (24, 24) -> red (224, 48, 48, 255)
+                        let hud_off = (24 * (pitch as usize)) + 24 * 4;
+                        assert(raw[hud_off] > 210 && raw[hud_off + 2] < 60, "HUD LoadOp.load drew red panel");
+                        // 3D viewport background outside HUD at (100, 100) -> preserved blue (0, 0, 255, 255)
+                        let bg_off = (100 * (pitch as usize)) + 100 * 4;
+                        assert(raw[bg_off] < 10 && raw[bg_off + 2] > 245, "LoadOp.load preserved 3D blue background");
+                        discard eh.renderer.dev.core.retire_buffer(move rb, eh.renderer.last_sub);
+                    }
+                }
+
+                discard eh.renderer.dev.core.retire_texture_view(move view, eh.renderer.last_sub);
+            }
+            discard eh.renderer.dev.core.retire_texture(move tex, eh.renderer.last_sub);
+        }
+
+        assert(eh.renderer.debug_message_count() == 0, "0 GPU validation messages on embedded overlay");
+        (move eh).close();
+    }
+}
+
+test "embedded_host_wants_pointer_and_keyboard_pass_through" {
+    var inst_opt: Instance<Validated<Null>>? = null;
+    match Instance<Validated<Null>>.create(InstanceDesc { .. }) {
+        ok(i) => { inst_opt = move i; },
+        err(_) => { assert(false, "Validated<Null> instance"); return; },
+    }
+    if let inst = move inst_opt {
+        var eh_opt: EmbeddedHost<Validated<Null>>? = null;
+        match EmbeddedHost<Validated<Null>>.new(&inst, 0, 640, 360, 256, RendererConfig.defaults()) {
+            ok(e) => { eh_opt = move e; },
+            err(_) => { assert(false, "EmbeddedHost new"); return; },
+        }
+        if let eh_init = move eh_opt {
+            var eh = move eh_init;
+            let hud_uix = "@ui 1\n"
+                + "@component veyl.HudPassThrough\n"
+                + "@state string chat = \"\"\n"
+                + "<box class=\"hud\">\n"
+                + "  <button id=\"hud-btn\" class=\"btn\"><text>Bag</text></button>\n"
+                + "  <text-input id=\"hud-inp\" class=\"inp\" @bind:value=\"chat\" aria-label=\"Chat\"/>\n"
+                + "</box>\n"
+                + "<style>\n"
+                + ".hud { width: 640px; height: 360px; pointer-events: none; }\n"
+                + ".btn { position: absolute; left: 16px; top: 16px; width: 80px; height: 32px; }\n"
+                + ".inp { position: absolute; left: 16px; top: 64px; width: 160px; height: 32px; }\n"
+                + "</style>\n";
+            assert(eh.scene.compile_and_mount_uix(hud_uix), "mounted HUD");
+            var sink = HeadlessEmbSink { pad: 0 };
+            var meas = NoopMeasurer {};
+            discard eh.prepare_with_text<HeadlessEmbSink, NoopMeasurer>(16, &mut sink, &mut meas);
+
+            assert(!eh.wants_pointer(400.0, 240.0), "3D viewport region passes pointer through");
+            assert(eh.wants_pointer(40.0, 28.0), "HUD button captures pointer");
+            assert(!eh.wants_keyboard(), "keyboard passes through when HUD input blurred");
+
+            eh.pointer_down(40.0, 80.0, 1, 20);
+            eh.pointer_up(40.0, 80.0, 1);
+            assert(eh.wants_keyboard(), "focused HUD chat captures keyboard");
+            eh.scene.focus.blur();
+            assert(!eh.wants_keyboard(), "blurred HUD returns keyboard to Vortex");
+            (move eh).close();
+        }
+    }
+}
+
+test "embedded_host_load_op_overlay_and_record_into_command_list" {
+    // 1. Validated<Null>
+    match Instance<Validated<Null>>.create(InstanceDesc { .. }) {
+        ok(inst) => { run_embedded_overlay_backend<Validated<Null>>(&inst, false, "Validated<Null> overlay"); },
+        err(_) => { assert(false, "Validated<Null> inst"); },
+    }
+    // 2. Vulkan
+    match Instance<Vulkan>.create(InstanceDesc { debug: DebugLevel.validation, allow_software: true, .. }) {
+        ok(inst) => {
+            if (!inst.adapters().is_empty()) {
+                run_embedded_overlay_backend<Vulkan>(&inst, true, "Vulkan overlay");
+            }
+        },
+        err(_) => {},
+    }
+}
+
+@target::os("windows")
+test "embedded_host_win32_d3d12_load_op_overlay" {
+    match Instance<D3d12>.create(InstanceDesc { debug: DebugLevel.validation, allow_software: true, .. }) {
+        ok(inst) => {
+            if (!inst.adapters().is_empty()) {
+                run_embedded_overlay_backend<D3d12>(&inst, true, "D3d12 overlay");
+            }
+        },
+        err(_) => { assert(false, "D3d12 overlay inst"); },
+    }
+}

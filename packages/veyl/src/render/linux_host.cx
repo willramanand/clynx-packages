@@ -31,23 +31,25 @@ import render::backend::PaintList;
 @target::os("linux")
 import render::desktop_host::DesktopHostError;
 @target::os("linux")
-import render::desktop_host::host_demo_uix;
-@target::os("linux")
 import render::desktop_host::SceneHost;
 @target::os("linux")
-import render::desktop_host::TextSyncSink;
-@target::os("linux")
-import render::desktop_host::measure_text_with_backend;
-@target::os("linux")
-import render::desktop_host::prepare_scene_with_text;
-@target::os("linux")
-import render::rhift_renderer::RenderFrameResult;
-@target::os("linux")
-import render::rhift_renderer::RendererConfig;
+import render::embedded_host::EmbeddedHost;
 @target::os("linux")
 import render::rhift_renderer::RhiftRenderer;
 @target::os("linux")
-import render::rhift_renderer::SwapchainSurface;
+import render::rhift_resources::RenderFrameResult;
+@target::os("linux")
+import render::rhift_resources::RendererConfig;
+@target::os("linux")
+import render::rhift_swapchain::SwapchainSurface;
+@target::os("linux")
+import render::scene_text_paint::TextSyncSink;
+@target::os("linux")
+import render::scene_text_paint::host_demo_uix;
+@target::os("linux")
+import render::scene_text_paint::measure_text_with_backend;
+@target::os("linux")
+import render::scene_text_paint::prepare_scene_with_text;
 @target::os("linux")
 import rhift::AlphaMode;
 @target::os("linux")
@@ -195,6 +197,81 @@ pub struct LinuxDesktopHost<B: Backend> {
     text_sync: LinuxTextSync;
     prev_ime_done_count: u32;
     prev_ime_preedit_len: usize;
+}
+
+/// Window-free, swapchain-free Linux embedded UI/HUD host (`EmbeddedHost<B>` + `PortableTextBackend`).
+@target::os("linux")
+pub struct LinuxEmbeddedHost<B: Backend> {
+    pub inner: EmbeddedHost<B>;
+    text_sync: LinuxTextSync;
+}
+
+@target::os("linux")
+pub fn LinuxEmbeddedHost.from_renderer(
+    renderer: RhiftRenderer<B>,
+    width: u32,
+    height: u32,
+    max_nodes: u32,
+): LinuxEmbeddedHost<B> fails DesktopHostError {
+    var ptb_opt: PortableTextBackend? = null;
+    match PortableTextBackend.new("") { ok(p) => { ptb_opt = move p; }, err(_) => {}, };
+    if let ptb = move ptb_opt {
+        return ok(LinuxEmbeddedHost<B> {
+            inner: EmbeddedHost<B>.from_renderer(move renderer, width, height, max_nodes),
+            text_sync: LinuxTextSync { ptb: move ptb },
+        });
+    }
+    (move renderer).close();
+    return err(DesktopHostError.text_failed);
+}
+
+@target::os("linux")
+pub fn LinuxEmbeddedHost.new(
+    inst: &Instance<B>,
+    adapter_idx: usize,
+    width: u32,
+    height: u32,
+    max_nodes: u32,
+    cfg: RendererConfig,
+): LinuxEmbeddedHost<B> fails DesktopHostError {
+    let r = match RhiftRenderer<B>.new(inst, adapter_idx, move cfg) {
+        ok(rv) => move rv,
+        err(ge) => { return err(DesktopHostError.gpu_failed { cause: ge }); },
+    };
+    return LinuxEmbeddedHost<B>.from_renderer(move r, width, height, max_nodes);
+}
+
+@target::os("linux")
+pub fn LinuxEmbeddedHost.ptb(self: &mut LinuxEmbeddedHost<B>): &mut PortableTextBackend => &mut self.text_sync.ptb;
+
+@target::os("linux")
+pub fn LinuxEmbeddedHost.stage_font_bytes(self: &mut LinuxEmbeddedHost<B>, bytes: Slice<u8>): bool {
+    return !bytes.is_empty();
+}
+
+@target::os("linux")
+pub fn LinuxEmbeddedHost.commit_fonts(self: &mut LinuxEmbeddedHost<B>): bool {
+    self.inner.scene.needs_layout = true;
+    self.inner.scene.needs_paint = true;
+    return true;
+}
+
+@target::os("linux")
+pub fn LinuxEmbeddedHost.register_font_bytes(self: &mut LinuxEmbeddedHost<B>, bytes: Slice<u8>): bool {
+    if (!self.stage_font_bytes(bytes)) { return false; }
+    return self.commit_fonts();
+}
+
+@target::os("linux")
+pub fn LinuxEmbeddedHost.prepare(self: &mut LinuxEmbeddedHost<B>, now_ms: u64): bool fails GpuError {
+    var meas = LinuxTextMeasurerPtr { ptb: &raw mut self.text_sync.ptb };
+    return self.inner.prepare_with_text<LinuxTextSync, LinuxTextMeasurerPtr>(now_ms, &mut self.text_sync, &mut meas);
+}
+
+@target::os("linux")
+pub fn LinuxEmbeddedHost.close(self: LinuxEmbeddedHost<B>) {
+    let LinuxEmbeddedHost { inner, .. } = move self;
+    (move inner).close();
 }
 
 @target::os("linux")

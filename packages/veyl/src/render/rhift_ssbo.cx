@@ -1,0 +1,287 @@
+// Persistent 3-slot quad/paint-word SSBO ring buffer and uniform writers.
+module render::rhift_ssbo;
+
+import render::backend::PaintWord;
+import render::backend::QuadInstance;
+import rhift::Backend;
+import rhift::Buffer;
+import rhift::BufferDesc;
+import rhift::BufferUsage;
+import rhift::DeviceCore;
+import rhift::GpuError;
+import rhift::InvalidKind;
+import rhift::MemoryUsage;
+import rhift::ResourceKey;
+import rhift::Submission;
+import rhift::WriteSlice;
+import std::collection::ArrayList;
+import std::flags::Flags;
+import std::memory;
+
+pub const UNIFORM_UBO_BYTES: u64 = 256;
+pub const QUAD_STRIDE_BYTES: u64 = 64;
+pub const WORD_STRIDE_BYTES: u64 = 16;
+
+pub fn align_up_u32(val: u32, align: u32): u32 {
+    let rem = val % align;
+    if (rem == 0) { return val; }
+    return val + (align - rem);
+}
+
+pub fn align_up_u64(val: u64, align: u64): u64 {
+    let rem = val % align;
+    if (rem == 0) { return val; }
+    return val + (align - rem);
+}
+
+fn ws_put_f32(ws: &mut WriteSlice<u8>, off: usize, v: f32) {
+    let bs = memory::bitcast<u32>(v).to_le_bytes();
+    discard ws.write_bytes(off, (&bs)[0..4]);
+}
+
+fn ws_put_u32(ws: &mut WriteSlice<u8>, off: usize, v: u32) {
+    let bs = v.to_le_bytes();
+    discard ws.write_bytes(off, (&bs)[0..4]);
+}
+
+fn buf_put_f32(out: &mut ArrayList<u8>, off: usize, v: f32) {
+    let bs = memory::bitcast<u32>(v).to_le_bytes();
+    out[off + 0] = bs[0];
+    out[off + 1] = bs[1];
+    out[off + 2] = bs[2];
+    out[off + 3] = bs[3];
+}
+
+fn buf_put_u32(out: &mut ArrayList<u8>, off: usize, v: u32) {
+    let bs = v.to_le_bytes();
+    out[off + 0] = bs[0];
+    out[off + 1] = bs[1];
+    out[off + 2] = bs[2];
+    out[off + 3] = bs[3];
+}
+
+pub fn write_frame_uniforms(ws: &mut WriteSlice<u8>, w: u32, h: u32, first_quad: u32, frame_flags: u32, time_sec: f32) {
+    let fw = w as f32;
+    let fh = h as f32;
+    var iw: f32 = 0.0;
+    var ih: f32 = 0.0;
+    if (fw > 0.0) { iw = 1.0 / fw; }
+    if (fh > 0.0) { ih = 1.0 / fh; }
+    ws_put_f32(ws, 0, fw);
+    ws_put_f32(ws, 4, fh);
+    ws_put_f32(ws, 8, iw);
+    ws_put_f32(ws, 12, ih);
+    ws_put_u32(ws, 16, first_quad);
+    ws_put_u32(ws, 20, frame_flags);
+    ws_put_f32(ws, 24, time_sec);
+    ws_put_u32(ws, 28, 0);
+}
+
+fn write_quad_bytes(out: &mut ArrayList<u8>, byte_off: usize, q: &QuadInstance) {
+    buf_put_f32(out, byte_off + 0, q.x);
+    buf_put_f32(out, byte_off + 4, q.y);
+    buf_put_f32(out, byte_off + 8, q.w);
+    buf_put_f32(out, byte_off + 12, q.h);
+    buf_put_f32(out, byte_off + 16, q.clip_x);
+    buf_put_f32(out, byte_off + 20, q.clip_y);
+    buf_put_f32(out, byte_off + 24, q.clip_w);
+    buf_put_f32(out, byte_off + 28, q.clip_h);
+    buf_put_u32(out, byte_off + 32, q.radii_packed);
+    buf_put_u32(out, byte_off + 36, q.color_rgba);
+    buf_put_u32(out, byte_off + 40, q.border_rgba);
+    buf_put_u32(out, byte_off + 44, q.border_w_packed);
+    buf_put_f32(out, byte_off + 48, q.uv_x);
+    buf_put_f32(out, byte_off + 52, q.uv_y);
+    buf_put_u32(out, byte_off + 56, q.flags);
+    buf_put_u32(out, byte_off + 60, q.payload_offset);
+}
+
+fn write_paint_word_bytes(out: &mut ArrayList<u8>, byte_off: usize, pw: &PaintWord) {
+    buf_put_f32(out, byte_off + 0, pw.x);
+    buf_put_f32(out, byte_off + 4, pw.y);
+    buf_put_f32(out, byte_off + 8, pw.z);
+    buf_put_f32(out, byte_off + 12, pw.w);
+}
+
+pub struct SsboSlice {
+    pub key: ResourceKey;
+    pub quad_bytes: u64;
+    pub words_offset: u64;
+    pub word_bytes: u64;
+}
+
+struct SsboSlot {
+    buf: Buffer?;
+    cap: u64;
+}
+
+drop fn SsboSlot(self: &mut SsboSlot) {
+    if let b = memory::replace(&mut self.buf, null) { (move b).abandon(); }
+}
+
+pub struct SsboRing {
+    slots: ArrayList<SsboSlot>;
+    scratch: ArrayList<u8>;
+}
+
+pub fn SsboRing.new(): SsboRing {
+    return SsboRing {
+        slots: ArrayList<SsboSlot>.new(),
+        scratch: ArrayList<u8>.new(),
+    };
+}
+
+pub fn SsboRing.retire_all<B: Backend>(self: &mut SsboRing, core: &DeviceCore<B>, sub: Submission): u32 {
+    var count: u32 = 0;
+    for (var i: usize = 0; i < self.slots.len(); i += 1) {
+        if let b = memory::replace(&mut self.slots[i].buf, null) {
+            self.slots[i].cap = 0;
+            discard core.retire_buffer(move b, sub);
+            count += 1;
+        }
+    }
+    return count;
+}
+
+pub fn SsboRing.upload<B: Backend>(
+    self: &mut SsboRing,
+    core: &DeviceCore<B>,
+    frame_idx: u64,
+    retire_sub: Submission,
+    quads: Slice<QuadInstance>,
+    words: Slice<PaintWord>,
+): SsboSlice fails GpuError {
+    var q_cnt = quads.len() as u64;
+    if (q_cnt == 0) { q_cnt = 1; }
+    let quad_bytes = q_cnt * QUAD_STRIDE_BYTES;
+    let words_offset = align_up_u64(quad_bytes, 256);
+
+    var w_cnt = words.len() as u64;
+    if (w_cnt == 0) { w_cnt = 1; }
+    let word_bytes = w_cnt * WORD_STRIDE_BYTES;
+    let total_bytes = words_offset + word_bytes;
+    let need = total_bytes as usize;
+
+    if (self.scratch.len() < need) {
+        match self.scratch.try_resize_zeroed(need) {
+            ok() => {},
+            err(e) => { return err(GpuError.alloc { cause: e }); },
+        }
+    } else if (quads.is_empty() || words.is_empty()) {
+        for (var zi: usize = 0; zi < need && zi < 64; zi += 1) {
+            self.scratch[zi] = 0;
+        }
+    }
+    for (var i: usize = 0; i < quads.len(); i += 1) {
+        write_quad_bytes(&mut self.scratch, i * 64, &quads[i]);
+    }
+    let w_base = words_offset as usize;
+    if (words.is_empty()) {
+        for (var zi: usize = 0; zi < 16; zi += 1) {
+            self.scratch[w_base + zi] = 0;
+        }
+    }
+    for (var i: usize = 0; i < words.len(); i += 1) {
+        write_paint_word_bytes(&mut self.scratch, w_base + i * 16, &words[i]);
+    }
+
+    let slot_i = (frame_idx % 3) as usize;
+    while (self.slots.len() <= slot_i) {
+        self.slots.push(SsboSlot { buf: null, cap: 0 });
+    }
+
+    if (self.slots[slot_i].buf != null) {
+        if (self.slots[slot_i].cap >= total_bytes) {
+            let slot_cap = self.slots[slot_i].cap;
+            if let cur_val = memory::replace(&mut self.slots[slot_i].buf, null) {
+                var cur_b = move cur_val;
+                let bkey = cur_b.key();
+                let wr = core.write_buffer(&mut cur_b, 0, self.scratch.as_slice()[0..need]);
+                self.slots[slot_i] = SsboSlot { buf: move cur_b, cap: slot_cap };
+                try wr;
+                return ok(SsboSlice {
+                    key: bkey,
+                    quad_bytes: quad_bytes,
+                    words_offset: words_offset,
+                    word_bytes: word_bytes,
+                });
+            }
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        if let old_b = memory::replace(&mut self.slots[slot_i].buf, null) {
+            discard core.retire_buffer(move old_b, retire_sub);
+        }
+        self.slots[slot_i].cap = 0;
+    }
+
+    var new_cap = total_bytes * 2;
+    if (new_cap < 65536) { new_cap = 65536; }
+    var bu = Flags<BufferUsage>.empty();
+    bu.insert(.storage);
+    var new_b = try core.create_buffer(BufferDesc {
+        size: new_cap,
+        usage: bu,
+        memory: MemoryUsage.upload,
+    });
+    match core.write_buffer(&mut new_b, 0, self.scratch.as_slice()[0..need]) {
+        ok() => {},
+        err(e) => {
+            discard core.retire_buffer(move new_b, retire_sub);
+            return err(e);
+        },
+    }
+    let nkey = new_b.key();
+    self.slots[slot_i] = SsboSlot { buf: move new_b, cap: new_cap };
+    return ok(SsboSlice {
+        key: nkey,
+        quad_bytes: quad_bytes,
+        words_offset: words_offset,
+        word_bytes: word_bytes,
+    });
+}
+
+pub fn write_layer_uniforms(
+    ws: &mut WriteSlice<u8>,
+    u0: f32,
+    v0: f32,
+    u1: f32,
+    v1: f32,
+    blend_mode: u32,
+    opacity: f32,
+) {
+    ws_put_f32(ws, 0, u0);
+    ws_put_f32(ws, 4, v0);
+    ws_put_f32(ws, 8, u1);
+    ws_put_f32(ws, 12, v1);
+    ws_put_u32(ws, 16, blend_mode);
+    ws_put_f32(ws, 20, opacity);
+    ws_put_f32(ws, 24, 0.0);
+    ws_put_f32(ws, 28, 0.0);
+}
+
+pub fn write_blur_uniforms(
+    ws: &mut WriteSlice<u8>,
+    tint_rgba: u32,
+    src_w: u32,
+    src_h: u32,
+    offset_px: f32,
+    saturate_amt: f32,
+) {
+    let r = (((tint_rgba >> 24) & 0xFF) as f32) / 255.0;
+    let g = (((tint_rgba >> 16) & 0xFF) as f32) / 255.0;
+    let b = (((tint_rgba >> 8) & 0xFF) as f32) / 255.0;
+    let a = ((tint_rgba & 0xFF) as f32) / 255.0;
+    var tx: f32 = 0.0;
+    var ty: f32 = 0.0;
+    if (src_w > 0) { tx = 1.0 / (src_w as f32); }
+    if (src_h > 0) { ty = 1.0 / (src_h as f32); }
+    ws_put_f32(ws, 0, r);
+    ws_put_f32(ws, 4, g);
+    ws_put_f32(ws, 8, b);
+    ws_put_f32(ws, 12, a);
+    ws_put_f32(ws, 16, tx);
+    ws_put_f32(ws, 20, ty);
+    ws_put_f32(ws, 24, offset_px);
+    ws_put_f32(ws, 28, saturate_amt);
+}
+

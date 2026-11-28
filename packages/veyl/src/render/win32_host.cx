@@ -23,23 +23,25 @@ import render::backend::PaintList;
 @target::os("windows")
 import render::desktop_host::DesktopHostError;
 @target::os("windows")
-import render::desktop_host::host_demo_uix;
-@target::os("windows")
 import render::desktop_host::SceneHost;
 @target::os("windows")
-import render::desktop_host::TextSyncSink;
-@target::os("windows")
-import render::desktop_host::measure_text_with_backend_dpi;
-@target::os("windows")
-import render::desktop_host::prepare_scene_with_text;
-@target::os("windows")
-import render::rhift_renderer::RenderFrameResult;
-@target::os("windows")
-import render::rhift_renderer::RendererConfig;
+import render::embedded_host::EmbeddedHost;
 @target::os("windows")
 import render::rhift_renderer::RhiftRenderer;
 @target::os("windows")
-import render::rhift_renderer::SwapchainSurface;
+import render::rhift_resources::RenderFrameResult;
+@target::os("windows")
+import render::rhift_resources::RendererConfig;
+@target::os("windows")
+import render::rhift_swapchain::SwapchainSurface;
+@target::os("windows")
+import render::scene_text_paint::TextSyncSink;
+@target::os("windows")
+import render::scene_text_paint::host_demo_uix;
+@target::os("windows")
+import render::scene_text_paint::measure_text_with_backend_dpi;
+@target::os("windows")
+import render::scene_text_paint::prepare_scene_with_text;
 @target::os("windows")
 import rhift::AdapterKind;
 @target::os("windows")
@@ -419,6 +421,86 @@ pub fn Win32DesktopHost.close(self: Win32DesktopHost<B>) {
     var win = move self.window;
     var uia = move self.uia;
     uia.uninstall(&mut win);
+}
+
+/// Window-free, swapchain-free Windows embedded UI/HUD host (`EmbeddedHost<B>` + DirectWrite).
+@target::os("windows")
+pub struct Win32EmbeddedHost<B: Backend> {
+    pub inner: EmbeddedHost<B>;
+    text_sync: Win32TextSync;
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.from_renderer(
+    renderer: RhiftRenderer<B>,
+    width: u32,
+    height: u32,
+    max_nodes: u32,
+): Win32EmbeddedHost<B> fails DesktopHostError {
+    var dw_opt: DirectWriteBackend? = null;
+    match DirectWriteBackend.new("Segoe UI Variable") { ok(d) => { dw_opt = move d; }, err(_) => {}, };
+    if (dw_opt == null) {
+        match DirectWriteBackend.new("Segoe UI") { ok(d) => { dw_opt = move d; }, err(_) => {}, };
+    }
+    if let dw = move dw_opt {
+        return ok(Win32EmbeddedHost<B> {
+            inner: EmbeddedHost<B>.from_renderer(move renderer, width, height, max_nodes),
+            text_sync: Win32TextSync { dw: move dw },
+        });
+    }
+    (move renderer).close();
+    return err(DesktopHostError.text_failed);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.new(
+    inst: &Instance<B>,
+    adapter_idx: usize,
+    width: u32,
+    height: u32,
+    max_nodes: u32,
+    cfg: RendererConfig,
+): Win32EmbeddedHost<B> fails DesktopHostError {
+    let r = match RhiftRenderer<B>.new(inst, adapter_idx, move cfg) {
+        ok(rv) => move rv,
+        err(ge) => { return err(DesktopHostError.gpu_failed { cause: ge }); },
+    };
+    return Win32EmbeddedHost<B>.from_renderer(move r, width, height, max_nodes);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.dw(self: &mut Win32EmbeddedHost<B>): &mut DirectWriteBackend => &mut self.text_sync.dw;
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.stage_font_bytes(self: &mut Win32EmbeddedHost<B>, bytes: Slice<u8>): bool {
+    return self.text_sync.dw.stage_font_bytes(bytes);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.commit_fonts(self: &mut Win32EmbeddedHost<B>): bool {
+    let ok_col = self.text_sync.dw.commit_custom_fonts();
+    self.inner.scene.atlas.reset_pages();
+    self.inner.scene.needs_layout = true;
+    self.inner.scene.needs_paint = true;
+    return ok_col;
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.register_font_bytes(self: &mut Win32EmbeddedHost<B>, bytes: Slice<u8>): bool {
+    if (!self.stage_font_bytes(bytes)) { return false; }
+    return self.commit_fonts();
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.prepare(self: &mut Win32EmbeddedHost<B>, now_ms: u64): bool fails GpuError {
+    var meas = Win32TextMeasurerPtr { dw: &raw mut self.text_sync.dw, dpi_scale: self.inner.scene.dpi_scale };
+    return self.inner.prepare_with_text<Win32TextSync, Win32TextMeasurerPtr>(now_ms, &mut self.text_sync, &mut meas);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.close(self: Win32EmbeddedHost<B>) {
+    let Win32EmbeddedHost { inner, .. } = move self;
+    (move inner).close();
 }
 
 @target::os("windows")
