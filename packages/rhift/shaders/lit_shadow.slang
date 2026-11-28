@@ -1,5 +1,6 @@
-// Lit 3D Blinn-Phong point-light shader with 3x3 PCF shadows (DXIL sm_6_0 + SPIR-V 1.6 / Vulkan 1.3).
-// Companion depth-only caster pass lives in `lit_shadow_depth.slang` (`vs_main`).
+// Two-pass 3D point-light shadow mapping shader (DXIL sm_6_0 + SPIR-V 1.6 / Vulkan 1.3).
+// Pass 1 (`shadow_vs`): depth-only caster vertex stage (`vs_entry = "shadow_vs"`).
+// Pass 2 (`vs_main` + `ps_main`): Blinn-Phong point lighting + 3x3 hardware PCF shadows.
 // Uses push constants + UBO (`b0, space1`) + shadow depth texture (`t1, space1`)
 // + comparison sampler (`s2, space1`).
 
@@ -29,6 +30,10 @@ struct SceneUbo {
 [[vk::binding(1, 0)]] Texture2D<float> shadow_map : register(t1, space1);
 [[vk::binding(2, 0)]] SamplerComparisonState shadow_samp : register(s2, space1);
 
+struct ShadowVsIn {
+    [[vk::location(0)]] float3 pos : TEXCOORD0;
+};
+
 struct LitVsIn {
     [[vk::location(0)]] float3 pos : TEXCOORD0;
     [[vk::location(1)]] float3 normal : TEXCOORD1;
@@ -48,6 +53,12 @@ float4 mul_mat4(float4 c0, float4 c1, float4 c2, float4 c3, float4 v) {
 
 float3 mul_mat3(float4 c0, float4 c1, float4 c2, float3 v) {
     return c0.xyz * v.x + c1.xyz * v.y + c2.xyz * v.z;
+}
+
+[shader("vertex")]
+float4 shadow_vs(ShadowVsIn input) : SV_Position {
+    float4 world_pos = mul_mat4(push.m0, push.m1, push.m2, push.m3, float4(input.pos, 1.0));
+    return mul_mat4(scene.lvp0, scene.lvp1, scene.lvp2, scene.lvp3, world_pos);
 }
 
 [shader("vertex")]

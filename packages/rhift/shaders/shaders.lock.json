@@ -21,12 +21,8 @@
       "sha256": "5d40822acda49ef959a03bacdf6276e4ac6b337ae72fdf74b5d743d563842478"
     },
     "shaders/lit_shadow.slang": {
-      "bytes": 4270,
-      "sha256": "c6cca0c1d3be8552947b6fa8b2ac494548a0b5c5ffa78d8e629443f9909229ca"
-    },
-    "shaders/lit_shadow_depth.slang": {
-      "bytes": 1062,
-      "sha256": "9dd5084fa6e4b1897dbf0e368ccae3262092e3e0d2de4f756cbb360ad1d39197"
+      "bytes": 4666,
+      "sha256": "a4a1cdfb7b941b955645f450c98a3c5c1d71a34cca7e7973ac7f4d852fd273f2"
     },
     "shaders/mesh.slang": {
       "bytes": 995,
@@ -105,12 +101,12 @@
       "sha256": "f536922bdde2b84bf6b015a033af685623c7c3f1c859cd566a905550f0f9f734"
     },
     "shaders/out/lit_shadow_depth_vs.dxil": {
-      "bytes": 4316,
-      "sha256": "1fa6ccc5d3d4e1bdcd2e99672f3f8180e7f5a163c9a910010a792f253bc34035"
+      "bytes": 4304,
+      "sha256": "ba8e0be9f6f2d47bcd8ae4bac733337566676e24d6ab340d8e03f27d2748d652"
     },
     "shaders/out/lit_shadow_depth_vs.spv": {
       "bytes": 2112,
-      "sha256": "c943ae75ed90b217a6d83778c94837f74c41e810ad40546b7bab6c07ad502e78"
+      "sha256": "141ae223e724f11de3451ecd51a38ba0d8c59aaca302653319b7ec6279b3f3f2"
     },
     "shaders/out/lit_shadow_ps.dxil": {
       "bytes": 6364,
@@ -291,10 +287,6 @@
     "shaders/src/gen_lit_shadow.cx": {
       "bytes": 3947,
       "sha256": "5e67f2336153c690f6f5ade0de6a8ced15ac7ea68c836e630ccdb16d194a65ca"
-    },
-    "shaders/src/gen_lit_shadow_depth.cx": {
-      "bytes": 4030,
-      "sha256": "f884b6a73f521350aaf7216d850bcfe1ac11173d45502a49411587dcea6b0608"
     },
     "shaders/src/gen_mesh.cx": {
       "bytes": 1251,

@@ -6,7 +6,6 @@ import gen_bindless_quad;
 import gen_compute_fill;
 import gen_dual_blend_quad;
 import gen_lit_shadow;
-import gen_lit_shadow_depth;
 import gen_mesh;
 import gen_mesh_tri;
 import gen_mrt_quad;
@@ -319,9 +318,6 @@ test "reflected_shader_metadata_valid" {
     assert(gen_rayquery_hit::BINDING_SCENE_SLOT == 0 && gen_rayquery_hit::BINDING_SCENE_KIND == 8, "rayquery_hit scene");
     assert(gen_rayquery_hit::BINDING_OUT_BUF_SLOT == 1 && gen_rayquery_hit::BINDING_OUT_BUF_KIND == 1, "rayquery_hit out_buf");
     assert(gen_rayquery_hit::verify_layout(), "rayquery_hit layout mismatch");
-    assert(gen_lit_shadow_depth::PUSH_CONSTANT_BYTES == 64, "lit_shadow_depth push");
-    assert(gen_lit_shadow_depth::BINDING_COUNT == 1, "lit_shadow_depth bindings");
-    assert(gen_lit_shadow_depth::verify_layout(), "lit_shadow_depth layout mismatch");
     assert(gen_lit_shadow::PUSH_CONSTANT_BYTES == 64, "lit_shadow push");
     assert(gen_lit_shadow::BINDING_COUNT == 3, "lit_shadow bindings");
     assert(gen_lit_shadow::BINDING_SCENE_SLOT == 0 && gen_lit_shadow::BINDING_SCENE_KIND == 0, "lit_shadow scene");

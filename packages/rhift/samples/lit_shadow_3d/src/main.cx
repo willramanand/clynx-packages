@@ -29,9 +29,8 @@ import rhift::ColorAttachment;
 import rhift::CompareOp;
 import rhift::CullMode;
 import rhift::DebugLevel;
-import rhift::DepthAttachment;
-import rhift::DepthStencilAttachment;
 import rhift::DepthStencilState;
+import rhift::DepthTarget;
 import rhift::Device;
 import rhift::DeviceDesc;
 import rhift::DrawIndexedArgs;
@@ -47,7 +46,6 @@ import rhift::InstanceDesc;
 import rhift::InvalidKind;
 import rhift::LoadOp;
 import rhift::MemoryUsage;
-import rhift::MultiRenderPassDesc;
 import rhift::NativeWindow;
 import rhift::Null;
 import rhift::PipelineBindGroups;
@@ -502,10 +500,8 @@ fn record_shadow_and_scene<B: Backend>(
     cl: &mut rhift::CommandList<B>,
     shadow_tex: &Texture,
     shadow_view: &TextureView,
-    depth_tex: &Texture,
-    depth_view: &TextureView,
+    depth: &mut DepthTarget,
     shadow_initialized: &mut bool,
-    depth_initialized: &mut bool,
     shadow_pipe: &GraphicsPipeline,
     lit_pipe: &GraphicsPipeline,
     shadow_bg: &BindGroup,
@@ -529,22 +525,8 @@ fn record_shadow_and_scene<B: Backend>(
         cl.texture_barrier(shadow_tex, ResourceState.shader_read, ResourceState.depth_write);
     }
     {
-        let empty_ca: ColorAttachment[1] = [ColorAttachment {
-            view: shadow_view.key(),
-            load: LoadOp.clear,
-            store: StoreOp.store,
-            clear_color: [0.0, 0.0, 0.0, 1.0],
-            resolve_target: null,
-        }];
-        let ds_att = DepthStencilAttachment.defaults(shadow_view.key());
-        let mrp = MultiRenderPassDesc {
-            colors: (&empty_ca)[0..0],
-            depth_stencil: ds_att,
-            width: SHADOW_SIZE,
-            height: SHADOW_SIZE,
-            layer_count: 1,
-        };
-        var rp = cl.render_ex(&mrp);
+        let shadow_rp = RenderPassDesc.depth_only(shadow_view.key(), SHADOW_SIZE, SHADOW_SIZE);
+        var rp = cl.render(&shadow_rp);
         rp.set_viewport(Viewport {
             x: 0.0,
             y: 0.0,
@@ -564,11 +546,8 @@ fn record_shadow_and_scene<B: Backend>(
     }
     cl.texture_barrier(shadow_tex, ResourceState.depth_write, ResourceState.shader_read);
 
-    // Ensure main depth buffer is in depth_write state on first use.
-    if (!(*depth_initialized)) {
-        cl.texture_barrier(depth_tex, ResourceState.undefined, ResourceState.depth_write);
-        *depth_initialized = true;
-    }
+    // Ensure main depth buffer is in depth_write state on first use (or after resize).
+    depth.ensure_ready(cl);
 
     // Pass 2: Main 3D camera pass with Blinn-Phong point lighting + 3x3 PCF shadows.
     {
@@ -580,13 +559,7 @@ fn record_shadow_and_scene<B: Backend>(
                 clear_color: [0.04, 0.06, 0.11, 1.0],
                 resolve_target: null,
             },
-            depth: DepthAttachment {
-                view: depth_view.key(),
-                load: LoadOp.clear,
-                store: StoreOp.store,
-                clear_depth: 1.0,
-                read_only: false,
-            },
+            depth: depth.attachment(),
             width: width,
             height: height,
         };
@@ -664,35 +637,23 @@ fn create_shadow_pipeline<B: Backend>(
 ): GraphicsPipeline fails GpuError {
     let bindings = shadow_vb_bindings();
     let attrs = shadow_va_attrs();
-    let empty_ps: u8[1] = [0];
-    let desc = GraphicsPipelineDesc {
-        vs_dxil: rhift_shaders::lit_shadow_depth_vs_dxil(),
-        ps_dxil: (&empty_ps)[0..0],
-        vs_spirv: rhift_shaders::lit_shadow_depth_vs_spv(),
-        ps_spirv: (&empty_ps)[0..0],
-        color_format: Format.unknown,
-        depth_stencil: DepthStencilState {
-            format: Format.d32_float,
-            depth_test: true,
-            depth_write: true,
-            compare: CompareOp.less,
-        },
-        blend: BlendState { .. },
-        topology: Topology.triangle_list,
-        cull: CullMode.back,
-        front_face: FrontFace.ccw,
-        push_constant_bytes: 64,
-        vertex_bindings: (&bindings)[0..1],
-        vertex_attributes: (&attrs)[0..1],
-        bind_groups: PipelineBindGroups.one(shadow_bgl.key()),
-        raster: RasterState {
-            depth_bias: 2,
-            depth_bias_slope_scale: 2.0,
-            depth_bias_clamp: 0.0,
-            depth_clip: true,
-            wireframe: false,
-        },
-        ..
+    var desc = GraphicsPipelineDesc.depth_only(
+        rhift_shaders::lit_shadow_depth_vs_dxil(),
+        rhift_shaders::lit_shadow_depth_vs_spv(),
+        Format.d32_float,
+        (&bindings)[0..1],
+        (&attrs)[0..1],
+    );
+    desc.vs_entry = "shadow_vs";
+    desc.front_face = FrontFace.ccw;
+    desc.push_constant_bytes = 64;
+    desc.bind_groups = PipelineBindGroups.one(shadow_bgl.key());
+    desc.raster = RasterState {
+        depth_bias: 2,
+        depth_bias_slope_scale: 2.0,
+        depth_bias_clamp: 0.0,
+        depth_clip: true,
+        wireframe: false,
     };
     return dev.core.create_graphics_pipeline(&desc);
 }
@@ -736,17 +697,7 @@ fn render_offscreen<B: Backend>(
         ..
     });
     let color_view = try dev.core.create_texture_view(&color_tex, TextureViewDesc { .. });
-
-    var ds_u = Flags<TextureUsage>.empty(); ds_u.insert(.depth_stencil);
-    let depth_tex = try dev.core.create_texture(TextureDesc {
-        width: OFFSCREEN_W,
-        height: OFFSCREEN_H,
-        format: Format.d32_float,
-        usage: ds_u,
-        clear_depth: 1.0,
-        ..
-    });
-    let depth_view = try dev.core.create_texture_view(&depth_tex, TextureViewDesc { .. });
+    var depth = try DepthTarget.create_d32(&dev.core, OFFSCREEN_W, OFFSCREEN_H);
 
     var sh_u = Flags<TextureUsage>.empty(); sh_u.insert(.depth_stencil); sh_u.insert(.sampled);
     let shadow_tex = try dev.core.create_texture(TextureDesc {
@@ -796,7 +747,6 @@ fn render_offscreen<B: Backend>(
     var frame0 = ArrayList<u8>.new();
     var frame1 = ArrayList<u8>.new();
     var shadow_ready = false;
-    var depth_ready = false;
     var color_ready = false;
 
     var count = frames;
@@ -817,8 +767,8 @@ fn render_offscreen<B: Backend>(
         record_shadow_and_scene(
             &mut cl,
             &shadow_tex, &shadow_view,
-            &depth_tex, &depth_view,
-            &mut shadow_ready, &mut depth_ready,
+            &mut depth,
+            &mut shadow_ready,
             &shadow_pipe, &lit_pipe,
             &shadow_bg, &lit_bg,
             &vb, &ib,
@@ -856,8 +806,7 @@ fn render_offscreen<B: Backend>(
     try dev.core.retire_sampler(move shadow_samp, idle);
     try dev.core.retire_texture_view(move shadow_view, idle);
     try dev.core.retire_texture(move shadow_tex, idle);
-    try dev.core.retire_texture_view(move depth_view, idle);
-    try dev.core.retire_texture(move depth_tex, idle);
+    try (move depth).retire(&dev.core, idle);
     try dev.core.retire_texture_view(move color_view, idle);
     try dev.core.retire_texture(move color_tex, idle);
     try dev.core.retire_buffer(move rb, idle);
@@ -955,17 +904,7 @@ fn run_windowed<B: Backend>(
                 var ib = try dev.core.create_buffer(BufferDesc { size: geom.indices.len() as u64, usage: ib_u, memory: MemoryUsage.upload });
                 try dev.core.write_buffer(&mut ib, 0, geom.indices.as_slice());
                 var ubo = try dev.core.create_buffer(BufferDesc { size: SCENE_UBO_BUF_BYTES, usage: ubo_u, memory: MemoryUsage.upload });
-
-                var ds_u = Flags<TextureUsage>.empty(); ds_u.insert(.depth_stencil);
-                var depth_tex = try dev.core.create_texture(TextureDesc {
-                    width: cur_w,
-                    height: cur_h,
-                    format: Format.d32_float,
-                    usage: ds_u,
-                    clear_depth: 1.0,
-                    ..
-                });
-                var depth_view = try dev.core.create_texture_view(&depth_tex, TextureViewDesc { .. });
+                var depth = try DepthTarget.create_d32(&dev.core, cur_w, cur_h);
 
                 var sh_u = Flags<TextureUsage>.empty(); sh_u.insert(.depth_stencil); sh_u.insert(.sampled);
                 let shadow_tex = try dev.core.create_texture(TextureDesc {
@@ -1017,7 +956,6 @@ fn run_windowed<B: Backend>(
                 var ood_streak: u32 = 0;
                 var occluded_polls: u32 = 0;
                 var shadow_ready = false;
-                var depth_ready = false;
 
                 while (!quit && (frames == 0 || rendered < frames)) {
                     var ev = win.poll_event();
@@ -1031,24 +969,8 @@ fn run_windowed<B: Backend>(
                                 if (width > 0 && height > 0) {
                                     try dev.wait_idle();
                                     try sc.resize(&dev.core, &mut dev.graphics, width, height);
-                                    let new_dtex = try dev.core.create_texture(TextureDesc {
-                                        width: width,
-                                        height: height,
-                                        format: Format.d32_float,
-                                        usage: ds_u,
-                                        clear_depth: 1.0,
-                                        ..
-                                    });
-                                    let new_dview = try dev.core.create_texture_view(&new_dtex, TextureViewDesc { .. });
-                                    let old_dview = move depth_view;
-                                    let old_dtex = move depth_tex;
-                                    depth_tex = move new_dtex;
-                                    depth_view = move new_dview;
-                                    depth_ready = false;
                                     let idle_r = rhift::Submission { queue: dev.graphics.id(), serial: dev.graphics.last_submitted() };
-                                    try dev.core.retire_texture_view(move old_dview, idle_r);
-                                    try dev.core.retire_texture(move old_dtex, idle_r);
-                                    discard try dev.core.collect_retired(dev.graphics.id());
+                                    try depth.resize(&dev.core, width, height, idle_r);
                                 }
                             },
                         }
@@ -1075,8 +997,8 @@ fn run_windowed<B: Backend>(
                             record_shadow_and_scene(
                                 &mut cl,
                                 &shadow_tex, &shadow_view,
-                                &depth_tex, &depth_view,
-                                &mut shadow_ready, &mut depth_ready,
+                                &mut depth,
+                                &mut shadow_ready,
                                 &shadow_pipe, &lit_pipe,
                                 &shadow_bg, &lit_bg,
                                 &vb, &ib,
@@ -1103,8 +1025,8 @@ fn run_windowed<B: Backend>(
                             record_shadow_and_scene(
                                 &mut cl,
                                 &shadow_tex, &shadow_view,
-                                &depth_tex, &depth_view,
-                                &mut shadow_ready, &mut depth_ready,
+                                &mut depth,
+                                &mut shadow_ready,
                                 &shadow_pipe, &lit_pipe,
                                 &shadow_bg, &lit_bg,
                                 &vb, &ib,
@@ -1129,24 +1051,8 @@ fn run_windowed<B: Backend>(
                                 try sc.resize(&dev.core, &mut dev.graphics, rw, rh);
                                 cur_w = rw;
                                 cur_h = rh;
-                                let new_dtex = try dev.core.create_texture(TextureDesc {
-                                    width: rw,
-                                    height: rh,
-                                    format: Format.d32_float,
-                                    usage: ds_u,
-                                    clear_depth: 1.0,
-                                    ..
-                                });
-                                let new_dview = try dev.core.create_texture_view(&new_dtex, TextureViewDesc { .. });
-                                let old_dview = move depth_view;
-                                let old_dtex = move depth_tex;
-                                depth_tex = move new_dtex;
-                                depth_view = move new_dview;
-                                depth_ready = false;
                                 let idle_r = rhift::Submission { queue: dev.graphics.id(), serial: dev.graphics.last_submitted() };
-                                try dev.core.retire_texture_view(move old_dview, idle_r);
-                                try dev.core.retire_texture(move old_dtex, idle_r);
-                                discard try dev.core.collect_retired(dev.graphics.id());
+                                try depth.resize(&dev.core, rw, rh, idle_r);
                             }
                         },
                         .occluded => {
@@ -1167,8 +1073,7 @@ fn run_windowed<B: Backend>(
                 try dev.core.retire_sampler(move shadow_samp, idle);
                 try dev.core.retire_texture_view(move shadow_view, idle);
                 try dev.core.retire_texture(move shadow_tex, idle);
-                try dev.core.retire_texture_view(move depth_view, idle);
-                try dev.core.retire_texture(move depth_tex, idle);
+                try (move depth).retire(&dev.core, idle);
                 try dev.core.retire_buffer(move ubo, idle);
                 try dev.core.retire_buffer(move ib, idle);
                 try dev.core.retire_buffer(move vb, idle);

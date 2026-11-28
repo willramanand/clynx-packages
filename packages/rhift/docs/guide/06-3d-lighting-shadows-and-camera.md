@@ -7,8 +7,7 @@ This guide walks through a complete real-time **windowed 3D sample** ([`samples/
 
 Companion files:
 - Application & tests: [`samples/lit_shadow_3d/src/main.cx`](../../samples/lit_shadow_3d/src/main.cx)
-- Depth shadow caster shader: [`shaders/lit_shadow_depth.slang`](../../shaders/lit_shadow_depth.slang)
-- Lit + 3x3 PCF shader: [`shaders/lit_shadow.slang`](../../shaders/lit_shadow.slang)
+- Two-pass shadow shader (`shadow_vs` + `vs_main` + `ps_main`): [`shaders/lit_shadow.slang`](../../shaders/lit_shadow.slang)
 
 ---
 
@@ -88,9 +87,9 @@ Each frame executes two graphics passes inside one `CommandList<B>`:
 ### Pass 1: Depth-Only Shadow Map (`1024x1024`, `Format.d32_float`)
 
 1. Barrier `shadow_tex` into `ResourceState.depth_write` (`undefined -> depth_write` on frame 0; `shader_read -> depth_write` on subsequent frames).
-2. Begin a depth-only `cl.render_ex(&MultiRenderPassDesc { colors: empty_ca[0..0], depth_stencil: ds_att, width: 1024, height: 1024, layer_count: 1 })` pass using `shadow_pipe`:
-   - `color_format: Format.unknown` and empty `ps_dxil` / `ps_spirv`
-   - Entry point named `vs_main` in [`shaders/lit_shadow_depth.slang`](../../shaders/lit_shadow_depth.slang) (Rhift's Vulkan pipeline builder always binds vertex stage `vs_main`)
+2. Begin a depth-only `cl.render(&RenderPassDesc.depth_only(shadow_view.key(), 1024, 1024))` pass using `shadow_pipe`:
+   - Constructed with `GraphicsPipelineDesc.depth_only(...)` (sets `color_format: Format.unknown`, empty pixel shader slices via `empty_bytes()`, and depth test/write enabled)
+   - Sets `desc.vs_entry = "shadow_vs"` so both D3D12 (DXIL) and Vulkan (`VkPipelineShaderStageCreateInfo.pName`) run the caster entry point in [`shaders/lit_shadow.slang`](../../shaders/lit_shadow.slang)
    - Bind group layout `shadow_bgl` binds **only** `SceneUbo` at binding `0` (so `shadow_view` is never simultaneously bound as both DSV and SRV!)
    - `RasterState` applies small `depth_bias = 2` and `depth_bias_slope_scale = 2.0`
 3. Draw only the shadow-casting meshes (cube and crystal), excluding the floor and light bulb marker.
@@ -98,9 +97,9 @@ Each frame executes two graphics passes inside one `CommandList<B>`:
 
 ### Pass 2: Main Camera Pass + 3x3 Hardware PCF (`lit_pipe`)
 
-1. Ensure the main scene depth buffer (`depth_tex`, `Format.d32_float`) is in `ResourceState.depth_write` (transitioned `undefined -> depth_write` on frame 0 or after a resize).
+1. Ensure the managed main depth buffer (`depth: DepthTarget`, `Format.d32_float`) is ready with `depth.ensure_ready(cl)` (transitions `undefined -> depth_write` on frame 0 or right after a resize).
 2. Transition the render target into `ResourceState.render_target` (`cl.frame_image_barrier` for swapchain images, `cl.texture_barrier` for offscreen targets).
-3. Begin `cl.render(&RenderPassDesc { color: ..., depth: ..., width, height })` using `lit_pipe` (whose `color_format` matches `sc.format()` in windowed mode) and bind `lit_bg` (UBO at `0`, `shadow_view` at `1`, comparison `Sampler` at `2`).
+3. Begin `cl.render(&RenderPassDesc { color: ..., depth: depth.attachment(), width, height })` using `lit_pipe` (whose `color_format` matches `sc.format()` in windowed mode) and bind `lit_bg` (UBO at `0`, `shadow_view` at `1`, comparison `Sampler` at `2`).
 4. In [`shaders/lit_shadow.slang`](../../shaders/lit_shadow.slang):
    - Surfaces with `color.a < 0.5` render directly as emissive (used for the orbiting bulb marker).
    - Lit surfaces compute Blinn-Phong diffuse + specular with quadratic distance attenuation and hemisphere ambient.
@@ -119,6 +118,6 @@ Each frame executes two graphics passes inside one `CommandList<B>`:
 - Queries `let sc_fmt = sc.format()` after `create_swapchain` so `lit_pipe` matches the negotiated swapchain pixel format (e.g., `rgba8_unorm` or `bgra8_unorm`) with zero validation warnings.
 - Polls `win.poll_event()` each frame:
   - `.close_requested` breaks out cleanly.
-  - `.resized { width, height }` waits idle, calls `sc.resize(...)`, creates a new `width x height` `d32_float` depth texture + view, and retires the old depth view & texture before collecting.
+  - `.resized { width, height }` waits idle, calls `sc.resize(...)`, and calls `try depth.resize(&dev.core, width, height, idle_r)` which allocates the new depth texture/view, resets initialization state, and safely retires the previous depth target.
 - Handles `AcquireStatus` variants (`.ready`, `.suboptimal`, `.out_of_date`, `.occluded`), transitions the acquired `FrameImage` from `render_target` to `present`, and calls `dev.graphics.submit_and_present(&dev.core, move cl, move image)`.
 - On exit, waits for GPU idle, explicitly retires every `linear` resource (`lit_pipe`, `shadow_pipe`, bind groups, layouts, sampler, textures/views, UBO/IB/VB), collects retired slots (`pending_retire_count() == 0`), asserts `debug_message_count() == 0`, and closes cleanly.
