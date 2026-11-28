@@ -579,7 +579,7 @@ pub fn LinuxDesktopHost.close(self: LinuxDesktopHost<B>) {
 
 @target::os("linux")
 test "desktop_host_linux_scene_and_xcb_vulkan" {
-    var vk_idesc = InstanceDesc.defaults();
+    var vk_idesc = InstanceDesc { .. };
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;
@@ -646,7 +646,7 @@ test "desktop_host_linux_wayland_vulkan" {
     if (!is_wayland_available()) {
         return;
     }
-    var vk_idesc = InstanceDesc.defaults();
+    var vk_idesc = InstanceDesc { .. };
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;

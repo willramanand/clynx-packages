@@ -116,18 +116,13 @@ struct CacheEntry {
 /// Multi-slot layout cache per node (1 final layout slot + 4 measure slots keyed by
 /// (has_known_w, has_known_h)), matching Taffy's O(N) cache strategy for deeply nested flex trees.
 struct NodeCache {
-    epoch: u64;
-    final_entry: CacheEntry;
-    // TEMP WORKAROUND P-007: fixed-array field initialized in NodeCache.empty().
-    measure_entries: CacheEntry[4];
+    epoch: u64 = 0;
+    final_entry: CacheEntry = CacheEntry {};
+    measure_entries: CacheEntry[4] = [CacheEntry {}; 4];
 }
 
 fn NodeCache.empty(): NodeCache {
-    return {
-        epoch: 0,
-        final_entry: CacheEntry {},
-        measure_entries: [CacheEntry {}; 4],
-    };
+    return NodeCache { .. };
 }
 
 fn measure_cache_slot(known_w: f32?, known_h: f32?): usize {

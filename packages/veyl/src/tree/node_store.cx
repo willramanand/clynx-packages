@@ -197,11 +197,10 @@ pub struct NodeStyle {
     pub gap_x: f32 = 0.0;
     pub gap_y: f32 = 0.0;
 
-    // TEMP WORKAROUND P-007: array field defaults reject composite constants (`[0.0; 4]`).
-    pub pad: f32[4];         // top, right, bottom, left (px)
-    pub margin: f32[4];      // top, right, bottom, left (px)
-    pub border_w: f32[4];    // top, right, bottom, left (px)
-    pub radii: f32[4];       // tl, tr, br, bl (px)
+    pub pad: f32[4] = [0.0; 4];         // top, right, bottom, left (px)
+    pub margin: f32[4] = [0.0; 4];      // top, right, bottom, left (px)
+    pub border_w: f32[4] = [0.0; 4];    // top, right, bottom, left (px)
+    pub radii: f32[4] = [0.0; 4];       // tl, tr, br, bl (px)
 
     pub width: f32 = 0.0;
     pub height: f32 = 0.0;
@@ -211,8 +210,7 @@ pub struct NodeStyle {
     pub max_h: f32 = 0.0;
     pub flex_basis: f32 = 0.0;
 
-    // TEMP WORKAROUND P-007
-    pub inset: f32[4];       // top, right, bottom, left
+    pub inset: f32[4] = [0.0; 4];       // top, right, bottom, left
 
     // Packed 2-bit units:
     // dim_units:   [w:0..1, h:2..3, min_w:4..5, min_h:6..7, max_w:8..9, max_h:10..11, basis:12..13]
@@ -224,15 +222,8 @@ pub struct NodeStyle {
 
 static_assert(memory::size_of<NodeStyle>() <= 168, "NodeStyle hot budget exceeded");
 
-// TEMP WORKAROUND P-007: factory initializes array fields alongside defaulted scalars.
 pub fn NodeStyle.defaults(): NodeStyle {
-    return {
-        pad: [0.0; 4],
-        margin: [0.0; 4],
-        border_w: [0.0; 4],
-        radii: [0.0; 4],
-        inset: [0.0; 4],
-    };
+    return NodeStyle { .. };
 }
 
 pub fn pack_unit(bits: u32, slot: u32, unit: u32): u32 {
@@ -345,9 +336,8 @@ pub fn GridTrack.minmax(min_kind: u8, min_val: f32, max_kind: u8, max_val: f32):
 
 /// Cold CSS Grid container + item placement record (stored in NodeStore.grids only when used).
 pub struct GridStyle {
-    // TEMP WORKAROUND P-007: fixed-array fields initialized via GridStyle.defaults().
-    pub cols: GridTrack[GRID_MAX_TRACKS];
-    pub rows: GridTrack[GRID_MAX_TRACKS];
+    pub cols: GridTrack[GRID_MAX_TRACKS] = [GridTrack {}; GRID_MAX_TRACKS];
+    pub rows: GridTrack[GRID_MAX_TRACKS] = [GridTrack {}; GRID_MAX_TRACKS];
     pub col_count: u8 = 0;
     pub row_count: u8 = 0;
     pub auto_flow_col: bool = false;
@@ -361,15 +351,11 @@ pub struct GridStyle {
 }
 
 pub fn GridStyle.defaults(): GridStyle {
-    return {
-        cols: [GridTrack.auto(); GRID_MAX_TRACKS],
-        rows: [GridTrack.auto(); GRID_MAX_TRACKS],
-    };
+    return GridStyle { .. };
 }
 
 /// Sparse cold visual-effects record (stored in NodeStore.paint_exts; 0 bytes for plain nodes).
 pub struct PaintExt {
-    // TEMP WORKAROUND P-007: fixed-array fields initialized via PaintExt.defaults().
     pub dashed_border: bool = false;
     pub dash_len: f32 = 6.0;
     pub gap_len: f32 = 4.0;
@@ -396,11 +382,11 @@ pub struct PaintExt {
     pub gradient_radial: bool = false;
     pub gradient_angle_deg: f32 = 180.0;
     pub gradient_stop_count: u8 = 0;
-    pub gradient_stops_rgba: u32[8];
-    pub gradient_stops_pos: f32[8];
+    pub gradient_stops_rgba: u32[8] = [0; 8];
+    pub gradient_stops_pos: f32[8] = [0.0; 8];
     pub image_id: u32 = 0;
     pub image_tint_rgba: u32 = 0xFFFF_FFFF;
-    pub image_uv: f32[4];
+    pub image_uv: f32[4] = [0.0, 0.0, 1.0, 1.0];
     pub image_src: String;
     pub object_fit: u8 = 1;
     pub has_backdrop_blur: bool = false;
@@ -431,8 +417,7 @@ pub struct PaintExt {
     pub top_layer: bool = false;
     pub shadow_inset: bool = false;
     pub clip_path_kind: u8 = CLIP_PATH_NONE;
-    // TEMP WORKAROUND P-007: fixed-array field initialized via PaintExt.defaults().
-    pub clip_path_insets: f32[4]; // top, right, bottom, left
+    pub clip_path_insets: f32[4] = [0.0; 4]; // top, right, bottom, left
     pub clip_path_radius: f32 = 0.0;
     pub draggable: bool = false;
     pub drag_mime: String;
@@ -441,19 +426,16 @@ pub struct PaintExt {
 }
 
 pub fn PaintExt.defaults(): PaintExt {
-    return {
-        gradient_stops_rgba: [0; 8],
-        gradient_stops_pos: [0.0; 8],
-        image_uv: [0.0, 0.0, 1.0, 1.0],
+    return PaintExt {
         image_src: String.new(),
         svg_path: String.new(),
         anim_name: String.new(),
         element_id: String.new(),
         anchor_target: String.new(),
-        clip_path_insets: [0.0; 4],
         drag_mime: String.new(),
         drop_accept: String.new(),
         key_context: String.new(),
+        ..
     };
 }
 

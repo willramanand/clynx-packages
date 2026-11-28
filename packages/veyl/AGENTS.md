@@ -14,7 +14,7 @@ Independent native desktop UI engine + language-agnostic framework.
   perf baselines). Never link it, never port it line-by-line.
 
 ## Toolchain & Boundaries
-- **Crux compiler (Windows, user refreshes):** `C:/repos/cairn/.claude/worktrees/__KEEP_VEYL_CC__/build-release/cruxc.exe`.
+- **Crux compiler (Windows, user refreshes):** `C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/cruxc.exe`.
 - **Crux docs (read-only):** `C:/repos/cairn/docs/Crux_Language_Spec.md`, `C:/repos/cairn/docs/manual/`,
   `C:/repos/cairn/docs/std-index.md`.
 - **Rhift (read-only):** `C:/repos/rhift`.
@@ -32,5 +32,5 @@ Independent native desktop UI engine + language-agnostic framework.
 - Focused conventional commits, no attribution trailers. Push only with user OK.
 - Rewrite `STATE.md` (`<= 40` lines) after each milestone/merge.
 - Use established tools directly: `pwsh` (PowerShell 7),
-  `C:/repos/cairn/.claude/worktrees/__KEEP_VEYL_CC__/build-release/cruxc.exe`, and
+  `C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/cruxc.exe`, and
   `C:/Users/willr/AppData/Local/Programs/Python/Python313/python.exe`.

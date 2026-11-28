@@ -26,7 +26,7 @@ import std::string::String;
 import std::string::StringView;
 import std::string::utf8;
 import std::thread;
-import std::time::duration::Duration;
+import std::time::Duration;
 import tree::node_store::NodeId;
 import tree::node_store::NodeStore;
 import uix::compiler::CompileOutput;

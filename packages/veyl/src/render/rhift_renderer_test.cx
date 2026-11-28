@@ -54,7 +54,8 @@ import rhift::Faulty;
 import rhift::Format;
 import rhift::FrameGraph;
 import rhift::GpuError;
-import rhift::GraphPass;
+import rhift::GraphCommandPass;
+import rhift::GraphRenderPass;
 import rhift::Instance;
 import rhift::InstanceDesc;
 import rhift::MemoryUsage;
@@ -252,7 +253,7 @@ fn run_headless_swapchain_cycle(r: &mut RhiftRenderer<Validated<Null>>) {
 }
 
 test "rhift_renderer_validated_null_and_idle_zero_present" {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.debug = DebugLevel.validation;
     var inst_opt: Instance<Validated<Null>>? = null;
     match Instance<Validated<Null>>.create(idesc) {
@@ -290,7 +291,7 @@ test "rhift_renderer_faulty_oom_and_device_lost_recovery" {
     while (oom_idx <= 40) {
         rhift::faulty_reset();
         rhift::faulty_arm_oom_at(oom_idx);
-        var idesc = InstanceDesc.defaults();
+        var idesc = InstanceDesc { .. };
         match Instance<Faulty<Null>>.create(idesc) {
             ok(inst) => {
                 match RhiftRenderer<Faulty<Null>>.new(&inst, 0, RendererConfig.defaults()) {
@@ -321,7 +322,7 @@ test "rhift_renderer_faulty_oom_and_device_lost_recovery" {
     // Verify device_lost detection + clean in-process rebuild.
     rhift::faulty_reset();
     var inst_opt: Instance<Faulty<Null>>? = null;
-    match Instance<Faulty<Null>>.create(InstanceDesc.defaults()) {
+    match Instance<Faulty<Null>>.create(InstanceDesc { .. }) {
         ok(i) => { inst_opt = move i; },
         err(_) => { assert(false, "Faulty<Null> instance"); },
     }
@@ -445,7 +446,7 @@ test "rhift_renderer_d3d12_vs_vulkan_quads_and_win32_swapchain" {
     let clear: f32[4] = [10.0 / 255.0, 20.0 / 255.0, 40.0 / 255.0, 1.0];
 
     var d3d_px = ArrayList<u8>.new();
-    var d3d_idesc = InstanceDesc.defaults();
+    var d3d_idesc = InstanceDesc { .. };
     d3d_idesc.debug = DebugLevel.validation;
     d3d_idesc.allow_software = true;
     var d3d_inst_opt: Instance<D3d12>? = null;
@@ -484,7 +485,7 @@ test "rhift_renderer_d3d12_vs_vulkan_quads_and_win32_swapchain" {
 
     // Vulkan 1.3 offscreen parity on Windows
     var vk_px = ArrayList<u8>.new();
-    var vk_idesc = InstanceDesc.defaults();
+    var vk_idesc = InstanceDesc { .. };
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;
@@ -555,7 +556,7 @@ test "rhift_renderer_vulkan_linux_quads_and_swapchain" {
     let clear: f32[4] = [10.0 / 255.0, 20.0 / 255.0, 40.0 / 255.0, 1.0];
 
     var vk_px = ArrayList<u8>.new();
-    var vk_idesc = InstanceDesc.defaults();
+    var vk_idesc = InstanceDesc { .. };
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;
@@ -830,7 +831,7 @@ fn assert_m3_pixels(pixels: Slice<u8>, w: u32) {
 }
 
 test "rhift_renderer_p3_2_paint_passes_validated_null" {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.debug = DebugLevel.validation;
     var inst_opt: Instance<Validated<Null>>? = null;
     match Instance<Validated<Null>>.create(idesc) {
@@ -872,7 +873,7 @@ test "rhift_renderer_p3_2_d3d12_vs_vulkan_paint_parity" {
     let clear: f32[4] = [240.0 / 255.0, 240.0 / 255.0, 240.0 / 255.0, 1.0];
     var d3d_px = ArrayList<u8>.new();
 
-    var d3d_idesc = InstanceDesc.defaults();
+    var d3d_idesc = InstanceDesc { .. };
     d3d_idesc.debug = DebugLevel.validation;
     d3d_idesc.allow_software = true;
     var d3d_inst_opt: Instance<D3d12>? = null;
@@ -908,7 +909,7 @@ test "rhift_renderer_p3_2_d3d12_vs_vulkan_paint_parity" {
     }
 
     var vk_px = ArrayList<u8>.new();
-    var vk_idesc = InstanceDesc.defaults();
+    var vk_idesc = InstanceDesc { .. };
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;
@@ -944,7 +945,7 @@ test "rhift_renderer_p3_2_d3d12_vs_vulkan_paint_parity" {
 test "rhift_renderer_p3_2_vulkan_linux_paint_passes" {
     let clear: f32[4] = [240.0 / 255.0, 240.0 / 255.0, 240.0 / 255.0, 1.0];
     var vk_px = ArrayList<u8>.new();
-    var vk_idesc = InstanceDesc.defaults();
+    var vk_idesc = InstanceDesc { .. };
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;
@@ -1063,7 +1064,7 @@ fn assert_m4_layer_and_blur_pixels(blur_px: Slice<u8>, reduced_px: Slice<u8>, w:
 }
 
 test "rhift_renderer_p3_3_layers_blur_validated_null" {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.debug = DebugLevel.validation;
     var inst_opt: Instance<Validated<Null>>? = null;
     match Instance<Validated<Null>>.create(idesc) {
@@ -1118,7 +1119,7 @@ test "rhift_renderer_p3_3_d3d12_vs_vulkan_layers_and_blur" {
     var d3d_blur = ArrayList<u8>.new();
     var d3d_red = ArrayList<u8>.new();
 
-    var d3d_idesc = InstanceDesc.defaults();
+    var d3d_idesc = InstanceDesc { .. };
     d3d_idesc.debug = DebugLevel.validation;
     d3d_idesc.allow_software = true;
     var d3d_inst_opt: Instance<D3d12>? = null;
@@ -1160,7 +1161,7 @@ test "rhift_renderer_p3_3_d3d12_vs_vulkan_layers_and_blur" {
 
     var vk_blur = ArrayList<u8>.new();
     var vk_red = ArrayList<u8>.new();
-    var vk_idesc = InstanceDesc.defaults();
+    var vk_idesc = InstanceDesc { .. };
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;
@@ -1204,7 +1205,7 @@ test "rhift_renderer_p3_3_vulkan_linux_layers_and_blur" {
     let clear: f32[4] = [0.1, 0.1, 0.1, 1.0];
     var vk_blur = ArrayList<u8>.new();
     var vk_red = ArrayList<u8>.new();
-    var vk_idesc = InstanceDesc.defaults();
+    var vk_idesc = InstanceDesc { .. };
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;
@@ -1384,7 +1385,7 @@ fn run_adopt_ui_roundtrip<B: Backend>(host: &mut Device<B>, check_pixels: bool, 
 }
 
 test "rhift_renderer_p3_3_adopt_null" {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.debug = DebugLevel.validation;
     var inst_opt: Instance<Null>? = null;
     match Instance<Null>.create(idesc) {
@@ -1411,7 +1412,7 @@ test "rhift_renderer_p3_3_adopt_null" {
 @target::os("windows")
 test "rhift_renderer_p3_3_adopt_d3d12_and_vulkan" {
     // D3D12 WARP ADOPT interop
-    var d3d_idesc = InstanceDesc.defaults();
+    var d3d_idesc = InstanceDesc { .. };
     d3d_idesc.debug = DebugLevel.validation;
     d3d_idesc.allow_software = true;
     var d3d_inst_opt: Instance<D3d12>? = null;
@@ -1441,7 +1442,7 @@ test "rhift_renderer_p3_3_adopt_d3d12_and_vulkan" {
     }
 
     // Windows Vulkan ADOPT interop
-    var vk_idesc = InstanceDesc.defaults();
+    var vk_idesc = InstanceDesc { .. };
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;
@@ -1468,7 +1469,7 @@ test "rhift_renderer_p3_3_adopt_d3d12_and_vulkan" {
 
 @target::os("linux")
 test "rhift_renderer_p3_3_adopt_vulkan_linux" {
-    var vk_idesc = InstanceDesc.defaults();
+    var vk_idesc = InstanceDesc { .. };
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;
@@ -1521,101 +1522,107 @@ fn run_frame_graph_multipass<B: Backend>(dev: &mut Device<B>, check_pixels: bool
             }
             if let cl_init = move cl_opt {
                 var cl = move cl_init;
-                var arena = Arena.new(AllocRef.heap());
-                var fg = FrameGraph.begin(&arena);
-                var t_u = Flags<TextureUsage>.empty();
-                t_u.insert(.color_attachment);
-                t_u.insert(.copy_src);
+                var exec_opt: rhift::GraphExecution? = null;
+                {
+                    var arena = Arena.new(AllocRef.heap());
+                    var fg = FrameGraph<B>.begin(&arena);
+                    var t_u = Flags<TextureUsage>.empty();
+                    t_u.insert(.color_attachment);
+                    t_u.insert(.copy_src);
 
-                var live_id = rhift::GraphTexId.from_repr(0);
-                var dead_id = rhift::GraphTexId.from_repr(0);
-                var rb_id = rhift::GraphBufId.from_repr(0);
-                match fg.transient_texture(TextureDesc {
-                    width: w, height: h, depth: 1, mip_levels: 1, sample_count: 1,
-                    format: Format.rgba8_unorm, usage: t_u,
-                    clear_color: [0.0, 1.0, 0.0, 1.0], clear_depth: 1.0,
-                }) {
-                    ok(id) => { live_id = id; },
-                    err(_) => { assert(false, "FG live transient"); },
-                }
-                match fg.transient_texture(TextureDesc {
-                    width: w, height: h, depth: 1, mip_levels: 1, sample_count: 1,
-                    format: Format.rgba8_unorm, usage: t_u,
-                    clear_color: [1.0, 0.0, 0.0, 1.0], clear_depth: 1.0,
-                }) {
-                    ok(id) => { dead_id = id; },
-                    err(_) => { assert(false, "FG dead transient"); },
-                }
-                match fg.import_buffer(&rb, ResourceState.common, ResourceState.common) {
-                    ok(id) => { rb_id = id; },
-                    err(_) => { assert(false, "FG import buf"); },
-                }
+                    var live_id = rhift::GraphTexId.from_repr(0);
+                    var dead_id = rhift::GraphTexId.from_repr(0);
+                    var rb_id = rhift::GraphBufId.from_repr(0);
+                    match fg.transient_texture(TextureDesc {
+                        width: w, height: h, depth: 1, mip_levels: 1, sample_count: 1,
+                        format: Format.rgba8_unorm, usage: t_u,
+                        clear_color: [0.0, 1.0, 0.0, 1.0], clear_depth: 1.0,
+                    }) {
+                        ok(id) => { live_id = id; },
+                        err(_) => { assert(false, "FG live transient"); },
+                    }
+                    match fg.transient_texture(TextureDesc {
+                        width: w, height: h, depth: 1, mip_levels: 1, sample_count: 1,
+                        format: Format.rgba8_unorm, usage: t_u,
+                        clear_color: [1.0, 0.0, 0.0, 1.0], clear_depth: 1.0,
+                    }) {
+                        ok(id) => { dead_id = id; },
+                        err(_) => { assert(false, "FG dead transient"); },
+                    }
+                    match fg.import_buffer(&rb, ResourceState.common, ResourceState.common) {
+                        ok(id) => { rb_id = id; },
+                        err(_) => { assert(false, "FG import buf"); },
+                    }
 
-                // Dead pass (unreferenced transient, no side_effect) -> culled by FrameGraph!
-                let dead_t: TexUse[1] = [TexUse.color_clear(dead_id, [1.0, 0.0, 0.0, 1.0])];
-                let dummy_b: BufUse[1] = [BufUse.new(rb_id, PassAccessKind.copy_dst)];
-                let dead_cb = arena.create(fn(p: &mut GraphPass, r: &Resolved) { discard move p; discard r; });
-                match fg.add_render_pass("dead_pass", w, h, (&dead_t)[0..1], (&dummy_b)[0..0], &*dead_cb) {
-                    ok() => {},
-                    err(_) => { assert(false, "FG dead_pass"); },
-                }
+                    // Dead pass (unreferenced transient, no side_effect) -> culled by FrameGraph!
+                    let dead_t: TexUse[1] = [TexUse.color_clear(dead_id, [1.0, 0.0, 0.0, 1.0])];
+                    let dummy_b: BufUse[1] = [BufUse.new(rb_id, PassAccessKind.copy_dst)];
+                    let dead_cb = arena.create(fn(p: &mut GraphRenderPass<B>, r: &Resolved) { discard move p; discard r; });
+                    match fg.add_render_pass("dead_pass", w, h, (&dead_t)[0..1], (&dummy_b)[0..0], &*dead_cb) {
+                        ok() => {},
+                        err(_) => { assert(false, "FG dead_pass"); },
+                    }
 
-                // Live clear pass -> copied out to readback buffer
-                let live_t: TexUse[1] = [TexUse.color_clear(live_id, [0.0, 1.0, 0.0, 1.0])];
-                let live_cb = arena.create(fn(p: &mut GraphPass, r: &Resolved) { discard move p; discard r; });
-                match fg.add_render_pass("clear_pass", w, h, (&live_t)[0..1], (&dummy_b)[0..0], &*live_cb) {
-                    ok() => {},
-                    err(_) => { assert(false, "FG clear_pass"); },
-                }
+                    // Live clear pass -> copied out to readback buffer
+                    let live_t: TexUse[1] = [TexUse.color_clear(live_id, [0.0, 1.0, 0.0, 1.0])];
+                    let live_cb = arena.create(fn(p: &mut GraphRenderPass<B>, r: &Resolved) { discard move p; discard r; });
+                    match fg.add_render_pass("clear_pass", w, h, (&live_t)[0..1], (&dummy_b)[0..0], &*live_cb) {
+                        ok() => {},
+                        err(_) => { assert(false, "FG clear_pass"); },
+                    }
 
-                let cpy_t: TexUse[1] = [TexUse.copy_src(live_id)];
-                let cpy_b: BufUse[1] = [BufUse.new(rb_id, PassAccessKind.copy_dst)];
-                let cpy_cb = arena.create(fn(cmd: &mut GraphPass, r: &Resolved) {
-                    cmd.copy_graph_texture_to_buffer(live_id, r, &rb, w, h, pitch, 0);
-                });
-                match fg.add_command_pass("copy_readback", true, (&cpy_t)[0..1], (&cpy_b)[0..1], &*cpy_cb) {
-                    ok() => {},
-                    err(_) => { assert(false, "FG copy_readback"); },
-                }
+                    let cpy_t: TexUse[1] = [TexUse.copy_src(live_id)];
+                    let cpy_b: BufUse[1] = [BufUse.new(rb_id, PassAccessKind.copy_dst)];
+                    let cpy_cb = arena.create(fn(cmd: &mut GraphCommandPass<B>, r: &Resolved) {
+                        cmd.copy_graph_texture_to_buffer(live_id, r, &rb, w, h, pitch, 0);
+                    });
+                    match fg.add_command_pass("copy_readback", true, (&cpy_t)[0..1], (&cpy_b)[0..1], &*cpy_cb) {
+                        ok() => {},
+                        err(_) => { assert(false, "FG copy_readback"); },
+                    }
 
-                match fg.execute(&dev.core, &mut cl) {
-                    ok(exec) => {
-                        assert(exec.stats.pass_count == 3 && exec.stats.executed_passes == 2
-                            && exec.stats.culled_passes == 1, "FG culled dead pass");
-                        var sub = rhift::Submission { queue: dev.graphics.id(), serial: rhift::Serial.from_repr(0) };
-                        match dev.graphics.submit(&dev.core, move cl) {
-                            ok(s) => { sub = s; },
-                            err(_) => { assert(false, "FG submit"); },
+                    match fg.execute(&dev.core, &mut cl) {
+                        ok(exec) => { exec_opt = move exec; },
+                        err(_) => {},
+                    }
+                    discard move fg;
+                    discard move arena;
+                }
+                if let exec = move exec_opt {
+                    assert(exec.stats.pass_count == 3 && exec.stats.executed_passes == 2
+                        && exec.stats.culled_passes == 1, "FG culled dead pass");
+                    var sub = rhift::Submission { queue: dev.graphics.id(), serial: rhift::Serial.from_repr(0) };
+                    match dev.graphics.submit(&dev.core, move cl) {
+                        ok(s) => { sub = s; },
+                        err(_) => { assert(false, "FG submit"); },
+                    }
+                    var done = false;
+                    match dev.core.wait(sub, 10_000_000_000) {
+                        ok(d) => { done = d; },
+                        err(_) => {},
+                    }
+                    assert(done, "FG wait");
+                    if (check_pixels) {
+                        var px = ArrayList<u8>.new();
+                        match px.try_resize_zeroed(rb_bytes as usize) {
+                            ok() => {},
+                            err(_) => { assert(false, "FG resize"); },
                         }
-                        var done = false;
-                        match dev.core.wait(sub, 10_000_000_000) {
-                            ok(d) => { done = d; },
-                            err(_) => {},
+                        match dev.core.read_buffer(&rb, 0, px.as_mut_slice()) {
+                            ok() => {},
+                            err(_) => { assert(false, "FG read_buffer"); },
                         }
-                        assert(done, "FG wait");
-                        if (check_pixels) {
-                            var px = ArrayList<u8>.new();
-                            match px.try_resize_zeroed(rb_bytes as usize) {
-                                ok() => {},
-                                err(_) => { assert(false, "FG resize"); },
-                            }
-                            match dev.core.read_buffer(&rb, 0, px.as_mut_slice()) {
-                                ok() => {},
-                                err(_) => { assert(false, "FG read_buffer"); },
-                            }
-                            let sample = px_at(px.as_slice(), w, 32, 32);
-                            assert(sample[0] == 0 && sample[1] == 255 && sample[2] == 0 && sample[3] == 255,
-                                "FG transient green readback");
-                        }
-                        discard (move exec).retire(&dev.core, sub);
-                        discard dev.core.retire_buffer(move rb, sub);
-                        discard dev.core.collect_retired(dev.graphics.id());
-                    },
-                    err(_) => {
-                        (move cl).abandon();
-                        (move rb).abandon();
-                        assert(false, "FG execute");
-                    },
+                        let sample = px_at(px.as_slice(), w, 32, 32);
+                        assert(sample[0] == 0 && sample[1] == 255 && sample[2] == 0 && sample[3] == 255,
+                            "FG transient green readback");
+                    }
+                    discard (move exec).retire(&dev.core, sub);
+                    discard dev.core.retire_buffer(move rb, sub);
+                    discard dev.core.collect_retired(dev.graphics.id());
+                } else {
+                    (move cl).abandon();
+                    (move rb).abandon();
+                    assert(false, "FG execute");
                 }
             } else {
                 (move rb).abandon();
@@ -1628,7 +1635,7 @@ fn run_frame_graph_multipass<B: Backend>(dev: &mut Device<B>, check_pixels: bool
 }
 
 test "rhift_renderer_p3_3_frame_graph_culling_and_readback" {
-    var v_idesc = InstanceDesc.defaults();
+    var v_idesc = InstanceDesc { .. };
     v_idesc.debug = DebugLevel.validation;
     var v_inst_opt: Instance<Validated<Null>>? = null;
     match Instance<Validated<Null>>.create(v_idesc) {
@@ -1657,7 +1664,7 @@ test "rhift_renderer_p3_3_frame_graph_culling_and_readback" {
     }
     assert(hazards == 0, "FG Validated<Null> 0 hazards");
 
-    var vk_idesc = InstanceDesc.defaults();
+    var vk_idesc = InstanceDesc { .. };
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;
@@ -1820,7 +1827,7 @@ fn assert_rich_scene_pixels(px: Slice<u8>, w: u32) {
 }
 
 test "rhift_m1_node_store_scene_validated_null_and_uix" {
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     idesc.debug = DebugLevel.validation;
     var inst_opt: Instance<Validated<Null>>? = null;
     match Instance<Validated<Null>>.create(idesc) {
@@ -1876,7 +1883,7 @@ test "rhift_m1_d3d12_and_vulkan_node_store_and_uix" {
 
     var d3d_px = ArrayList<u8>.new();
     var d3d_uix = ArrayList<u8>.new();
-    var d3d_idesc = InstanceDesc.defaults();
+    var d3d_idesc = InstanceDesc { .. };
     d3d_idesc.debug = DebugLevel.validation;
     d3d_idesc.allow_software = true;
     var d3d_inst_opt: Instance<D3d12>? = null;
@@ -1912,7 +1919,7 @@ test "rhift_m1_d3d12_and_vulkan_node_store_and_uix" {
 
     var vk_px = ArrayList<u8>.new();
     var vk_uix = ArrayList<u8>.new();
-    var vk_idesc = InstanceDesc.defaults();
+    var vk_idesc = InstanceDesc { .. };
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;
@@ -1947,7 +1954,7 @@ test "rhift_m1_vulkan_linux_node_store_and_uix" {
     let uix_list = compile_uix_to_paint_list(RICH_UIX_SCREEN, 256.0, 256.0);
     var vk_px = ArrayList<u8>.new();
     var vk_uix = ArrayList<u8>.new();
-    var vk_idesc = InstanceDesc.defaults();
+    var vk_idesc = InstanceDesc { .. };
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;
@@ -2021,7 +2028,7 @@ test "rhift_m2_d3d12_and_vulkan_real_text_render" {
 
         let clear: f32[4] = [16.0 / 255.0, 18.0 / 255.0, 24.0 / 255.0, 1.0];
         var d3d_px = ArrayList<u8>.new();
-        var d3d_idesc = InstanceDesc.defaults();
+        var d3d_idesc = InstanceDesc { .. };
         d3d_idesc.debug = DebugLevel.validation;
         d3d_idesc.allow_software = true;
         var d3d_inst_opt: Instance<D3d12>? = null;
@@ -2051,7 +2058,7 @@ test "rhift_m2_d3d12_and_vulkan_real_text_render" {
         var atlas2 = GlyphAtlas.new(256, 256, 2);
         dw.rasterize_paragraph_into_atlas(&para, 28.0, &mut atlas2);
         var vk_px = ArrayList<u8>.new();
-        var vk_idesc = InstanceDesc.defaults();
+        var vk_idesc = InstanceDesc { .. };
         vk_idesc.debug = DebugLevel.validation;
         vk_idesc.allow_software = true;
         var vk_inst_opt: Instance<Vulkan>? = null;
@@ -2103,7 +2110,7 @@ test "rhift_m2_vulkan_linux_real_text_render" {
 
         let clear: f32[4] = [16.0 / 255.0, 18.0 / 255.0, 24.0 / 255.0, 1.0];
         var vk_px = ArrayList<u8>.new();
-        var vk_idesc = InstanceDesc.defaults();
+        var vk_idesc = InstanceDesc { .. };
         vk_idesc.debug = DebugLevel.validation;
         vk_idesc.allow_software = true;
         var vk_inst_opt: Instance<Vulkan>? = null;
@@ -2160,7 +2167,7 @@ test "rhift_m4_wic_decode_upload_and_render" {
 
             let clear: f32[4] = [0.0, 0.0, 0.0, 1.0];
             var d3d_px = ArrayList<u8>.new();
-            var d_idesc = InstanceDesc.defaults();
+            var d_idesc = InstanceDesc { .. };
             d_idesc.debug = DebugLevel.validation;
             d_idesc.allow_software = true;
             var d_inst_opt: Instance<D3d12>? = null;
@@ -2199,7 +2206,7 @@ test "rhift_m4_wic_decode_upload_and_render" {
             assert(d3d_px[off_jpg] >= 200 && d3d_px[off_jpg + 1] <= 60 && d3d_px[off_jpg + 2] <= 40, "M4 JPEG center pixel");
 
             var vk_px = ArrayList<u8>.new();
-            var v_idesc = InstanceDesc.defaults();
+            var v_idesc = InstanceDesc { .. };
             v_idesc.debug = DebugLevel.validation;
             v_idesc.allow_software = true;
             var v_inst_opt: Instance<Vulkan>? = null;
@@ -2357,7 +2364,7 @@ fn verify_swapchain_live_cycle<B: Backend>(
 
 test "rhift_p1_and_p2_validated_null_features_and_p3_caps" {
     var inst_opt: Instance<Validated<Null>>? = null;
-    match Instance<Validated<Null>>.create(InstanceDesc.defaults()) {
+    match Instance<Validated<Null>>.create(InstanceDesc { .. }) {
         ok(i) => { inst_opt = move i; },
         err(_) => { assert(false, "Validated<Null> inst"); },
     }
@@ -2456,7 +2463,7 @@ test "rhift_p1_and_p2_validated_null_features_and_p3_caps" {
     while (fail_at <= 128) {
         rhift::faulty_reset();
         rhift::faulty_arm_oom_at(fail_at);
-        match Instance<Faulty<Null>>.create(InstanceDesc.defaults()) {
+        match Instance<Faulty<Null>>.create(InstanceDesc { .. }) {
             ok(finst) => {
                 match RhiftRenderer<Faulty<Null>>.new(&finst, 0, RendererConfig.defaults()) {
                     ok(fr_init) => {
@@ -2501,7 +2508,7 @@ test "rhift_p1_and_p2_validated_null_features_and_p3_caps" {
 
 @target::os("windows")
 fn run_d3d12_p1_p2_p3_suite(allow_sw: bool) {
-    var d_idesc = InstanceDesc.defaults();
+    var d_idesc = InstanceDesc { .. };
     d_idesc.debug = DebugLevel.validation;
     d_idesc.allow_software = allow_sw;
     var d_inst_opt: Instance<D3d12>? = null;
@@ -2624,7 +2631,7 @@ test "rhift_p1_p2_p3_d3d12_warp_and_hw_and_vulkan_swapchain" {
     run_d3d12_p1_p2_p3_suite(false);
 
     // Windows Vulkan 1.3 live swapchain readback + unchunked 1500 quads + reusable RT clears
-    var vk_idesc = InstanceDesc.defaults();
+    var vk_idesc = InstanceDesc { .. };
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;
@@ -2710,7 +2717,7 @@ test "rhift_p2_r8_glyph_atlas_incremental_subrect_d3d12_and_vulkan" {
 
         // Render D3D12: full upload -> add 2 paragraphs (multi sub-rect + WAW barrier) -> sub-rect sync -> render both
         var d3d_px = ArrayList<u8>.new();
-        var d_idesc = InstanceDesc.defaults();
+        var d_idesc = InstanceDesc { .. };
         d_idesc.debug = DebugLevel.validation;
         d_idesc.allow_software = true;
         var d_inst_opt: Instance<D3d12>? = null;
@@ -2747,7 +2754,7 @@ test "rhift_p2_r8_glyph_atlas_incremental_subrect_d3d12_and_vulkan" {
 
         // Same sequence on Vulkan 1.3 (verifies WAW barrier between overlapping copy_buffer_to_texture_region calls!)
         var vk_px = ArrayList<u8>.new();
-        var v_idesc = InstanceDesc.defaults();
+        var v_idesc = InstanceDesc { .. };
         v_idesc.debug = DebugLevel.validation;
         v_idesc.allow_software = true;
         var v_inst_opt: Instance<Vulkan>? = null;
@@ -2779,7 +2786,7 @@ test "rhift_p2_r8_glyph_atlas_incremental_subrect_d3d12_and_vulkan" {
 
 @target::os("linux")
 test "rhift_p1_p2_p3_vulkan_linux_live_swapchain_subrect_and_dmabuf" {
-    var vk_idesc = InstanceDesc.defaults();
+    var vk_idesc = InstanceDesc { .. };
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;
@@ -2966,10 +2973,10 @@ test "rhift_p4_lumen_ember_ash_d3d12_vs_vulkan_parity" {
     let ember = build_design_showcase_paint(false, false);
     assert(lum_light.quads.len() >= 10 && lum_dark.quads.len() >= 10 && ember.quads.len() >= 10, "design showcases emitted quads");
 
-    var d_idesc = InstanceDesc.defaults();
+    var d_idesc = InstanceDesc { .. };
     d_idesc.debug = DebugLevel.validation;
     d_idesc.allow_software = true;
-    var v_idesc = InstanceDesc.defaults();
+    var v_idesc = InstanceDesc { .. };
     v_idesc.debug = DebugLevel.validation;
     v_idesc.allow_software = true;
 
@@ -3029,7 +3036,7 @@ test "rhift_p4_lumen_ember_ash_d3d12_vs_vulkan_parity" {
 test "rhift_p4_lumen_ember_ash_vulkan_linux" {
     let lum_light = build_design_showcase_paint(true, false);
     let ember = build_design_showcase_paint(false, false);
-    var v_idesc = InstanceDesc.defaults();
+    var v_idesc = InstanceDesc { .. };
     v_idesc.debug = DebugLevel.validation;
     v_idesc.allow_software = true;
     var v_inst_opt: Instance<Vulkan>? = null;

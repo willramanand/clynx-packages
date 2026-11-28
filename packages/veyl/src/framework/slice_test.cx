@@ -372,10 +372,9 @@ test "p1_headless_vertical_slice_gate" {
     // 5. Keymap chord + InputQueue semantic action parity
     var km = Keymap.new();
     km.bind_chord("Slice", KeyStroke { key: 75, mods: MOD_CTRL }, KeyStroke { key: 66, mods: MOD_CTRL }, ActionId.from_u32(42));
-    var ctx = ContextStack.new();
-    ctx.push("Slice");
-    discard km.resolve(&ctx, KeyStroke { key: 75, mods: MOD_CTRL });
-    let act_res = km.resolve(&ctx, KeyStroke { key: 66, mods: MOD_CTRL });
+    let ctx: StringView[1] = ["Slice"];
+    discard km.resolve((&ctx)[0..1], KeyStroke { key: 75, mods: MOD_CTRL });
+    let act_res = km.resolve((&ctx)[0..1], KeyStroke { key: 66, mods: MOD_CTRL });
     assert(match act_res { .action { id } => id.raw() == 42, _ => false, }, "keymap chord resolved");
     var iq = InputQueue.new(16);
     assert(iq.push(.semantic_action { target: inst.site_nodes[1], action: SEM_FOCUS, payload: String.new() }), "semantic action queued");

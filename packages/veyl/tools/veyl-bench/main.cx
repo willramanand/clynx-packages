@@ -23,7 +23,7 @@ import std::memory;
 import std::string::String;
 import std::string::StringView;
 import std::thread;
-import std::time::duration::Duration;
+import std::time::Duration;
 import tree::node_store::DIRTY_OWN_LAYOUT;
 import tree::node_store::NodeId;
 import tree::node_store::NodeStore;

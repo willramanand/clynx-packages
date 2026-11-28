@@ -179,8 +179,7 @@ pub struct SceneHost {
     last_text_click_x: f32;
     last_text_click_y: f32;
     has_ime_caret: bool;
-    // TEMP WORKAROUND P-007: fixed array field initialized via SceneHost.new().
-    ime_caret_rect: f32[4];
+    ime_caret_rect: f32[4] = [0.0; 4];
     pending_clipboard_write: String?;
     pub paste_pending: bool;
     internal_clipboard: String;
@@ -2126,7 +2125,7 @@ pub fn SceneHost.dispatch_key_down(self: &mut SceneHost, key: u32, mods: u8) {
         return;
     }
     self.rebuild_key_context_stack();
-    let act_match = self.keymap.resolve(&self.ctx_stack, KeyStroke { key: key, mods: m });
+    let act_match = self.keymap.resolve_stack(&self.ctx_stack, KeyStroke { key: key, mods: m });
     let aid_raw = match act_match { .action { id } => id.raw(), _ => 0, };
     if (aid_raw > 0 && (aid_raw as usize) <= self.action_names.len() && self.has_comp) {
         var ev_name = String.from("action.");
@@ -2244,7 +2243,7 @@ pub fn measure_text_with_backend_dpi<T: TextBackend>(
                 dpi_scale: dpi_scale,
             };
             backend.shape_paragraph(&req, &mut para);
-            var w = para.width + 4.0;
+            var w = para.width + 1.0;
             var h = para.height;
             if (h < te.font_size * 1.2) { h = te.font_size * 1.2; }
             if let kw = known_w { w = kw; }
@@ -2530,11 +2529,23 @@ fn SceneTextPainter.emit_node_text(
                 tx = px + (pw - para.width) * 0.5;
             } else if (te.align == 2 && pw > para.width) {
                 tx = px + (pw - para.width);
+            } else if (te.align == 0 && para.lines.len() <= 1 && pw > para.width && (pw - para.width) <= 1.5) {
+                tx = px + (pw - para.width) * 0.5;
             }
         }
         var ty = py;
         if (ph > para.height && para.lines.len() <= 1 && !(is_focused && self.is_multiline)) {
             ty = py + (ph - para.height) * 0.5;
+        }
+        if (!is_focused && para.lines.len() == 1 && !(is_focused && self.is_multiline) && ph >= para.height - 1.0) {
+            let l0 = &para.lines[0];
+            if (l0.ascent > 0.0 && l0.line_height > 0.0) {
+                let cap_center = l0.ascent - te.font_size * 0.35;
+                var v_adj = para.height * 0.5 - cap_center;
+                if (v_adj > 1.5) { v_adj = 1.5; }
+                if (v_adj < -1.5) { v_adj = -1.5; }
+                ty = py + (ph - para.height) * 0.5 + v_adj;
+            }
         }
 
         if (is_focused) {

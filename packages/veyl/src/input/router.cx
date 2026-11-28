@@ -1,6 +1,7 @@
 module input::router;
 
 import std::collection::ArrayList;
+import std::slice;
 import std::string::String;
 import std::string::StringView;
 import tree::node_store::DISPLAY_NONE;
@@ -93,7 +94,7 @@ pub fn Keymap.clear_pending(self: &mut Keymap) {
     self.has_pending = false;
 }
 
-// TEMP WORKAROUND P-009: Crux does not yet support Slice<StringView> / StringView[N].
+/// Dynamic stack of active keymap context names for retained trees.
 pub struct ContextStack {
     items: ArrayList<String>;
 }
@@ -119,15 +120,21 @@ pub fn ContextStack.contains(self: &ContextStack, ctx: StringView): bool {
     return false;
 }
 
-fn context_matches(binding_ctx: &String, active_contexts: &ContextStack): bool {
+fn context_matches(binding_ctx: &String, active_contexts: Slice<StringView>): bool {
     if (binding_ctx.is_empty()) {
         return true;
     }
-    return active_contexts.contains(binding_ctx.view());
+    let bv = binding_ctx.view().bytes();
+    for (var i: usize = 0; i < active_contexts.len(); i += 1) {
+        if (slice::eq<u8>(active_contexts[i].bytes(), bv)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// Resolves `stroke` against `active_contexts` (most specific context first; later bindings win).
-pub fn Keymap.resolve(self: &mut Keymap, active_contexts: &ContextStack, stroke: KeyStroke): KeyMatch {
+pub fn Keymap.resolve(self: &mut Keymap, active_contexts: Slice<StringView>, stroke: KeyStroke): KeyMatch {
     if (self.has_pending) {
         let first = self.pending_first;
         self.has_pending = false;
@@ -163,6 +170,17 @@ pub fn Keymap.resolve(self: &mut Keymap, active_contexts: &ContextStack, stroke:
     }
 
     return .none;
+}
+
+/// Convenience wrapper for owned dynamic `ContextStack` callers.
+pub fn Keymap.resolve_stack(self: &mut Keymap, active_contexts: &ContextStack, stroke: KeyStroke): KeyMatch {
+    var buf: StringView[64] = [""; 64];
+    var n = active_contexts.items.len();
+    if (n > 64) { n = 64; }
+    for (var i: usize = 0; i < n; i += 1) {
+        buf[i] = active_contexts.items[i].view();
+    }
+    return self.resolve((&buf)[0..n], stroke);
 }
 
 struct TopLayerHit {
@@ -571,19 +589,17 @@ test "focus_trap_restore_and_keymap_chords" {
     km.bind_chord("Editor", ctrl_k, ctrl_c, ActionId.from_u32(77));
     km.bind("", ctrl_c, ActionId.from_u32(10));
 
-    var ctx_editor = ContextStack.new();
-    ctx_editor.push("Editor");
-    let r1 = km.resolve(&ctx_editor, ctrl_k);
+    let ctx_editor: StringView[1] = ["Editor"];
+    let r1 = km.resolve((&ctx_editor)[0..1], ctrl_k);
     let is_pend = match r1 { .pending => true, _ => false, };
     assert(is_pend, "ctrl-k starts chord in Editor");
 
-    let r2 = km.resolve(&ctx_editor, ctrl_c);
+    let r2 = km.resolve((&ctx_editor)[0..1], ctrl_c);
     let act = match r2 { .action { id } => id.raw(), _ => 0, };
     assert(act == 77, "ctrl-k ctrl-c resolves chord action 77");
 
-    var ctx_other = ContextStack.new();
-    ctx_other.push("Button");
-    let r3 = km.resolve(&ctx_other, ctrl_c);
+    let ctx_other: StringView[1] = ["Button"];
+    let r3 = km.resolve((&ctx_other)[0..1], ctrl_c);
     let act2 = match r3 { .action { id } => id.raw(), _ => 0, };
     assert(act2 == 10, "global ctrl-c resolves action 10");
 }

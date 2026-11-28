@@ -22,7 +22,7 @@ import std::memory;
 import std::process;
 import std::string::String;
 import std::thread;
-import std::time::duration::Duration;
+import std::time::Duration;
 import tree::node_store::NodeId;
 import tree::node_store::NodeStore;
 

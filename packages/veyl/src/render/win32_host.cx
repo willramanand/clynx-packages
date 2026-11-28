@@ -388,12 +388,7 @@ pub fn Win32DesktopHost.tick_present(
             self.scene.frames_skipped_idle += 1;
             return ok(res);
         }
-        // TEMP WORKAROUND: Rhift creates D3D12 swapchains with DXGI_SWAP_EFFECT_FLIP_DISCARD, which
-        // rejects IDXGISwapChain1::Present1 dirty rects on Windows with DXGI_ERROR_INVALID_CALL.
-        // Force empty dirty_rects (full present) on live Win32 swapchain presents while keeping
-        // idle `!active` skips zero-present and offscreen SwapchainSurface tests intact.
-        discard self.scene.force_full_present;
-        let res = try sc.render_and_present(&mut self.renderer, &self.scene.paint, clear_rgba, true);
+        let res = try sc.render_and_present(&mut self.renderer, &self.scene.paint, clear_rgba, self.scene.force_full_present);
         self.scene.force_full_present = false;
         self.scene.needs_paint = false;
         self.scene.frames_rendered += 1;
@@ -476,7 +471,7 @@ fn run_win32_host_e2e<B: Backend>(inst: &Instance<B>, adapter_idx: usize) {
 
 @target::os("windows")
 test "desktop_host_win32_d3d12_and_vulkan" {
-    var d3d_idesc = InstanceDesc.defaults();
+    var d3d_idesc = InstanceDesc { .. };
     d3d_idesc.debug = DebugLevel.validation;
     d3d_idesc.allow_software = true;
     var d3d_inst_opt: Instance<D3d12>? = null;
@@ -488,7 +483,7 @@ test "desktop_host_win32_d3d12_and_vulkan" {
         run_win32_host_e2e<D3d12>(&d3d_inst, warp_idx);
     }
 
-    var vk_idesc = InstanceDesc.defaults();
+    var vk_idesc = InstanceDesc { .. };
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;

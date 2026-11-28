@@ -242,7 +242,7 @@ fn main() {
             var de_px = ArrayList<u8>.new();
 
             let clear: f32[4] = [0.0, 0.0, 0.0, 1.0];
-            var d_idesc = InstanceDesc.defaults();
+            var d_idesc = InstanceDesc { .. };
             d_idesc.debug = DebugLevel.validation;
             d_idesc.allow_software = true;
             var d_inst_opt: Instance<D3d12>? = null;
@@ -337,7 +337,7 @@ fn main() {
             var vl_px = ArrayList<u8>.new();
             var vd_px = ArrayList<u8>.new();
             var ve_px = ArrayList<u8>.new();
-            var v_idesc = InstanceDesc.defaults();
+            var v_idesc = InstanceDesc { .. };
             v_idesc.debug = DebugLevel.validation;
             v_idesc.allow_software = true;
             var v_inst_opt: Instance<Vulkan>? = null;
