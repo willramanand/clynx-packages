@@ -1,0 +1,442 @@
+// VkQueueSubmit2 timeline batch submission and store reaping for Vulkan.
+module hal::vulkan::submit;
+
+@target::os("windows")
+import rhift_vulkan::win32 as vk;
+@target::os("linux")
+import rhift_vulkan::linux as vk;
+import error::BACKEND_VULKAN;
+import error::FeatureId;
+import error::GpuError;
+import error::InvalidKind;
+import error::LostReason;
+import error::MemoryKind;
+import error::native_err;
+import slot_table::ChunkedSlots;
+import hal::backend::Backend;
+import hal::backend::OpenedDevice;
+import hal::backend::RawAcquired;
+import hal::backend::RawBoxGuard;
+import hal::backend::RawExportedDmabuf;
+import hal::backend::RawSlot;
+import hal::backend::box_raw;
+import hal::backend::signal_wait_handle;
+import hal::backend::unbox_raw;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::dylib::Library;
+import std::ffi::cstr::CStr;
+import std::flags::Flags;
+import std::io;
+import std::memory;
+import std::memory::Uninit;
+import std::os::wait;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::task;
+import std::thread;
+import types::AccelStructBuildFlag;
+import types::AccelStructBuildFlags;
+import types::AccelStructKind;
+import types::AccelStructPrebuildInfo;
+import types::AcquireStatus;
+import types::AdapterInfo;
+import types::AdapterKind;
+import types::AddressMode;
+import types::AdoptedDeviceDesc;
+import types::AliasingBarrier;
+import types::AllocRequirements;
+import types::AlphaMode;
+import types::BINDLESS_MAX_BUFFERS;
+import types::BINDLESS_MAX_SAMPLERS;
+import types::BINDLESS_MAX_TEXTURES;
+import types::BindGroupDesc;
+import types::BindGroupLayoutDesc;
+import types::BindGroupLayoutEntry;
+import types::BindResource;
+import types::BindingKind;
+import types::BlasTriangleGeometry;
+import types::BlendFactor;
+import types::BlendOp;
+import types::BorderColor;
+import types::BufferBarrier;
+import types::BufferDesc;
+import types::BufferUsageFlags;
+import types::CacheFingerprint;
+import types::ColorSpace;
+import types::CompareOp;
+import types::ComputePipelineDesc;
+import types::CullMode;
+import types::DebugLevel;
+import types::DeviceDesc;
+import types::DirtyRect;
+import types::DmabufExportInfo;
+import types::DmabufImportDesc;
+import types::DrawArgs;
+import types::DrawIndexedArgs;
+import types::Extent2D;
+import types::ExternalInteropCaps;
+import types::ExternalSyncKind;
+import types::Feature;
+import types::FeatureSet;
+import types::FilterMode;
+import types::Format;
+import types::FrontFace;
+import types::GpuCrashReport;
+import types::GpuHeapDesc;
+import types::GraphicsPipelineDesc;
+import types::HeapKind;
+import types::IndexFormat;
+import types::InstanceDesc;
+import types::Limits;
+import types::LoadOp;
+import types::MAX_DYNAMIC_OFFSETS;
+import types::MemoryUsage;
+import types::MeshPipelineDesc;
+import types::MultiRenderPassDesc;
+import types::NativeWindow;
+import types::Picked;
+import types::PresentMode;
+import types::QueueId;
+import types::QueueKind;
+import types::ResourceState;
+import types::SamplerExDesc;
+import types::Scissor;
+import types::Serial;
+import types::ShadingRate;
+import types::ShadingRateCombiner;
+import types::StencilOp;
+import types::StoreOp;
+import types::Submission;
+import types::SubresourceTextureBarrier;
+import types::SwapchainExDesc;
+import types::TLAS_INSTANCE_BYTES;
+import types::TextureAspect;
+import types::TextureCopySubresource;
+import types::TextureDim;
+import types::TextureExDesc;
+import types::TextureUsage;
+import types::TextureUsageFlags;
+import types::TextureViewDim;
+import types::TextureViewExDesc;
+import types::Topology;
+import types::Viewport;
+import types::copy_ascii_name;
+import types::feature_set_t0;
+import hal::vulkan::convert::check_vk;
+import hal::vulkan::convert::load_dev_fn;
+import hal::vulkan::convert::load_gipa;
+import hal::vulkan::convert::load_inst_fn;
+import hal::vulkan::convert::map_vk;
+import hal::vulkan::convert::open_vulkan_lib;
+import hal::vulkan::convert::rhift_color_space_from_vk;
+import hal::vulkan::convert::rhift_format_from_vk;
+import hal::vulkan::convert::vk_address_mode;
+import hal::vulkan::convert::vk_aspect_mask;
+import hal::vulkan::convert::vk_blend_factor;
+import hal::vulkan::convert::vk_blend_op;
+import hal::vulkan::convert::vk_border_color;
+import hal::vulkan::convert::vk_color_space_from_rhift;
+import hal::vulkan::convert::vk_compare_op;
+import hal::vulkan::convert::vk_descriptor_type;
+import hal::vulkan::convert::vk_filter;
+import hal::vulkan::convert::vk_format_all;
+import hal::vulkan::convert::vk_format_from_rhift;
+import hal::vulkan::convert::vk_image_type;
+import hal::vulkan::convert::vk_image_view_type;
+import hal::vulkan::convert::vk_rt_build_flags;
+import hal::vulkan::convert::vk_sample_count;
+import hal::vulkan::convert::vk_shading_combiner;
+import hal::vulkan::convert::vk_stencil_op;
+import hal::vulkan::state::DEFAULT_FENCE_TIMEOUT_NS;
+import hal::vulkan::state::DebugCounters;
+import hal::vulkan::state::EXTENT_SPECIAL;
+import hal::vulkan::state::LinuxInteropProbe;
+import hal::vulkan::state::MAX_RECYCLED_VK_CMDS_PER_QUEUE;
+import hal::vulkan::state::MAX_SERIAL;
+import hal::vulkan::state::PendingWait;
+import hal::vulkan::state::VkAccelFast;
+import hal::vulkan::state::VkAccelSlot;
+import hal::vulkan::state::VkAdapterEntry;
+import hal::vulkan::state::VkBindlessSlot;
+import hal::vulkan::state::VkBlasGeomList;
+import hal::vulkan::state::VkBufFast;
+import hal::vulkan::state::VkBufferSlot;
+import hal::vulkan::state::VkCommandListHandle;
+import hal::vulkan::state::VkCommandPoolHandle;
+import hal::vulkan::state::VkDevFns;
+import hal::vulkan::state::VkDeviceHandle;
+import hal::vulkan::state::VkDeviceInitGuard;
+import hal::vulkan::state::VkDeviceShared;
+import hal::vulkan::state::VkGlobalFns;
+import hal::vulkan::state::VkGroupFast;
+import hal::vulkan::state::VkGroupSlot;
+import hal::vulkan::state::VkHeapSlot;
+import hal::vulkan::state::VkInFlightCmd;
+import hal::vulkan::state::VkInFlightSem;
+import hal::vulkan::state::VkInstFns;
+import hal::vulkan::state::VkInstanceHandle;
+import hal::vulkan::state::VkInstanceInitGuard;
+import hal::vulkan::state::VkInstanceShared;
+import hal::vulkan::state::VkLayoutSlot;
+import hal::vulkan::state::VkLinuxExtFns;
+import hal::vulkan::state::VkMemChoice;
+import hal::vulkan::state::VkPipeFast;
+import hal::vulkan::state::VkPipelineCacheSlot;
+import hal::vulkan::state::VkPipelineSlot;
+import hal::vulkan::state::VkQueryPoolSlot;
+import hal::vulkan::state::VkQueueHandle;
+import hal::vulkan::state::VkRecycledCmd;
+import hal::vulkan::state::VkResourceStore;
+import hal::vulkan::state::VkSamplerSlot;
+import hal::vulkan::state::VkStateInfo;
+import hal::vulkan::state::VkSwapchain;
+import hal::vulkan::state::VkTexFast;
+import hal::vulkan::state::VkTextureSlot;
+import hal::vulkan::state::VkViewFast;
+import hal::vulkan::state::VkViewSlot;
+import hal::vulkan::state::VulkanCommandListRef;
+import hal::vulkan::state::VulkanCommandPoolRef;
+import hal::vulkan::state::VulkanDeviceRef;
+import hal::vulkan::state::VulkanInstanceRef;
+import hal::vulkan::state::VulkanQueueRef;
+import hal::vulkan::state::VulkanSwapchainRef;
+import hal::vulkan::state::check_vk_dev;
+import hal::vulkan::state::create_timeline_semaphore;
+import hal::vulkan::state::create_vk_desc_pool_slab;
+import hal::vulkan::state::empty_linux_ext_fns;
+import hal::vulkan::state::find_vk_mem_type;
+import hal::vulkan::state::has_device_extension;
+import hal::vulkan::state::load_linux_ext_fns;
+import hal::vulkan::state::map_vk_adapter_kind;
+import hal::vulkan::state::platform_surface_ext;
+import hal::vulkan::state::probe_linux_interop;
+import hal::vulkan::state::rhift_core_vk_debug_cb;
+import hal::vulkan::state::timeline_for;
+import hal::vulkan::state::vk_active_families;
+import hal::vulkan::state::vk_alloc_bindless_slot;
+import hal::vulkan::state::vk_free_bindless_slot;
+import hal::vulkan::state::vk_reap_store;
+import hal::vulkan::state::vk_recycle_cmd;
+import hal::vulkan::state::vk_state_info;
+import hal::vulkan::state::vk_swapchain_clear_images;
+import hal::vulkan::state::vk_wait_timeline_value;
+import hal::vulkan::sync::vk_count_owned_waits;
+import hal::vulkan::sync::vk_reserve_sems;
+import hal::vulkan::sync::vk_retire_pending_waits;
+import hal::vulkan::sync::vk_unreserve_sems;
+
+
+pub unsafe fn vk_queue_submit(
+    dev_raw: VulkanDeviceRef,
+    q_raw: VulkanQueueRef,
+    cl_raw: VulkanCommandListRef,
+): Serial fails GpuError {
+    let arr: VulkanCommandListRef[1] = [cl_raw];
+    unsafe {
+        return vk_queue_submit_batch(dev_raw, q_raw, (&arr)[0..1]);
+    }
+}
+
+pub unsafe fn vk_queue_submit_batch(
+    dev_raw: VulkanDeviceRef,
+    q_raw: VulkanQueueRef,
+    lists: Slice<VulkanCommandListRef>,
+): Serial fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        let q = q_raw.ptr;
+        let qkind = (*q).kind;
+
+        var pools = ArrayList<vk::VkCommandPool>.new();
+        var raw_cbs = ArrayList<vk::VkCommandBuffer?>.new();
+        var cb_subs = ArrayList<vk::VkCommandBufferSubmitInfo>.new();
+        var first_fault: GpuError? = null;
+        var prep_ok = true;
+        match pools.try_reserve(lists.len()) { ok() => {}, err(_) => { prep_ok = false; } }
+        match raw_cbs.try_reserve(lists.len()) { ok() => {}, err(_) => { prep_ok = false; } }
+        match cb_subs.try_reserve(lists.len()) { ok() => {}, err(_) => { prep_ok = false; } }
+
+        for (var i: usize = 0; i < lists.len(); i += 1) {
+            let cmd = unbox_raw<VkCommandListHandle>(lists[i].ptr);
+            if (first_fault == null) { first_fault = cmd.fault; }
+            if (prep_ok && cmd.fault == null) {
+                var rec_cb: vk::VkCommandBuffer? = null;
+                if let cb = cmd.cb {
+                    if (!cmd.closed) {
+                        let er = (dev.vkd.end_command_buffer)(cb);
+                        if (er != vk::VkResult.VK_SUCCESS && first_fault == null) {
+                            first_fault = map_vk(er, 218);
+                        }
+                    }
+                    cb_subs.push_within_capacity(vk::VkCommandBufferSubmitInfo {
+                        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+                        pNext: null,
+                        commandBuffer: cb,
+                        deviceMask: 0,
+                    });
+                    rec_cb = cb;
+                }
+                raw_cbs.push_within_capacity(rec_cb);
+                pools.push_within_capacity(cmd.pool);
+            } else {
+                if (cmd.pool.repr() != 0) {
+                    (dev.vkd.destroy_command_pool)(dev.device, cmd.pool, null);
+                }
+            }
+        }
+
+        if (!prep_ok) {
+            for (var i: usize = 0; i < pools.len(); i += 1) {
+                if (pools[i].repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, pools[i], null); }
+            }
+            return err(GpuError.out_of_memory { kind: MemoryKind.host });
+        }
+
+        if (dev.lost_code.load() != 0) {
+            for (var i: usize = 0; i < pools.len(); i += 1) {
+                if (pools[i].repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, pools[i], null); }
+            }
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        if let f = first_fault {
+            for (var i: usize = 0; i < pools.len(); i += 1) {
+                if (pools[i].repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, pools[i], null); }
+            }
+            return err(f);
+        }
+        if ((*q).next_serial >= MAX_SERIAL) {
+            for (var i: usize = 0; i < pools.len(); i += 1) {
+                if (pools[i].repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, pools[i], null); }
+            }
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+
+        // H3: reserve `in_flight_reserved + count` atomically under `dev.store` before vkQueueSubmit2.
+        let count = pools.len();
+        {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            match st.in_flight.try_reserve(st.in_flight_reserved + count) {
+                ok() => { st.in_flight_reserved += count; },
+                err(e) => {
+                    for (var i: usize = 0; i < pools.len(); i += 1) {
+                        if (pools[i].repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, pools[i], null); }
+                    }
+                    return err(GpuError.alloc { cause: e });
+                },
+            }
+        }
+
+        let owned_n = vk_count_owned_waits(&*q);
+        match vk_reserve_sems(dev, owned_n) {
+            ok() => {},
+            err(e) => {
+                {
+                    var g = dev.store.lock();
+                    g.get_mut().in_flight_reserved -= count;
+                }
+                for (var i: usize = 0; i < pools.len(); i += 1) {
+                    if (pools[i].repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, pools[i], null); }
+                }
+                return err(e);
+            },
+        }
+
+        var wait_infos = ArrayList<vk::VkSemaphoreSubmitInfo>.new();
+        match wait_infos.try_reserve((*q).pending_waits.len()) {
+            ok() => {},
+            err(e) => {
+                vk_unreserve_sems(dev, owned_n);
+                {
+                    var g = dev.store.lock();
+                    g.get_mut().in_flight_reserved -= count;
+                }
+                for (var i: usize = 0; i < pools.len(); i += 1) {
+                    if (pools[i].repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, pools[i], null); }
+                }
+                return err(GpuError.alloc { cause: e });
+            },
+        }
+        for (var i: usize = 0; i < (*q).pending_waits.len(); i += 1) {
+            let pw = (*q).pending_waits[i];
+            wait_infos.push_within_capacity(vk::VkSemaphoreSubmitInfo {
+                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                pNext: null,
+                semaphore: pw.sem,
+                value: pw.value,
+                stageMask: vk::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                deviceIndex: 0,
+            });
+        }
+
+        let target = (*q).next_serial;
+        let sig_info = vk::VkSemaphoreSubmitInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+            pNext: null,
+            semaphore: (*q).timeline,
+            value: target,
+            stageMask: vk::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            deviceIndex: 0,
+        };
+        var p_waits: (const vk::VkSemaphoreSubmitInfo*)? = null;
+        if (wait_infos.len() > 0) { p_waits = wait_infos.as_slice().as_ptr(); }
+        var p_cbs: (const vk::VkCommandBufferSubmitInfo*)? = null;
+        if (cb_subs.len() > 0) { p_cbs = cb_subs.as_slice().as_ptr(); }
+
+        let sub_info = vk::VkSubmitInfo2 {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+            pNext: null,
+            flags: 0,
+            waitSemaphoreInfoCount: wait_infos.len() as u32,
+            pWaitSemaphoreInfos: p_waits,
+            commandBufferInfoCount: cb_subs.len() as u32,
+            pCommandBufferInfos: p_cbs,
+            signalSemaphoreInfoCount: 1,
+            pSignalSemaphoreInfos: &raw sig_info,
+        };
+
+        var sr = vk::VkResult.VK_SUCCESS;
+        if ((*q).id.repr() == 0) {
+            let _qg = dev.gfx_queue_lock.lock();
+            sr = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+        } else {
+            sr = (dev.vkd.queue_submit2)((*q).queue, 1, &raw sub_info, vk::VkFence.from_repr(0));
+        }
+        match check_vk_dev(dev, sr, 219) {
+            ok() => {},
+            err(e) => {
+                vk_unreserve_sems(dev, owned_n);
+                {
+                    var g = dev.store.lock();
+                    g.get_mut().in_flight_reserved -= count;
+                }
+                for (var i: usize = 0; i < pools.len(); i += 1) {
+                    if (pools[i].repr() != 0) { (dev.vkd.destroy_command_pool)(dev.device, pools[i], null); }
+                }
+                return err(e);
+            },
+        }
+        vk_retire_pending_waits(dev, &mut *q, target, owned_n);
+        (*q).next_serial += 1;
+        if ((*q).id.repr() == 0) { dev.gfx_last_signaled.store(target); }
+
+        {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            st.in_flight_reserved -= count;
+            for (var i: usize = 0; i < pools.len(); i += 1) {
+                st.in_flight.push_within_capacity(VkInFlightCmd {
+                    pool: pools[i],
+                    cb: raw_cbs[i],
+                    kind: qkind,
+                    queue: (*q).id,
+                    serial: target,
+                });
+            }
+        }
+        vk_reap_store(dev);
+        return ok(Serial.from_repr(target));
+    }
+}

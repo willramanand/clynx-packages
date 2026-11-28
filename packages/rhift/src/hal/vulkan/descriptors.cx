@@ -1,0 +1,803 @@
+// Descriptor set layouts and descriptor set updates for Vulkan.
+module hal::vulkan::descriptors;
+
+@target::os("windows")
+import rhift_vulkan::win32 as vk;
+@target::os("linux")
+import rhift_vulkan::linux as vk;
+import error::BACKEND_VULKAN;
+import error::FeatureId;
+import error::GpuError;
+import error::InvalidKind;
+import error::LostReason;
+import error::MemoryKind;
+import error::native_err;
+import slot_table::ChunkedSlots;
+import hal::backend::Backend;
+import hal::backend::OpenedDevice;
+import hal::backend::RawAcquired;
+import hal::backend::RawBoxGuard;
+import hal::backend::RawExportedDmabuf;
+import hal::backend::RawSlot;
+import hal::backend::box_raw;
+import hal::backend::signal_wait_handle;
+import hal::backend::unbox_raw;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::dylib::Library;
+import std::ffi::cstr::CStr;
+import std::flags::Flags;
+import std::io;
+import std::memory;
+import std::memory::Uninit;
+import std::os::wait;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::task;
+import std::thread;
+import types::AccelStructBuildFlag;
+import types::AccelStructBuildFlags;
+import types::AccelStructKind;
+import types::AccelStructPrebuildInfo;
+import types::AcquireStatus;
+import types::AdapterInfo;
+import types::AdapterKind;
+import types::AddressMode;
+import types::AdoptedDeviceDesc;
+import types::AliasingBarrier;
+import types::AllocRequirements;
+import types::AlphaMode;
+import types::BINDLESS_MAX_BUFFERS;
+import types::BINDLESS_MAX_SAMPLERS;
+import types::BINDLESS_MAX_TEXTURES;
+import types::BindGroupDesc;
+import types::BindGroupLayoutDesc;
+import types::BindGroupLayoutEntry;
+import types::BindResource;
+import types::BindingKind;
+import types::BlasTriangleGeometry;
+import types::BlendFactor;
+import types::BlendOp;
+import types::BorderColor;
+import types::BufferBarrier;
+import types::BufferDesc;
+import types::BufferUsageFlags;
+import types::CacheFingerprint;
+import types::ColorSpace;
+import types::CompareOp;
+import types::ComputePipelineDesc;
+import types::CullMode;
+import types::DebugLevel;
+import types::DeviceDesc;
+import types::DirtyRect;
+import types::DmabufExportInfo;
+import types::DmabufImportDesc;
+import types::DrawArgs;
+import types::DrawIndexedArgs;
+import types::Extent2D;
+import types::ExternalInteropCaps;
+import types::ExternalSyncKind;
+import types::Feature;
+import types::FeatureSet;
+import types::FilterMode;
+import types::Format;
+import types::FrontFace;
+import types::GpuCrashReport;
+import types::GpuHeapDesc;
+import types::GraphicsPipelineDesc;
+import types::HeapKind;
+import types::IndexFormat;
+import types::InstanceDesc;
+import types::Limits;
+import types::LoadOp;
+import types::MAX_DYNAMIC_OFFSETS;
+import types::MemoryUsage;
+import types::MeshPipelineDesc;
+import types::MultiRenderPassDesc;
+import types::NativeWindow;
+import types::Picked;
+import types::PresentMode;
+import types::QueueId;
+import types::QueueKind;
+import types::ResourceState;
+import types::SamplerExDesc;
+import types::Scissor;
+import types::Serial;
+import types::ShadingRate;
+import types::ShadingRateCombiner;
+import types::StencilOp;
+import types::StoreOp;
+import types::Submission;
+import types::SubresourceTextureBarrier;
+import types::SwapchainExDesc;
+import types::TLAS_INSTANCE_BYTES;
+import types::TextureAspect;
+import types::TextureCopySubresource;
+import types::TextureDim;
+import types::TextureExDesc;
+import types::TextureUsage;
+import types::TextureUsageFlags;
+import types::TextureViewDim;
+import types::TextureViewExDesc;
+import types::Topology;
+import types::Viewport;
+import types::copy_ascii_name;
+import types::feature_set_t0;
+import hal::vulkan::convert::check_vk;
+import hal::vulkan::convert::load_dev_fn;
+import hal::vulkan::convert::load_gipa;
+import hal::vulkan::convert::load_inst_fn;
+import hal::vulkan::convert::map_vk;
+import hal::vulkan::convert::open_vulkan_lib;
+import hal::vulkan::convert::rhift_color_space_from_vk;
+import hal::vulkan::convert::rhift_format_from_vk;
+import hal::vulkan::convert::vk_address_mode;
+import hal::vulkan::convert::vk_aspect_mask;
+import hal::vulkan::convert::vk_blend_factor;
+import hal::vulkan::convert::vk_blend_op;
+import hal::vulkan::convert::vk_border_color;
+import hal::vulkan::convert::vk_color_space_from_rhift;
+import hal::vulkan::convert::vk_compare_op;
+import hal::vulkan::convert::vk_descriptor_type;
+import hal::vulkan::convert::vk_filter;
+import hal::vulkan::convert::vk_format_all;
+import hal::vulkan::convert::vk_format_from_rhift;
+import hal::vulkan::convert::vk_image_type;
+import hal::vulkan::convert::vk_image_view_type;
+import hal::vulkan::convert::vk_rt_build_flags;
+import hal::vulkan::convert::vk_sample_count;
+import hal::vulkan::convert::vk_shading_combiner;
+import hal::vulkan::convert::vk_stencil_op;
+import hal::vulkan::state::DEFAULT_FENCE_TIMEOUT_NS;
+import hal::vulkan::state::DebugCounters;
+import hal::vulkan::state::EXTENT_SPECIAL;
+import hal::vulkan::state::LinuxInteropProbe;
+import hal::vulkan::state::MAX_RECYCLED_VK_CMDS_PER_QUEUE;
+import hal::vulkan::state::MAX_SERIAL;
+import hal::vulkan::state::PendingWait;
+import hal::vulkan::state::VkAccelFast;
+import hal::vulkan::state::VkAccelSlot;
+import hal::vulkan::state::VkAdapterEntry;
+import hal::vulkan::state::VkBindlessSlot;
+import hal::vulkan::state::VkBlasGeomList;
+import hal::vulkan::state::VkBufFast;
+import hal::vulkan::state::VkBufferSlot;
+import hal::vulkan::state::VkCommandListHandle;
+import hal::vulkan::state::VkCommandPoolHandle;
+import hal::vulkan::state::VkDevFns;
+import hal::vulkan::state::VkDeviceHandle;
+import hal::vulkan::state::VkDeviceInitGuard;
+import hal::vulkan::state::VkDeviceShared;
+import hal::vulkan::state::VkGlobalFns;
+import hal::vulkan::state::VkGroupFast;
+import hal::vulkan::state::VkGroupSlot;
+import hal::vulkan::state::VkHeapSlot;
+import hal::vulkan::state::VkInFlightCmd;
+import hal::vulkan::state::VkInFlightSem;
+import hal::vulkan::state::VkInstFns;
+import hal::vulkan::state::VkInstanceHandle;
+import hal::vulkan::state::VkInstanceInitGuard;
+import hal::vulkan::state::VkInstanceShared;
+import hal::vulkan::state::VkLayoutSlot;
+import hal::vulkan::state::VkLinuxExtFns;
+import hal::vulkan::state::VkMemChoice;
+import hal::vulkan::state::VkPipeFast;
+import hal::vulkan::state::VkPipelineCacheSlot;
+import hal::vulkan::state::VkPipelineSlot;
+import hal::vulkan::state::VkQueryPoolSlot;
+import hal::vulkan::state::VkQueueHandle;
+import hal::vulkan::state::VkRecycledCmd;
+import hal::vulkan::state::VkResourceStore;
+import hal::vulkan::state::VkSamplerSlot;
+import hal::vulkan::state::VkStateInfo;
+import hal::vulkan::state::VkSwapchain;
+import hal::vulkan::state::VkTexFast;
+import hal::vulkan::state::VkTextureSlot;
+import hal::vulkan::state::VkViewFast;
+import hal::vulkan::state::VkViewSlot;
+import hal::vulkan::state::VulkanCommandListRef;
+import hal::vulkan::state::VulkanCommandPoolRef;
+import hal::vulkan::state::VulkanDeviceRef;
+import hal::vulkan::state::VulkanInstanceRef;
+import hal::vulkan::state::VulkanQueueRef;
+import hal::vulkan::state::VulkanSwapchainRef;
+import hal::vulkan::state::check_vk_dev;
+import hal::vulkan::state::create_timeline_semaphore;
+import hal::vulkan::state::create_vk_desc_pool_slab;
+import hal::vulkan::state::empty_linux_ext_fns;
+import hal::vulkan::state::find_vk_mem_type;
+import hal::vulkan::state::has_device_extension;
+import hal::vulkan::state::load_linux_ext_fns;
+import hal::vulkan::state::map_vk_adapter_kind;
+import hal::vulkan::state::platform_surface_ext;
+import hal::vulkan::state::probe_linux_interop;
+import hal::vulkan::state::rhift_core_vk_debug_cb;
+import hal::vulkan::state::timeline_for;
+import hal::vulkan::state::vk_active_families;
+import hal::vulkan::state::vk_alloc_bindless_slot;
+import hal::vulkan::state::vk_free_bindless_slot;
+import hal::vulkan::state::vk_reap_store;
+import hal::vulkan::state::vk_recycle_cmd;
+import hal::vulkan::state::vk_state_info;
+import hal::vulkan::state::vk_swapchain_clear_images;
+import hal::vulkan::state::vk_wait_timeline_value;
+
+
+pub unsafe fn vk_create_bind_group_layout(
+    dev_raw: VulkanDeviceRef,
+    desc: &BindGroupLayoutDesc,
+): RawSlot fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        var vk_bindings = ArrayList<vk::VkDescriptorSetLayoutBinding>.new();
+        var saved = ArrayList<BindGroupLayoutEntry>.new();
+        try vk_bindings.try_reserve(desc.entries.len());
+        try saved.try_reserve(desc.entries.len());
+        var dyn_count: u32 = 0;
+        var dyn_bindings: u32[MAX_DYNAMIC_OFFSETS] = [0; 8];
+        var dyn_kinds: BindingKind[MAX_DYNAMIC_OFFSETS] = [BindingKind.dynamic_uniform_buffer; 8];
+        for (var i: usize = 0; i < desc.entries.len(); i += 1) {
+            let e = desc.entries[i];
+            var st_flags: u32 = 0;
+            if (e.stages.contains(.vertex)) {
+                st_flags = st_flags | (vk::VkShaderStageFlagBits.VK_SHADER_STAGE_VERTEX_BIT.raw() as u32);
+            }
+            if (e.stages.contains(.fragment)) {
+                st_flags = st_flags | (vk::VkShaderStageFlagBits.VK_SHADER_STAGE_FRAGMENT_BIT.raw() as u32);
+            }
+            if (e.stages.contains(.compute)) {
+                st_flags = st_flags | (vk::VkShaderStageFlagBits.VK_SHADER_STAGE_COMPUTE_BIT.raw() as u32);
+            }
+            if (e.stages.contains(.task)) {
+                st_flags = st_flags | (vk::VkShaderStageFlagBits.VK_SHADER_STAGE_TASK_BIT_EXT.raw() as u32);
+            }
+            if (e.stages.contains(.mesh)) {
+                st_flags = st_flags | (vk::VkShaderStageFlagBits.VK_SHADER_STAGE_MESH_BIT_EXT.raw() as u32);
+            }
+            if (st_flags == 0) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            if (e.kind == BindingKind.dynamic_uniform_buffer || e.kind == BindingKind.dynamic_storage_buffer) {
+                if ((dyn_count as usize) >= MAX_DYNAMIC_OFFSETS) {
+                    return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+                }
+                dyn_bindings[dyn_count as usize] = e.binding;
+                dyn_kinds[dyn_count as usize] = e.kind;
+                dyn_count += 1;
+            }
+            vk_bindings.push_within_capacity(vk::VkDescriptorSetLayoutBinding {
+                binding: e.binding,
+                descriptorType: vk_descriptor_type(e.kind),
+                descriptorCount: 1,
+                stageFlags: st_flags,
+                pImmutableSamplers: null,
+            });
+            saved.push_within_capacity(e);
+        }
+        // Sort dynamic entries by ascending binding index so dynamic offset order is canonical across backends.
+        var di: usize = 1;
+        while (di < (dyn_count as usize)) {
+            let kb = dyn_bindings[di];
+            let kk = dyn_kinds[di];
+            var dj = di;
+            while (dj > 0 && dyn_bindings[dj - 1] > kb) {
+                dyn_bindings[dj] = dyn_bindings[dj - 1];
+                dyn_kinds[dj] = dyn_kinds[dj - 1];
+                dj -= 1;
+            }
+            dyn_bindings[dj] = kb;
+            dyn_kinds[dj] = kk;
+            di += 1;
+        }
+        var p_b: (const vk::VkDescriptorSetLayoutBinding*)? = null;
+        if (vk_bindings.len() > 0) { p_b = vk_bindings.as_slice().as_ptr(); }
+        let ci = vk::VkDescriptorSetLayoutCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            bindingCount: vk_bindings.len() as u32,
+            pBindings: p_b,
+        };
+        var dsl = vk::VkDescriptorSetLayout.from_repr(0);
+        try check_vk_dev(dev, (dev.vkd.create_descriptor_set_layout)(dev.device, &raw ci, null, &raw mut dsl), 230);
+
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        while (st.free_layouts.len() > 0) {
+            if let fi = st.free_layouts.pop() {
+                let idx = fi as usize;
+                if (idx < st.layouts.len() && !st.layouts[idx].alive) {
+                    var gen = st.layouts[idx].generation +% 1;
+                    if (gen == 0) { gen = 1; }
+                    st.layouts[idx] = VkLayoutSlot {
+                        layout: dsl,
+                        entries: move saved,
+                        dynamic_count: dyn_count,
+                        dynamic_bindings: dyn_bindings,
+                        dynamic_kinds: dyn_kinds,
+                        generation: gen,
+                        alive: true,
+                    };
+                    return ok(RawSlot { slot: idx as u32, generation: gen });
+                }
+            }
+        }
+        let slot = st.layouts.len() as u32;
+        match st.layouts.try_push(VkLayoutSlot {
+            layout: dsl,
+            entries: move saved,
+            dynamic_count: dyn_count,
+            dynamic_bindings: dyn_bindings,
+            dynamic_kinds: dyn_kinds,
+            generation: 1,
+            alive: true,
+        }) {
+            ok() => { return ok(RawSlot { slot: slot, generation: 1 }); },
+            err(e) => {
+                (dev.vkd.destroy_descriptor_set_layout)(dev.device, dsl, null);
+                return err(GpuError.alloc { cause: e });
+            },
+        }
+    }
+}
+
+pub unsafe fn vk_destroy_bind_group_layout(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        var dsl = vk::VkDescriptorSetLayout.from_repr(0);
+        {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            if ((slot as usize) < st.layouts.len()
+                && st.layouts[slot as usize].alive
+                && st.layouts[slot as usize].generation == generation)
+            {
+                dsl = st.layouts[slot as usize].layout;
+                st.layouts[slot as usize].alive = false;
+                st.layouts[slot as usize].layout = vk::VkDescriptorSetLayout.from_repr(0);
+                st.layouts[slot as usize].dynamic_count = 0;
+                st.layouts[slot as usize].entries.clear();
+                discard st.free_layouts.try_push(slot);
+            }
+        }
+        if (dsl.repr() != 0) {
+            (dev.vkd.destroy_descriptor_set_layout)(dev.device, dsl, null);
+        }
+    }
+}
+
+pub unsafe fn vk_create_bind_group(
+    dev_raw: VulkanDeviceRef,
+    desc: &BindGroupDesc,
+): RawSlot fails GpuError {
+    if (desc.entries.len() > 16) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    // Reject duplicate binding numbers at HAL boundary (Step 2 review #3).
+    for (var i: usize = 0; i < desc.entries.len(); i += 1) {
+        for (var j: usize = i + 1; j < desc.entries.len(); j += 1) {
+            if (desc.entries[i].binding == desc.entries[j].binding) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+        }
+    }
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+
+        // Pre-validate every entry against layout + live resources, then allocate set under lock
+        // and release `dev.store` before calling `vkUpdateDescriptorSets` (Step 2 review #4 & #7).
+        var buf_infos: vk::VkDescriptorBufferInfo[16] = [memory::c_zeroed<vk::VkDescriptorBufferInfo>(); 16];
+        var img_infos: vk::VkDescriptorImageInfo[16] = [memory::c_zeroed<vk::VkDescriptorImageInfo>(); 16];
+        var as_handles: vk::VkAccelerationStructureKHR[16] = [vk::VkAccelerationStructureKHR.from_repr(0); 16];
+        var as_writes: vk::VkWriteDescriptorSetAccelerationStructureKHR[16] = [memory::c_zeroed<vk::VkWriteDescriptorSetAccelerationStructureKHR>(); 16];
+        var write_types: vk::VkDescriptorType[16] = [vk::VkDescriptorType.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; 16];
+        var write_bindings: u32[16] = [0; 16];
+        var write_is_buf: bool[16] = [false; 16];
+        var write_is_as: bool[16] = [false; 16];
+        let n = desc.entries.len();
+        var ds = vk::VkDescriptorSet.from_repr(0);
+        var used_pool_idx: u32 = 0;
+        var dyn_count: u32 = 0;
+        var dyn_kinds: BindingKind[MAX_DYNAMIC_OFFSETS] = [BindingKind.dynamic_uniform_buffer; 8];
+        var dyn_avail: u64[MAX_DYNAMIC_OFFSETS] = [0; 8];
+        var dyn_bound_size: u64[MAX_DYNAMIC_OFFSETS] = [0; 8];
+
+        {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            let ls = desc.layout.slot as usize;
+            if (ls >= st.layouts.len() || !st.layouts[ls].alive || st.layouts[ls].generation != desc.layout.generation) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            if (n != st.layouts[ls].entries.len()) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            dyn_count = st.layouts[ls].dynamic_count;
+            let dyn_bindings = st.layouts[ls].dynamic_bindings;
+            dyn_kinds = st.layouts[ls].dynamic_kinds;
+
+            for (var i: usize = 0; i < n; i += 1) {
+                let ent = desc.entries[i];
+                var found_kind: BindingKind? = null;
+                for (var k: usize = 0; k < st.layouts[ls].entries.len(); k += 1) {
+                    if (st.layouts[ls].entries[k].binding == ent.binding) {
+                        found_kind = st.layouts[ls].entries[k].kind;
+                        break;
+                    }
+                }
+                if (found_kind == null) {
+                    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                }
+                var kind = BindingKind.uniform_buffer;
+                if let fk = found_kind { kind = fk; }
+                write_types[i] = vk_descriptor_type(kind);
+                write_bindings[i] = ent.binding;
+                var dyn_pos: usize = MAX_DYNAMIC_OFFSETS;
+                for (var dk: usize = 0; dk < (dyn_count as usize); dk += 1) {
+                    if (dyn_bindings[dk] == ent.binding) {
+                        dyn_pos = dk;
+                        break;
+                    }
+                }
+                match ent.resource {
+                    .buffer { key, offset, size } => {
+                        if (kind != BindingKind.uniform_buffer
+                            && kind != BindingKind.dynamic_uniform_buffer
+                            && kind != BindingKind.storage_buffer
+                            && kind != BindingKind.read_only_storage_buffer
+                            && kind != BindingKind.dynamic_storage_buffer)
+                        {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        let bs = key.slot as usize;
+                        if (bs >= st.buffers.len() || !st.buffers[bs].alive || st.buffers[bs].generation != key.generation) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        let bsz = st.buffers[bs].size;
+                        if (offset > bsz) {
+                            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+                        }
+                        var range = size;
+                        if (range == 0) {
+                            range = bsz - offset;
+                        }
+                        if (range == 0 || range > bsz - offset) {
+                            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+                        }
+                        if (kind == BindingKind.uniform_buffer || kind == BindingKind.dynamic_uniform_buffer) {
+                            if (!st.buffers[bs].usage.contains(.uniform)) {
+                                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                            }
+                            if ((offset % 256) != 0) {
+                                return err(GpuError.invalid { what: InvalidKind.alignment });
+                            }
+                            if (range > 65536) {
+                                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+                            }
+                        } else if (kind == BindingKind.read_only_storage_buffer || kind == BindingKind.dynamic_storage_buffer) {
+                            if (!st.buffers[bs].usage.contains(.storage) || st.buffers[bs].mem_usage == MemoryUsage.readback) {
+                                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                            }
+                            if ((offset % dev.min_ssbo_align) != 0) {
+                                return err(GpuError.invalid { what: InvalidKind.alignment });
+                            }
+                            if (range < 4 || (range % 4) != 0 || (range / 4) > 0xFFFFFFFF) {
+                                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+                            }
+                        } else {
+                            if (!st.buffers[bs].usage.contains(.storage) || st.buffers[bs].mem_usage != MemoryUsage.device) {
+                                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                            }
+                            if ((offset % dev.min_ssbo_align) != 0) {
+                                return err(GpuError.invalid { what: InvalidKind.alignment });
+                            }
+                            if (range < 4 || (range % 4) != 0 || (range / 4) > 0xFFFFFFFF) {
+                                return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+                            }
+                        }
+                        if (dyn_pos < (dyn_count as usize)) {
+                            dyn_avail[dyn_pos] = bsz - offset;
+                            dyn_bound_size[dyn_pos] = range;
+                        }
+                        buf_infos[i] = vk::VkDescriptorBufferInfo {
+                            buffer: st.buffers[bs].buffer,
+                            offset: offset,
+                            range: range,
+                        };
+                        write_is_buf[i] = true;
+                    },
+                    .structured_buffer { key, offset, size, stride } => {
+                        if (kind != BindingKind.read_only_storage_buffer && kind != BindingKind.dynamic_storage_buffer) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        let bs = key.slot as usize;
+                        if (bs >= st.buffers.len() || !st.buffers[bs].alive || st.buffers[bs].generation != key.generation) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        if (!st.buffers[bs].usage.contains(.storage) || st.buffers[bs].mem_usage == MemoryUsage.readback) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        if (stride == 0 || (stride % 4) != 0) {
+                            return err(GpuError.invalid { what: InvalidKind.alignment });
+                        }
+                        let stride64 = stride as u64;
+                        if ((offset % stride64) != 0 || (offset % dev.min_ssbo_align) != 0) {
+                            return err(GpuError.invalid { what: InvalidKind.alignment });
+                        }
+                        let bsz = st.buffers[bs].size;
+                        if (offset > bsz) {
+                            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+                        }
+                        var range = size;
+                        if (range == 0) {
+                            range = bsz - offset;
+                        }
+                        if (range < stride64 || (range % stride64) != 0 || range > bsz - offset || (range / stride64) > 0xFFFFFFFF) {
+                            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+                        }
+                        if (dyn_pos < (dyn_count as usize)) {
+                            dyn_avail[dyn_pos] = bsz - offset;
+                            dyn_bound_size[dyn_pos] = range;
+                        }
+                        buf_infos[i] = vk::VkDescriptorBufferInfo {
+                            buffer: st.buffers[bs].buffer,
+                            offset: offset,
+                            range: range,
+                        };
+                        write_is_buf[i] = true;
+                    },
+                    .texture_view { key } => {
+                        let vs = key.slot as usize;
+                        if (vs >= st.views.len() || !st.views[vs].alive || st.views[vs].generation != key.generation) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        if (kind == BindingKind.sampled_texture) {
+                            if (!st.views[vs].tex_usage.contains(.sampled)) {
+                                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                            }
+                            var img_layout = vk::VkImageLayout.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                            if (st.views[vs].is_depth) {
+                                img_layout = vk::VkImageLayout.VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+                            }
+                            img_infos[i] = vk::VkDescriptorImageInfo {
+                                sampler: vk::VkSampler.from_repr(0),
+                                imageView: st.views[vs].view,
+                                imageLayout: img_layout,
+                            };
+                        } else if (kind == BindingKind.storage_texture) {
+                            if (st.views[vs].is_depth || !st.views[vs].tex_usage.contains(.storage)) {
+                                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                            }
+                            img_infos[i] = vk::VkDescriptorImageInfo {
+                                sampler: vk::VkSampler.from_repr(0),
+                                imageView: st.views[vs].view,
+                                imageLayout: vk::VkImageLayout.VK_IMAGE_LAYOUT_GENERAL,
+                            };
+                        } else {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        write_is_buf[i] = false;
+                    },
+                    .sampler { key } => {
+                        if (kind != BindingKind.sampler) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        let ss = key.slot as usize;
+                        if (ss >= st.samplers.len() || !st.samplers[ss].alive || st.samplers[ss].generation != key.generation) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        img_infos[i] = vk::VkDescriptorImageInfo {
+                            sampler: st.samplers[ss].sampler,
+                            imageView: vk::VkImageView.from_repr(0),
+                            imageLayout: vk::VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
+                        };
+                        write_is_buf[i] = false;
+                    },
+                    .accel_struct { key } => {
+                        if (kind != BindingKind.accel_struct || !dev.has_ray_query) {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        let aslot = key.slot as usize;
+                        if (aslot >= st.accels.len()
+                            || !st.accels[aslot].alive
+                            || st.accels[aslot].generation != key.generation
+                            || st.accels[aslot].kind != AccelStructKind.top_level)
+                        {
+                            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                        }
+                        as_handles[i] = st.accels[aslot].accel;
+                        write_is_as[i] = true;
+                    },
+                }
+            }
+
+            let dsl = st.layouts[ls].layout;
+            if (st.desc_pools.len() == 0) {
+                let slab0 = try create_vk_desc_pool_slab(&dev.vkd, dev.device, dev.has_ray_query);
+                match st.desc_pools.try_push(slab0) {
+                    ok() => {},
+                    err(e) => {
+                        (dev.vkd.destroy_descriptor_pool)(dev.device, slab0, null);
+                        return err(GpuError.alloc { cause: e });
+                    },
+                }
+            }
+            let last_pi = st.desc_pools.len() - 1;
+            var alloc_info = vk::VkDescriptorSetAllocateInfo {
+                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+                pNext: null,
+                descriptorPool: st.desc_pools[last_pi],
+                descriptorSetCount: 1,
+                pSetLayouts: &raw dsl,
+            };
+            var ar = (dev.vkd.allocate_descriptor_sets)(dev.device, &raw alloc_info, &raw mut ds);
+            if (ar == vk::VkResult.VK_SUCCESS) {
+                used_pool_idx = last_pi as u32;
+            } else if (ar == vk::VkResult.VK_ERROR_OUT_OF_POOL_MEMORY || ar == vk::VkResult.VK_ERROR_FRAGMENTED_POOL) {
+                var allocated = false;
+                for (var pi: usize = 0; pi < last_pi; pi += 1) {
+                    alloc_info.descriptorPool = st.desc_pools[pi];
+                    ar = (dev.vkd.allocate_descriptor_sets)(dev.device, &raw alloc_info, &raw mut ds);
+                    if (ar == vk::VkResult.VK_SUCCESS) {
+                        used_pool_idx = pi as u32;
+                        allocated = true;
+                        break;
+                    }
+                    if (ar != vk::VkResult.VK_ERROR_OUT_OF_POOL_MEMORY && ar != vk::VkResult.VK_ERROR_FRAGMENTED_POOL) {
+                        try check_vk_dev(dev, ar, 231);
+                    }
+                }
+                if (!allocated) {
+                    let new_slab = try create_vk_desc_pool_slab(&dev.vkd, dev.device, dev.has_ray_query);
+                    match st.desc_pools.try_push(new_slab) {
+                        ok() => {},
+                        err(e) => {
+                            (dev.vkd.destroy_descriptor_pool)(dev.device, new_slab, null);
+                            return err(GpuError.alloc { cause: e });
+                        },
+                    }
+                    let new_idx = st.desc_pools.len() - 1;
+                    alloc_info.descriptorPool = st.desc_pools[new_idx];
+                    try check_vk_dev(dev, (dev.vkd.allocate_descriptor_sets)(dev.device, &raw alloc_info, &raw mut ds), 231);
+                    used_pool_idx = new_idx as u32;
+                }
+            } else {
+                try check_vk_dev(dev, ar, 231);
+            }
+        }
+
+        // Update descriptors outside `dev.store` lock; all referenced resources are pinned in `retire_q`.
+        var writes: vk::VkWriteDescriptorSet[16] = [memory::c_zeroed<vk::VkWriteDescriptorSet>(); 16];
+        for (var i: usize = 0; i < n; i += 1) {
+            var p_next: (const void*)? = null;
+            var p_bi: (const vk::VkDescriptorBufferInfo*)? = null;
+            var p_ii: (const vk::VkDescriptorImageInfo*)? = null;
+            if (write_is_as[i]) {
+                as_writes[i] = vk::VkWriteDescriptorSetAccelerationStructureKHR {
+                    sType: vk::VkStructureType.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR,
+                    pNext: null,
+                    accelerationStructureCount: 1,
+                    pAccelerationStructures: &raw as_handles[i],
+                };
+                p_next = (&raw as_writes[i]).cast<void>();
+            } else if (write_is_buf[i]) {
+                p_bi = &raw buf_infos[i];
+            } else {
+                p_ii = &raw img_infos[i];
+            }
+            writes[i] = vk::VkWriteDescriptorSet {
+                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                pNext: p_next,
+                dstSet: ds,
+                dstBinding: write_bindings[i],
+                dstArrayElement: 0,
+                descriptorCount: 1,
+                descriptorType: write_types[i],
+                pImageInfo: p_ii,
+                pBufferInfo: p_bi,
+                pTexelBufferView: null,
+            };
+        }
+        if (n > 0) {
+            (dev.vkd.update_descriptor_sets)(dev.device, n as u32, &raw writes[0], 0, null);
+        }
+
+        let fast_val = VkGroupFast {
+            set: ds,
+            layout_slot: desc.layout.slot,
+            layout_gen: desc.layout.generation,
+            dynamic_count: dyn_count,
+            dynamic_kinds: dyn_kinds,
+            dynamic_avail: dyn_avail,
+            dynamic_bound_size: dyn_bound_size,
+        };
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        while (st.free_groups.len() > 0) {
+            if let fi = st.free_groups.pop() {
+                let idx = fi as usize;
+                if (idx < st.groups.len() && !st.groups[idx].alive) {
+                    var gen = st.groups[idx].generation +% 1;
+                    if (gen == 0) { gen = 1; }
+                    match dev.fast_groups.publish(idx as u32, gen, fast_val) {
+                        ok() => {},
+                        err(e) => {
+                            if ((used_pool_idx as usize) < st.desc_pools.len()) {
+                                discard (dev.vkd.free_descriptor_sets)(dev.device, st.desc_pools[used_pool_idx as usize], 1, &raw ds);
+                            }
+                            return err(e);
+                        },
+                    }
+                    st.groups[idx] = VkGroupSlot {
+                        set: ds,
+                        pool_idx: used_pool_idx,
+                        layout_slot: desc.layout.slot,
+                        layout_gen: desc.layout.generation,
+                        generation: gen,
+                        alive: true,
+                    };
+                    return ok(RawSlot { slot: idx as u32, generation: gen });
+                }
+            }
+        }
+        let slot = st.groups.len() as u32;
+        match st.groups.try_push(VkGroupSlot {
+            set: ds,
+            pool_idx: used_pool_idx,
+            layout_slot: desc.layout.slot,
+            layout_gen: desc.layout.generation,
+            generation: 1,
+            alive: true,
+        }) {
+            ok() => {
+                match dev.fast_groups.publish(slot, 1, fast_val) {
+                    ok() => { return ok(RawSlot { slot: slot, generation: 1 }); },
+                    err(e) => {
+                        st.groups[slot as usize].alive = false;
+                        st.groups[slot as usize].set = vk::VkDescriptorSet.from_repr(0);
+                        discard st.free_groups.try_push(slot);
+                        if ((used_pool_idx as usize) < st.desc_pools.len()) {
+                            discard (dev.vkd.free_descriptor_sets)(dev.device, st.desc_pools[used_pool_idx as usize], 1, &raw ds);
+                        }
+                        return err(e);
+                    },
+                }
+            },
+            err(e) => {
+                if ((used_pool_idx as usize) < st.desc_pools.len()) {
+                    discard (dev.vkd.free_descriptor_sets)(dev.device, st.desc_pools[used_pool_idx as usize], 1, &raw ds);
+                }
+                return err(GpuError.alloc { cause: e });
+            },
+        }
+    }
+}
+
+pub unsafe fn vk_destroy_bind_group(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        if ((slot as usize) < st.groups.len()
+            && st.groups[slot as usize].alive
+            && st.groups[slot as usize].generation == generation)
+        {
+            let ds = st.groups[slot as usize].set;
+            let pi = st.groups[slot as usize].pool_idx as usize;
+            dev.fast_groups.clear(slot);
+            st.groups[slot as usize].alive = false;
+            st.groups[slot as usize].set = vk::VkDescriptorSet.from_repr(0);
+            if (ds.repr() != 0 && pi < st.desc_pools.len() && st.desc_pools[pi].repr() != 0) {
+                discard (dev.vkd.free_descriptor_sets)(dev.device, st.desc_pools[pi], 1, &raw ds);
+            }
+            discard st.free_groups.try_push(slot);
+        }
+    }
+}

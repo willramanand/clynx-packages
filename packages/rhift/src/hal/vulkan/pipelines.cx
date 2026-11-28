@@ -1,0 +1,1132 @@
+// SPIR-V shader modules and graphics/compute PSO creation for Vulkan.
+module hal::vulkan::pipelines;
+
+@target::os("windows")
+import rhift_vulkan::win32 as vk;
+@target::os("linux")
+import rhift_vulkan::linux as vk;
+import error::BACKEND_VULKAN;
+import error::FeatureId;
+import error::GpuError;
+import error::InvalidKind;
+import error::LostReason;
+import error::MemoryKind;
+import error::native_err;
+import slot_table::ChunkedSlots;
+import hal::backend::Backend;
+import hal::backend::OpenedDevice;
+import hal::backend::RawAcquired;
+import hal::backend::RawBoxGuard;
+import hal::backend::RawExportedDmabuf;
+import hal::backend::RawSlot;
+import hal::backend::box_raw;
+import hal::backend::signal_wait_handle;
+import hal::backend::unbox_raw;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::dylib::Library;
+import std::ffi::cstr::CStr;
+import std::flags::Flags;
+import std::io;
+import std::memory;
+import std::memory::Uninit;
+import std::os::wait;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::task;
+import std::thread;
+import types::AccelStructBuildFlag;
+import types::AccelStructBuildFlags;
+import types::AccelStructKind;
+import types::AccelStructPrebuildInfo;
+import types::AcquireStatus;
+import types::AdapterInfo;
+import types::AdapterKind;
+import types::AddressMode;
+import types::AdoptedDeviceDesc;
+import types::AliasingBarrier;
+import types::AllocRequirements;
+import types::AlphaMode;
+import types::BINDLESS_MAX_BUFFERS;
+import types::BINDLESS_MAX_SAMPLERS;
+import types::BINDLESS_MAX_TEXTURES;
+import types::BindGroupDesc;
+import types::BindGroupLayoutDesc;
+import types::BindGroupLayoutEntry;
+import types::BindResource;
+import types::BindingKind;
+import types::BlasTriangleGeometry;
+import types::BlendFactor;
+import types::BlendOp;
+import types::BorderColor;
+import types::BufferBarrier;
+import types::BufferDesc;
+import types::BufferUsageFlags;
+import types::CacheFingerprint;
+import types::ColorSpace;
+import types::CompareOp;
+import types::ComputePipelineDesc;
+import types::CullMode;
+import types::DebugLevel;
+import types::DeviceDesc;
+import types::DirtyRect;
+import types::DmabufExportInfo;
+import types::DmabufImportDesc;
+import types::DrawArgs;
+import types::DrawIndexedArgs;
+import types::Extent2D;
+import types::ExternalInteropCaps;
+import types::ExternalSyncKind;
+import types::Feature;
+import types::FeatureSet;
+import types::FilterMode;
+import types::Format;
+import types::FrontFace;
+import types::GpuCrashReport;
+import types::GpuHeapDesc;
+import types::GraphicsPipelineDesc;
+import types::HeapKind;
+import types::IndexFormat;
+import types::InstanceDesc;
+import types::Limits;
+import types::LoadOp;
+import types::MAX_DYNAMIC_OFFSETS;
+import types::MemoryUsage;
+import types::MeshPipelineDesc;
+import types::MultiRenderPassDesc;
+import types::NativeWindow;
+import types::Picked;
+import types::PresentMode;
+import types::QueueId;
+import types::QueueKind;
+import types::ResourceState;
+import types::SamplerExDesc;
+import types::Scissor;
+import types::Serial;
+import types::ShadingRate;
+import types::ShadingRateCombiner;
+import types::StencilOp;
+import types::StoreOp;
+import types::Submission;
+import types::SubresourceTextureBarrier;
+import types::SwapchainExDesc;
+import types::TLAS_INSTANCE_BYTES;
+import types::TextureAspect;
+import types::TextureCopySubresource;
+import types::TextureDim;
+import types::TextureExDesc;
+import types::TextureUsage;
+import types::TextureUsageFlags;
+import types::TextureViewDim;
+import types::TextureViewExDesc;
+import types::Topology;
+import types::Viewport;
+import types::copy_ascii_name;
+import types::feature_set_t0;
+import hal::vulkan::convert::check_vk;
+import hal::vulkan::convert::load_dev_fn;
+import hal::vulkan::convert::load_gipa;
+import hal::vulkan::convert::load_inst_fn;
+import hal::vulkan::convert::map_vk;
+import hal::vulkan::convert::open_vulkan_lib;
+import hal::vulkan::convert::rhift_color_space_from_vk;
+import hal::vulkan::convert::rhift_format_from_vk;
+import hal::vulkan::convert::vk_address_mode;
+import hal::vulkan::convert::vk_aspect_mask;
+import hal::vulkan::convert::vk_blend_factor;
+import hal::vulkan::convert::vk_blend_op;
+import hal::vulkan::convert::vk_border_color;
+import hal::vulkan::convert::vk_color_space_from_rhift;
+import hal::vulkan::convert::vk_compare_op;
+import hal::vulkan::convert::vk_descriptor_type;
+import hal::vulkan::convert::vk_filter;
+import hal::vulkan::convert::vk_format_all;
+import hal::vulkan::convert::vk_format_from_rhift;
+import hal::vulkan::convert::vk_image_type;
+import hal::vulkan::convert::vk_image_view_type;
+import hal::vulkan::convert::vk_rt_build_flags;
+import hal::vulkan::convert::vk_sample_count;
+import hal::vulkan::convert::vk_shading_combiner;
+import hal::vulkan::convert::vk_stencil_op;
+import hal::vulkan::state::DEFAULT_FENCE_TIMEOUT_NS;
+import hal::vulkan::state::DebugCounters;
+import hal::vulkan::state::EXTENT_SPECIAL;
+import hal::vulkan::state::LinuxInteropProbe;
+import hal::vulkan::state::MAX_RECYCLED_VK_CMDS_PER_QUEUE;
+import hal::vulkan::state::MAX_SERIAL;
+import hal::vulkan::state::PendingWait;
+import hal::vulkan::state::VkAccelFast;
+import hal::vulkan::state::VkAccelSlot;
+import hal::vulkan::state::VkAdapterEntry;
+import hal::vulkan::state::VkBindlessSlot;
+import hal::vulkan::state::VkBlasGeomList;
+import hal::vulkan::state::VkBufFast;
+import hal::vulkan::state::VkBufferSlot;
+import hal::vulkan::state::VkCommandListHandle;
+import hal::vulkan::state::VkCommandPoolHandle;
+import hal::vulkan::state::VkDevFns;
+import hal::vulkan::state::VkDeviceHandle;
+import hal::vulkan::state::VkDeviceInitGuard;
+import hal::vulkan::state::VkDeviceShared;
+import hal::vulkan::state::VkGlobalFns;
+import hal::vulkan::state::VkGroupFast;
+import hal::vulkan::state::VkGroupSlot;
+import hal::vulkan::state::VkHeapSlot;
+import hal::vulkan::state::VkInFlightCmd;
+import hal::vulkan::state::VkInFlightSem;
+import hal::vulkan::state::VkInstFns;
+import hal::vulkan::state::VkInstanceHandle;
+import hal::vulkan::state::VkInstanceInitGuard;
+import hal::vulkan::state::VkInstanceShared;
+import hal::vulkan::state::VkLayoutSlot;
+import hal::vulkan::state::VkLinuxExtFns;
+import hal::vulkan::state::VkMemChoice;
+import hal::vulkan::state::VkPipeFast;
+import hal::vulkan::state::VkPipelineCacheSlot;
+import hal::vulkan::state::VkPipelineSlot;
+import hal::vulkan::state::VkQueryPoolSlot;
+import hal::vulkan::state::VkQueueHandle;
+import hal::vulkan::state::VkRecycledCmd;
+import hal::vulkan::state::VkResourceStore;
+import hal::vulkan::state::VkSamplerSlot;
+import hal::vulkan::state::VkStateInfo;
+import hal::vulkan::state::VkSwapchain;
+import hal::vulkan::state::VkTexFast;
+import hal::vulkan::state::VkTextureSlot;
+import hal::vulkan::state::VkViewFast;
+import hal::vulkan::state::VkViewSlot;
+import hal::vulkan::state::VulkanCommandListRef;
+import hal::vulkan::state::VulkanCommandPoolRef;
+import hal::vulkan::state::VulkanDeviceRef;
+import hal::vulkan::state::VulkanInstanceRef;
+import hal::vulkan::state::VulkanQueueRef;
+import hal::vulkan::state::VulkanSwapchainRef;
+import hal::vulkan::state::check_vk_dev;
+import hal::vulkan::state::create_timeline_semaphore;
+import hal::vulkan::state::create_vk_desc_pool_slab;
+import hal::vulkan::state::empty_linux_ext_fns;
+import hal::vulkan::state::find_vk_mem_type;
+import hal::vulkan::state::has_device_extension;
+import hal::vulkan::state::load_linux_ext_fns;
+import hal::vulkan::state::map_vk_adapter_kind;
+import hal::vulkan::state::platform_surface_ext;
+import hal::vulkan::state::probe_linux_interop;
+import hal::vulkan::state::rhift_core_vk_debug_cb;
+import hal::vulkan::state::timeline_for;
+import hal::vulkan::state::vk_active_families;
+import hal::vulkan::state::vk_alloc_bindless_slot;
+import hal::vulkan::state::vk_free_bindless_slot;
+import hal::vulkan::state::vk_reap_store;
+import hal::vulkan::state::vk_recycle_cmd;
+import hal::vulkan::state::vk_state_info;
+import hal::vulkan::state::vk_swapchain_clear_images;
+import hal::vulkan::state::vk_wait_timeline_value;
+
+
+pub fn validate_spirv_container(spv: Slice<u8>): bool {
+    let max_blob: usize = 16 * 1024 * 1024;
+    if (spv.len() < 24 || spv.len() > max_blob || (spv.len() % 4) != 0) {
+        return false;
+    }
+    let magic = u32.from_le_bytes([spv[0], spv[1], spv[2], spv[3]]);
+    if (magic != 0x07230203) {
+        return false;
+    }
+    let ver = u32.from_le_bytes([spv[4], spv[5], spv[6], spv[7]]);
+    if ((ver & 0xFF0000FF) != 0) {
+        return false;
+    }
+    let major = (ver >> 16) & 0xFF;
+    let minor = (ver >> 8) & 0xFF;
+    if (major != 1 || minor > 6) {
+        return false;
+    }
+    let bound = u32.from_le_bytes([spv[12], spv[13], spv[14], spv[15]]);
+    let schema = u32.from_le_bytes([spv[16], spv[17], spv[18], spv[19]]);
+    if (bound == 0 || schema != 0) {
+        return false;
+    }
+    let word_count = spv.len() / 4;
+    var idx: usize = 5;
+    var has_cap = false;
+    var has_mem_model = false;
+    var has_entry = false;
+    while (idx < word_count) {
+        let o = idx * 4;
+        let head = u32.from_le_bytes([spv[o], spv[o + 1], spv[o + 2], spv[o + 3]]);
+        let inst_words = (head >> 16) as usize;
+        let opcode = head & 0xFFFF;
+        if (inst_words == 0 || inst_words > word_count - idx) {
+            return false;
+        }
+        if (opcode == 17 && inst_words >= 2) { has_cap = true; }        // OpCapability
+        if (opcode == 14 && inst_words >= 3) { has_mem_model = true; }  // OpMemoryModel
+        if (opcode == 15 && inst_words >= 4) { has_entry = true; }      // OpEntryPoint
+        idx += inst_words;
+    }
+    return idx == word_count && has_cap && has_mem_model && has_entry;
+}
+
+pub fn create_vk_shader_mod(dev: &VkDeviceShared, spv: Slice<u8>): vk::VkShaderModule fails GpuError {
+    if (!validate_spirv_container(spv)) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
+    }
+    // Copy into aligned u32 ArrayList so SPIR-V word pointer is always 4-byte aligned.
+    let word_count = spv.len() / 4;
+    var words = ArrayList<u32>.new();
+    try words.try_reserve(word_count);
+    for (var i: usize = 0; i < word_count; i += 1) {
+        let o = i * 4;
+        words.push_within_capacity(u32.from_le_bytes([spv[o], spv[o + 1], spv[o + 2], spv[o + 3]]));
+    }
+    let ci = vk::VkShaderModuleCreateInfo {
+        sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+        pNext: null,
+        flags: 0,
+        codeSize: spv.len(),
+        pCode: words.as_slice().as_ptr(),
+    };
+    var sm = vk::VkShaderModule.from_repr(0);
+    unsafe {
+        try check_vk_dev(dev, (dev.vkd.create_shader_module)(dev.device, &raw ci, null, &raw mut sm), 210);
+    }
+    return ok(sm);
+}
+
+pub fn copy_vk_entry_name(name: StringView, out: &mut u8[65]): bool {
+    let bs = name.bytes();
+    if (bs.len() == 0 || bs.len() > 64) {
+        return false;
+    }
+    for (var i: usize = 0; i < bs.len(); i += 1) {
+        if (bs[i] == 0) {
+            return false;
+        }
+        (*out)[i] = bs[i];
+    }
+    (*out)[bs.len()] = 0;
+    return true;
+}
+
+pub unsafe fn vk_create_graphics_pipeline(
+    dev_raw: VulkanDeviceRef,
+    desc: &GraphicsPipelineDesc,
+): RawSlot fails GpuError {
+    var att_count: u32 = desc.color_targets.count;
+    if (att_count > 8) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    var color_fmts: vk::VkFormat[8] = [vk::VkFormat.VK_FORMAT_UNDEFINED; 8];
+    var blend_atts: vk::VkPipelineColorBlendAttachmentState[8] = [memory::c_zeroed<vk::VkPipelineColorBlendAttachmentState>(); 8];
+    if (att_count > 0) {
+        for (var ci: usize = 0; ci < (att_count as usize); ci += 1) {
+            let cf = vk_format_all(desc.color_targets.formats[ci]);
+            if (cf == vk::VkFormat.VK_FORMAT_UNDEFINED) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            color_fmts[ci] = cf;
+            var bs = desc.color_targets.blends[0];
+            if (desc.color_targets.independent_blend) {
+                bs = desc.color_targets.blends[ci];
+            }
+            var b_en = vk::VK_FALSE;
+            if (bs.enabled) { b_en = vk::VK_TRUE; }
+            if (bs.enabled) {
+                blend_atts[ci] = vk::VkPipelineColorBlendAttachmentState {
+                    blendEnable: vk::VK_TRUE,
+                    srcColorBlendFactor: vk_blend_factor(bs.src_color),
+                    dstColorBlendFactor: vk_blend_factor(bs.dst_color),
+                    colorBlendOp: vk_blend_op(bs.color_op),
+                    srcAlphaBlendFactor: vk_blend_factor(bs.src_alpha),
+                    dstAlphaBlendFactor: vk_blend_factor(bs.dst_alpha),
+                    alphaBlendOp: vk_blend_op(bs.alpha_op),
+                    colorWriteMask: bs.write_mask as u32,
+                };
+            } else {
+                blend_atts[ci] = vk::VkPipelineColorBlendAttachmentState {
+                    blendEnable: vk::VK_FALSE,
+                    srcColorBlendFactor: vk::VkBlendFactor.VK_BLEND_FACTOR_ONE,
+                    dstColorBlendFactor: vk::VkBlendFactor.VK_BLEND_FACTOR_ZERO,
+                    colorBlendOp: vk::VkBlendOp.VK_BLEND_OP_ADD,
+                    srcAlphaBlendFactor: vk::VkBlendFactor.VK_BLEND_FACTOR_ONE,
+                    dstAlphaBlendFactor: vk::VkBlendFactor.VK_BLEND_FACTOR_ZERO,
+                    alphaBlendOp: vk::VkBlendOp.VK_BLEND_OP_ADD,
+                    colorWriteMask: bs.write_mask as u32,
+                };
+            }
+        }
+    } else if (desc.color_format != Format.unknown) {
+        let cf = vk_format_all(desc.color_format);
+        if (cf == vk::VkFormat.VK_FORMAT_UNDEFINED) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        att_count = 1;
+        color_fmts[0] = cf;
+        if (desc.blend.enabled) {
+            blend_atts[0] = vk::VkPipelineColorBlendAttachmentState {
+                blendEnable: vk::VK_TRUE,
+                srcColorBlendFactor: vk_blend_factor(desc.blend.src_color),
+                dstColorBlendFactor: vk_blend_factor(desc.blend.dst_color),
+                colorBlendOp: vk_blend_op(desc.blend.color_op),
+                srcAlphaBlendFactor: vk_blend_factor(desc.blend.src_alpha),
+                dstAlphaBlendFactor: vk_blend_factor(desc.blend.dst_alpha),
+                alphaBlendOp: vk_blend_op(desc.blend.alpha_op),
+                colorWriteMask: desc.blend.write_mask as u32,
+            };
+        } else {
+            blend_atts[0] = vk::VkPipelineColorBlendAttachmentState {
+                blendEnable: vk::VK_FALSE,
+                srcColorBlendFactor: vk::VkBlendFactor.VK_BLEND_FACTOR_ONE,
+                dstColorBlendFactor: vk::VkBlendFactor.VK_BLEND_FACTOR_ZERO,
+                colorBlendOp: vk::VkBlendOp.VK_BLEND_OP_ADD,
+                srcAlphaBlendFactor: vk::VkBlendFactor.VK_BLEND_FACTOR_ONE,
+                dstAlphaBlendFactor: vk::VkBlendFactor.VK_BLEND_FACTOR_ZERO,
+                alphaBlendOp: vk::VkBlendOp.VK_BLEND_OP_ADD,
+                colorWriteMask: desc.blend.write_mask as u32,
+            };
+        }
+    }
+
+    let has_ps = desc.ps_spirv.len() > 0;
+    if (!validate_spirv_container(desc.vs_spirv)) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
+    }
+    if (att_count > 0 && !has_ps) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
+    }
+    if (has_ps && !validate_spirv_container(desc.ps_spirv)) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
+    }
+    var vs_entry_buf: u8[65] = [0; 65];
+    var ps_entry_buf: u8[65] = [0; 65];
+    if (!copy_vk_entry_name(desc.vs_entry, &mut vs_entry_buf)) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
+    }
+    if (has_ps && !copy_vk_entry_name(desc.ps_entry, &mut ps_entry_buf)) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
+    }
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        var stage_flags = vk::VkShaderStageFlagBits.VK_SHADER_STAGE_VERTEX_BIT.raw() as u32;
+        if (has_ps) {
+            stage_flags |= vk::VkShaderStageFlagBits.VK_SHADER_STAGE_FRAGMENT_BIT.raw() as u32;
+        }
+        let push_range = vk::VkPushConstantRange {
+            stageFlags: stage_flags,
+            offset: 0,
+            size: desc.push_constant_bytes,
+        };
+        var p_ranges: (const vk::VkPushConstantRange*)? = null;
+        var range_cnt: u32 = 0;
+        if (desc.push_constant_bytes > 0) {
+            p_ranges = &raw push_range;
+            range_cnt = 1;
+        }
+        var set_layouts: vk::VkDescriptorSetLayout[4] = [
+            dev.empty_dsl,
+            dev.empty_dsl,
+            dev.empty_dsl,
+            dev.empty_dsl,
+        ];
+        var dyn_count: u32[4] = [0; 4];
+        if (desc.bind_groups.count > 0) {
+            let g = dev.store.lock();
+            let st = g.get();
+            for (var s: u32 = 0; s < desc.bind_groups.count; s += 1) {
+                let ls = desc.bind_groups.slots[s as usize] as usize;
+                let lg = desc.bind_groups.gens[s as usize];
+                if (ls >= st.layouts.len() || !st.layouts[ls].alive || st.layouts[ls].generation != lg) {
+                    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                }
+                set_layouts[s as usize] = st.layouts[ls].layout;
+                dyn_count[s as usize] = st.layouts[ls].dynamic_count;
+            }
+        }
+        if (desc.bind_groups.bindless && !dev.bindless_enabled) {
+            return err(GpuError.unsupported { feature: FeatureId.bindless });
+        }
+        var total_sets = desc.bind_groups.count;
+        if (desc.bind_groups.bindless) {
+            set_layouts[3] = dev.bindless_dsl;
+            total_sets = 4;
+        }
+        var p_dsls: (const vk::VkDescriptorSetLayout*)? = null;
+        if (total_sets > 0) { p_dsls = &raw set_layouts[0]; }
+        let pl_ci = vk::VkPipelineLayoutCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            setLayoutCount: total_sets,
+            pSetLayouts: p_dsls,
+            pushConstantRangeCount: range_cnt,
+            pPushConstantRanges: p_ranges,
+        };
+        var layout = vk::VkPipelineLayout.from_repr(0);
+        try check_vk_dev(dev, (dev.vkd.create_pipeline_layout)(dev.device, &raw pl_ci, null, &raw mut layout), 211);
+
+        var vs_mod = vk::VkShaderModule.from_repr(0);
+        match create_vk_shader_mod(dev, desc.vs_spirv) {
+            ok(m) => { vs_mod = m; },
+            err(e) => {
+                (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null);
+                return err(e);
+            },
+        }
+        var ps_mod = vk::VkShaderModule.from_repr(0);
+        if (has_ps) {
+            match create_vk_shader_mod(dev, desc.ps_spirv) {
+                ok(m) => { ps_mod = m; },
+                err(e) => {
+                    (dev.vkd.destroy_shader_module)(dev.device, vs_mod, null);
+                    (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null);
+                    return err(e);
+                },
+            }
+        }
+
+        var stage_count: u32 = 1;
+        if (has_ps) { stage_count = 2; }
+        let stages: vk::VkPipelineShaderStageCreateInfo[2] = [
+            vk::VkPipelineShaderStageCreateInfo {
+                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                pNext: null,
+                flags: 0,
+                stage: vk::VkShaderStageFlagBits.VK_SHADER_STAGE_VERTEX_BIT,
+                module_: vs_mod,
+                pName: (&raw vs_entry_buf[0]).cast<c_char>(),
+                pSpecializationInfo: null,
+            },
+            vk::VkPipelineShaderStageCreateInfo {
+                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                pNext: null,
+                flags: 0,
+                stage: vk::VkShaderStageFlagBits.VK_SHADER_STAGE_FRAGMENT_BIT,
+                module_: ps_mod,
+                pName: (&raw ps_entry_buf[0]).cast<c_char>(),
+                pSpecializationInfo: null,
+            },
+        ];
+
+        var vk_bindings = ArrayList<vk::VkVertexInputBindingDescription>.new();
+        var vk_attrs = ArrayList<vk::VkVertexInputAttributeDescription>.new();
+        if (desc.vertex_bindings.len() > 0) {
+            match vk_bindings.try_reserve(desc.vertex_bindings.len()) {
+                ok() => {},
+                err(e) => {
+                    if (ps_mod.repr() != 0) { (dev.vkd.destroy_shader_module)(dev.device, ps_mod, null); }
+                    (dev.vkd.destroy_shader_module)(dev.device, vs_mod, null);
+                    (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null);
+                    return err(GpuError.alloc { cause: e });
+                },
+            }
+            for (var i: usize = 0; i < desc.vertex_bindings.len(); i += 1) {
+                let b = desc.vertex_bindings[i];
+                var rate = vk::VkVertexInputRate.VK_VERTEX_INPUT_RATE_VERTEX;
+                if (b.per_instance) { rate = vk::VkVertexInputRate.VK_VERTEX_INPUT_RATE_INSTANCE; }
+                vk_bindings.push_within_capacity(vk::VkVertexInputBindingDescription {
+                    binding: b.binding,
+                    stride: b.stride,
+                    inputRate: rate,
+                });
+            }
+        }
+        if (desc.vertex_attributes.len() > 0) {
+            match vk_attrs.try_reserve(desc.vertex_attributes.len()) {
+                ok() => {},
+                err(e) => {
+                    if (ps_mod.repr() != 0) { (dev.vkd.destroy_shader_module)(dev.device, ps_mod, null); }
+                    (dev.vkd.destroy_shader_module)(dev.device, vs_mod, null);
+                    (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null);
+                    return err(GpuError.alloc { cause: e });
+                },
+            }
+            for (var i: usize = 0; i < desc.vertex_attributes.len(); i += 1) {
+                let a = desc.vertex_attributes[i];
+                vk_attrs.push_within_capacity(vk::VkVertexInputAttributeDescription {
+                    location: a.location,
+                    binding: a.binding,
+                    format: vk_format_all(a.format),
+                    offset: a.offset,
+                });
+            }
+        }
+        var p_vb: (const vk::VkVertexInputBindingDescription*)? = null;
+        if (vk_bindings.len() > 0) { p_vb = vk_bindings.as_slice().as_ptr(); }
+        var p_va: (const vk::VkVertexInputAttributeDescription*)? = null;
+        if (vk_attrs.len() > 0) { p_va = vk_attrs.as_slice().as_ptr(); }
+
+        let vertex_input = vk::VkPipelineVertexInputStateCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            vertexBindingDescriptionCount: vk_bindings.len() as u32,
+            pVertexBindingDescriptions: p_vb,
+            vertexAttributeDescriptionCount: vk_attrs.len() as u32,
+            pVertexAttributeDescriptions: p_va,
+        };
+
+        let topo = match desc.topology {
+            .triangle_list => vk::VkPrimitiveTopology.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+            .triangle_strip => vk::VkPrimitiveTopology.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP,
+            .line_list => vk::VkPrimitiveTopology.VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
+            .point_list => vk::VkPrimitiveTopology.VK_PRIMITIVE_TOPOLOGY_POINT_LIST,
+        };
+        let input_asm = vk::VkPipelineInputAssemblyStateCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            topology: topo,
+            primitiveRestartEnable: vk::VK_FALSE,
+        };
+
+        let viewport_state = vk::VkPipelineViewportStateCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            viewportCount: 1,
+            pViewports: null,
+            scissorCount: 1,
+            pScissors: null,
+        };
+
+        let cull = match desc.cull {
+            .none => vk::VkCullModeFlagBits.VK_CULL_MODE_NONE.raw() as u32,
+            .front => vk::VkCullModeFlagBits.VK_CULL_MODE_FRONT_BIT.raw() as u32,
+            .back => vk::VkCullModeFlagBits.VK_CULL_MODE_BACK_BIT.raw() as u32,
+        };
+        // Negative-height viewport matches D3D12 y-up NDC and framebuffer CW/CCW winding directly.
+        let front_face = match desc.front_face {
+            .cw => vk::VkFrontFace.VK_FRONT_FACE_CLOCKWISE,
+            .ccw => vk::VkFrontFace.VK_FRONT_FACE_COUNTER_CLOCKWISE,
+        };
+        var d_clamp = vk::VK_FALSE;
+        if (!desc.raster.depth_clip) { d_clamp = vk::VK_TRUE; }
+        var poly_mode = vk::VkPolygonMode.VK_POLYGON_MODE_FILL;
+        if (desc.raster.wireframe) { poly_mode = vk::VkPolygonMode.VK_POLYGON_MODE_LINE; }
+        var d_bias_en = vk::VK_FALSE;
+        if (desc.raster.depth_bias != 0
+            || desc.raster.depth_bias_slope_scale != 0.0
+            || desc.raster.depth_bias_clamp != 0.0)
+        {
+            d_bias_en = vk::VK_TRUE;
+        }
+        let raster = vk::VkPipelineRasterizationStateCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            depthClampEnable: d_clamp,
+            rasterizerDiscardEnable: vk::VK_FALSE,
+            polygonMode: poly_mode,
+            cullMode: cull,
+            frontFace: front_face,
+            depthBiasEnable: d_bias_en,
+            depthBiasConstantFactor: desc.raster.depth_bias as f32,
+            depthBiasClamp: desc.raster.depth_bias_clamp,
+            depthBiasSlopeFactor: desc.raster.depth_bias_slope_scale,
+            lineWidth: 1.0,
+        };
+
+        let msaa = vk::VkPipelineMultisampleStateCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            rasterizationSamples: vk_sample_count(desc.sample_count),
+            sampleShadingEnable: vk::VK_FALSE,
+            minSampleShading: 1.0,
+            pSampleMask: null,
+            alphaToCoverageEnable: vk::VK_FALSE,
+            alphaToOneEnable: vk::VK_FALSE,
+        };
+
+        var d_test = vk::VK_FALSE;
+        var d_cmp = vk::VkCompareOp.VK_COMPARE_OP_LESS;
+        if (desc.depth_stencil.depth_test) {
+            d_test = vk::VK_TRUE;
+            d_cmp = vk_compare_op(desc.depth_stencil.compare);
+        }
+        var d_write = vk::VK_FALSE;
+        if (desc.depth_stencil.depth_write) { d_write = vk::VK_TRUE; }
+        var s_test = vk::VK_FALSE;
+        var front_st = memory::c_zeroed<vk::VkStencilOpState>();
+        var back_st = memory::c_zeroed<vk::VkStencilOpState>();
+        if (desc.stencil.enabled) {
+            s_test = vk::VK_TRUE;
+            front_st = vk::VkStencilOpState {
+                failOp: vk_stencil_op(desc.stencil.front.fail),
+                passOp: vk_stencil_op(desc.stencil.front.pass),
+                depthFailOp: vk_stencil_op(desc.stencil.front.depth_fail),
+                compareOp: vk_compare_op(desc.stencil.front.compare),
+                compareMask: desc.stencil.read_mask as u32,
+                writeMask: desc.stencil.write_mask as u32,
+                reference: 0,
+            };
+            back_st = vk::VkStencilOpState {
+                failOp: vk_stencil_op(desc.stencil.back.fail),
+                passOp: vk_stencil_op(desc.stencil.back.pass),
+                depthFailOp: vk_stencil_op(desc.stencil.back.depth_fail),
+                compareOp: vk_compare_op(desc.stencil.back.compare),
+                compareMask: desc.stencil.read_mask as u32,
+                writeMask: desc.stencil.write_mask as u32,
+                reference: 0,
+            };
+        }
+        let depth_state = vk::VkPipelineDepthStencilStateCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            depthTestEnable: d_test,
+            depthWriteEnable: d_write,
+            depthCompareOp: d_cmp,
+            depthBoundsTestEnable: vk::VK_FALSE,
+            stencilTestEnable: s_test,
+            front: front_st,
+            back: back_st,
+            minDepthBounds: 0.0,
+            maxDepthBounds: 1.0,
+        };
+
+        var p_atts: (const vk::VkPipelineColorBlendAttachmentState*)? = null;
+        if (att_count > 0) {
+            p_atts = &raw blend_atts[0];
+        }
+        let color_blend = vk::VkPipelineColorBlendStateCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            logicOpEnable: vk::VK_FALSE,
+            logicOp: vk::VkLogicOp.VK_LOGIC_OP_COPY,
+            attachmentCount: att_count,
+            pAttachments: p_atts,
+            blendConstants: [0.0, 0.0, 0.0, 0.0],
+        };
+
+        let dyn_states: vk::VkDynamicState[5] = [
+            vk::VkDynamicState.VK_DYNAMIC_STATE_VIEWPORT,
+            vk::VkDynamicState.VK_DYNAMIC_STATE_SCISSOR,
+            vk::VkDynamicState.VK_DYNAMIC_STATE_STENCIL_REFERENCE,
+            vk::VkDynamicState.VK_DYNAMIC_STATE_BLEND_CONSTANTS,
+            vk::VkDynamicState.VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR,
+        ];
+        var dyn_cnt: u32 = 4;
+        if (dev.has_vrs) { dyn_cnt = 5; }
+        let dynamic_state = vk::VkPipelineDynamicStateCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            dynamicStateCount: dyn_cnt,
+            pDynamicStates: &raw dyn_states[0],
+        };
+
+        var p_color_fmts: (const vk::VkFormat*)? = null;
+        if (att_count > 0) { p_color_fmts = &raw color_fmts[0]; }
+        var stencil_fmt = vk::VkFormat.VK_FORMAT_UNDEFINED;
+        if (desc.depth_stencil.format.has_stencil()) {
+            stencil_fmt = vk_format_all(desc.depth_stencil.format);
+        }
+        let rendering_ci = vk::VkPipelineRenderingCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+            pNext: null,
+            viewMask: 0,
+            colorAttachmentCount: att_count,
+            pColorAttachmentFormats: p_color_fmts,
+            depthAttachmentFormat: vk_format_all(desc.depth_stencil.format),
+            stencilAttachmentFormat: stencil_fmt,
+        };
+
+        let gp_ci = vk::VkGraphicsPipelineCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+            pNext: (&raw rendering_ci).cast<void>(),
+            flags: 0,
+            stageCount: stage_count,
+            pStages: &raw stages[0],
+            pVertexInputState: &raw vertex_input,
+            pInputAssemblyState: &raw input_asm,
+            pTessellationState: null,
+            pViewportState: &raw viewport_state,
+            pRasterizationState: &raw raster,
+            pMultisampleState: &raw msaa,
+            pDepthStencilState: &raw depth_state,
+            pColorBlendState: &raw color_blend,
+            pDynamicState: &raw dynamic_state,
+            layout: layout,
+            renderPass: vk::VkRenderPass.from_repr(0),
+            subpass: 0,
+            basePipelineHandle: vk::VkPipeline.from_repr(0),
+            basePipelineIndex: -1,
+        };
+
+        var vk_cache = vk::VkPipelineCache.from_repr(0);
+        if let ck = desc.cache {
+            let g = dev.store.lock();
+            let st = g.get();
+            let cs = ck.slot as usize;
+            if (cs >= st.pipeline_caches.len() || !st.pipeline_caches[cs].alive || st.pipeline_caches[cs].generation != ck.generation) {
+                if (ps_mod.repr() != 0) { (dev.vkd.destroy_shader_module)(dev.device, ps_mod, null); }
+                (dev.vkd.destroy_shader_module)(dev.device, vs_mod, null);
+                (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null);
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            vk_cache = st.pipeline_caches[cs].cache;
+        }
+        var pso = vk::VkPipeline.from_repr(0);
+        let gr = (dev.vkd.create_graphics_pipelines)(
+            dev.device,
+            vk_cache,
+            1,
+            &raw gp_ci,
+            null,
+            &raw mut pso,
+        );
+        // Shader modules are consumed inside pipeline creation and destroyed immediately.
+        if (ps_mod.repr() != 0) { (dev.vkd.destroy_shader_module)(dev.device, ps_mod, null); }
+        (dev.vkd.destroy_shader_module)(dev.device, vs_mod, null);
+        match check_vk_dev(dev, gr, 212) {
+            ok() => {},
+            err(e) => {
+                (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null);
+                return err(e);
+            },
+        }
+
+        let fast_val = VkPipeFast {
+            layout: layout,
+            pipeline: pso,
+            stage_flags: stage_flags,
+            push_bytes: desc.push_constant_bytes,
+            set_count: desc.bind_groups.count,
+            layout_slots: desc.bind_groups.slots,
+            layout_gens: desc.bind_groups.gens,
+            dyn_count: dyn_count,
+            is_bindless: desc.bind_groups.bindless,
+        };
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        while (st.free_gfx_pipelines.len() > 0) {
+            if let fi = st.free_gfx_pipelines.pop() {
+                let idx = fi as usize;
+                if (idx < st.gfx_pipelines.len() && !st.gfx_pipelines[idx].alive) {
+                    var gen = st.gfx_pipelines[idx].generation +% 1;
+                    if (gen == 0) { gen = 1; }
+                    match dev.fast_gfx_pipelines.publish(idx as u32, gen, fast_val) {
+                        ok() => {},
+                        err(e) => {
+                            (dev.vkd.destroy_pipeline)(dev.device, pso, null);
+                            (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null);
+                            return err(e);
+                        },
+                    }
+                    st.gfx_pipelines[idx] = VkPipelineSlot {
+                        layout: layout,
+                        pipeline: pso,
+                        stage_flags: stage_flags,
+                        push_bytes: desc.push_constant_bytes,
+                        set_count: desc.bind_groups.count,
+                        layout_slots: desc.bind_groups.slots,
+                        layout_gens: desc.bind_groups.gens,
+                        dyn_count: dyn_count,
+                        is_bindless: desc.bind_groups.bindless,
+                        generation: gen,
+                        alive: true,
+                    };
+                    return ok(RawSlot { slot: idx as u32, generation: gen });
+                }
+            }
+        }
+        let slot = st.gfx_pipelines.len() as u32;
+        match st.gfx_pipelines.try_push(VkPipelineSlot {
+            layout: layout,
+            pipeline: pso,
+            stage_flags: stage_flags,
+            push_bytes: desc.push_constant_bytes,
+            set_count: desc.bind_groups.count,
+            layout_slots: desc.bind_groups.slots,
+            layout_gens: desc.bind_groups.gens,
+            dyn_count: dyn_count,
+            is_bindless: desc.bind_groups.bindless,
+            generation: 1,
+            alive: true,
+        }) {
+            ok() => {
+                match dev.fast_gfx_pipelines.publish(slot, 1, fast_val) {
+                    ok() => { return ok(RawSlot { slot: slot, generation: 1 }); },
+                    err(e) => {
+                        st.gfx_pipelines[slot as usize].alive = false;
+                        st.gfx_pipelines[slot as usize].pipeline = vk::VkPipeline.from_repr(0);
+                        st.gfx_pipelines[slot as usize].layout = vk::VkPipelineLayout.from_repr(0);
+                        discard st.free_gfx_pipelines.try_push(slot);
+                        (dev.vkd.destroy_pipeline)(dev.device, pso, null);
+                        (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null);
+                        return err(e);
+                    },
+                }
+            },
+            err(e) => {
+                (dev.vkd.destroy_pipeline)(dev.device, pso, null);
+                (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null);
+                return err(GpuError.alloc { cause: e });
+            },
+        }
+    }
+}
+
+pub unsafe fn vk_destroy_graphics_pipeline(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        var pso = vk::VkPipeline.from_repr(0);
+        var layout = vk::VkPipelineLayout.from_repr(0);
+        {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            if ((slot as usize) < st.gfx_pipelines.len()
+                && st.gfx_pipelines[slot as usize].alive
+                && st.gfx_pipelines[slot as usize].generation == generation)
+            {
+                pso = st.gfx_pipelines[slot as usize].pipeline;
+                layout = st.gfx_pipelines[slot as usize].layout;
+                dev.fast_gfx_pipelines.clear(slot);
+                st.gfx_pipelines[slot as usize].alive = false;
+                st.gfx_pipelines[slot as usize].pipeline = vk::VkPipeline.from_repr(0);
+                st.gfx_pipelines[slot as usize].layout = vk::VkPipelineLayout.from_repr(0);
+                discard st.free_gfx_pipelines.try_push(slot);
+            }
+        }
+        if (pso.repr() != 0) { (dev.vkd.destroy_pipeline)(dev.device, pso, null); }
+        if (layout.repr() != 0) { (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null); }
+    }
+}
+
+pub unsafe fn vk_create_compute_pipeline(
+    dev_raw: VulkanDeviceRef,
+    desc: &ComputePipelineDesc,
+): RawSlot fails GpuError {
+    if (!validate_spirv_container(desc.cs_spirv)) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
+    }
+    var cs_entry_buf: u8[65] = [0; 65];
+    if (!copy_vk_entry_name(desc.cs_entry, &mut cs_entry_buf)) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
+    }
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        let stage_flags = vk::VkShaderStageFlagBits.VK_SHADER_STAGE_COMPUTE_BIT.raw() as u32;
+        let push_range = vk::VkPushConstantRange {
+            stageFlags: stage_flags,
+            offset: 0,
+            size: desc.push_constant_bytes,
+        };
+        var p_ranges: (const vk::VkPushConstantRange*)? = null;
+        var range_cnt: u32 = 0;
+        if (desc.push_constant_bytes > 0) {
+            p_ranges = &raw push_range;
+            range_cnt = 1;
+        }
+        var set_layouts: vk::VkDescriptorSetLayout[4] = [
+            dev.empty_dsl,
+            dev.empty_dsl,
+            dev.empty_dsl,
+            dev.empty_dsl,
+        ];
+        var dyn_count: u32[4] = [0; 4];
+        if (desc.bind_groups.count > 0) {
+            let g = dev.store.lock();
+            let st = g.get();
+            for (var s: u32 = 0; s < desc.bind_groups.count; s += 1) {
+                let ls = desc.bind_groups.slots[s as usize] as usize;
+                let lg = desc.bind_groups.gens[s as usize];
+                if (ls >= st.layouts.len() || !st.layouts[ls].alive || st.layouts[ls].generation != lg) {
+                    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                }
+                set_layouts[s as usize] = st.layouts[ls].layout;
+                dyn_count[s as usize] = st.layouts[ls].dynamic_count;
+            }
+        }
+        if (desc.bind_groups.bindless && !dev.bindless_enabled) {
+            return err(GpuError.unsupported { feature: FeatureId.bindless });
+        }
+        var total_sets = desc.bind_groups.count;
+        if (desc.bind_groups.bindless) {
+            set_layouts[3] = dev.bindless_dsl;
+            total_sets = 4;
+        }
+        var p_dsls: (const vk::VkDescriptorSetLayout*)? = null;
+        if (total_sets > 0) { p_dsls = &raw set_layouts[0]; }
+        let pl_ci = vk::VkPipelineLayoutCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            setLayoutCount: total_sets,
+            pSetLayouts: p_dsls,
+            pushConstantRangeCount: range_cnt,
+            pPushConstantRanges: p_ranges,
+        };
+        var layout = vk::VkPipelineLayout.from_repr(0);
+        try check_vk_dev(dev, (dev.vkd.create_pipeline_layout)(dev.device, &raw pl_ci, null, &raw mut layout), 213);
+
+        var cs_mod = vk::VkShaderModule.from_repr(0);
+        match create_vk_shader_mod(dev, desc.cs_spirv) {
+            ok(m) => { cs_mod = m; },
+            err(e) => {
+                (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null);
+                return err(e);
+            },
+        }
+        let cp_ci = vk::VkComputePipelineCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            stage: vk::VkPipelineShaderStageCreateInfo {
+                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                pNext: null,
+                flags: 0,
+                stage: vk::VkShaderStageFlagBits.VK_SHADER_STAGE_COMPUTE_BIT,
+                module_: cs_mod,
+                pName: (&raw cs_entry_buf[0]).cast<c_char>(),
+                pSpecializationInfo: null,
+            },
+            layout: layout,
+            basePipelineHandle: vk::VkPipeline.from_repr(0),
+            basePipelineIndex: -1,
+        };
+        var vk_cache = vk::VkPipelineCache.from_repr(0);
+        if let ck = desc.cache {
+            let g = dev.store.lock();
+            let st = g.get();
+            let cs = ck.slot as usize;
+            if (cs >= st.pipeline_caches.len() || !st.pipeline_caches[cs].alive || st.pipeline_caches[cs].generation != ck.generation) {
+                (dev.vkd.destroy_shader_module)(dev.device, cs_mod, null);
+                (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null);
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            vk_cache = st.pipeline_caches[cs].cache;
+        }
+        var pso = vk::VkPipeline.from_repr(0);
+        let cr = (dev.vkd.create_compute_pipelines)(
+            dev.device,
+            vk_cache,
+            1,
+            &raw cp_ci,
+            null,
+            &raw mut pso,
+        );
+        (dev.vkd.destroy_shader_module)(dev.device, cs_mod, null);
+        match check_vk_dev(dev, cr, 214) {
+            ok() => {},
+            err(e) => {
+                (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null);
+                return err(e);
+            },
+        }
+
+        let fast_val = VkPipeFast {
+            layout: layout,
+            pipeline: pso,
+            stage_flags: stage_flags,
+            push_bytes: desc.push_constant_bytes,
+            set_count: desc.bind_groups.count,
+            layout_slots: desc.bind_groups.slots,
+            layout_gens: desc.bind_groups.gens,
+            dyn_count: dyn_count,
+            is_bindless: desc.bind_groups.bindless,
+        };
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        while (st.free_compute_pipelines.len() > 0) {
+            if let fi = st.free_compute_pipelines.pop() {
+                let idx = fi as usize;
+                if (idx < st.compute_pipelines.len() && !st.compute_pipelines[idx].alive) {
+                    var gen = st.compute_pipelines[idx].generation +% 1;
+                    if (gen == 0) { gen = 1; }
+                    match dev.fast_comp_pipelines.publish(idx as u32, gen, fast_val) {
+                        ok() => {},
+                        err(e) => {
+                            (dev.vkd.destroy_pipeline)(dev.device, pso, null);
+                            (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null);
+                            return err(e);
+                        },
+                    }
+                    st.compute_pipelines[idx] = VkPipelineSlot {
+                        layout: layout,
+                        pipeline: pso,
+                        stage_flags: stage_flags,
+                        push_bytes: desc.push_constant_bytes,
+                        set_count: desc.bind_groups.count,
+                        layout_slots: desc.bind_groups.slots,
+                        layout_gens: desc.bind_groups.gens,
+                        dyn_count: dyn_count,
+                        is_bindless: desc.bind_groups.bindless,
+                        generation: gen,
+                        alive: true,
+                    };
+                    return ok(RawSlot { slot: idx as u32, generation: gen });
+                }
+            }
+        }
+        let slot = st.compute_pipelines.len() as u32;
+        match st.compute_pipelines.try_push(VkPipelineSlot {
+            layout: layout,
+            pipeline: pso,
+            stage_flags: stage_flags,
+            push_bytes: desc.push_constant_bytes,
+            set_count: desc.bind_groups.count,
+            layout_slots: desc.bind_groups.slots,
+            layout_gens: desc.bind_groups.gens,
+            dyn_count: dyn_count,
+            is_bindless: desc.bind_groups.bindless,
+            generation: 1,
+            alive: true,
+        }) {
+            ok() => {
+                match dev.fast_comp_pipelines.publish(slot, 1, fast_val) {
+                    ok() => { return ok(RawSlot { slot: slot, generation: 1 }); },
+                    err(e) => {
+                        st.compute_pipelines[slot as usize].alive = false;
+                        st.compute_pipelines[slot as usize].pipeline = vk::VkPipeline.from_repr(0);
+                        st.compute_pipelines[slot as usize].layout = vk::VkPipelineLayout.from_repr(0);
+                        discard st.free_compute_pipelines.try_push(slot);
+                        (dev.vkd.destroy_pipeline)(dev.device, pso, null);
+                        (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null);
+                        return err(e);
+                    },
+                }
+            },
+            err(e) => {
+                (dev.vkd.destroy_pipeline)(dev.device, pso, null);
+                (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null);
+                return err(GpuError.alloc { cause: e });
+            },
+        }
+    }
+}
+
+pub unsafe fn vk_destroy_compute_pipeline(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        var pso = vk::VkPipeline.from_repr(0);
+        var layout = vk::VkPipelineLayout.from_repr(0);
+        {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            if ((slot as usize) < st.compute_pipelines.len()
+                && st.compute_pipelines[slot as usize].alive
+                && st.compute_pipelines[slot as usize].generation == generation)
+            {
+                pso = st.compute_pipelines[slot as usize].pipeline;
+                layout = st.compute_pipelines[slot as usize].layout;
+                dev.fast_comp_pipelines.clear(slot);
+                st.compute_pipelines[slot as usize].alive = false;
+                st.compute_pipelines[slot as usize].pipeline = vk::VkPipeline.from_repr(0);
+                st.compute_pipelines[slot as usize].layout = vk::VkPipelineLayout.from_repr(0);
+                discard st.free_compute_pipelines.try_push(slot);
+            }
+        }
+        if (pso.repr() != 0) { (dev.vkd.destroy_pipeline)(dev.device, pso, null); }
+        if (layout.repr() != 0) { (dev.vkd.destroy_pipeline_layout)(dev.device, layout, null); }
+    }
+}

@@ -1,0 +1,1046 @@
+// Textures, placed textures, image views, and samplers for Vulkan.
+module hal::vulkan::textures;
+
+@target::os("windows")
+import rhift_vulkan::win32 as vk;
+@target::os("linux")
+import rhift_vulkan::linux as vk;
+import error::BACKEND_VULKAN;
+import error::FeatureId;
+import error::GpuError;
+import error::InvalidKind;
+import error::LostReason;
+import error::MemoryKind;
+import error::native_err;
+import slot_table::ChunkedSlots;
+import hal::backend::Backend;
+import hal::backend::OpenedDevice;
+import hal::backend::RawAcquired;
+import hal::backend::RawBoxGuard;
+import hal::backend::RawExportedDmabuf;
+import hal::backend::RawSlot;
+import hal::backend::box_raw;
+import hal::backend::signal_wait_handle;
+import hal::backend::unbox_raw;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::dylib::Library;
+import std::ffi::cstr::CStr;
+import std::flags::Flags;
+import std::io;
+import std::memory;
+import std::memory::Uninit;
+import std::os::wait;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::task;
+import std::thread;
+import types::AccelStructBuildFlag;
+import types::AccelStructBuildFlags;
+import types::AccelStructKind;
+import types::AccelStructPrebuildInfo;
+import types::AcquireStatus;
+import types::AdapterInfo;
+import types::AdapterKind;
+import types::AddressMode;
+import types::AdoptedDeviceDesc;
+import types::AliasingBarrier;
+import types::AllocRequirements;
+import types::AlphaMode;
+import types::BINDLESS_MAX_BUFFERS;
+import types::BINDLESS_MAX_SAMPLERS;
+import types::BINDLESS_MAX_TEXTURES;
+import types::BindGroupDesc;
+import types::BindGroupLayoutDesc;
+import types::BindGroupLayoutEntry;
+import types::BindResource;
+import types::BindingKind;
+import types::BlasTriangleGeometry;
+import types::BlendFactor;
+import types::BlendOp;
+import types::BorderColor;
+import types::BufferBarrier;
+import types::BufferDesc;
+import types::BufferUsageFlags;
+import types::CacheFingerprint;
+import types::ColorSpace;
+import types::CompareOp;
+import types::ComputePipelineDesc;
+import types::CullMode;
+import types::DebugLevel;
+import types::DeviceDesc;
+import types::DirtyRect;
+import types::DmabufExportInfo;
+import types::DmabufImportDesc;
+import types::DrawArgs;
+import types::DrawIndexedArgs;
+import types::Extent2D;
+import types::ExternalInteropCaps;
+import types::ExternalSyncKind;
+import types::Feature;
+import types::FeatureSet;
+import types::FilterMode;
+import types::Format;
+import types::FrontFace;
+import types::GpuCrashReport;
+import types::GpuHeapDesc;
+import types::GraphicsPipelineDesc;
+import types::HeapKind;
+import types::IndexFormat;
+import types::InstanceDesc;
+import types::Limits;
+import types::LoadOp;
+import types::MAX_DYNAMIC_OFFSETS;
+import types::MemoryUsage;
+import types::MeshPipelineDesc;
+import types::MultiRenderPassDesc;
+import types::NativeWindow;
+import types::Picked;
+import types::PresentMode;
+import types::QueueId;
+import types::QueueKind;
+import types::ResourceState;
+import types::SamplerExDesc;
+import types::Scissor;
+import types::Serial;
+import types::ShadingRate;
+import types::ShadingRateCombiner;
+import types::StencilOp;
+import types::StoreOp;
+import types::Submission;
+import types::SubresourceTextureBarrier;
+import types::SwapchainExDesc;
+import types::TLAS_INSTANCE_BYTES;
+import types::TextureAspect;
+import types::TextureCopySubresource;
+import types::TextureDim;
+import types::TextureExDesc;
+import types::TextureUsage;
+import types::TextureUsageFlags;
+import types::TextureViewDim;
+import types::TextureViewExDesc;
+import types::Topology;
+import types::Viewport;
+import types::copy_ascii_name;
+import types::feature_set_t0;
+import hal::vulkan::convert::check_vk;
+import hal::vulkan::convert::load_dev_fn;
+import hal::vulkan::convert::load_gipa;
+import hal::vulkan::convert::load_inst_fn;
+import hal::vulkan::convert::map_vk;
+import hal::vulkan::convert::open_vulkan_lib;
+import hal::vulkan::convert::rhift_color_space_from_vk;
+import hal::vulkan::convert::rhift_format_from_vk;
+import hal::vulkan::convert::vk_address_mode;
+import hal::vulkan::convert::vk_aspect_mask;
+import hal::vulkan::convert::vk_blend_factor;
+import hal::vulkan::convert::vk_blend_op;
+import hal::vulkan::convert::vk_border_color;
+import hal::vulkan::convert::vk_color_space_from_rhift;
+import hal::vulkan::convert::vk_compare_op;
+import hal::vulkan::convert::vk_descriptor_type;
+import hal::vulkan::convert::vk_filter;
+import hal::vulkan::convert::vk_format_all;
+import hal::vulkan::convert::vk_format_from_rhift;
+import hal::vulkan::convert::vk_image_type;
+import hal::vulkan::convert::vk_image_view_type;
+import hal::vulkan::convert::vk_rt_build_flags;
+import hal::vulkan::convert::vk_sample_count;
+import hal::vulkan::convert::vk_shading_combiner;
+import hal::vulkan::convert::vk_stencil_op;
+import hal::vulkan::state::DEFAULT_FENCE_TIMEOUT_NS;
+import hal::vulkan::state::DebugCounters;
+import hal::vulkan::state::EXTENT_SPECIAL;
+import hal::vulkan::state::LinuxInteropProbe;
+import hal::vulkan::state::MAX_RECYCLED_VK_CMDS_PER_QUEUE;
+import hal::vulkan::state::MAX_SERIAL;
+import hal::vulkan::state::PendingWait;
+import hal::vulkan::state::VkAccelFast;
+import hal::vulkan::state::VkAccelSlot;
+import hal::vulkan::state::VkAdapterEntry;
+import hal::vulkan::state::VkBindlessSlot;
+import hal::vulkan::state::VkBlasGeomList;
+import hal::vulkan::state::VkBufFast;
+import hal::vulkan::state::VkBufferSlot;
+import hal::vulkan::state::VkCommandListHandle;
+import hal::vulkan::state::VkCommandPoolHandle;
+import hal::vulkan::state::VkDevFns;
+import hal::vulkan::state::VkDeviceHandle;
+import hal::vulkan::state::VkDeviceInitGuard;
+import hal::vulkan::state::VkDeviceShared;
+import hal::vulkan::state::VkGlobalFns;
+import hal::vulkan::state::VkGroupFast;
+import hal::vulkan::state::VkGroupSlot;
+import hal::vulkan::state::VkHeapSlot;
+import hal::vulkan::state::VkInFlightCmd;
+import hal::vulkan::state::VkInFlightSem;
+import hal::vulkan::state::VkInstFns;
+import hal::vulkan::state::VkInstanceHandle;
+import hal::vulkan::state::VkInstanceInitGuard;
+import hal::vulkan::state::VkInstanceShared;
+import hal::vulkan::state::VkLayoutSlot;
+import hal::vulkan::state::VkLinuxExtFns;
+import hal::vulkan::state::VkMemChoice;
+import hal::vulkan::state::VkPipeFast;
+import hal::vulkan::state::VkPipelineCacheSlot;
+import hal::vulkan::state::VkPipelineSlot;
+import hal::vulkan::state::VkQueryPoolSlot;
+import hal::vulkan::state::VkQueueHandle;
+import hal::vulkan::state::VkRecycledCmd;
+import hal::vulkan::state::VkResourceStore;
+import hal::vulkan::state::VkSamplerSlot;
+import hal::vulkan::state::VkStateInfo;
+import hal::vulkan::state::VkSwapchain;
+import hal::vulkan::state::VkTexFast;
+import hal::vulkan::state::VkTextureSlot;
+import hal::vulkan::state::VkViewFast;
+import hal::vulkan::state::VkViewSlot;
+import hal::vulkan::state::VulkanCommandListRef;
+import hal::vulkan::state::VulkanCommandPoolRef;
+import hal::vulkan::state::VulkanDeviceRef;
+import hal::vulkan::state::VulkanInstanceRef;
+import hal::vulkan::state::VulkanQueueRef;
+import hal::vulkan::state::VulkanSwapchainRef;
+import hal::vulkan::state::check_vk_dev;
+import hal::vulkan::state::create_timeline_semaphore;
+import hal::vulkan::state::create_vk_desc_pool_slab;
+import hal::vulkan::state::empty_linux_ext_fns;
+import hal::vulkan::state::find_vk_mem_type;
+import hal::vulkan::state::has_device_extension;
+import hal::vulkan::state::load_linux_ext_fns;
+import hal::vulkan::state::map_vk_adapter_kind;
+import hal::vulkan::state::platform_surface_ext;
+import hal::vulkan::state::probe_linux_interop;
+import hal::vulkan::state::rhift_core_vk_debug_cb;
+import hal::vulkan::state::timeline_for;
+import hal::vulkan::state::vk_active_families;
+import hal::vulkan::state::vk_alloc_bindless_slot;
+import hal::vulkan::state::vk_free_bindless_slot;
+import hal::vulkan::state::vk_reap_store;
+import hal::vulkan::state::vk_recycle_cmd;
+import hal::vulkan::state::vk_state_info;
+import hal::vulkan::state::vk_swapchain_clear_images;
+import hal::vulkan::state::vk_wait_timeline_value;
+
+
+pub unsafe fn vk_texture_alloc_requirements(dev_raw: VulkanDeviceRef, desc: &TextureExDesc): AllocRequirements fails GpuError {
+    let vk_fmt = vk_format_all(desc.format);
+    if (vk_fmt == vk::VkFormat.VK_FORMAT_UNDEFINED) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        let is_depth = desc.format.is_depth() || desc.usage.contains(.depth_stencil);
+        var usage_bits: u32 = 0;
+        if (desc.usage.contains(.sampled)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT.raw() as u32; }
+        if (desc.usage.contains(.storage)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_STORAGE_BIT.raw() as u32; }
+        if (desc.usage.contains(.color_attachment)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT.raw() as u32; }
+        if (is_depth) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT.raw() as u32; }
+        if (desc.usage.contains(.copy_src)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_SRC_BIT.raw() as u32; }
+        if (desc.usage.contains(.copy_dst)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_DST_BIT.raw() as u32; }
+        var ici_flags: u32 = 0;
+        if (desc.dim == TextureDim.cube || desc.dim == TextureDim.cube_array) {
+            ici_flags |= vk::VkImageCreateFlagBits.VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT.raw() as u32;
+        }
+        var ext_depth: u32 = 1;
+        var layers: u32 = desc.depth_or_layers;
+        if (desc.dim == TextureDim.d3) {
+            ext_depth = desc.depth_or_layers;
+            layers = 1;
+        }
+        let ici = vk::VkImageCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+            pNext: null,
+            flags: ici_flags,
+            imageType: vk_image_type(desc.dim),
+            format: vk_fmt,
+            extent: vk::VkExtent3D { width: desc.width, height: desc.height, depth: ext_depth },
+            mipLevels: desc.mip_levels,
+            arrayLayers: layers,
+            samples: vk_sample_count(desc.sample_count),
+            tiling: vk::VkImageTiling.VK_IMAGE_TILING_OPTIMAL,
+            usage: usage_bits,
+            sharingMode: vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE,
+            queueFamilyIndexCount: 0,
+            pQueueFamilyIndices: null,
+            initialLayout: vk::VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
+        };
+        var img = vk::VkImage.from_repr(0);
+        try check_vk_dev(dev, (dev.vkd.create_image)(dev.device, &raw ici, null, &raw mut img), 246);
+        var req = memory::c_zeroed<vk::VkMemoryRequirements>();
+        (dev.vkd.get_image_memory_requirements)(dev.device, img, &raw mut req);
+        (dev.vkd.destroy_image)(dev.device, img, null);
+        var align = req.alignment;
+        if (align < 256) { align = 256; }
+        return ok(AllocRequirements { size: req.size, alignment: align });
+    }
+}
+
+pub unsafe fn vk_create_texture_placed(
+    dev_raw: VulkanDeviceRef,
+    heap_slot: u32,
+    heap_gen: u32,
+    offset: u64,
+    desc: &TextureExDesc,
+): RawSlot fails GpuError {
+    if (desc.sample_count != 1) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    let vk_fmt = vk_format_all(desc.format);
+    if (vk_fmt == vk::VkFormat.VK_FORMAT_UNDEFINED) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    let is_depth = desc.format.is_depth() || desc.usage.contains(.depth_stencil);
+    let is_rt_ds = is_depth || desc.usage.contains(.color_attachment);
+    var need_kind = HeapKind.textures;
+    if (is_rt_ds) { need_kind = HeapKind.render_targets; }
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        var heap_mem = vk::VkDeviceMemory.from_repr(0);
+        var heap_size: u64 = 0;
+        var heap_mti: u32 = 0;
+        {
+            let g = dev.store.lock();
+            let st = g.get();
+            if ((heap_slot as usize) >= st.heaps.len()
+                || !st.heaps[heap_slot as usize].alive
+                || st.heaps[heap_slot as usize].generation != heap_gen)
+            {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            let h = &st.heaps[heap_slot as usize];
+            if (h.kind != need_kind || h.mem_usage != MemoryUsage.device) {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            heap_mem = h.memory;
+            heap_size = h.size;
+            heap_mti = h.mem_type_idx;
+        }
+        var usage_bits: u32 = 0;
+        if (desc.usage.contains(.sampled)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT.raw() as u32; }
+        if (desc.usage.contains(.storage)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_STORAGE_BIT.raw() as u32; }
+        if (desc.usage.contains(.color_attachment)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT.raw() as u32; }
+        if (is_depth) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT.raw() as u32; }
+        if (desc.usage.contains(.copy_src)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_SRC_BIT.raw() as u32; }
+        if (desc.usage.contains(.copy_dst)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_DST_BIT.raw() as u32; }
+        var ici_flags: u32 = 0;
+        if (desc.dim == TextureDim.cube || desc.dim == TextureDim.cube_array) {
+            ici_flags |= vk::VkImageCreateFlagBits.VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT.raw() as u32;
+        }
+        var ext_depth: u32 = 1;
+        var layers: u32 = desc.depth_or_layers;
+        if (desc.dim == TextureDim.d3) {
+            ext_depth = desc.depth_or_layers;
+            layers = 1;
+        }
+        let ici = vk::VkImageCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+            pNext: null,
+            flags: ici_flags,
+            imageType: vk_image_type(desc.dim),
+            format: vk_fmt,
+            extent: vk::VkExtent3D { width: desc.width, height: desc.height, depth: ext_depth },
+            mipLevels: desc.mip_levels,
+            arrayLayers: layers,
+            samples: vk_sample_count(desc.sample_count),
+            tiling: vk::VkImageTiling.VK_IMAGE_TILING_OPTIMAL,
+            usage: usage_bits,
+            sharingMode: vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE,
+            queueFamilyIndexCount: 0,
+            pQueueFamilyIndices: null,
+            initialLayout: vk::VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
+        };
+        var img = vk::VkImage.from_repr(0);
+        try check_vk_dev(dev, (dev.vkd.create_image)(dev.device, &raw ici, null, &raw mut img), 249);
+
+        var req = memory::c_zeroed<vk::VkMemoryRequirements>();
+        (dev.vkd.get_image_memory_requirements)(dev.device, img, &raw mut req);
+        if ((req.memoryTypeBits & (1 << heap_mti)) == 0) {
+            (dev.vkd.destroy_image)(dev.device, img, null);
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        if (req.alignment > 0 && (offset % req.alignment) != 0) {
+            (dev.vkd.destroy_image)(dev.device, img, null);
+            return err(GpuError.invalid { what: InvalidKind.alignment });
+        }
+        if (offset > heap_size || req.size > heap_size - offset) {
+            (dev.vkd.destroy_image)(dev.device, img, null);
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
+        match check_vk_dev(dev, (dev.vkd.bind_image_memory)(dev.device, img, heap_mem, offset), 250) {
+            ok() => {},
+            err(e) => {
+                (dev.vkd.destroy_image)(dev.device, img, null);
+                return err(e);
+            },
+        }
+
+        let tf = VkTexFast {
+            image: img,
+            width: desc.width,
+            height: desc.height,
+            depth_or_layers: desc.depth_or_layers,
+            mip_levels: desc.mip_levels,
+            sample_count: desc.sample_count,
+            dim: desc.dim,
+            format: desc.format,
+            is_depth: is_depth,
+        };
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        while let free_i = st.free_textures.pop() {
+            let i = free_i as usize;
+            if (i < st.textures.len() && !st.textures[i].alive) {
+                var gen = st.textures[i].generation +% 1;
+                if (gen == 0) { gen = 1; }
+                match dev.fast_textures.publish(free_i, gen, tf) {
+                    ok() => {
+                        st.textures[i] = VkTextureSlot {
+                            image: img,
+                            memory: heap_mem,
+                            width: desc.width,
+                            height: desc.height,
+                            depth_or_layers: desc.depth_or_layers,
+                            mip_levels: desc.mip_levels,
+                            sample_count: desc.sample_count,
+                            dim: desc.dim,
+                            format: desc.format,
+                            vk_format: vk_fmt,
+                            usage: desc.usage,
+                            is_depth: is_depth,
+                            owns_memory: false,
+                            owns_image: true,
+                            generation: gen,
+                            alive: true,
+                        };
+                        return ok(RawSlot { slot: free_i, generation: gen });
+                    },
+                    err(e) => {
+                        (dev.vkd.destroy_image)(dev.device, img, null);
+                        return err(e);
+                    },
+                }
+            }
+        }
+        let slot = st.textures.len() as u32;
+        match st.textures.try_reserve(1) {
+            ok() => {
+                match dev.fast_textures.publish(slot, 1, tf) {
+                    ok() => {
+                        st.textures.push_within_capacity(VkTextureSlot {
+                            image: img,
+                            memory: heap_mem,
+                            width: desc.width,
+                            height: desc.height,
+                            depth_or_layers: desc.depth_or_layers,
+                            mip_levels: desc.mip_levels,
+                            sample_count: desc.sample_count,
+                            dim: desc.dim,
+                            format: desc.format,
+                            vk_format: vk_fmt,
+                            usage: desc.usage,
+                            is_depth: is_depth,
+                            owns_memory: false,
+                            owns_image: true,
+                            generation: 1,
+                            alive: true,
+                        });
+                        return ok(RawSlot { slot: slot, generation: 1 });
+                    },
+                    err(e) => {
+                        (dev.vkd.destroy_image)(dev.device, img, null);
+                        return err(e);
+                    },
+                }
+            },
+            err(e) => {
+                (dev.vkd.destroy_image)(dev.device, img, null);
+                return err(GpuError.alloc { cause: e });
+            },
+        }
+    }
+}
+
+pub unsafe fn vk_create_texture(dev_raw: VulkanDeviceRef, desc: &TextureExDesc): RawSlot fails GpuError {
+    if ((desc.sample_count != 1 && desc.sample_count != 4)
+        || (desc.sample_count > 1 && (desc.mip_levels > 1 || desc.usage.contains(.storage))))
+    {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    let vk_fmt = vk_format_all(desc.format);
+    if (vk_fmt == vk::VkFormat.VK_FORMAT_UNDEFINED) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        let is_depth = desc.format.is_depth() || desc.usage.contains(.depth_stencil);
+        var usage_bits: u32 = 0;
+        if (desc.usage.contains(.sampled)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT.raw() as u32; }
+        if (desc.usage.contains(.storage)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_STORAGE_BIT.raw() as u32; }
+        if (desc.usage.contains(.color_attachment)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT.raw() as u32; }
+        if (is_depth) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT.raw() as u32; }
+        if (desc.usage.contains(.copy_src)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_SRC_BIT.raw() as u32; }
+        if (desc.usage.contains(.copy_dst)) { usage_bits |= vk::VkImageUsageFlagBits.VK_IMAGE_USAGE_TRANSFER_DST_BIT.raw() as u32; }
+
+        var ici_flags: u32 = 0;
+        if (desc.dim == TextureDim.cube || desc.dim == TextureDim.cube_array) {
+            ici_flags |= vk::VkImageCreateFlagBits.VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT.raw() as u32;
+        }
+        var ext_depth: u32 = 1;
+        var layers: u32 = desc.depth_or_layers;
+        if (desc.dim == TextureDim.d3) {
+            ext_depth = desc.depth_or_layers;
+            layers = 1;
+        }
+        let ici = vk::VkImageCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+            pNext: null,
+            flags: ici_flags,
+            imageType: vk_image_type(desc.dim),
+            format: vk_fmt,
+            extent: vk::VkExtent3D { width: desc.width, height: desc.height, depth: ext_depth },
+            mipLevels: desc.mip_levels,
+            arrayLayers: layers,
+            samples: vk_sample_count(desc.sample_count),
+            tiling: vk::VkImageTiling.VK_IMAGE_TILING_OPTIMAL,
+            usage: usage_bits,
+            sharingMode: vk::VkSharingMode.VK_SHARING_MODE_EXCLUSIVE,
+            queueFamilyIndexCount: 0,
+            pQueueFamilyIndices: null,
+            initialLayout: vk::VkImageLayout.VK_IMAGE_LAYOUT_UNDEFINED,
+        };
+        var img = vk::VkImage.from_repr(0);
+        try check_vk_dev(dev, (dev.vkd.create_image)(dev.device, &raw ici, null, &raw mut img), 205);
+
+        var req = memory::c_zeroed<vk::VkMemoryRequirements>();
+        (dev.vkd.get_image_memory_requirements)(dev.device, img, &raw mut req);
+
+        var mc_opt: VkMemChoice? = null;
+        match find_vk_mem_type(
+            dev,
+            req.memoryTypeBits,
+            vk::VkMemoryPropertyFlagBits.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT.raw() as u32,
+            0,
+        ) {
+            ok(mc) => { mc_opt = mc; },
+            err(e) => {
+                (dev.vkd.destroy_image)(dev.device, img, null);
+                return err(e);
+            },
+        }
+        if let mc = mc_opt {
+            let ai = vk::VkMemoryAllocateInfo {
+                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                pNext: null,
+                allocationSize: req.size,
+                memoryTypeIndex: mc.index,
+            };
+            var mem = vk::VkDeviceMemory.from_repr(0);
+            match check_vk_dev(dev, (dev.vkd.allocate_memory)(dev.device, &raw ai, null, &raw mut mem), 206) {
+                ok() => {},
+                err(e) => {
+                    (dev.vkd.destroy_image)(dev.device, img, null);
+                    return err(e);
+                },
+            }
+            match check_vk_dev(dev, (dev.vkd.bind_image_memory)(dev.device, img, mem, 0), 207) {
+                ok() => {},
+                err(e) => {
+                    (dev.vkd.destroy_image)(dev.device, img, null);
+                    (dev.vkd.free_memory)(dev.device, mem, null);
+                    return err(e);
+                },
+            }
+
+            let tf = VkTexFast {
+                image: img,
+                width: desc.width,
+                height: desc.height,
+                depth_or_layers: desc.depth_or_layers,
+                mip_levels: desc.mip_levels,
+                sample_count: desc.sample_count,
+                dim: desc.dim,
+                format: desc.format,
+                is_depth: is_depth,
+            };
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            while let free_i = st.free_textures.pop() {
+                let i = free_i as usize;
+                if (i < st.textures.len() && !st.textures[i].alive) {
+                    var gen = st.textures[i].generation +% 1;
+                    if (gen == 0) { gen = 1; }
+                    match dev.fast_textures.publish(free_i, gen, tf) {
+                        ok() => {
+                            st.textures[i] = VkTextureSlot {
+                                image: img,
+                                memory: mem,
+                                width: desc.width,
+                                height: desc.height,
+                                depth_or_layers: desc.depth_or_layers,
+                                mip_levels: desc.mip_levels,
+                                sample_count: desc.sample_count,
+                                dim: desc.dim,
+                                format: desc.format,
+                                vk_format: vk_fmt,
+                                usage: desc.usage,
+                                is_depth: is_depth,
+                                owns_memory: true,
+                                owns_image: true,
+                                generation: gen,
+                                alive: true,
+                            };
+                            return ok(RawSlot { slot: free_i, generation: gen });
+                        },
+                        err(e) => {
+                            (dev.vkd.destroy_image)(dev.device, img, null);
+                            (dev.vkd.free_memory)(dev.device, mem, null);
+                            return err(e);
+                        },
+                    }
+                }
+            }
+            let slot = st.textures.len() as u32;
+            match st.textures.try_reserve(1) {
+                ok() => {
+                    match dev.fast_textures.publish(slot, 1, tf) {
+                        ok() => {
+                            st.textures.push_within_capacity(VkTextureSlot {
+                                image: img,
+                                memory: mem,
+                                width: desc.width,
+                                height: desc.height,
+                                depth_or_layers: desc.depth_or_layers,
+                                mip_levels: desc.mip_levels,
+                                sample_count: desc.sample_count,
+                                dim: desc.dim,
+                                format: desc.format,
+                                vk_format: vk_fmt,
+                                usage: desc.usage,
+                                is_depth: is_depth,
+                                owns_memory: true,
+                                owns_image: true,
+                                generation: 1,
+                                alive: true,
+                            });
+                            return ok(RawSlot { slot: slot, generation: 1 });
+                        },
+                        err(e) => {
+                            (dev.vkd.destroy_image)(dev.device, img, null);
+                            (dev.vkd.free_memory)(dev.device, mem, null);
+                            return err(e);
+                        },
+                    }
+                },
+                err(e) => {
+                    (dev.vkd.destroy_image)(dev.device, img, null);
+                    (dev.vkd.free_memory)(dev.device, mem, null);
+                    return err(GpuError.alloc { cause: e });
+                },
+            }
+        }
+    }
+    return err(GpuError.out_of_memory { kind: MemoryKind.device });
+}
+
+pub unsafe fn vk_destroy_texture(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        var img = vk::VkImage.from_repr(0);
+        var mem = vk::VkDeviceMemory.from_repr(0);
+        var owns_mem = false;
+        var owns_img = false;
+        {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            if ((slot as usize) < st.textures.len()
+                && st.textures[slot as usize].alive
+                && st.textures[slot as usize].generation == generation)
+            {
+                img = st.textures[slot as usize].image;
+                mem = st.textures[slot as usize].memory;
+                owns_mem = st.textures[slot as usize].owns_memory;
+                owns_img = st.textures[slot as usize].owns_image;
+                dev.fast_textures.clear(slot);
+                st.textures[slot as usize].alive = false;
+                st.textures[slot as usize].image = vk::VkImage.from_repr(0);
+                st.textures[slot as usize].memory = vk::VkDeviceMemory.from_repr(0);
+                discard st.free_textures.try_push(slot);
+            }
+        }
+        if (owns_img && img.repr() != 0) { (dev.vkd.destroy_image)(dev.device, img, null); }
+        if (owns_mem && mem.repr() != 0) { (dev.vkd.free_memory)(dev.device, mem, null); }
+    }
+}
+
+pub unsafe fn vk_create_texture_view(
+    dev_raw: VulkanDeviceRef,
+    tex_slot: u32,
+    tex_gen: u32,
+    desc: &TextureViewExDesc,
+): RawSlot fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        var img = vk::VkImage.from_repr(0);
+        var vk_fmt = vk::VkFormat.VK_FORMAT_UNDEFINED;
+        var tex_fmt = Format.unknown;
+        var tex_usage = Flags<TextureUsage>.empty();
+        var is_depth = false;
+        var tex_w: u32 = 0;
+        var tex_h: u32 = 0;
+        var tex_d_or_l: u32 = 1;
+        var tex_mips: u32 = 1;
+        var sample_count: u32 = 1;
+        var tex_dim = TextureDim.d2;
+        {
+            let g = dev.store.lock();
+            let st = g.get();
+            if ((tex_slot as usize) >= st.textures.len()
+                || !st.textures[tex_slot as usize].alive
+                || st.textures[tex_slot as usize].generation != tex_gen)
+            {
+                return err(GpuError.invalid { what: InvalidKind.invalid_state });
+            }
+            img = st.textures[tex_slot as usize].image;
+            vk_fmt = st.textures[tex_slot as usize].vk_format;
+            tex_fmt = st.textures[tex_slot as usize].format;
+            tex_usage = st.textures[tex_slot as usize].usage;
+            is_depth = st.textures[tex_slot as usize].is_depth;
+            tex_w = st.textures[tex_slot as usize].width;
+            tex_h = st.textures[tex_slot as usize].height;
+            tex_d_or_l = st.textures[tex_slot as usize].depth_or_layers;
+            tex_mips = st.textures[tex_slot as usize].mip_levels;
+            sample_count = st.textures[tex_slot as usize].sample_count;
+            tex_dim = st.textures[tex_slot as usize].dim;
+        }
+        let wants_dsv = is_depth && tex_usage.contains(.depth_stencil);
+        let wants_rtv = !is_depth && tex_usage.contains(.color_attachment);
+        let wants_srv = tex_usage.contains(.sampled);
+        let wants_uav = tex_usage.contains(.storage);
+        if (!wants_dsv && !wants_rtv && !wants_srv && !wants_uav) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        var view_rhift_fmt = desc.format;
+        if (view_rhift_fmt == Format.unknown) {
+            view_rhift_fmt = tex_fmt;
+        } else {
+            vk_fmt = vk_format_all(desc.format);
+        }
+        if (vk_fmt == vk::VkFormat.VK_FORMAT_UNDEFINED) {
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
+        }
+        var view_dim = desc.dim;
+        if (view_dim == TextureViewDim.auto) {
+            if (tex_dim == TextureDim.cube) {
+                view_dim = TextureViewDim.cube;
+                if (tex_d_or_l > 6) { view_dim = TextureViewDim.cube_array; }
+            } else if (tex_dim == TextureDim.d2_array) {
+                view_dim = TextureViewDim.d2_array;
+            } else if (tex_dim == TextureDim.cube_array) {
+                view_dim = TextureViewDim.cube_array;
+            } else if (tex_dim == TextureDim.d3) {
+                view_dim = TextureViewDim.d3;
+            } else {
+                view_dim = TextureViewDim.d2;
+                if (tex_d_or_l > 1) { view_dim = TextureViewDim.d2_array; }
+            }
+        }
+        var mip_cnt = desc.mip_count;
+        if (mip_cnt == 0 && desc.base_mip < tex_mips) {
+            mip_cnt = tex_mips - desc.base_mip;
+        }
+        var base_layer = desc.base_layer;
+        var layer_cnt = desc.layer_count;
+        if (tex_dim == TextureDim.d3) {
+            base_layer = 0;
+            layer_cnt = 1;
+        } else if (layer_cnt == 0 && base_layer < tex_d_or_l) {
+            layer_cnt = tex_d_or_l - base_layer;
+        }
+
+        // Sampled views on combined depth-stencil formats must expose only one aspect bit
+        // (VK_IMAGE_ASPECT_DEPTH_BIT or STENCIL_BIT), while rendering attachments need both.
+        var srv_aspect = vk_aspect_mask(is_depth, view_rhift_fmt, desc.aspect);
+        if (is_depth && view_rhift_fmt.has_stencil() && wants_srv
+            && (desc.aspect == TextureAspect.auto || desc.aspect == TextureAspect.depth_stencil))
+        {
+            srv_aspect = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_DEPTH_BIT.raw() as u32;
+        }
+        let attach_aspect = vk_aspect_mask(is_depth, view_rhift_fmt, desc.aspect);
+
+        let iv_ci = vk::VkImageViewCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            image: img,
+            viewType: vk_image_view_type(view_dim),
+            format: vk_fmt,
+            components: vk::VkComponentMapping {
+                r: vk::VkComponentSwizzle.VK_COMPONENT_SWIZZLE_IDENTITY,
+                g: vk::VkComponentSwizzle.VK_COMPONENT_SWIZZLE_IDENTITY,
+                b: vk::VkComponentSwizzle.VK_COMPONENT_SWIZZLE_IDENTITY,
+                a: vk::VkComponentSwizzle.VK_COMPONENT_SWIZZLE_IDENTITY,
+            },
+            subresourceRange: vk::VkImageSubresourceRange {
+                aspectMask: srv_aspect,
+                baseMipLevel: desc.base_mip,
+                levelCount: mip_cnt,
+                baseArrayLayer: base_layer,
+                layerCount: layer_cnt,
+            },
+        };
+        var iv = vk::VkImageView.from_repr(0);
+        try check_vk_dev(dev, (dev.vkd.create_image_view)(dev.device, &raw iv_ci, null, &raw mut iv), 208);
+
+        var attach_iv = iv;
+        if (wants_dsv && attach_aspect != srv_aspect) {
+            let aiv_ci = vk::VkImageViewCreateInfo {
+                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+                pNext: null,
+                flags: 0,
+                image: img,
+                viewType: vk_image_view_type(view_dim),
+                format: vk_fmt,
+                components: iv_ci.components,
+                subresourceRange: vk::VkImageSubresourceRange {
+                    aspectMask: attach_aspect,
+                    baseMipLevel: desc.base_mip,
+                    levelCount: mip_cnt,
+                    baseArrayLayer: base_layer,
+                    layerCount: layer_cnt,
+                },
+            };
+            var aiv = vk::VkImageView.from_repr(0);
+            match check_vk_dev(dev, (dev.vkd.create_image_view)(dev.device, &raw aiv_ci, null, &raw mut aiv), 208) {
+                ok() => { attach_iv = aiv; },
+                err(e) => {
+                    (dev.vkd.destroy_image_view)(dev.device, iv, null);
+                    return err(e);
+                },
+            }
+        }
+
+        let vf = VkViewFast {
+            view: iv,
+            attach_view: attach_iv,
+            width: tex_w,
+            height: tex_h,
+            base_mip: desc.base_mip,
+            base_layer: base_layer,
+            layer_count: layer_cnt,
+            sample_count: sample_count,
+            tex_dim: tex_dim,
+            aspect: desc.aspect,
+            vk_format: vk_fmt,
+            tex_usage: tex_usage,
+            is_depth: is_depth,
+        };
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        while let free_i = st.free_views.pop() {
+            let i = free_i as usize;
+            if (i < st.views.len() && !st.views[i].alive) {
+                var gen = st.views[i].generation +% 1;
+                if (gen == 0) { gen = 1; }
+                match dev.fast_views.publish(free_i, gen, vf) {
+                    ok() => {
+                        st.views[i] = VkViewSlot {
+                            view: iv,
+                            attach_view: attach_iv,
+                            image: img,
+                            width: tex_w,
+                            height: tex_h,
+                            base_mip: desc.base_mip,
+                            mip_count: mip_cnt,
+                            base_layer: base_layer,
+                            layer_count: layer_cnt,
+                            sample_count: sample_count,
+                            tex_dim: tex_dim,
+                            aspect: desc.aspect,
+                            vk_format: vk_fmt,
+                            tex_usage: tex_usage,
+                            is_depth: is_depth,
+                            generation: gen,
+                            alive: true,
+                        };
+                        return ok(RawSlot { slot: free_i, generation: gen });
+                    },
+                    err(e) => {
+                        if (attach_iv.repr() != 0 && attach_iv.repr() != iv.repr()) {
+                            (dev.vkd.destroy_image_view)(dev.device, attach_iv, null);
+                        }
+                        (dev.vkd.destroy_image_view)(dev.device, iv, null);
+                        return err(e);
+                    },
+                }
+            }
+        }
+        let slot = st.views.len() as u32;
+        match st.views.try_reserve(1) {
+            ok() => {
+                match dev.fast_views.publish(slot, 1, vf) {
+                    ok() => {
+                        st.views.push_within_capacity(VkViewSlot {
+                            view: iv,
+                            attach_view: attach_iv,
+                            image: img,
+                            width: tex_w,
+                            height: tex_h,
+                            base_mip: desc.base_mip,
+                            mip_count: mip_cnt,
+                            base_layer: base_layer,
+                            layer_count: layer_cnt,
+                            sample_count: sample_count,
+                            tex_dim: tex_dim,
+                            aspect: desc.aspect,
+                            vk_format: vk_fmt,
+                            tex_usage: tex_usage,
+                            is_depth: is_depth,
+                            generation: 1,
+                            alive: true,
+                        });
+                        return ok(RawSlot { slot: slot, generation: 1 });
+                    },
+                    err(e) => {
+                        if (attach_iv.repr() != 0 && attach_iv.repr() != iv.repr()) {
+                            (dev.vkd.destroy_image_view)(dev.device, attach_iv, null);
+                        }
+                        (dev.vkd.destroy_image_view)(dev.device, iv, null);
+                        return err(e);
+                    },
+                }
+            },
+            err(e) => {
+                if (attach_iv.repr() != 0 && attach_iv.repr() != iv.repr()) {
+                    (dev.vkd.destroy_image_view)(dev.device, attach_iv, null);
+                }
+                (dev.vkd.destroy_image_view)(dev.device, iv, null);
+                return err(GpuError.alloc { cause: e });
+            },
+        }
+    }
+}
+
+pub unsafe fn vk_destroy_texture_view(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        var iv = vk::VkImageView.from_repr(0);
+        var aiv = vk::VkImageView.from_repr(0);
+        {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            if ((slot as usize) < st.views.len()
+                && st.views[slot as usize].alive
+                && st.views[slot as usize].generation == generation)
+            {
+                iv = st.views[slot as usize].view;
+                aiv = st.views[slot as usize].attach_view;
+                dev.fast_views.clear(slot);
+                st.views[slot as usize].alive = false;
+                st.views[slot as usize].view = vk::VkImageView.from_repr(0);
+                st.views[slot as usize].attach_view = vk::VkImageView.from_repr(0);
+                discard st.free_views.try_push(slot);
+            }
+        }
+        if (aiv.repr() != 0 && aiv.repr() != iv.repr()) {
+            (dev.vkd.destroy_image_view)(dev.device, aiv, null);
+        }
+        if (iv.repr() != 0) { (dev.vkd.destroy_image_view)(dev.device, iv, null); }
+    }
+}
+
+pub unsafe fn vk_create_sampler(dev_raw: VulkanDeviceRef, desc: &SamplerExDesc): RawSlot fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        var mip_mode = vk::VkSamplerMipmapMode.VK_SAMPLER_MIPMAP_MODE_LINEAR;
+        if (desc.mip_filter == FilterMode.nearest) {
+            mip_mode = vk::VkSamplerMipmapMode.VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        }
+        var aniso_en = vk::VK_FALSE;
+        var max_aniso: f32 = 1.0;
+        if (desc.max_anisotropy > 1) {
+            aniso_en = vk::VK_TRUE;
+            max_aniso = desc.max_anisotropy as f32;
+        }
+        var cmp_en = vk::VK_FALSE;
+        if (desc.compare_enable) { cmp_en = vk::VK_TRUE; }
+        let sci = vk::VkSamplerCreateInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+            pNext: null,
+            flags: 0,
+            magFilter: vk_filter(desc.mag_filter),
+            minFilter: vk_filter(desc.min_filter),
+            mipmapMode: mip_mode,
+            addressModeU: vk_address_mode(desc.address_u),
+            addressModeV: vk_address_mode(desc.address_v),
+            addressModeW: vk_address_mode(desc.address_w),
+            mipLodBias: desc.mip_lod_bias,
+            anisotropyEnable: aniso_en,
+            maxAnisotropy: max_aniso,
+            compareEnable: cmp_en,
+            compareOp: vk_compare_op(desc.compare_op),
+            minLod: desc.lod_min,
+            maxLod: desc.lod_max,
+            borderColor: vk_border_color(desc.border_color),
+            unnormalizedCoordinates: vk::VK_FALSE,
+        };
+        var samp = vk::VkSampler.from_repr(0);
+        try check_vk_dev(dev, (dev.vkd.create_sampler)(dev.device, &raw sci, null, &raw mut samp), 209);
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        while let free_i = st.free_samplers.pop() {
+            let i = free_i as usize;
+            if (i < st.samplers.len() && !st.samplers[i].alive) {
+                var gen = st.samplers[i].generation +% 1;
+                if (gen == 0) { gen = 1; }
+                st.samplers[i] = VkSamplerSlot { sampler: samp, generation: gen, alive: true };
+                return ok(RawSlot { slot: free_i, generation: gen });
+            }
+        }
+        let slot = st.samplers.len() as u32;
+        match st.samplers.try_push(VkSamplerSlot { sampler: samp, generation: 1, alive: true }) {
+            ok() => { return ok(RawSlot { slot: slot, generation: 1 }); },
+            err(e) => {
+                (dev.vkd.destroy_sampler)(dev.device, samp, null);
+                return err(GpuError.alloc { cause: e });
+            },
+        }
+    }
+}
+
+pub unsafe fn vk_destroy_sampler(dev_raw: VulkanDeviceRef, slot: u32, generation: u32) {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        var samp = vk::VkSampler.from_repr(0);
+        {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            if ((slot as usize) < st.samplers.len()
+                && st.samplers[slot as usize].alive
+                && st.samplers[slot as usize].generation == generation)
+            {
+                samp = st.samplers[slot as usize].sampler;
+                st.samplers[slot as usize].alive = false;
+                st.samplers[slot as usize].sampler = vk::VkSampler.from_repr(0);
+                discard st.free_samplers.try_push(slot);
+            }
+        }
+        if (samp.repr() != 0) { (dev.vkd.destroy_sampler)(dev.device, samp, null); }
+    }
+}

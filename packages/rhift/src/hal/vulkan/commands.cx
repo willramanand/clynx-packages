@@ -1,0 +1,906 @@
+// Command pools, command buffers, sync2 barriers, and copies for Vulkan.
+module hal::vulkan::commands;
+
+@target::os("windows")
+import rhift_vulkan::win32 as vk;
+@target::os("linux")
+import rhift_vulkan::linux as vk;
+import error::BACKEND_VULKAN;
+import error::FeatureId;
+import error::GpuError;
+import error::InvalidKind;
+import error::LostReason;
+import error::MemoryKind;
+import error::native_err;
+import slot_table::ChunkedSlots;
+import hal::backend::Backend;
+import hal::backend::OpenedDevice;
+import hal::backend::RawAcquired;
+import hal::backend::RawBoxGuard;
+import hal::backend::RawExportedDmabuf;
+import hal::backend::RawSlot;
+import hal::backend::box_raw;
+import hal::backend::signal_wait_handle;
+import hal::backend::unbox_raw;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::dylib::Library;
+import std::ffi::cstr::CStr;
+import std::flags::Flags;
+import std::io;
+import std::memory;
+import std::memory::Uninit;
+import std::os::wait;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::task;
+import std::thread;
+import types::AccelStructBuildFlag;
+import types::AccelStructBuildFlags;
+import types::AccelStructKind;
+import types::AccelStructPrebuildInfo;
+import types::AcquireStatus;
+import types::AdapterInfo;
+import types::AdapterKind;
+import types::AddressMode;
+import types::AdoptedDeviceDesc;
+import types::AliasingBarrier;
+import types::AllocRequirements;
+import types::AlphaMode;
+import types::BINDLESS_MAX_BUFFERS;
+import types::BINDLESS_MAX_SAMPLERS;
+import types::BINDLESS_MAX_TEXTURES;
+import types::BindGroupDesc;
+import types::BindGroupLayoutDesc;
+import types::BindGroupLayoutEntry;
+import types::BindResource;
+import types::BindingKind;
+import types::BlasTriangleGeometry;
+import types::BlendFactor;
+import types::BlendOp;
+import types::BorderColor;
+import types::BufferBarrier;
+import types::BufferDesc;
+import types::BufferUsageFlags;
+import types::CacheFingerprint;
+import types::ColorSpace;
+import types::CompareOp;
+import types::ComputePipelineDesc;
+import types::CullMode;
+import types::DebugLevel;
+import types::DeviceDesc;
+import types::DirtyRect;
+import types::DmabufExportInfo;
+import types::DmabufImportDesc;
+import types::DrawArgs;
+import types::DrawIndexedArgs;
+import types::Extent2D;
+import types::ExternalInteropCaps;
+import types::ExternalSyncKind;
+import types::Feature;
+import types::FeatureSet;
+import types::FilterMode;
+import types::Format;
+import types::FrontFace;
+import types::GpuCrashReport;
+import types::GpuHeapDesc;
+import types::GraphicsPipelineDesc;
+import types::HeapKind;
+import types::IndexFormat;
+import types::InstanceDesc;
+import types::Limits;
+import types::LoadOp;
+import types::MAX_DYNAMIC_OFFSETS;
+import types::MemoryUsage;
+import types::MeshPipelineDesc;
+import types::MultiRenderPassDesc;
+import types::NativeWindow;
+import types::Picked;
+import types::PresentMode;
+import types::QueueId;
+import types::QueueKind;
+import types::ResourceState;
+import types::SamplerExDesc;
+import types::Scissor;
+import types::Serial;
+import types::ShadingRate;
+import types::ShadingRateCombiner;
+import types::StencilOp;
+import types::StoreOp;
+import types::Submission;
+import types::SubresourceTextureBarrier;
+import types::SwapchainExDesc;
+import types::TLAS_INSTANCE_BYTES;
+import types::TextureAspect;
+import types::TextureCopySubresource;
+import types::TextureDim;
+import types::TextureExDesc;
+import types::TextureUsage;
+import types::TextureUsageFlags;
+import types::TextureViewDim;
+import types::TextureViewExDesc;
+import types::Topology;
+import types::Viewport;
+import types::copy_ascii_name;
+import types::feature_set_t0;
+import hal::vulkan::convert::check_vk;
+import hal::vulkan::convert::load_dev_fn;
+import hal::vulkan::convert::load_gipa;
+import hal::vulkan::convert::load_inst_fn;
+import hal::vulkan::convert::map_vk;
+import hal::vulkan::convert::open_vulkan_lib;
+import hal::vulkan::convert::rhift_color_space_from_vk;
+import hal::vulkan::convert::rhift_format_from_vk;
+import hal::vulkan::convert::vk_address_mode;
+import hal::vulkan::convert::vk_aspect_mask;
+import hal::vulkan::convert::vk_blend_factor;
+import hal::vulkan::convert::vk_blend_op;
+import hal::vulkan::convert::vk_border_color;
+import hal::vulkan::convert::vk_color_space_from_rhift;
+import hal::vulkan::convert::vk_compare_op;
+import hal::vulkan::convert::vk_descriptor_type;
+import hal::vulkan::convert::vk_filter;
+import hal::vulkan::convert::vk_format_all;
+import hal::vulkan::convert::vk_format_from_rhift;
+import hal::vulkan::convert::vk_image_type;
+import hal::vulkan::convert::vk_image_view_type;
+import hal::vulkan::convert::vk_rt_build_flags;
+import hal::vulkan::convert::vk_sample_count;
+import hal::vulkan::convert::vk_shading_combiner;
+import hal::vulkan::convert::vk_stencil_op;
+import hal::vulkan::state::DEFAULT_FENCE_TIMEOUT_NS;
+import hal::vulkan::state::DebugCounters;
+import hal::vulkan::state::EXTENT_SPECIAL;
+import hal::vulkan::state::LinuxInteropProbe;
+import hal::vulkan::state::MAX_RECYCLED_VK_CMDS_PER_QUEUE;
+import hal::vulkan::state::MAX_SERIAL;
+import hal::vulkan::state::PendingWait;
+import hal::vulkan::state::VkAccelFast;
+import hal::vulkan::state::VkAccelSlot;
+import hal::vulkan::state::VkAdapterEntry;
+import hal::vulkan::state::VkBindlessSlot;
+import hal::vulkan::state::VkBlasGeomList;
+import hal::vulkan::state::VkBufFast;
+import hal::vulkan::state::VkBufferSlot;
+import hal::vulkan::state::VkCommandListHandle;
+import hal::vulkan::state::VkCommandPoolHandle;
+import hal::vulkan::state::VkDevFns;
+import hal::vulkan::state::VkDeviceHandle;
+import hal::vulkan::state::VkDeviceInitGuard;
+import hal::vulkan::state::VkDeviceShared;
+import hal::vulkan::state::VkGlobalFns;
+import hal::vulkan::state::VkGroupFast;
+import hal::vulkan::state::VkGroupSlot;
+import hal::vulkan::state::VkHeapSlot;
+import hal::vulkan::state::VkInFlightCmd;
+import hal::vulkan::state::VkInFlightSem;
+import hal::vulkan::state::VkInstFns;
+import hal::vulkan::state::VkInstanceHandle;
+import hal::vulkan::state::VkInstanceInitGuard;
+import hal::vulkan::state::VkInstanceShared;
+import hal::vulkan::state::VkLayoutSlot;
+import hal::vulkan::state::VkLinuxExtFns;
+import hal::vulkan::state::VkMemChoice;
+import hal::vulkan::state::VkPipeFast;
+import hal::vulkan::state::VkPipelineCacheSlot;
+import hal::vulkan::state::VkPipelineSlot;
+import hal::vulkan::state::VkQueryPoolSlot;
+import hal::vulkan::state::VkQueueHandle;
+import hal::vulkan::state::VkRecycledCmd;
+import hal::vulkan::state::VkResourceStore;
+import hal::vulkan::state::VkSamplerSlot;
+import hal::vulkan::state::VkStateInfo;
+import hal::vulkan::state::VkSwapchain;
+import hal::vulkan::state::VkTexFast;
+import hal::vulkan::state::VkTextureSlot;
+import hal::vulkan::state::VkViewFast;
+import hal::vulkan::state::VkViewSlot;
+import hal::vulkan::state::VulkanCommandListRef;
+import hal::vulkan::state::VulkanCommandPoolRef;
+import hal::vulkan::state::VulkanDeviceRef;
+import hal::vulkan::state::VulkanInstanceRef;
+import hal::vulkan::state::VulkanQueueRef;
+import hal::vulkan::state::VulkanSwapchainRef;
+import hal::vulkan::state::check_vk_dev;
+import hal::vulkan::state::create_timeline_semaphore;
+import hal::vulkan::state::create_vk_desc_pool_slab;
+import hal::vulkan::state::empty_linux_ext_fns;
+import hal::vulkan::state::find_vk_mem_type;
+import hal::vulkan::state::has_device_extension;
+import hal::vulkan::state::load_linux_ext_fns;
+import hal::vulkan::state::map_vk_adapter_kind;
+import hal::vulkan::state::platform_surface_ext;
+import hal::vulkan::state::probe_linux_interop;
+import hal::vulkan::state::rhift_core_vk_debug_cb;
+import hal::vulkan::state::timeline_for;
+import hal::vulkan::state::vk_active_families;
+import hal::vulkan::state::vk_alloc_bindless_slot;
+import hal::vulkan::state::vk_free_bindless_slot;
+import hal::vulkan::state::vk_reap_store;
+import hal::vulkan::state::vk_recycle_cmd;
+import hal::vulkan::state::vk_state_info;
+import hal::vulkan::state::vk_swapchain_clear_images;
+import hal::vulkan::state::vk_wait_timeline_value;
+
+
+pub unsafe fn vk_create_command_pool(dev_raw: VulkanDeviceRef, kind: QueueKind): VulkanCommandPoolRef fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        var fam = dev.gfx_family;
+        if (kind == QueueKind.compute) {
+            if let cf = dev.compute_family { fam = cf; }
+        }
+        if (kind == QueueKind.copy) {
+            if let xf = dev.copy_family { fam = xf; }
+        }
+        let ptr = try box_raw<VkCommandPoolHandle>(VkCommandPoolHandle { kind: kind, family: fam });
+        return ok(VulkanCommandPoolRef { ptr: ptr });
+    }
+}
+
+pub unsafe fn vk_destroy_command_pool(pool: VulkanCommandPoolRef) {
+    unsafe {
+        discard unbox_raw<VkCommandPoolHandle>(pool.ptr);
+    }
+}
+
+pub unsafe fn vk_cmd_begin(dev_raw: VulkanDeviceRef, pool_raw: VulkanCommandPoolRef): VulkanCommandListRef fails GpuError {
+    unsafe {
+        let dev_box = dev_raw.ptr;
+        let dev = (*dev_box).shared.get();
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        let pool_h = pool_raw.ptr;
+        let qkind = (*pool_h).kind;
+        let bci = vk::VkCommandBufferBeginInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+            pNext: null,
+            flags: vk::VkCommandBufferUsageFlagBits.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT.raw() as u32,
+            pInheritanceInfo: null,
+        };
+
+        var vk_pool = vk::VkCommandPool.from_repr(0);
+        var cb_opt: vk::VkCommandBuffer? = null;
+        var recycled: VkRecycledCmd? = null;
+        {
+            var g = dev.store.lock();
+            let st = g.get_mut();
+            if (qkind == QueueKind.compute) {
+                recycled = st.free_comp_cmds.pop();
+            } else if (qkind == QueueKind.copy) {
+                recycled = st.free_copy_cmds.pop();
+            } else {
+                recycled = st.free_gfx_cmds.pop();
+            }
+        }
+        if let rec = recycled {
+            if let rc = rec.cb {
+                let rr = (dev.vkd.reset_command_pool)(dev.device, rec.pool, 0);
+                if (rr == vk::VkResult.VK_SUCCESS) {
+                    let br = (dev.vkd.begin_command_buffer)(rc, &raw bci);
+                    if (br == vk::VkResult.VK_SUCCESS) {
+                        vk_pool = rec.pool;
+                        cb_opt = rc;
+                    } else {
+                        (dev.vkd.destroy_command_pool)(dev.device, rec.pool, null);
+                    }
+                } else {
+                    (dev.vkd.destroy_command_pool)(dev.device, rec.pool, null);
+                }
+            } else {
+                (dev.vkd.destroy_command_pool)(dev.device, rec.pool, null);
+            }
+        }
+
+        if (cb_opt == null) {
+            let pci = vk::VkCommandPoolCreateInfo {
+                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+                pNext: null,
+                flags: vk::VkCommandPoolCreateFlagBits.VK_COMMAND_POOL_CREATE_TRANSIENT_BIT.raw() as u32,
+                queueFamilyIndex: (*pool_h).family,
+            };
+            try check_vk_dev(dev, (dev.vkd.create_command_pool)(dev.device, &raw pci, null, &raw mut vk_pool), 215);
+
+            let ai = vk::VkCommandBufferAllocateInfo {
+                sType: vk::VkStructureType.VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+                pNext: null,
+                commandPool: vk_pool,
+                level: vk::VkCommandBufferLevel.VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+                commandBufferCount: 1,
+            };
+            var cb_slot = Uninit<vk::VkCommandBuffer>.new();
+            match check_vk_dev(dev, (dev.vkd.allocate_command_buffers)(dev.device, &raw ai, cb_slot.as_mut_ptr()), 216) {
+                ok() => {},
+                err(e) => {
+                    (dev.vkd.destroy_command_pool)(dev.device, vk_pool, null);
+                    return err(e);
+                },
+            }
+            let cb_new = cb_slot.assume_init();
+            match check_vk_dev(dev, (dev.vkd.begin_command_buffer)(cb_new, &raw bci), 217) {
+                ok() => {},
+                err(e) => {
+                    (dev.vkd.destroy_command_pool)(dev.device, vk_pool, null);
+                    return err(e);
+                },
+            }
+            cb_opt = cb_new;
+        }
+
+        match box_raw<VkCommandListHandle>(VkCommandListHandle {
+            dev: (*dev_box).shared.clone(),
+            pool: vk_pool,
+            cb: cb_opt,
+            kind: qkind,
+            bound_gfx_layout: vk::VkPipelineLayout.from_repr(0),
+            bound_gfx_stages: 0,
+            bound_gfx_push_bytes: 0,
+            bound_gfx_set_count: 0,
+            bound_gfx_layout_slots: [0; 4],
+            bound_gfx_layout_gens: [0; 4],
+            bound_gfx_dyn_count: [0; 4],
+            bound_comp_layout: vk::VkPipelineLayout.from_repr(0),
+            bound_comp_push_bytes: 0,
+            bound_comp_set_count: 0,
+            bound_comp_layout_slots: [0; 4],
+            bound_comp_layout_gens: [0; 4],
+            bound_comp_dyn_count: [0; 4],
+            cache_gfx_pipe_valid: false,
+            cache_gfx_pipe_slot: 0,
+            cache_gfx_pipe_gen: 0,
+            cache_comp_pipe_valid: false,
+            cache_comp_pipe_slot: 0,
+            cache_comp_pipe_gen: 0,
+            cache_vp_valid: false,
+            cache_vp: Viewport { x: 0.0, y: 0.0, width: 0.0, height: 0.0, min_depth: 0.0, max_depth: 1.0 },
+            cache_sc_valid: false,
+            cache_sc: Scissor { x: 0, y: 0, width: 0, height: 0 },
+            cache_ib_valid: false,
+            cache_ib_slot: 0,
+            cache_ib_gen: 0,
+            cache_ib_offset: 0,
+            cache_ib_fmt: IndexFormat.u16,
+            cache_gfx_set_valid: [false; 4],
+            cache_gfx_set_slot: [0; 4],
+            cache_gfx_set_gen: [0; 4],
+            cache_gfx_dyn_cnt: [0; 4],
+            cache_gfx_dyn_offs: [0; 32],
+            cache_comp_set_valid: [false; 4],
+            cache_comp_set_slot: [0; 4],
+            cache_comp_set_gen: [0; 4],
+            cache_comp_dyn_cnt: [0; 4],
+            cache_comp_dyn_offs: [0; 32],
+            cache_mesh_pipe_valid: false,
+            cache_mesh_pipe_slot: 0,
+            cache_mesh_pipe_gen: 0,
+            in_render_pass: false,
+            stencil_ref_set: false,
+            blend_const_set: false,
+            shading_rate_set: false,
+            closed: false,
+            fault: null,
+        }) {
+            ok(ptr) => { return ok(VulkanCommandListRef { ptr: ptr }); },
+            err(e) => {
+                (dev.vkd.destroy_command_pool)(dev.device, vk_pool, null);
+                return err(e);
+            },
+        }
+    }
+}
+
+pub unsafe fn vk_cmd_abandon(cl_raw: VulkanCommandListRef) {
+    unsafe {
+        let cmd = unbox_raw<VkCommandListHandle>(cl_raw.ptr);
+        if (cmd.pool.repr() != 0) {
+            let dev = cmd.dev.get();
+            if let cb = cmd.cb {
+                if (!cmd.closed) {
+                    discard (dev.vkd.end_command_buffer)(cb);
+                }
+                var g = dev.store.lock();
+                vk_recycle_cmd(dev, g.get_mut(), cmd.kind, cmd.pool, cb);
+            } else {
+                (dev.vkd.destroy_command_pool)(dev.device, cmd.pool, null);
+            }
+        }
+    }
+}
+
+pub unsafe fn vk_cmd_fault(cl_raw: VulkanCommandListRef, err: GpuError) {
+    unsafe {
+        let cl = cl_raw.ptr;
+        if ((*cl).fault == null) {
+            (*cl).fault = err;
+        }
+    }
+}
+
+pub unsafe fn vk_cmd_barriers(
+    cl_raw: VulkanCommandListRef,
+    tex_barriers: Slice<SubresourceTextureBarrier>,
+    buf_barriers: Slice<BufferBarrier>,
+) {
+    unsafe {
+        let cl = cl_raw.ptr;
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
+        if (tex_barriers.len() == 0 && buf_barriers.len() == 0) { return; }
+
+        var img_bs = ArrayList<vk::VkImageMemoryBarrier2>.new();
+        var buf_bs = ArrayList<vk::VkBufferMemoryBarrier2>.new();
+        if (tex_barriers.len() > 0) {
+            match img_bs.try_reserve(tex_barriers.len()) {
+                ok() => {},
+                err(e) => { (*cl).fault = GpuError.alloc { cause: e }; return; },
+            }
+        }
+        if (buf_barriers.len() > 0) {
+            match buf_bs.try_reserve(buf_barriers.len()) {
+                ok() => {},
+                err(e) => { (*cl).fault = GpuError.alloc { cause: e }; return; },
+            }
+        }
+
+        for (var i: usize = 0; i < tex_barriers.len(); i += 1) {
+            let tb = tex_barriers[i];
+            if let t = dev.fast_textures.get(tb.texture.slot, tb.texture.generation) {
+                let is_d = t.is_depth;
+                let src = vk_state_info(tb.before, is_d, (*cl).kind);
+                let dst = vk_state_info(tb.after, is_d, (*cl).kind);
+                let aspect = vk_aspect_mask(is_d, t.format, TextureAspect.auto);
+                var base_mip = tb.range.base_mip;
+                if (base_mip >= t.mip_levels) { base_mip = t.mip_levels - 1; }
+                var mip_cnt = tb.range.mip_count;
+                if (mip_cnt == 0 || mip_cnt > t.mip_levels - base_mip) {
+                    mip_cnt = t.mip_levels - base_mip;
+                }
+                var base_layer: u32 = 0;
+                var layer_cnt: u32 = 1;
+                if (t.dim != TextureDim.d3) {
+                    base_layer = tb.range.base_layer;
+                    if (base_layer >= t.depth_or_layers) { base_layer = t.depth_or_layers - 1; }
+                    layer_cnt = tb.range.layer_count;
+                    if (layer_cnt == 0 || layer_cnt > t.depth_or_layers - base_layer) {
+                        layer_cnt = t.depth_or_layers - base_layer;
+                    }
+                }
+                img_bs.push_within_capacity(vk::VkImageMemoryBarrier2 {
+                    sType: vk::VkStructureType.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                    pNext: null,
+                    srcStageMask: src.stage,
+                    srcAccessMask: src.access,
+                    dstStageMask: dst.stage,
+                    dstAccessMask: dst.access,
+                    oldLayout: src.layout,
+                    newLayout: dst.layout,
+                    srcQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
+                    dstQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
+                    image: t.image,
+                    subresourceRange: vk::VkImageSubresourceRange {
+                        aspectMask: aspect,
+                        baseMipLevel: base_mip,
+                        levelCount: mip_cnt,
+                        baseArrayLayer: base_layer,
+                        layerCount: layer_cnt,
+                    },
+                });
+            } else {
+                (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
+            }
+        }
+        for (var i: usize = 0; i < buf_barriers.len(); i += 1) {
+            let bb = buf_barriers[i];
+            if let b = dev.fast_buffers.get(bb.buffer.slot, bb.buffer.generation) {
+                let src = vk_state_info(bb.before, false, (*cl).kind);
+                let dst = vk_state_info(bb.after, false, (*cl).kind);
+                buf_bs.push_within_capacity(vk::VkBufferMemoryBarrier2 {
+                    sType: vk::VkStructureType.VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
+                    pNext: null,
+                    srcStageMask: src.stage,
+                    srcAccessMask: src.access,
+                    dstStageMask: dst.stage,
+                    dstAccessMask: dst.access,
+                    srcQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
+                    dstQueueFamilyIndex: vk::VK_QUEUE_FAMILY_IGNORED,
+                    buffer: b.buffer,
+                    offset: 0,
+                    size: vk::VK_WHOLE_SIZE,
+                });
+            } else {
+                (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
+            }
+        }
+
+        if (img_bs.len() == 0 && buf_bs.len() == 0) { return; }
+        var p_img: (const vk::VkImageMemoryBarrier2*)? = null;
+        if (img_bs.len() > 0) { p_img = img_bs.as_slice().as_ptr(); }
+        var p_buf: (const vk::VkBufferMemoryBarrier2*)? = null;
+        if (buf_bs.len() > 0) { p_buf = buf_bs.as_slice().as_ptr(); }
+        let dep = vk::VkDependencyInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            pNext: null,
+            dependencyFlags: 0,
+            memoryBarrierCount: 0,
+            pMemoryBarriers: null,
+            bufferMemoryBarrierCount: buf_bs.len() as u32,
+            pBufferMemoryBarriers: p_buf,
+            imageMemoryBarrierCount: img_bs.len() as u32,
+            pImageMemoryBarriers: p_img,
+        };
+        if let cb = (*cl).cb {
+            (dev.vkd.cmd_pipeline_barrier2)(cb, &raw dep);
+        }
+    }
+}
+
+pub unsafe fn vk_cmd_aliasing_barriers(
+    cl_raw: VulkanCommandListRef,
+    barriers: Slice<AliasingBarrier>,
+) {
+    unsafe {
+        let cl = cl_raw.ptr;
+        if ((*cl).closed || (*cl).fault != null || barriers.len() == 0) { return; }
+        let dev = (*cl).dev.get();
+        let mb = vk::VkMemoryBarrier2 {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+            pNext: null,
+            srcStageMask: vk::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            srcAccessMask: vk::VK_ACCESS_2_MEMORY_WRITE_BIT,
+            dstStageMask: vk::VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            dstAccessMask: vk::VK_ACCESS_2_MEMORY_READ_BIT | vk::VK_ACCESS_2_MEMORY_WRITE_BIT,
+        };
+        let dep = vk::VkDependencyInfo {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            pNext: null,
+            dependencyFlags: 0,
+            memoryBarrierCount: 1,
+            pMemoryBarriers: &raw mb,
+            bufferMemoryBarrierCount: 0,
+            pBufferMemoryBarriers: null,
+            imageMemoryBarrierCount: 0,
+            pImageMemoryBarriers: null,
+        };
+        if let cb = (*cl).cb {
+            (dev.vkd.cmd_pipeline_barrier2)(cb, &raw dep);
+        }
+    }
+}
+
+pub unsafe fn vk_cmd_copy_buffer(
+    cl_raw: VulkanCommandListRef,
+    src_slot: u32,
+    src_gen: u32,
+    src_offset: u64,
+    dst_slot: u32,
+    dst_gen: u32,
+    dst_offset: u64,
+    size: u64,
+) {
+    unsafe {
+        let cl = cl_raw.ptr;
+        if ((*cl).closed || (*cl).fault != null || size == 0) { return; }
+        let dev = (*cl).dev.get();
+        var sb = vk::VkBuffer.from_repr(0);
+        var db = vk::VkBuffer.from_repr(0);
+        if let sb_fast = dev.fast_buffers.get(src_slot, src_gen) {
+            sb = sb_fast.buffer;
+        } else {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        if let db_fast = dev.fast_buffers.get(dst_slot, dst_gen) {
+            db = db_fast.buffer;
+        } else {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        let region = vk::VkBufferCopy {
+            srcOffset: src_offset,
+            dstOffset: dst_offset,
+            size: size,
+        };
+        if let cb = (*cl).cb {
+            (dev.vkd.cmd_copy_buffer)(cb, sb, db, 1, &raw region);
+        }
+    }
+}
+
+pub unsafe fn vk_cmd_copy_buffer_to_texture(
+    cl_raw: VulkanCommandListRef,
+    buf_slot: u32,
+    buf_gen: u32,
+    tex_slot: u32,
+    tex_gen: u32,
+    dst_sub: TextureCopySubresource,
+    width: u32,
+    height: u32,
+    depth: u32,
+    row_pitch: u32,
+    slice_pitch: u64,
+    buffer_offset: u64,
+) {
+    unsafe {
+        let cl = cl_raw.ptr;
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
+        var img = vk::VkImage.from_repr(0);
+        var buf = vk::VkBuffer.from_repr(0);
+        var blk_sz: u32 = 1;
+        var blk_bytes: u32 = 4;
+        var is_d = false;
+        var is_3d = false;
+        if let ts = dev.fast_textures.get(tex_slot, tex_gen) {
+            img = ts.image;
+            blk_sz = ts.format.block_size();
+            let bb = ts.format.block_bytes();
+            if (bb > 0) { blk_bytes = bb; }
+            is_d = ts.is_depth;
+            is_3d = ts.dim == TextureDim.d3;
+        } else {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        if let bs = dev.fast_buffers.get(buf_slot, buf_gen) {
+            buf = bs.buffer;
+        } else {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        var row_texels: u32 = 0;
+        if (row_pitch > 0 && blk_bytes > 0) {
+            row_texels = (row_pitch / blk_bytes) * blk_sz;
+        }
+        var img_h_texels: u32 = 0;
+        if (depth > 1 && slice_pitch > 0 && row_pitch > 0) {
+            img_h_texels = ((slice_pitch / (row_pitch as u64)) as u32) * blk_sz;
+        }
+        var aspect = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT.raw() as u32;
+        if (is_d) { aspect = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_DEPTH_BIT.raw() as u32; }
+        var dst_layer: u32 = dst_sub.array_layer;
+        var dst_z: i32 = 0;
+        var copy_depth: u32 = 1;
+        if (is_3d) {
+            dst_layer = 0;
+            dst_z = dst_sub.z as i32;
+            copy_depth = depth;
+        }
+        let region = vk::VkBufferImageCopy {
+            bufferOffset: buffer_offset,
+            bufferRowLength: row_texels,
+            bufferImageHeight: img_h_texels,
+            imageSubresource: vk::VkImageSubresourceLayers {
+                aspectMask: aspect,
+                mipLevel: dst_sub.mip_level,
+                baseArrayLayer: dst_layer,
+                layerCount: 1,
+            },
+            imageOffset: vk::VkOffset3D { x: dst_sub.x as i32, y: dst_sub.y as i32, z: dst_z },
+            imageExtent: vk::VkExtent3D { width: width, height: height, depth: copy_depth },
+        };
+        if let cb = (*cl).cb {
+            (dev.vkd.cmd_copy_buffer_to_image)(
+                cb,
+                buf,
+                img,
+                vk::VkImageLayout.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                1,
+                &raw region,
+            );
+        }
+    }
+}
+
+pub unsafe fn vk_cmd_copy_texture_to_buffer(
+    cl_raw: VulkanCommandListRef,
+    tex_slot: u32,
+    tex_gen: u32,
+    src_sub: TextureCopySubresource,
+    buf_slot: u32,
+    buf_gen: u32,
+    width: u32,
+    height: u32,
+    depth: u32,
+    row_pitch: u32,
+    slice_pitch: u64,
+    buffer_offset: u64,
+) {
+    unsafe {
+        let cl = cl_raw.ptr;
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
+        var img = vk::VkImage.from_repr(0);
+        var buf = vk::VkBuffer.from_repr(0);
+        var blk_sz: u32 = 1;
+        var blk_bytes: u32 = 4;
+        var is_d = false;
+        var is_3d = false;
+        if let ts = dev.fast_textures.get(tex_slot, tex_gen) {
+            img = ts.image;
+            blk_sz = ts.format.block_size();
+            let bb = ts.format.block_bytes();
+            if (bb > 0) { blk_bytes = bb; }
+            is_d = ts.is_depth;
+            is_3d = ts.dim == TextureDim.d3;
+        } else {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        if let bs = dev.fast_buffers.get(buf_slot, buf_gen) {
+            buf = bs.buffer;
+        } else {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        var row_texels: u32 = 0;
+        if (row_pitch > 0 && blk_bytes > 0) {
+            row_texels = (row_pitch / blk_bytes) * blk_sz;
+        }
+        var img_h_texels: u32 = 0;
+        if (depth > 1 && slice_pitch > 0 && row_pitch > 0) {
+            img_h_texels = ((slice_pitch / (row_pitch as u64)) as u32) * blk_sz;
+        }
+        var aspect = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT.raw() as u32;
+        if (is_d) { aspect = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_DEPTH_BIT.raw() as u32; }
+        var src_layer: u32 = src_sub.array_layer;
+        var src_z: i32 = 0;
+        var copy_depth: u32 = 1;
+        if (is_3d) {
+            src_layer = 0;
+            src_z = src_sub.z as i32;
+            copy_depth = depth;
+        }
+        let region = vk::VkBufferImageCopy {
+            bufferOffset: buffer_offset,
+            bufferRowLength: row_texels,
+            bufferImageHeight: img_h_texels,
+            imageSubresource: vk::VkImageSubresourceLayers {
+                aspectMask: aspect,
+                mipLevel: src_sub.mip_level,
+                baseArrayLayer: src_layer,
+                layerCount: 1,
+            },
+            imageOffset: vk::VkOffset3D { x: src_sub.x as i32, y: src_sub.y as i32, z: src_z },
+            imageExtent: vk::VkExtent3D { width: width, height: height, depth: copy_depth },
+        };
+        if let cb = (*cl).cb {
+            (dev.vkd.cmd_copy_image_to_buffer)(
+                cb,
+                img,
+                vk::VkImageLayout.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                buf,
+                1,
+                &raw region,
+            );
+        }
+    }
+}
+
+pub unsafe fn vk_cmd_copy_texture_to_texture(
+    cl_raw: VulkanCommandListRef,
+    src_slot: u32,
+    src_gen: u32,
+    src_sub: TextureCopySubresource,
+    dst_slot: u32,
+    dst_gen: u32,
+    dst_sub: TextureCopySubresource,
+    width: u32,
+    height: u32,
+    depth: u32,
+) {
+    unsafe {
+        let cl = cl_raw.ptr;
+        if ((*cl).closed || (*cl).fault != null) { return; }
+        let dev = (*cl).dev.get();
+        var src_img = vk::VkImage.from_repr(0);
+        var dst_img = vk::VkImage.from_repr(0);
+        var is_d = false;
+        var src_3d = false;
+        var dst_3d = false;
+        if let ss = dev.fast_textures.get(src_slot, src_gen) {
+            if let ds = dev.fast_textures.get(dst_slot, dst_gen) {
+                if (ss.format != ds.format || ss.sample_count != ds.sample_count) {
+                    (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                    return;
+                }
+                if (width == 0 || height == 0 || depth == 0) {
+                    (*cl).fault = GpuError.invalid { what: InvalidKind.zero_size };
+                    return;
+                }
+                if (src_sub.mip_level >= ss.mip_levels || dst_sub.mip_level >= ds.mip_levels) {
+                    (*cl).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+                    return;
+                }
+                var smw = ss.width >> src_sub.mip_level;
+                if (smw == 0) { smw = 1; }
+                var smh = ss.height >> src_sub.mip_level;
+                if (smh == 0) { smh = 1; }
+                var dmw = ds.width >> dst_sub.mip_level;
+                if (dmw == 0) { dmw = 1; }
+                var dmh = ds.height >> dst_sub.mip_level;
+                if (dmh == 0) { dmh = 1; }
+                if (src_sub.x > smw || width > smw - src_sub.x
+                    || src_sub.y > smh || height > smh - src_sub.y
+                    || dst_sub.x > dmw || width > dmw - dst_sub.x
+                    || dst_sub.y > dmh || height > dmh - dst_sub.y)
+                {
+                    (*cl).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+                    return;
+                }
+                src_3d = ss.dim == TextureDim.d3;
+                dst_3d = ds.dim == TextureDim.d3;
+                if (src_3d) {
+                    var smd = ss.depth_or_layers >> src_sub.mip_level;
+                    if (smd == 0) { smd = 1; }
+                    if (src_sub.array_layer != 0 || src_sub.z > smd || depth > smd - src_sub.z) {
+                        (*cl).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+                        return;
+                    }
+                } else if (src_sub.array_layer >= ss.depth_or_layers || src_sub.z != 0 || depth != 1) {
+                    (*cl).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+                    return;
+                }
+                if (dst_3d) {
+                    var dmd = ds.depth_or_layers >> dst_sub.mip_level;
+                    if (dmd == 0) { dmd = 1; }
+                    if (dst_sub.array_layer != 0 || dst_sub.z > dmd || depth > dmd - dst_sub.z) {
+                        (*cl).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+                        return;
+                    }
+                } else if (dst_sub.array_layer >= ds.depth_or_layers || dst_sub.z != 0 || depth != 1) {
+                    (*cl).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
+                    return;
+                }
+                src_img = ss.image;
+                dst_img = ds.image;
+                is_d = ss.is_depth;
+            } else {
+                (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+                return;
+            }
+        } else {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
+        var aspect = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_COLOR_BIT.raw() as u32;
+        if (is_d) { aspect = vk::VkImageAspectFlagBits.VK_IMAGE_ASPECT_DEPTH_BIT.raw() as u32; }
+        var sl: u32 = src_sub.array_layer;
+        var sz: i32 = 0;
+        if (src_3d) { sl = 0; sz = src_sub.z as i32; }
+        var dl: u32 = dst_sub.array_layer;
+        var dz: i32 = 0;
+        if (dst_3d) { dl = 0; dz = dst_sub.z as i32; }
+        let region = vk::VkImageCopy {
+            srcSubresource: vk::VkImageSubresourceLayers {
+                aspectMask: aspect,
+                mipLevel: src_sub.mip_level,
+                baseArrayLayer: sl,
+                layerCount: 1,
+            },
+            srcOffset: vk::VkOffset3D { x: src_sub.x as i32, y: src_sub.y as i32, z: sz },
+            dstSubresource: vk::VkImageSubresourceLayers {
+                aspectMask: aspect,
+                mipLevel: dst_sub.mip_level,
+                baseArrayLayer: dl,
+                layerCount: 1,
+            },
+            dstOffset: vk::VkOffset3D { x: dst_sub.x as i32, y: dst_sub.y as i32, z: dz },
+            extent: vk::VkExtent3D { width: width, height: height, depth: depth },
+        };
+        if let cb = (*cl).cb {
+            (dev.vkd.cmd_copy_image)(
+                cb,
+                src_img,
+                vk::VkImageLayout.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                dst_img,
+                vk::VkImageLayout.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                1,
+                &raw region,
+            );
+        }
+    }
+}

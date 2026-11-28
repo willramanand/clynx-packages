@@ -43,18 +43,18 @@ rhift::hal::backend::unbox_raw: non-null boxed raw pointer owned exclusively by 
 @target::os(windows) rhift_d3d12::d3d12::IDXGISwapChain3.Present: calls generated DXGI Present COM vtable C function pointer
 @target::os(windows) rhift_d3d12::d3d12::IDXGISwapChain3.Present1: calls generated DXGI Present1 COM vtable C function pointer
 rhift::hal::null_backend::device::null_queue_signal: monotonic u64 serial increment guarded against u64 overflow
-rhift::hal::vulkan::$drop.VkDeviceShared: calls Vulkan PFN_vkDestroyDevice C function pointer
-rhift::hal::vulkan::$drop.VkInstanceShared: calls Vulkan PFN_vkDestroyInstance C function pointer
-rhift::hal::vulkan::$drop.VkSwapchain: calls Vulkan PFN_vkDestroySwapchainKHR/vkDestroySurfaceKHR C function pointers
-rhift::hal::vulkan::Vulkan.cmd_abandon: calls Vulkan PFN_vkDestroyCommandPool C function pointer
-rhift::hal::vulkan::Vulkan.cmd_pop_label: calls Vulkan PFN_vkCmdEndDebugUtilsLabelEXT C function pointer
-rhift::hal::vulkan::Vulkan.device_wait_idle: calls Vulkan PFN_vkDeviceWaitIdle C function pointer
-rhift::hal::vulkan::Vulkan.device_wait_serial: fixed single-element semaphore wait array indexed at 0
-rhift::hal::vulkan::Vulkan.queue_submit: fixed single-element submit info array indexed at 0
-rhift::hal::vulkan::Vulkan.swapchain_acquire: calls Vulkan PFN_vkAcquireNextImageKHR C function pointer
-rhift::hal::vulkan::Vulkan.swapchain_present: calls Vulkan PFN_vkQueuePresentKHR C function pointer
-rhift::hal::vulkan::Vulkan.swapchain_skip: calls Vulkan PFN_vkQueueSubmit2/vkDeviceWaitIdle C function pointers
-rhift::hal::vulkan::vk_rebuild_swapchain: calls Vulkan PFN_vkCreateSwapchainKHR/vkGetSwapchainImagesKHR C function pointers
+rhift::hal::vulkan::state::$drop.VkDeviceShared: calls Vulkan PFN_vkDestroyDevice C function pointer
+rhift::hal::vulkan::state::$drop.VkInstanceShared: calls Vulkan PFN_vkDestroyInstance C function pointer
+rhift::hal::vulkan::state::$drop.VkSwapchain: calls Vulkan PFN_vkDestroySwapchainKHR/vkDestroySurfaceKHR C function pointers
+rhift::hal::vulkan::commands::vk_cmd_abandon: calls Vulkan PFN_vkDestroyCommandPool C function pointer
+rhift::hal::vulkan::passes::vk_cmd_pop_label: calls Vulkan PFN_vkCmdEndDebugUtilsLabelEXT C function pointer
+rhift::hal::vulkan::sync::vk_device_wait_idle: calls Vulkan PFN_vkDeviceWaitIdle C function pointer
+rhift::hal::vulkan::sync::vk_device_wait_serial: fixed single-element semaphore wait array indexed at 0
+rhift::hal::vulkan::submit::vk_queue_submit: fixed single-element submit info array indexed at 0
+rhift::hal::vulkan::swapchain::vk_swapchain_acquire: calls Vulkan PFN_vkAcquireNextImageKHR C function pointer
+rhift::hal::vulkan::swapchain::vk_swapchain_present: calls Vulkan PFN_vkQueuePresentKHR C function pointer
+rhift::hal::vulkan::swapchain::vk_swapchain_skip: calls Vulkan PFN_vkQueueSubmit2/vkDeviceWaitIdle C function pointers
+rhift::hal::vulkan::swapchain::vk_rebuild_swapchain: calls Vulkan PFN_vkCreateSwapchainKHR/vkGetSwapchainImagesKHR C function pointers
 rhift::retire::RetireQueue.retire: loop index bounded by entries.len()
 rhift::retire::RetireQueue.retire_with_parent: loop index bounded by entries.len()
 rhift::retire::RetireQueue.retire_with_parents: loop index bounded by entries.len()
