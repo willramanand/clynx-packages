@@ -64,6 +64,9 @@ ENTRIES = (
     ("mesh_tri_ms", "mesh_tri.slang", "ms_main", "mesh"),
     ("mesh_tri_ps", "mesh_tri.slang", "ps_main", "fragment"),
     ("rayquery_hit_cs", "rayquery_hit.slang", "cs_main", "compute"),
+    ("lit_shadow_depth_vs", "lit_shadow.slang", "shadow_vs", "vertex"),
+    ("lit_shadow_vs", "lit_shadow.slang", "vs_main", "vertex"),
+    ("lit_shadow_ps", "lit_shadow.slang", "ps_main", "fragment"),
 )
 
 DXIL_PROFILES = {
@@ -87,6 +90,7 @@ PROGRAMS = (
     ("bindless_fill", "bindless_fill.slang", ("bindless_fill_cs",)),
     ("mesh_tri", "mesh_tri.slang", ("mesh_tri_ms", "mesh_tri_ps")),
     ("rayquery_hit", "rayquery_hit.slang", ("rayquery_hit_cs",)),
+    ("lit_shadow", "lit_shadow.slang", ("lit_shadow_depth_vs", "lit_shadow_vs", "lit_shadow_ps")),
 )
 
 TRACKED_LOCK_FILES = (
@@ -104,6 +108,7 @@ TRACKED_LOCK_FILES = (
     "shaders/bindless_fill.slang",
     "shaders/mesh_tri.slang",
     "shaders/rayquery_hit.slang",
+    "shaders/lit_shadow.slang",
     "shaders/out/triangle_vs.dxil",
     "shaders/out/triangle_ps.dxil",
     "shaders/out/triangle_vs.spv",
@@ -152,6 +157,12 @@ TRACKED_LOCK_FILES = (
     "shaders/out/mesh_tri_ps.spv",
     "shaders/out/rayquery_hit_cs.dxil",
     "shaders/out/rayquery_hit_cs.spv",
+    "shaders/out/lit_shadow_depth_vs.dxil",
+    "shaders/out/lit_shadow_depth_vs.spv",
+    "shaders/out/lit_shadow_vs.dxil",
+    "shaders/out/lit_shadow_ps.dxil",
+    "shaders/out/lit_shadow_vs.spv",
+    "shaders/out/lit_shadow_ps.spv",
     "shaders/src/gen_triangle.cx",
     "shaders/src/gen_mesh.cx",
     "shaders/src/gen_textured_quad.cx",
@@ -166,6 +177,7 @@ TRACKED_LOCK_FILES = (
     "shaders/src/gen_bindless_fill.cx",
     "shaders/src/gen_mesh_tri.cx",
     "shaders/src/gen_rayquery_hit.cx",
+    "shaders/src/gen_lit_shadow.cx",
 )
 
 

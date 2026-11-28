@@ -20,6 +20,10 @@
       "bytes": 733,
       "sha256": "5d40822acda49ef959a03bacdf6276e4ac6b337ae72fdf74b5d743d563842478"
     },
+    "shaders/lit_shadow.slang": {
+      "bytes": 4773,
+      "sha256": "2b1129ed614981183c0a4870ab97a9803d93bc66572ce5cd625e675a75671a75"
+    },
     "shaders/mesh.slang": {
       "bytes": 995,
       "sha256": "f96a558cf91a23a013f08bda86db3fa24749ea0ef144b63f1e2e9f5863e0aa4e"
@@ -95,6 +99,30 @@
     "shaders/out/dual_blend_quad_vs.spv": {
       "bytes": 804,
       "sha256": "f536922bdde2b84bf6b015a033af685623c7c3f1c859cd566a905550f0f9f734"
+    },
+    "shaders/out/lit_shadow_depth_vs.dxil": {
+      "bytes": 4304,
+      "sha256": "ba8e0be9f6f2d47bcd8ae4bac733337566676e24d6ab340d8e03f27d2748d652"
+    },
+    "shaders/out/lit_shadow_depth_vs.spv": {
+      "bytes": 2112,
+      "sha256": "141ae223e724f11de3451ecd51a38ba0d8c59aaca302653319b7ec6279b3f3f2"
+    },
+    "shaders/out/lit_shadow_ps.dxil": {
+      "bytes": 6364,
+      "sha256": "b5bbc68d2ab692927fde28658f48882be9d0538bf7666092ea45c0250c5c9c4e"
+    },
+    "shaders/out/lit_shadow_ps.spv": {
+      "bytes": 6768,
+      "sha256": "35c33ced500f6b7374bbde639a6f316174bb47ad115a2f3e43c36d17991d6ded"
+    },
+    "shaders/out/lit_shadow_vs.dxil": {
+      "bytes": 5372,
+      "sha256": "a595fa1b213594dfdf31a683026c1c1b79c9698d1c69e76e1b5cf1147f0ab467"
+    },
+    "shaders/out/lit_shadow_vs.spv": {
+      "bytes": 2880,
+      "sha256": "ab7ba387110d50b5034c69734d58bb610d30c323e64b608e841e252f627487dc"
     },
     "shaders/out/mesh_ps.dxil": {
       "bytes": 2956,
@@ -255,6 +283,10 @@
     "shaders/src/gen_dual_blend_quad.cx": {
       "bytes": 270,
       "sha256": "f247e2a5e0e0b1c142f57e997e852ac1595e8deaa5d985938bc60bbf1414fefe"
+    },
+    "shaders/src/gen_lit_shadow.cx": {
+      "bytes": 3947,
+      "sha256": "5e67f2336153c690f6f5ade0de6a8ced15ac7ea68c836e630ccdb16d194a65ca"
     },
     "shaders/src/gen_mesh.cx": {
       "bytes": 1251,
