@@ -89,6 +89,15 @@ if ($LASTEXITCODE -ne 0) { throw "consumer_smoke build failed ($LASTEXITCODE)" }
 & (Join-Path $repoRoot "samples\consumer_smoke\.crux\build\$profileDir\consumer_smoke.exe")
 if ($LASTEXITCODE -ne 0) { throw "consumer_smoke run failed ($LASTEXITCODE)" }
 
+$tutorialsManifest = Join-Path $repoRoot 'samples\tutorials\crux.toml'
+Write-Host "[check] rhift_tutorials build + run + test $($extra -join ' ')"
+& $CruxBin build --offline --locked --manifest-path $tutorialsManifest @extra
+if ($LASTEXITCODE -ne 0) { throw "rhift_tutorials build failed ($LASTEXITCODE)" }
+& (Join-Path $repoRoot "samples\tutorials\.crux\build\$profileDir\rhift_tutorials.exe")
+if ($LASTEXITCODE -ne 0) { throw "rhift_tutorials run failed ($LASTEXITCODE)" }
+& $CruxBin test --offline --locked --manifest-path $tutorialsManifest @extra
+if ($LASTEXITCODE -ne 0) { throw "rhift_tutorials test failed ($LASTEXITCODE)" }
+
 $capiManifest = Join-Path $repoRoot 'capi\crux.toml'
 Write-Host "[check] rhift_capi build (rhift.dll + rhift.h) $($extra -join ' ')"
 & $CruxBin build --offline --locked --manifest-path $capiManifest @extra

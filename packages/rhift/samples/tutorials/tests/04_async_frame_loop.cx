@@ -1,0 +1,228 @@
+// Tutorial 04: Async Frame Loops with Crux R9 (`OsReactor` + `PresentWait` + `FenceWait`)
+// Demonstrates waiting on GPU fences and swapchains without blocking threads manually:
+//   Step 1. Create `OsReactor.new()`.
+//   Step 2. Write concrete `async fn` per backend (Crux R9: generic `async fn<B>` hits E0901).
+//   Step 3. Await `rhift::present_wait(&*sc)`, acquire & present, then await `rhift::fence_wait(&dev.core, sub)`.
+//   Step 4. Combine with `std::task::timer::sleep` inside the same `async fn`.
+//   Step 5. Verify `reactor.len() == 0` after `block_on` completes cleanly with 0 debug messages.
+module async_frame_loop_tutorial;
+
+import rhift;
+import rhift::DebugLevel;
+import rhift::DeviceDesc;
+import rhift::Format;
+import rhift::GpuError;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::NativeWindow;
+import rhift::Null;
+import rhift::PresentMode;
+import rhift::Serial;
+import rhift::Submission;
+import rhift::SwapchainDesc;
+import std::io;
+import std::task::reactor::OsReactor;
+import std::task::timer;
+import std::time::Duration;
+
+@target::os("windows")
+import rhift::D3d12;
+
+async fn null_frame_loop(
+    dev: &mut rhift::Device<Null>,
+    sc: &mut rhift::Swapchain<Null>,
+    frames: u32,
+): i32 {
+    for (var i: u32 = 0; i < frames; i += 1) {
+        // Wait until a swapchain frame slot is free before calling `acquire`.
+        if (await rhift::present_wait(&*sc) != null) {
+            return 11;
+        }
+        var sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) };
+        match sc.acquire(&dev.core, &mut dev.graphics, 5000000000) {
+            ok(acq) => {
+                match move acq {
+                    .ready { image } => {
+                        match dev.graphics.present(&dev.core, move image) {
+                            ok(s) => { sub = s; },
+                            err(_) => { return 12; },
+                        }
+                    },
+                    .suboptimal { image } => {
+                        match dev.graphics.present(&dev.core, move image) {
+                            ok(s) => { sub = s; },
+                            err(_) => { return 13; },
+                        }
+                    },
+                    _ => { return 14; },
+                }
+            },
+            err(_) => { return 15; },
+        }
+        // Suspend inside `OsReactor` until GPU timeline serial `sub.serial` completes.
+        if (await rhift::fence_wait(&dev.core, sub) != null) {
+            return 16;
+        }
+        // Compose seamlessly with stdlib async timers.
+        if (await timer::sleep(Duration.from_millis(1)) != null) {
+            return 17;
+        }
+    }
+    return 0;
+}
+
+@target::os("windows")
+async fn d3d12_frame_loop(
+    dev: &mut rhift::Device<D3d12>,
+    sc: &mut rhift::Swapchain<D3d12>,
+    frames: u32,
+): i32 {
+    for (var i: u32 = 0; i < frames; i += 1) {
+        if (await rhift::present_wait(&*sc) != null) {
+            return 21;
+        }
+        var sub = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) };
+        var did_present = false;
+        match sc.acquire(&dev.core, &mut dev.graphics, 5000000000) {
+            ok(acq) => {
+                match move acq {
+                    .ready { image } => {
+                        match dev.graphics.present(&dev.core, move image) {
+                            ok(s) => { sub = s; did_present = true; },
+                            err(_) => { return 22; },
+                        }
+                    },
+                    .suboptimal { image } => {
+                        match dev.graphics.present(&dev.core, move image) {
+                            ok(s) => { sub = s; did_present = true; },
+                            err(_) => { return 23; },
+                        }
+                    },
+                    .out_of_date => {
+                        match sc.resize(&dev.core, &mut dev.graphics, 256, 256) {
+                            ok() => {},
+                            err(_) => { return 24; },
+                        }
+                    },
+                    .occluded => {},
+                }
+            },
+            err(_) => { return 24; },
+        }
+        if (did_present && sub.serial.repr() > 0) {
+            if (await rhift::fence_wait(&dev.core, sub) != null) {
+                return 25;
+            }
+        }
+    }
+    return 0;
+}
+
+fn run_null_tutorial() fails GpuError {
+    var req = rhift::feature_set_t0();
+    req.insert(.swapchain);
+
+    let inst = try Instance<Null>.create(InstanceDesc { .. });
+    let ad = inst.adapters()[0];
+    var dev = try inst.open(&ad, DeviceDesc { request: req, .. });
+
+    if let cap = dev.features.swapchain {
+        var sc: rhift::Swapchain<Null>? = null;
+        unsafe {
+            sc = try dev.core.create_swapchain(cap, &mut dev.graphics, NativeWindow.headless, SwapchainDesc {
+                width: 256,
+                height: 256,
+                format: Format.rgba8_unorm,
+                buffer_count: 2,
+                present_mode: PresentMode.fifo,
+                alpha_mode: rhift::AlphaMode.opaque,
+                waitable: false,
+            });
+        }
+        if let sc_mut = &mut sc {
+            match OsReactor.new() {
+                ok(reactor) => {
+                    var r = move reactor;
+                    match r.block_on(null_frame_loop(&mut dev, sc_mut, 3)) {
+                        ok(rc) => { assert(rc == 0); },
+                        err(_) => { assert(false); },
+                    }
+                    assert(r.len() == 0);
+                },
+                err(_) => { assert(false); },
+            }
+        }
+        if let sc_close = move sc { (move sc_close).close(); }
+    }
+    (move dev).close();
+    discard io::println("[tutorial 04] Null: async frame loop PASS");
+    return ok();
+}
+
+@target::os("windows")
+fn run_d3d12_tutorial() fails GpuError {
+    var req = rhift::feature_set_t0();
+    req.insert(.swapchain);
+
+    match Instance<D3d12>.create(InstanceDesc { debug: DebugLevel.validation, .. }) {
+        ok(inst) => {
+            let ads = inst.adapters();
+            if (ads.len() == 0) {
+                return ok();
+            }
+            var dev = try inst.open(&ads[0], DeviceDesc { request: req, .. });
+            if let cap = dev.features.swapchain {
+                var sc: rhift::Swapchain<D3d12>? = null;
+                unsafe {
+                    sc = try dev.core.create_swapchain(cap, &mut dev.graphics, NativeWindow.dcomp, SwapchainDesc {
+                        width: 256,
+                        height: 256,
+                        format: Format.rgba8_unorm,
+                        buffer_count: 2,
+                        present_mode: PresentMode.fifo,
+                        alpha_mode: rhift::AlphaMode.premultiplied,
+                        waitable: true,
+                    });
+                }
+                if let sc_mut = &mut sc {
+                    match OsReactor.new() {
+                        ok(reactor) => {
+                            var r = move reactor;
+                            match r.block_on(d3d12_frame_loop(&mut dev, sc_mut, 3)) {
+                                ok(rc) => { assert(rc == 0); },
+                                err(_) => { assert(false); },
+                            }
+                            assert(r.len() == 0);
+                        },
+                        err(_) => { assert(false); },
+                    }
+                }
+                try dev.wait_idle();
+                if let sc_close = move sc { (move sc_close).close(); }
+                try dev.wait_idle();
+                assert(dev.core.debug_message_count() == 0);
+            }
+            (move dev).close();
+            discard io::println("[tutorial 04] D3D12 waitable DComp: async frame loop PASS (0 debug messages)");
+        },
+        err(_) => {},
+    }
+    return ok();
+}
+
+@target::os("linux")
+fn run_d3d12_tutorial() fails GpuError {
+    return ok();
+}
+
+fn main(): i32 {
+    match run_null_tutorial() {
+        ok() => {},
+        err(_) => { discard io::eprintln("[tutorial 04] Null failed"); return 1; },
+    }
+    match run_d3d12_tutorial() {
+        ok() => {},
+        err(_) => { discard io::eprintln("[tutorial 04] D3D12 failed"); return 2; },
+    }
+    return 0;
+}

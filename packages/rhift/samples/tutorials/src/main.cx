@@ -1,0 +1,90 @@
+// Tutorial 00: Adapter Discovery & Quickstart
+// Inspects the Rhift runtime version, auto-picked backend, and hardware/software adapters.
+module main;
+
+import rhift;
+import rhift::AdapterKind;
+import rhift::Backend;
+import rhift::GpuError;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::Null;
+import rhift::Picked;
+import rhift::Preference;
+import rhift::Vulkan;
+import std::io;
+import std::string::StringView;
+
+@target::os("windows")
+import rhift::D3d12;
+
+fn kind_name(k: AdapterKind): StringView {
+    return match k {
+        .discrete => "discrete",
+        .integrated => "integrated",
+        .virtual_gpu => "virtual_gpu",
+        .software => "software",
+        .other => "other",
+    };
+}
+
+fn picked_name(p: Picked): StringView {
+    return match p {
+        .d3d12 => "D3D12",
+        .vulkan => "Vulkan 1.3",
+        .null_backend => "Null",
+    };
+}
+
+fn list_backend_adapters<B: Backend>(label: StringView) fails GpuError {
+    let inst = try Instance<B>.create(InstanceDesc {
+        allow_software: true,
+        ..
+    });
+    let adapters = inst.adapters();
+    discard io::println($"[{label}] {adapters.len()} adapter(s):");
+    for (var i: usize = 0; i < adapters.len(); i += 1) {
+        let a = &adapters[i];
+        let vram_mib = a.dedicated_video_memory / (1024 * 1024);
+        discard io::println(
+            $"  [{a.index}] {a.name_view()} (kind={kind_name(a.kind)}, vram={vram_mib} MiB, compute={a.limits.async_compute_queue}, mesh={a.limits.mesh_shader}, ray_query={a.limits.ray_query})"
+        );
+    }
+    return ok();
+}
+
+@target::os("windows")
+fn list_d3d12() {
+    match list_backend_adapters<D3d12>("D3D12") {
+        ok() => {},
+        err(_) => { discard io::println("[D3D12] unavailable on this host"); },
+    }
+}
+
+@target::os("linux")
+fn list_d3d12() {}
+
+fn main(): i32 {
+    let ver = rhift::version_packed();
+    let major = (ver >> 16) & 0xFF;
+    let minor = (ver >> 8) & 0xFF;
+    let patch = ver & 0xFF;
+    discard io::println($"Rhift v{major}.{minor}.{patch} — Runnable Tutorials");
+
+    match rhift::pick(Preference.auto) {
+        ok(p) => { discard io::println($"Default platform backend (Preference.auto): {picked_name(p)}"); },
+        err(_) => { discard io::println("Default backend unavailable"); },
+    }
+
+    discard list_backend_adapters<Null>("Null");
+    list_d3d12();
+    match list_backend_adapters<Vulkan>("Vulkan") {
+        ok() => {},
+        err(_) => { discard io::println("[Vulkan] unavailable on this host"); },
+    }
+
+    discard io::println("");
+    discard io::println("Next step: run the 4 follow-along tutorial executables:");
+    discard io::println("  crux test --offline --locked --manifest-path samples/tutorials/crux.toml");
+    return 0;
+}

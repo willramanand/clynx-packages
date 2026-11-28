@@ -1,0 +1,299 @@
+// Tutorial 03: FrameGraph, FrameRing, WriteSlice, and TransferBatch
+// Shows how to combine Rhift's opt-in frame & graph helpers without sacrificing explicit control:
+//   Step 1. Use `TransferBatch` to batch a host->device buffer upload in one command submission.
+//   Step 2. Create `FrameRing<B>` (2 frames in flight, per-slot CommandPool + mapped UploadRing).
+//   Step 3. Each frame: call `ring.begin(...)`, allocate/write upload bytes via `WriteSlice`, and `ctx.flush(...)`.
+//   Step 4. Declare transient textures and passes in `FrameGraph` (automatic barriers + execution cleanup).
+//   Step 5. Retire `GraphExecution`, finish `ring.end(...)`, read back & verify pixels, and clean up.
+module frame_graph_and_uploads_tutorial;
+
+import rhift;
+import rhift::Backend;
+import rhift::BlendState;
+import rhift::BufUse;
+import rhift::BufferDesc;
+import rhift::BufferUsage;
+import rhift::CullMode;
+import rhift::DebugLevel;
+import rhift::DepthStencilState;
+import rhift::DeviceDesc;
+import rhift::DrawArgs;
+import rhift::Format;
+import rhift::FrameGraph;
+import rhift::FrameRing;
+import rhift::FrontFace;
+import rhift::GpuError;
+import rhift::GraphBufId;
+import rhift::GraphCommandPass;
+import rhift::GraphRenderPass;
+import rhift::GraphTexId;
+import rhift::GraphicsPipelineDesc;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::MemoryUsage;
+import rhift::Null;
+import rhift::PassAccessKind;
+import rhift::PipelineBindGroups;
+import rhift::QueueKind;
+import rhift::Resolved;
+import rhift::ResourceState;
+import rhift::Scissor;
+import rhift::TexUse;
+import rhift::TextureDesc;
+import rhift::TextureUsage;
+import rhift::Topology;
+import rhift::TransferBatch;
+import rhift::VertexAttribute;
+import rhift::VertexBinding;
+import rhift::Viewport;
+import rhift::Vulkan;
+import rhift_shaders;
+import rhift_shaders::gen_triangle;
+import std::collection::ArrayList;
+import std::flags::Flags;
+import std::io;
+import std::memory::AllocRef;
+import std::memory::arena::Arena;
+import std::string::StringView;
+
+@target::os("windows")
+import rhift::D3d12;
+
+fn run_graph_tutorial<B: Backend>(label: StringView, check_outputs: bool) fails GpuError {
+    assert(gen_triangle::verify_layout());
+
+    let inst = try Instance<B>.create(InstanceDesc {
+        debug: DebugLevel.validation,
+        allow_software: true,
+        ..
+    });
+    let adapters = inst.adapters();
+    if (adapters.len() == 0) {
+        return ok();
+    }
+    var dev = try inst.open(&adapters[0], DeviceDesc { .. });
+
+    // Step 1: Coalesce an initial device buffer upload using TransferBatch.
+    var dev_buf_usage = Flags<BufferUsage>.empty();
+    dev_buf_usage.insert(.copy_src);
+    dev_buf_usage.insert(.copy_dst);
+    let staging_target = try dev.core.create_buffer(BufferDesc {
+        size: 64,
+        usage: dev_buf_usage,
+        memory: MemoryUsage.device,
+    });
+    var seed_bytes: u8[64] = [0; 64];
+    for (var i: usize = 0; i < 64; i += 1) {
+        seed_bytes[i] = ((i * 7 + 3) & 0xFF) as u8;
+    }
+    var init_pool = try dev.core.create_command_pool(QueueKind.graphics);
+    var tb = TransferBatch.new();
+    try tb.stage_buffer(&staging_target, 0, (&seed_bytes)[0..64], ResourceState.common, ResourceState.copy_src);
+    let init_sub = try tb.flush(&dev.core, &mut dev.graphics, &mut init_pool);
+
+    // Prepare graphics pipeline + CPU readback buffers.
+    let width: u32 = 64;
+    let height: u32 = 64;
+    let row_pitch: u32 = 256;
+
+    var rb_usage = Flags<BufferUsage>.empty();
+    rb_usage.insert(.copy_dst);
+    let img_readback = try dev.core.create_buffer(BufferDesc {
+        size: (row_pitch as u64) * (height as u64),
+        usage: rb_usage,
+        memory: MemoryUsage.readback,
+    });
+    let buf_readback = try dev.core.create_buffer(BufferDesc {
+        size: 64,
+        usage: rb_usage,
+        memory: MemoryUsage.readback,
+    });
+
+    let no_vb: VertexBinding[0] = [];
+    let no_va: VertexAttribute[0] = [];
+    let pdesc = GraphicsPipelineDesc {
+        vs_dxil: rhift_shaders::triangle_vs_dxil(),
+        ps_dxil: rhift_shaders::triangle_ps_dxil(),
+        vs_spirv: rhift_shaders::triangle_vs_spv(),
+        ps_spirv: rhift_shaders::triangle_ps_spv(),
+        color_format: Format.rgba8_unorm,
+        depth_stencil: DepthStencilState { .. },
+        blend: BlendState { .. },
+        topology: Topology.triangle_list,
+        cull: CullMode.none,
+        front_face: FrontFace.cw,
+        sample_count: 1,
+        push_constant_bytes: gen_triangle::PUSH_CONSTANT_BYTES,
+        vertex_bindings: (&no_vb)[0..0],
+        vertex_attributes: (&no_va)[0..0],
+        bind_groups: PipelineBindGroups.none(),
+        cache: null,
+    };
+    let pso = try dev.core.create_graphics_pipeline(&pdesc);
+
+    // Step 2: Create a 2-slot FrameRing (command pool + upload ring per frame in flight).
+    var ring = try FrameRing<B>.new(&dev.core, 2, 65536);
+    var last_sub = try dev.graphics.signal(&dev.core);
+    if let s = init_sub {
+        last_sub = s;
+    }
+
+    var transient_rt_usage = Flags<TextureUsage>.empty();
+    transient_rt_usage.insert(.color_attachment);
+    transient_rt_usage.insert(.copy_src);
+
+    // Step 3..5: Run 2 frames paced by FrameRing, recording passes declaratively in FrameGraph.
+    for (var frame: u32 = 0; frame < 2; frame += 1) {
+        var sub = last_sub;
+        {
+            var ctx = try ring.begin(&dev.core, 10000000000);
+
+            // Stage frame-local uniform data into the slot's mapped WriteSlice, then flush pre-submit.
+            var ws = try ctx.upload.alloc<u32>(4, 256);
+            discard ws.write(0, frame + 100);
+            discard move ws;
+            try ctx.flush(&dev.core);
+
+            var cl = try ctx.pool.begin(&dev.core);
+            var arena = Arena.new(AllocRef.heap());
+            var fg = FrameGraph.begin(&arena);
+
+            // Allocate a transient color render target managed automatically by FrameGraph.
+            var rt_id = GraphTexId.from_repr(0);
+            var rb_id = GraphBufId.from_repr(0);
+            var st_id = GraphBufId.from_repr(0);
+            var brb_id = GraphBufId.from_repr(0);
+            var setup_ok = true;
+            match fg.transient_texture(TextureDesc {
+                width: width,
+                height: height,
+                format: Format.rgba8_unorm,
+                usage: transient_rt_usage,
+                ..
+            }) {
+                ok(id) => { rt_id = id; },
+                err(_) => { setup_ok = false; },
+            }
+            match fg.import_buffer(&img_readback, ResourceState.common, ResourceState.common) {
+                ok(id) => { rb_id = id; },
+                err(_) => { setup_ok = false; },
+            }
+            match fg.import_buffer(&staging_target, ResourceState.copy_src, ResourceState.copy_src) {
+                ok(id) => { st_id = id; },
+                err(_) => { setup_ok = false; },
+            }
+            match fg.import_buffer(&buf_readback, ResourceState.common, ResourceState.common) {
+                ok(id) => { brb_id = id; },
+                err(_) => { setup_ok = false; },
+            }
+
+            let push_data = gen_triangle::Push {
+                color: [0.0, 1.0, 0.0, 1.0],
+                v0: [-0.75, 0.75],
+                v1: [0.75, 0.75],
+                v2: [0.0, -0.75],
+            };
+            var push_bytes: u8[40] = [0; 40];
+            unsafe {
+                let sp = (&raw push_data).cast<u8>();
+                for (var i: usize = 0; i < 40; i += 1) {
+                    push_bytes[i] = *sp.add(i);
+                }
+            }
+
+            if (setup_ok) {
+                let r_tex: TexUse[1] = [TexUse.color_clear(rt_id, [0.1, 0.2, 0.3, 1.0])];
+                let r_buf: BufUse[0] = [];
+                let p_render = arena.create(fn(p: &mut GraphRenderPass, _r: &Resolved) {
+                    p.set_pipeline(&pso);
+                    p.set_viewport(Viewport { width: width as f32, height: height as f32, .. });
+                    p.set_scissor(Scissor { width: width, height: height, .. });
+                    p.set_push_constants(0, (&push_bytes)[0..40]);
+                    p.draw(DrawArgs { vertex_count: 3, .. });
+                });
+                discard fg.add_render_pass("scene", width, height, (&r_tex)[0..1], (&r_buf)[0..0], &*p_render);
+
+                let c_tex: TexUse[1] = [TexUse.copy_src(rt_id)];
+                let c_buf: BufUse[3] = [
+                    BufUse.new(rb_id, PassAccessKind.copy_dst),
+                    BufUse.new(st_id, PassAccessKind.copy_src),
+                    BufUse.new(brb_id, PassAccessKind.copy_dst),
+                ];
+                let p_copy = arena.create(fn(p: &mut GraphCommandPass, r: &Resolved) {
+                    p.copy_graph_texture_to_buffer(rt_id, r, &img_readback, width, height, row_pitch, 0);
+                    p.copy_buffer(&staging_target, 0, &buf_readback, 0, 64);
+                });
+                discard fg.add_command_pass("readback_copy", true, (&c_tex)[0..1], (&c_buf)[0..3], &*p_copy);
+            }
+
+            match fg.execute(&dev.core, &mut cl) {
+                ok(exec) => {
+                    sub = try dev.graphics.submit(&dev.core, move cl);
+                    try (move exec).retire(&dev.core, sub);
+                },
+                err(_) => {
+                    (move cl).abandon();
+                },
+            }
+            discard move fg;
+            discard move arena;
+            discard move ctx;
+        }
+        last_sub = sub;
+        try ring.end(&dev.core, sub);
+        assert(try dev.core.wait(sub, 10000000000));
+    }
+
+    if (check_outputs) {
+        var pixels = ArrayList<u8>.new();
+        try pixels.try_resize_zeroed(((row_pitch as u64) * (height as u64)) as usize);
+        try dev.core.read_buffer(&img_readback, 0, pixels.as_mut_slice());
+        // Center pixel (32, 32) is green triangle (0, 255, 0, 255).
+        let mid = 32 * (row_pitch as usize) + 32 * 4;
+        assert(pixels[mid + 0] == 0 && pixels[mid + 1] == 255 && pixels[mid + 2] == 0 && pixels[mid + 3] == 255);
+
+        var got_seed: u8[64] = [0; 64];
+        try dev.core.read_buffer(&buf_readback, 0, (&mut got_seed)[0..64]);
+        for (var i: usize = 0; i < 64; i += 1) {
+            assert(got_seed[i] == seed_bytes[i]);
+        }
+    }
+
+    try (move ring).retire(&dev.core, last_sub);
+    try dev.core.retire_graphics_pipeline(move pso, last_sub);
+    try dev.core.retire_buffer(move staging_target, last_sub);
+    try dev.core.retire_buffer(move img_readback, last_sub);
+    try dev.core.retire_buffer(move buf_readback, last_sub);
+    discard try dev.core.collect_retired(dev.graphics.id());
+    assert(dev.core.debug_message_count() == 0);
+    (move dev).close();
+
+    discard io::println($"[tutorial 03] {label}: TransferBatch + FrameRing + FrameGraph PASS (0 debug messages)");
+    return ok();
+}
+
+@target::os("windows")
+fn run_d3d12() fails GpuError {
+    return run_graph_tutorial<D3d12>("D3D12", true);
+}
+
+@target::os("linux")
+fn run_d3d12() fails GpuError {
+    return ok();
+}
+
+fn main(): i32 {
+    match run_graph_tutorial<Null>("Null", false) {
+        ok() => {},
+        err(_) => { discard io::eprintln("[tutorial 03] Null failed"); return 1; },
+    }
+    match run_d3d12() {
+        ok() => {},
+        err(_) => { discard io::eprintln("[tutorial 03] D3D12 failed"); return 2; },
+    }
+    match run_graph_tutorial<Vulkan>("Vulkan 1.3", true) {
+        ok() => {},
+        err(_) => { discard io::eprintln("[tutorial 03] Vulkan failed"); return 3; },
+    }
+    return 0;
+}

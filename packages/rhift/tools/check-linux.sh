@@ -87,6 +87,16 @@ printf '[check-linux] consumer_smoke build + run %s\n' "${extra[*]:-}"
 "$crux_bin" build --offline --locked --manifest-path "$consumer_manifest" "${extra[@]}"
 "$repo_root/samples/consumer_smoke/.crux/build/$profile_dir/consumer_smoke"
 
+tutorials_manifest="$repo_root/samples/tutorials/crux.toml"
+printf '[check-linux] rhift_tutorials build + run + test %s\n' "${extra[*]:-}"
+"$crux_bin" build --offline --locked --manifest-path "$tutorials_manifest" "${extra[@]}"
+"$repo_root/samples/tutorials/.crux/build/$profile_dir/rhift_tutorials"
+if command -v xvfb-run >/dev/null 2>&1; then
+  xvfb-run -a "$crux_bin" test --offline --locked --manifest-path "$tutorials_manifest" "${extra[@]}"
+else
+  "$crux_bin" test --offline --locked --manifest-path "$tutorials_manifest" "${extra[@]}"
+fi
+
 capi_manifest="$repo_root/capi/crux.toml"
 printf '[check-linux] rhift_capi build (librhift.so + rhift.h) %s\n' "${extra[*]:-}"
 "$crux_bin" build --offline --locked --manifest-path "$capi_manifest" "${extra[@]}"
