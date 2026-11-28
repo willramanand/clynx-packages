@@ -325,7 +325,7 @@ Rules (Crux team, 2026-11-25):
 
 ## F-030 (G2.1) — Generic `struct` fields and methods fail cross-module LLVM lowering with associated types (`B.Device` -> `E9000`)
 - **Severity**: `ugly`
-- **Status**: reopened on cairn `d4207446` (single-module `B.Device` in generic struct fields/methods now compiles, **but** multi-module nested generic structs containing `B.Device` crash LLVM lowering with `E9000: internal error: unsupported type reached LLVM lowering` (`src/lowering/types.cpp:252`) when another module passes `&Core<Null>` to a function)
+- **Status**: resolved in cairn `a97fc7f1` (cross-module instance field projection now runs after all conformances register; `RawInstance`..`RawCommandList` workaround in `src/hal/backend.cx` is now retained solely due to `F-049` / `F-047` / `F-048`)
 - **Repro**:
   ```crux
   // src/core.cx (library module)
@@ -604,7 +604,7 @@ fn main(): i32 {
 - **What Crux should do**: Either add `<linear T>` support (or linear-slot/slab primitives) to `Mutex<linear T>` / `AtomicShared<linear T>`, or let types with linear fields become non-linear when a `drop fn` consumes all linear fields (`memory::replace(..., null)`).
 
 ## F-045 (2026-11 Adoption): Generic associated-type forwarding `type Decor.Assoc = B.Assoc;` (`E0003`) and expression `<B.Assoc>` (`E0003`/`E0004`) fail to parse
-- **Status**: open
+- **Status**: resolved in cairn `49a1b98e` (`+ test 57637d06`; verified `type Decor.Assoc = B.Assoc;` and `ArrayList<B.CommandList>.new()` parse and typecheck cleanly in `decorators.cx`/`faulty.cx`/`validated.cx`; full `Backend` associated-type adoption blocked by `F-049`)
 - **Severity**: minor
 - **Symptom**: While refactoring `Backend` decorators (`Validated<B>`, `Faulty<B>`, `Profiled<B>`, `Traced<B>`, `Budgeted<B>`) to associated types:
   1. Binding a generic decorator's associated type directly to an inner parameter's associated type (`type Decor.Assoc = B.Assoc;`) fails to parse with `E0003: module-qualified types use '::', not '.'` (requiring zero-cost 1-field `struct Fwd<B: Backend> { inner: B.Assoc; }` wrappers).
@@ -646,3 +646,52 @@ fn main(): i32 { return 0; }
 ```
 - **Workaround** (`TEMP WORKAROUND (F-046)` in `src/async_wait.cx`): Keep `FenceWait` (and `PresentWait`) non-generic by type-erasing backend dispatch into 5 monomorphized `fn` pointers constructed by `fence_wait<B>(&dev.core, sub)` while holding `&AdapterInfo` for `from dev` borrow tracking.
 - **What Crux should do**: Support monomorphizing/lowering `await` over generic `Operation` structs (`GenOp<ConcreteType>`) inside `async fn` state machines.
+
+## F-047 (2026-11 Adoption): `Slice<Self.Assoc>` in interface signatures rejected (`E0901`)
+- **Status**: open
+- **Severity**: minor
+- **Symptom**: Declaring an interface method taking `Slice<Self.Assoc>` (e.g. `unsafe fn queue_submit_batch(dev: Self.Device, q: Self.Queue, lists: Slice<Self.CommandList>): Serial fails GpuError;`) fails with `error E0901: arrays of Self in interfaces are not implemented` (`checker.cpp:8269, 22241`) because `Slice<T>` parses as `Type::Array`.
+- **Minimal repro** (<= 15 lines):
+  ```crux
+  module m;
+  interface I {
+      type Item;
+      fn submit(xs: Slice<Self.Item>); // E0901: arrays of Self in interfaces are not implemented
+  }
+  fn main(): i32 { return 0; }
+  ```
+- **Workaround**: Keep `RawCommandList` under `F-049` (or, once `F-049` is lifted, pass `(lists_ptr: const Self.CommandList*, list_count: usize)` in `Backend.queue_submit_batch`).
+- **What Crux should do**: Support `Slice<Self.*>` / `Slice<Self.Assoc>` in interface requirement types.
+
+## F-048 (2026-11 Adoption): Generic `type` alias referencing a generic struct with an associated-type field fails `E0100`
+- **Status**: open
+- **Severity**: minor
+- **Symptom**: Defining `pub type RenderPassFn<B: Backend> = &Fn(&mut GraphRenderPass<B>, &Resolved);` alongside `pub struct GraphRenderPass<B: Backend> { raw: B.CommandList; ... }` fails with `error E0100: type parameter 'B' has no associated type 'CommandList'` because `Phases::constants()` runs `resolve_alias` (`checker.cpp:18770`) before `Phases::signatures()` runs `resolve_bounds` on `structure.generics` (`checker.cpp:20977`).
+- **Minimal repro** (<= 15 lines):
+  ```crux
+  module m;
+  interface I { type Item; }
+  struct Pass<B: I> { raw: B.Item; } // E0100 during constants() -> resolve_alias
+  type PassFn<B: I> = &Fn(&mut Pass<B>);
+  fn main(): i32 { return 0; }
+  ```
+- **Workaround**: Keep `RawCommandList` under `F-049`, or inline `&Fn(&mut GraphRenderPass<B>, &Resolved)` (and compute/command equivalents) directly in `FrameGraph<B>`'s `ArenaList<...>` fields instead of naming generic `*PassFn<B>` type aliases (`src/graph.cx`).
+- **What Crux should do**: Resolve generic `structure.generics` / `enumeration.generics` / `alias.generics` bounds before expanding `resolve_alias` targets that instantiate generic structs.
+
+## F-049 (2026-11 Adoption): Associated types on interfaces cannot carry `Copy`/`Share`/`Transfer` bounds (`E0901` / `E0205`)
+- **Status**: open
+- **Severity**: ugly
+- **Symptom**: Replacing `RawInstance`..`RawCommandList` in `Backend` with 6 associated types (`type Instance; .. type CommandList;`) causes `src/core.cx` (`Instance<B>`, `DeviceCore<B>`, `CommandPool<B>`, `CommandList<B>`, `CommandBatch<B>`, `Swapchain<B>`, `Queue<B>`) to fail with 32+ `E0205` errors (`noncopyable fields/payloads require move; partial moves are not implemented`) on every `&self` read and `drop fn` access of `self.raw`. Adding `: Copy`, `: Share`, or `: Transfer` bounds to interface associated types fails in `associated_type_bound` (`checker.cpp:21767-21774`) with `E0901: a marker bound (Copy / Plain / Share / Transfer) on associated type '...' is not supported; bound it by interfaces`.
+- **Minimal repro** (<= 15 lines):
+  ```crux
+  module m;
+  interface Backend {
+      type Device: Copy + Share + Transfer; // E0901: marker bound on associated type not supported
+      fn wait(dev: Self.Device);
+  }
+  struct Core<B: Backend> { raw: B.Device; }
+  fn Core.ping(self: &Core<B>) { B.wait(self.raw); } // E0205 without Copy bound
+  fn main(): i32 { return 0; }
+  ```
+- **Workaround** (`TEMP WORKAROUND (F-049)` in `src/hal/backend.cx`): Keep the 6 opaque `RawInstance`..`RawCommandList` handles in `hal::backend` (which implement `Copy`, `Share`, and `Transfer`) until associated types support `Copy`/`Share`/`Transfer` bounds (alongside `F-047` and `F-048`).
+- **What Crux should do**: Support `Copy`, `Plain`, `Share`, and `Transfer` marker bounds on interface associated types (`projection_type` inheriting marker traits, checked against concrete impl bindings).

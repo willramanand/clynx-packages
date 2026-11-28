@@ -3,7 +3,7 @@
 // `Device<B>`, and `Queue<B>` monomorphize with zero vtable overhead.
 //
 // All raw-handle Backend operations are `unsafe fn` because `RawInstance`/`RawDevice`/`RawQueue`
-// are opaque untyped pointers (TEMP WORKAROUND F-030) whose concrete backend type and liveness
+// are opaque untyped pointers (TEMP WORKAROUND F-049; F-030/F-045 resolved in cairn a97fc7f1/49a1b98e) whose concrete backend type and liveness
 // are guaranteed by the safe `rhift::core` wrappers (`Instance<B>`, `Device<B>`, `Queue<B>`).
 module hal::backend;
 
