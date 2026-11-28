@@ -28,9 +28,16 @@ def discover_exports(repo_root: Path) -> list[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Verify [lib] deny-panic-from over all Rhift C ABI exports")
-    ap.add_argument("--crux", required=True, help="Path to crux executable")
+    ap.add_argument("--crux", help="Path to crux executable (required unless --verify-manifest-only)")
     ap.add_argument("--release", action="store_true", help="Run panic gate with release lowering (--release)")
+    ap.add_argument(
+        "--verify-manifest-only",
+        action="store_true",
+        help="Verify deny-panic-from & panic-allowlist sync only (when crux build already ran [lib] deny-panic-from)",
+    )
     args = ap.parse_args()
+    if not args.verify_manifest_only and not args.crux:
+        ap.error("--crux is required unless --verify-manifest-only is passed")
 
     repo_root = Path(__file__).resolve().parent.parent
     capi_manifest = repo_root / "capi" / "crux.toml"
@@ -75,6 +82,14 @@ def main() -> int:
                     file=sys.stderr,
                 )
                 return 2
+
+    if args.verify_manifest_only:
+        profile = "release" if args.release else "dev"
+        print(
+            f"[panic-gate] PASS ({profile}, manifest verified; enforced by build): "
+            f"all {len(symbols)} export C fn entries covered by [lib] deny-panic-from"
+        )
+        return 0
 
     cmd = [
         args.crux,

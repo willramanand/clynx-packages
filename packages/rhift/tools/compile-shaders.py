@@ -14,6 +14,7 @@ Modes:
                  headers without invoking Windows shader tools.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -568,6 +569,115 @@ def generate_crux_reflection(prog_name: str, src_rel: str, refl_docs: list[dict]
     return ("\n".join(lines)).encode("utf-8")
 
 
+def _compile_entry(
+    spec: tuple[str, str, str, str],
+    slangc: Path,
+    dxc_dir: Path,
+    spirv_val: Path,
+    run_cwd: Path,
+    work_root: Path,
+) -> tuple[str, bytes, bytes, dict]:
+    name, src_rel, entry, stage = spec
+    src = (SHADERS_DIR / src_rel).resolve()
+    if not src.is_file():
+        raise Refused(f"shader source missing: {src}")
+
+    entry_work = work_root / name
+    entry_work.mkdir(parents=True, exist_ok=True)
+
+    # DXIL (sm_6_0 default, or per-entry override e.g. sm_6_5 for mesh/rayquery)
+    dxil_profile = DXIL_PROFILES.get(name, "sm_6_0")
+    dxil_out = entry_work / f"{name}.dxil"
+    dxil_cmd = [
+        str(slangc),
+        str(src),
+        "-entry",
+        entry,
+        "-stage",
+        stage,
+        "-target",
+        "dxil",
+        "-profile",
+        dxil_profile,
+        "-warnings-as-errors",
+        "all",
+        "-dxc-path",
+        str(dxc_dir),
+        "-o",
+        str(dxil_out),
+    ]
+    res = subprocess.run(
+        dxil_cmd,
+        cwd=str(run_cwd),
+        env=minimal_env(slangc.parent),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=TOOL_TIMEOUT,
+    )
+    if res.returncode != 0 or res.stdout.strip() or res.stderr.strip():
+        raise Refused(f"slangc dxil failed for {name} (rc={res.returncode}):\n{res.stdout}\n{res.stderr}")
+    dxil_bytes = read_capped(dxil_out, MAX_BLOB_BYTES, f"{name}.dxil")
+    validate_dxil_blob(dxil_bytes, f"{name}.dxil")
+
+    # SPIR-V (spirv_1_6 / vulkan1.3) + reflection JSON
+    spv_out = entry_work / f"{name}.spv"
+    refl_out = entry_work / f"{name}.refl.json"
+    spv_cmd = [
+        str(slangc),
+        str(src),
+        "-entry",
+        entry,
+        "-stage",
+        stage,
+        "-target",
+        "spirv",
+        "-profile",
+        "spirv_1_6",
+        "-fvk-use-entrypoint-name",
+        "-Wno-41012",
+        "-warnings-as-errors",
+        "all",
+        "-reflection-json",
+        str(refl_out),
+        "-o",
+        str(spv_out),
+    ]
+    res = subprocess.run(
+        spv_cmd,
+        cwd=str(run_cwd),
+        env=minimal_env(slangc.parent),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=TOOL_TIMEOUT,
+    )
+    if res.returncode != 0 or res.stdout.strip() or res.stderr.strip():
+        raise Refused(f"slangc spirv failed for {name} (rc={res.returncode}):\n{res.stdout}\n{res.stderr}")
+    spv_bytes = read_capped(spv_out, MAX_BLOB_BYTES, f"{name}.spv")
+    validate_spv_blob(spv_bytes, f"{name}.spv")
+    refl_raw = read_capped(refl_out, MAX_LOCK_BYTES, f"{name}.refl.json")
+    try:
+        refl_doc = json.loads(refl_raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as err:
+        raise Refused(f"invalid reflection JSON for {name}: {err}") from err
+
+    val_res = subprocess.run(
+        [str(spirv_val), "--target-env", "vulkan1.3", str(spv_out)],
+        cwd=str(run_cwd),
+        env=minimal_env(spirv_val.parent),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=TOOL_TIMEOUT,
+    )
+    if val_res.returncode != 0 or val_res.stdout.strip() or val_res.stderr.strip():
+        raise Refused(
+            f"spirv-val failed for {name} (rc={val_res.returncode}):\n{val_res.stdout}\n{val_res.stderr}"
+        )
+    return name, dxil_bytes, spv_bytes, refl_doc
+
+
 def compile_all(work: Path) -> dict[str, bytes]:
     tc_root = find_toolchain_root()
     snap_root = work / "tools_snap"
@@ -576,103 +686,18 @@ def compile_all(work: Path) -> dict[str, bytes]:
     run_cwd.mkdir(parents=True, exist_ok=True)
     built: dict[str, bytes] = {}
     refl_by_entry: dict[str, dict] = {}
-    for name, src_rel, entry, stage in ENTRIES:
-        src = (SHADERS_DIR / src_rel).resolve()
-        if not src.is_file():
-            raise Refused(f"shader source missing: {src}")
-
-        # DXIL (sm_6_0 default, or per-entry override e.g. sm_6_5 for mesh/rayquery)
-        dxil_profile = DXIL_PROFILES.get(name, "sm_6_0")
-        dxil_out = work / f"{name}.dxil"
-        dxil_cmd = [
-            str(slangc),
-            str(src),
-            "-entry",
-            entry,
-            "-stage",
-            stage,
-            "-target",
-            "dxil",
-            "-profile",
-            dxil_profile,
-            "-warnings-as-errors",
-            "all",
-            "-dxc-path",
-            str(dxc_dir),
-            "-o",
-            str(dxil_out),
-        ]
-        res = subprocess.run(
-            dxil_cmd,
-            cwd=str(run_cwd),
-            env=minimal_env(slangc.parent),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=TOOL_TIMEOUT,
-        )
-        if res.returncode != 0 or res.stdout.strip() or res.stderr.strip():
-            raise Refused(f"slangc dxil failed for {name} (rc={res.returncode}):\n{res.stdout}\n{res.stderr}")
-        dxil_bytes = read_capped(dxil_out, MAX_BLOB_BYTES, f"{name}.dxil")
-        validate_dxil_blob(dxil_bytes, f"{name}.dxil")
-        built[f"shaders/out/{name}.dxil"] = dxil_bytes
-
-        # SPIR-V (spirv_1_6 / vulkan1.3) + reflection JSON
-        spv_out = work / f"{name}.spv"
-        refl_out = work / f"{name}.refl.json"
-        spv_cmd = [
-            str(slangc),
-            str(src),
-            "-entry",
-            entry,
-            "-stage",
-            stage,
-            "-target",
-            "spirv",
-            "-profile",
-            "spirv_1_6",
-            "-fvk-use-entrypoint-name",
-            "-Wno-41012",
-            "-warnings-as-errors",
-            "all",
-            "-reflection-json",
-            str(refl_out),
-            "-o",
-            str(spv_out),
-        ]
-        res = subprocess.run(
-            spv_cmd,
-            cwd=str(run_cwd),
-            env=minimal_env(slangc.parent),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=TOOL_TIMEOUT,
-        )
-        if res.returncode != 0 or res.stdout.strip() or res.stderr.strip():
-            raise Refused(f"slangc spirv failed for {name} (rc={res.returncode}):\n{res.stdout}\n{res.stderr}")
-        spv_bytes = read_capped(spv_out, MAX_BLOB_BYTES, f"{name}.spv")
-        validate_spv_blob(spv_bytes, f"{name}.spv")
-        refl_raw = read_capped(refl_out, MAX_LOCK_BYTES, f"{name}.refl.json")
-        try:
-            refl_by_entry[name] = json.loads(refl_raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as err:
-            raise Refused(f"invalid reflection JSON for {name}: {err}") from err
-
-        val_res = subprocess.run(
-            [str(spirv_val), "--target-env", "vulkan1.3", str(spv_out)],
-            cwd=str(run_cwd),
-            env=minimal_env(spirv_val.parent),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=TOOL_TIMEOUT,
-        )
-        if val_res.returncode != 0 or val_res.stdout.strip() or val_res.stderr.strip():
-            raise Refused(
-                f"spirv-val failed for {name} (rc={val_res.returncode}):\n{val_res.stdout}\n{val_res.stderr}"
+    workers = max(1, min(8, os.cpu_count() or 4))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(
+            pool.map(
+                lambda spec: _compile_entry(spec, slangc, dxc_dir, spirv_val, run_cwd, work),
+                ENTRIES,
             )
+        )
+    for name, dxil_bytes, spv_bytes, refl_doc in results:
+        built[f"shaders/out/{name}.dxil"] = dxil_bytes
         built[f"shaders/out/{name}.spv"] = spv_bytes
+        refl_by_entry[name] = refl_doc
 
     for prog_name, src_rel, entry_names in PROGRAMS:
         docs = [refl_by_entry[e] for e in entry_names]

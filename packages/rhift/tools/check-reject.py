@@ -7,6 +7,8 @@ borrows for nested render passes and resize-during-acquire) fails compilation wi
 the exact expected diagnostic code.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+import os
 import re
 import subprocess
 import sys
@@ -67,6 +69,42 @@ def build_plan(repo_root: Path, fixture_dir: Path, entry_rel: str) -> str:
     ])
 
 
+def _run_fixture(repo_root: Path, cruxc: str, fx: Path) -> tuple[str, str, bool, str]:
+    lines = fx.read_text(encoding="utf-8").splitlines()
+    if not lines:
+        return fx.name, "", False, f"[reject] {fx.name}: empty fixture file"
+    m = EXPECT_RE.match(lines[0].strip())
+    if not m:
+        return fx.name, "", False, f"[reject] {fx.name}: missing '// expect-error: E####' on line 1"
+    expected = m.group(1)
+
+    with tempfile.TemporaryDirectory(prefix="rhift-reject-") as td:
+        td_path = Path(td)
+        src_copy = td_path / "main.cx"
+        src_copy.write_bytes(fx.read_bytes())
+        plan_path = td_path / "source-plan.toml"
+        plan_path.write_text(build_plan(repo_root, td_path, "main.cx"), encoding="utf-8")
+
+        proc = subprocess.run(
+            [cruxc, "check", "--source-plan", str(plan_path), str(src_copy)],
+            capture_output=True,
+            text=True,
+        )
+        combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        if proc.returncode == 0:
+            return fx.name, expected, False, f"[reject] FAIL {fx.name}: unexpectedly compiled (expected {expected})"
+        emitted = set(DIAG_ERR_RE.findall(combined))
+        unexpected = emitted - {expected}
+        if expected not in emitted or unexpected:
+            return (
+                fx.name,
+                expected,
+                False,
+                f"[reject] FAIL {fx.name}: expected only {{{expected}}}, got {sorted(emitted)}:\n{combined}",
+            )
+        return fx.name, expected, True, ""
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Run Rhift compile-fail reject tests")
     ap.add_argument("--cruxc", required=True, help="Path to cruxc executable")
@@ -79,44 +117,17 @@ def main() -> int:
         print(f"[reject] no fixtures found in {reject_dir}", file=sys.stderr)
         return 2
 
+    workers = max(1, min(len(fixtures), os.cpu_count() or 4))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(lambda fx: _run_fixture(repo_root, args.cruxc, fx), fixtures))
+
     passed = 0
-    for fx in fixtures:
-        lines = fx.read_text(encoding="utf-8").splitlines()
-        if not lines:
-            print(f"[reject] {fx.name}: empty fixture file", file=sys.stderr)
-            return 2
-        m = EXPECT_RE.match(lines[0].strip())
-        if not m:
-            print(f"[reject] {fx.name}: missing '// expect-error: E####' on line 1", file=sys.stderr)
-            return 2
-        expected = m.group(1)
-
-        with tempfile.TemporaryDirectory(prefix="rhift-reject-") as td:
-            td_path = Path(td)
-            src_copy = td_path / "main.cx"
-            src_copy.write_bytes(fx.read_bytes())
-            plan_path = td_path / "source-plan.toml"
-            plan_path.write_text(build_plan(repo_root, td_path, "main.cx"), encoding="utf-8")
-
-            proc = subprocess.run(
-                [args.cruxc, "check", "--source-plan", str(plan_path), str(src_copy)],
-                capture_output=True,
-                text=True,
-            )
-            combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
-            if proc.returncode == 0:
-                print(f"[reject] FAIL {fx.name}: unexpectedly compiled (expected {expected})", file=sys.stderr)
-                return 1
-            emitted = set(DIAG_ERR_RE.findall(combined))
-            unexpected = emitted - {expected}
-            if expected not in emitted or unexpected:
-                print(
-                    f"[reject] FAIL {fx.name}: expected only {{{expected}}}, got {sorted(emitted)}:\n{combined}",
-                    file=sys.stderr,
-                )
-                return 1
-            print(f"[reject] PASS {fx.name} -> {expected}")
-            passed += 1
+    for name, expected, ok, err in results:
+        if not ok:
+            print(err, file=sys.stderr)
+            return 2 if not expected else 1
+        print(f"[reject] PASS {name} -> {expected}")
+        passed += 1
 
     print(f"[reject] ALL PASS ({passed}/{len(fixtures)} compile-fail fixtures verified)")
     return 0
