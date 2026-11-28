@@ -699,7 +699,7 @@ pub fn conv_memory(v: RhiftMemoryUsage): MemoryUsage? {
 }
 
 pub fn conv_buffer_usage(bits: u32): BufferUsageFlags? {
-    if ((bits & (~0x7F as u32)) != 0) { return null; }
+    if ((bits & ~(0x7F as u32)) != 0) { return null; }
     var f = Flags<BufferUsage>.empty();
     if ((bits & (1 << 0)) != 0) { f.insert(.vertex); }
     if ((bits & (1 << 1)) != 0) { f.insert(.index); }
@@ -712,7 +712,7 @@ pub fn conv_buffer_usage(bits: u32): BufferUsageFlags? {
 }
 
 pub fn conv_texture_usage(bits: u32): TextureUsageFlags? {
-    if ((bits & (~0x3F as u32)) != 0) { return null; }
+    if ((bits & ~(0x3F as u32)) != 0) { return null; }
     var f = Flags<TextureUsage>.empty();
     if ((bits & (1 << 0)) != 0) { f.insert(.sampled); }
     if ((bits & (1 << 1)) != 0) { f.insert(.storage); }
@@ -727,7 +727,7 @@ pub fn conv_features(mask: u32): FeatureSet? {
     if (mask == 0) {
         return rhift::feature_set_t0();
     }
-    if ((mask & (~0x7F as u32)) != 0) { return null; }
+    if ((mask & ~(0x7F as u32)) != 0) { return null; }
     var f = Flags<Feature>.empty();
     if ((mask & (1 << 0)) != 0) { f.insert(.depth); }
     if ((mask & (1 << 1)) != 0) { f.insert(.compute); }
@@ -893,7 +893,7 @@ pub fn conv_binding_kind(v: RhiftBindingKind): BindingKind? {
 }
 
 pub fn conv_shader_stages(bits: u32): ShaderStageFlags? {
-    if (bits == 0 || (bits & (~0x7 as u32)) != 0) { return null; }
+    if (bits == 0 || (bits & ~(0x7 as u32)) != 0) { return null; }
     var f = Flags<ShaderStage>.empty();
     if ((bits & (1 << 0)) != 0) { f.insert(.vertex); }
     if ((bits & (1 << 1)) != 0) { f.insert(.fragment); }
