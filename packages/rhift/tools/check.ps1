@@ -82,6 +82,14 @@ if ($LASTEXITCODE -ne 0) { throw "vortex_demo build failed ($LASTEXITCODE)" }
 if ($LASTEXITCODE -ne 0) { throw "vortex_demo test failed ($LASTEXITCODE)" }
 
 $profileDir = if ($Release) { 'release' } else { 'dev' }
+$litShadowManifest = Join-Path $repoRoot 'samples\lit_shadow_3d\crux.toml'
+Write-Host "[check] lit_shadow_3d build + test $($extra -join ' ')"
+& $CruxBin build --offline --locked --manifest-path $litShadowManifest @extra
+if ($LASTEXITCODE -ne 0) { throw "lit_shadow_3d build failed ($LASTEXITCODE)" }
+& $CruxBin test --offline --locked --manifest-path $litShadowManifest @extra
+if ($LASTEXITCODE -ne 0) { throw "lit_shadow_3d test failed ($LASTEXITCODE)" }
+& (Join-Path $repoRoot "samples\lit_shadow_3d\.crux\build\$profileDir\lit_shadow_3d.exe") --offscreen --frames 2
+if ($LASTEXITCODE -ne 0) { throw "lit_shadow_3d offscreen run failed ($LASTEXITCODE)" }
 $consumerManifest = Join-Path $repoRoot 'samples\consumer_smoke\crux.toml'
 Write-Host "[check] consumer_smoke build + run $($extra -join ' ')"
 & $CruxBin build --offline --locked --manifest-path $consumerManifest @extra

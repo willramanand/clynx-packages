@@ -78,6 +78,15 @@ else
   "$crux_bin" test --offline --locked --manifest-path "$vortex_manifest" "${extra[@]}"
 fi
 
+lit_shadow_manifest="$repo_root/samples/lit_shadow_3d/crux.toml"
+printf '[check-linux] lit_shadow_3d build + test %s\n' "${extra[*]:-}"
+"$crux_bin" build --offline --locked --manifest-path "$lit_shadow_manifest" "${extra[@]}"
+if command -v xvfb-run >/dev/null 2>&1; then
+  xvfb-run -a "$crux_bin" test --offline --locked --manifest-path "$lit_shadow_manifest" "${extra[@]}"
+else
+  "$crux_bin" test --offline --locked --manifest-path "$lit_shadow_manifest" "${extra[@]}"
+fi
+
 profile_dir="dev"
 if [[ ${#extra[@]} -gt 0 ]]; then
   profile_dir="release"

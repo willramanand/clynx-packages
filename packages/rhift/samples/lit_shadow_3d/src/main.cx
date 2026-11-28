@@ -1,0 +1,1575 @@
+// Windowed 3D lit scene sample with a rotating cube, faceted crystal mesh, checkerboard floor,
+// moving point light (glowing bulb marker), real-time d32_float shadow map with 3x3 hardware PCF,
+// and an orbiting camera.
+//
+// Default behavior (`lit_shadow_3d.exe`): opens a live 800x600 desktop window and animates
+// continuously until closed. Supports `--offscreen`, `--hidden`, `--frames N`,
+// `--backend d3d12|vulkan|null`, `--software`/`--warp`, and `--no-debug`.
+module main;
+
+import rhift;
+import rhift::Acquired;
+import rhift::AdapterKind;
+import rhift::AddressMode;
+import rhift::Backend;
+import rhift::BindGroup;
+import rhift::BindGroupDesc;
+import rhift::BindGroupEntry;
+import rhift::BindGroupLayout;
+import rhift::BindGroupLayoutDesc;
+import rhift::BindGroupLayoutEntry;
+import rhift::BindResource;
+import rhift::BindingKind;
+import rhift::BlendState;
+import rhift::BorderColor;
+import rhift::Buffer;
+import rhift::BufferDesc;
+import rhift::BufferUsage;
+import rhift::ColorAttachment;
+import rhift::CompareOp;
+import rhift::CullMode;
+import rhift::DebugLevel;
+import rhift::DepthAttachment;
+import rhift::DepthStencilAttachment;
+import rhift::DepthStencilState;
+import rhift::Device;
+import rhift::DeviceDesc;
+import rhift::DrawIndexedArgs;
+import rhift::FilterMode;
+import rhift::Format;
+import rhift::FrontFace;
+import rhift::GpuError;
+import rhift::GraphicsPipeline;
+import rhift::GraphicsPipelineDesc;
+import rhift::IndexFormat;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::InvalidKind;
+import rhift::LoadOp;
+import rhift::MemoryUsage;
+import rhift::MultiRenderPassDesc;
+import rhift::NativeWindow;
+import rhift::Null;
+import rhift::PipelineBindGroups;
+import rhift::PresentMode;
+import rhift::QueueKind;
+import rhift::RasterState;
+import rhift::RenderPassDesc;
+import rhift::ResourceKey;
+import rhift::ResourceState;
+import rhift::Sampler;
+import rhift::SamplerExDesc;
+import rhift::Scissor;
+import rhift::ShaderStage;
+import rhift::StoreOp;
+import rhift::Swapchain;
+import rhift::SwapchainDesc;
+import rhift::Texture;
+import rhift::TextureDesc;
+import rhift::TextureUsage;
+import rhift::TextureView;
+import rhift::TextureViewDesc;
+import rhift::Topology;
+import rhift::VertexAttribute;
+import rhift::VertexBinding;
+import rhift::Viewport;
+import rhift::Vulkan;
+import rhift_shaders;
+import sample_common::NativeHandles;
+import sample_common::Window;
+import sample_common::WindowConfig;
+import sample_common::WindowEvent;
+import std::collection::ArrayList;
+import std::env;
+import std::flags::Flags;
+import std::io;
+import std::math::linalg::Mat4;
+import std::math::linalg::Quat;
+import std::math::linalg::Vec3;
+import std::memory;
+
+@target::os("windows")
+import rhift::D3d12;
+
+const SHADOW_SIZE: u32 = 1024;
+const OFFSCREEN_W: u32 = 256;
+const OFFSCREEN_H: u32 = 256;
+const OFFSCREEN_PITCH: u32 = 1024; // 256 * 4, exact multiple of 256 for D3D12
+const SCENE_UBO_BUF_BYTES: u64 = 256;
+const WAIT_NS: u64 = 10000000000;
+
+struct LitVertex {
+    pos: f32[3];
+    normal: f32[3];
+    color: f32[4];
+}
+
+const fn lit_vertex_stride(): u32 { return memory::size_of<LitVertex>() as u32; }
+const fn lit_vertex_pos_offset(): u32 { return memory::offset_of<LitVertex>(.pos) as u32; }
+const fn lit_vertex_normal_offset(): u32 { return memory::offset_of<LitVertex>(.normal) as u32; }
+const fn lit_vertex_color_offset(): u32 { return memory::offset_of<LitVertex>(.color) as u32; }
+
+const LIT_VERTEX_STRIDE: u32 = lit_vertex_stride();
+const LIT_POS_OFFSET: u32 = lit_vertex_pos_offset();
+const LIT_NORMAL_OFFSET: u32 = lit_vertex_normal_offset();
+const LIT_COLOR_OFFSET: u32 = lit_vertex_color_offset();
+
+static_assert(LIT_VERTEX_STRIDE == 40, "LitVertex stride must equal 40 bytes");
+static_assert(LIT_POS_OFFSET == 0, "LitVertex.pos must start at offset 0");
+static_assert(LIT_NORMAL_OFFSET == 12, "LitVertex.normal must start at offset 12");
+static_assert(LIT_COLOR_OFFSET == 24, "LitVertex.color must start at offset 24");
+
+const fn shadow_vb_bindings(): VertexBinding[1] {
+    return [VertexBinding { binding: 0, stride: LIT_VERTEX_STRIDE, per_instance: false }];
+}
+
+fn shadow_va_attrs(): VertexAttribute[1] {
+    return [VertexAttribute { location: 0, binding: 0, format: Format.rgb32_float, offset: LIT_POS_OFFSET }];
+}
+
+fn lit_va_attrs(): VertexAttribute[3] {
+    return [
+        VertexAttribute { location: 0, binding: 0, format: Format.rgb32_float, offset: LIT_POS_OFFSET },
+        VertexAttribute { location: 1, binding: 0, format: Format.rgb32_float, offset: LIT_NORMAL_OFFSET },
+        VertexAttribute { location: 2, binding: 0, format: Format.rgba32_float, offset: LIT_COLOR_OFFSET },
+    ];
+}
+
+struct MeshRange {
+    first_index: u32;
+    index_count: u32;
+}
+
+struct SceneGeometryData {
+    verts: ArrayList<u8>;
+    indices: ArrayList<u8>;
+    floor_range: MeshRange;
+    cube_range: MeshRange;
+    crystal_range: MeshRange;
+    bulb_range: MeshRange;
+}
+
+struct FrameScene {
+    view_proj: Mat4;
+    light_vp: Mat4;
+    camera_pos: Vec3;
+    light_pos: Vec3;
+    floor_push: u8[64];
+    cube_push: u8[64];
+    crystal_push: u8[64];
+    bulb_push: u8[64];
+    ubo_bytes: u8[256];
+}
+
+struct OffscreenCapture {
+    frame0: ArrayList<u8>;
+    frame1: ArrayList<u8>;
+    debug_messages: u64;
+}
+
+fn push_f32_le(out: &mut ArrayList<u8>, v: f32) fails GpuError {
+    let bs = memory::bitcast<u32>(v).to_le_bytes();
+    for (var i: usize = 0; i < 4; i += 1) {
+        try out.try_push(bs[i]);
+    }
+    return ok();
+}
+
+fn push_u16_le(out: &mut ArrayList<u8>, v: u16) fails GpuError {
+    let bs = v.to_le_bytes();
+    try out.try_push(bs[0]);
+    try out.try_push(bs[1]);
+    return ok();
+}
+
+fn write_f32_le(dst: SliceMut<u8>, off: usize, v: f32) {
+    let bs = memory::bitcast<u32>(v).to_le_bytes();
+    dst[off + 0] = bs[0];
+    dst[off + 1] = bs[1];
+    dst[off + 2] = bs[2];
+    dst[off + 3] = bs[3];
+}
+
+fn pack_mat4_le(m: Mat4): u8[64] {
+    var out: u8[64] = [0; 64];
+    let cols = m.to_cols_array();
+    for (var i: usize = 0; i < 16; i += 1) {
+        write_f32_le(&mut out, i * 4, cols[i]);
+    }
+    return out;
+}
+
+fn pack_mat4_at(dst: SliceMut<u8>, off: usize, m: Mat4) {
+    let cols = m.to_cols_array();
+    for (var i: usize = 0; i < 16; i += 1) {
+        write_f32_le(dst, off + i * 4, cols[i]);
+    }
+}
+
+fn push_lit_vertex(
+    out: &mut ArrayList<u8>,
+    p: Vec3,
+    n: Vec3,
+    r: f32,
+    g: f32,
+    b: f32,
+    a: f32,
+) fails GpuError {
+    try push_f32_le(out, p.x);
+    try push_f32_le(out, p.y);
+    try push_f32_le(out, p.z);
+    try push_f32_le(out, n.x);
+    try push_f32_le(out, n.y);
+    try push_f32_le(out, n.z);
+    try push_f32_le(out, r);
+    try push_f32_le(out, g);
+    try push_f32_le(out, b);
+    try push_f32_le(out, a);
+    return ok();
+}
+
+fn push_quad_ccw(
+    verts: &mut ArrayList<u8>,
+    indices: &mut ArrayList<u8>,
+    p0: Vec3,
+    p1: Vec3,
+    p2: Vec3,
+    p3: Vec3,
+    n: Vec3,
+    r: f32,
+    g: f32,
+    b: f32,
+    a: f32,
+) fails GpuError {
+    let base = (verts.len() / (LIT_VERTEX_STRIDE as usize)) as u16;
+    try push_lit_vertex(verts, p0, n, r, g, b, a);
+    try push_lit_vertex(verts, p1, n, r, g, b, a);
+    try push_lit_vertex(verts, p2, n, r, g, b, a);
+    try push_lit_vertex(verts, p3, n, r, g, b, a);
+    try push_u16_le(indices, base + 0);
+    try push_u16_le(indices, base + 1);
+    try push_u16_le(indices, base + 2);
+    try push_u16_le(indices, base + 0);
+    try push_u16_le(indices, base + 2);
+    try push_u16_le(indices, base + 3);
+    return ok();
+}
+
+// Emits a flat-shaded triangle whose winding and normal point outward from local origin (0,0,0).
+fn push_tri_outward(
+    verts: &mut ArrayList<u8>,
+    indices: &mut ArrayList<u8>,
+    a: Vec3,
+    b: Vec3,
+    c: Vec3,
+    r: f32,
+    g: f32,
+    bl: f32,
+    alpha: f32,
+) fails GpuError {
+    var v1 = b;
+    var v2 = c;
+    var n = (v1 - a).cross(v2 - a).normalize();
+    if (n.dot(a) < 0.0) {
+        let tmp = v1;
+        v1 = v2;
+        v2 = tmp;
+        n = -n;
+    }
+    let base = (verts.len() / (LIT_VERTEX_STRIDE as usize)) as u16;
+    try push_lit_vertex(verts, a, n, r, g, bl, alpha);
+    try push_lit_vertex(verts, v1, n, r, g, bl, alpha);
+    try push_lit_vertex(verts, v2, n, r, g, bl, alpha);
+    try push_u16_le(indices, base + 0);
+    try push_u16_le(indices, base + 1);
+    try push_u16_le(indices, base + 2);
+    return ok();
+}
+
+fn push_octahedron(
+    verts: &mut ArrayList<u8>,
+    indices: &mut ArrayList<u8>,
+    radius: f32,
+    half_h: f32,
+    alpha: f32,
+    emissive: bool,
+) fails GpuError {
+    let top = Vec3.new(0.0, half_h, 0.0);
+    let bot = Vec3.new(0.0, -half_h, 0.0);
+    let ring: Vec3[4] = [
+        Vec3.new(radius, 0.0, 0.0),
+        Vec3.new(0.0, 0.0, -radius),
+        Vec3.new(-radius, 0.0, 0.0),
+        Vec3.new(0.0, 0.0, radius),
+    ];
+    let top_cols: f32[12] = [
+        0.16, 0.80, 0.68,
+        0.22, 0.72, 0.88,
+        0.14, 0.66, 0.76,
+        0.26, 0.86, 0.62,
+    ];
+    let bot_cols: f32[12] = [
+        0.12, 0.56, 0.52,
+        0.18, 0.52, 0.70,
+        0.10, 0.48, 0.58,
+        0.20, 0.62, 0.48,
+    ];
+
+    for (var i: usize = 0; i < 4; i += 1) {
+        let next = (i + 1) % 4;
+        var tr: f32 = 1.0;
+        var tg: f32 = 0.94;
+        var tb: f32 = 0.72;
+        var br: f32 = 1.0;
+        var bg: f32 = 0.90;
+        var bb: f32 = 0.62;
+        if (!emissive) {
+            tr = top_cols[i * 3 + 0];
+            tg = top_cols[i * 3 + 1];
+            tb = top_cols[i * 3 + 2];
+            br = bot_cols[i * 3 + 0];
+            bg = bot_cols[i * 3 + 1];
+            bb = bot_cols[i * 3 + 2];
+        }
+        try push_tri_outward(verts, indices, top, ring[i], ring[next], tr, tg, tb, alpha);
+        try push_tri_outward(verts, indices, bot, ring[next], ring[i], br, bg, bb, alpha);
+    }
+    return ok();
+}
+
+fn build_scene_geometry(): SceneGeometryData fails GpuError {
+    var verts = ArrayList<u8>.new();
+    var indices = ArrayList<u8>.new();
+
+    // 1. 8x8 stone checkerboard floor at y = -1.0 (world span [-4.2, +4.2])
+    let floor_first = (indices.len() / 2) as u32;
+    let tiles: usize = 8;
+    let span: f32 = 8.4;
+    let min_xz: f32 = -4.2;
+    let tile_w = span / (tiles as f32);
+    let fy: f32 = -1.0;
+    let up = Vec3.unit_y();
+    for (var gz: usize = 0; gz < tiles; gz += 1) {
+        for (var gx: usize = 0; gx < tiles; gx += 1) {
+            let x0 = min_xz + (gx as f32) * tile_w;
+            let x1 = x0 + tile_w;
+            let z0 = min_xz + (gz as f32) * tile_w;
+            let z1 = z0 + tile_w;
+            let dark = ((gx + gz) % 2) == 1;
+            var r: f32 = 0.80;
+            var g: f32 = 0.77;
+            var b: f32 = 0.71;
+            if (dark) {
+                r = 0.42;
+                g = 0.46;
+                b = 0.53;
+            }
+            try push_quad_ccw(
+                &mut verts, &mut indices,
+                Vec3.new(x0, fy, z1), Vec3.new(x1, fy, z1),
+                Vec3.new(x1, fy, z0), Vec3.new(x0, fy, z0),
+                up, r, g, b, 1.0,
+            );
+        }
+    }
+    let floor_count = ((indices.len() / 2) as u32) - floor_first;
+
+    // 2. Solid 3D Cube (half-extent 0.54, resting just above the floor)
+    let cube_first = (indices.len() / 2) as u32;
+    let s: f32 = 0.54;
+    try push_quad_ccw(&mut verts, &mut indices,
+        Vec3.new(-s, -s, s), Vec3.new(s, -s, s), Vec3.new(s, s, s), Vec3.new(-s, s, s),
+        Vec3.new(0.0, 0.0, 1.0), 0.92, 0.66, 0.20, 1.0);
+    try push_quad_ccw(&mut verts, &mut indices,
+        Vec3.new(s, -s, -s), Vec3.new(-s, -s, -s), Vec3.new(-s, s, -s), Vec3.new(s, s, -s),
+        Vec3.new(0.0, 0.0, -1.0), 0.22, 0.70, 0.82, 1.0);
+    try push_quad_ccw(&mut verts, &mut indices,
+        Vec3.new(s, -s, s), Vec3.new(s, -s, -s), Vec3.new(s, s, -s), Vec3.new(s, s, s),
+        Vec3.new(1.0, 0.0, 0.0), 0.88, 0.34, 0.26, 1.0);
+    try push_quad_ccw(&mut verts, &mut indices,
+        Vec3.new(-s, -s, -s), Vec3.new(-s, -s, s), Vec3.new(-s, s, s), Vec3.new(-s, s, -s),
+        Vec3.new(-1.0, 0.0, 0.0), 0.28, 0.52, 0.90, 1.0);
+    try push_quad_ccw(&mut verts, &mut indices,
+        Vec3.new(-s, s, s), Vec3.new(s, s, s), Vec3.new(s, s, -s), Vec3.new(-s, s, -s),
+        Vec3.new(0.0, 1.0, 0.0), 0.94, 0.80, 0.32, 1.0);
+    try push_quad_ccw(&mut verts, &mut indices,
+        Vec3.new(-s, -s, -s), Vec3.new(s, -s, -s), Vec3.new(s, -s, s), Vec3.new(-s, -s, s),
+        Vec3.new(0.0, -1.0, 0.0), 0.55, 0.35, 0.78, 1.0);
+    let cube_count = ((indices.len() / 2) as u32) - cube_first;
+
+    // 3. Faceted 3D Crystal / Octahedron mesh
+    let crystal_first = (indices.len() / 2) as u32;
+    try push_octahedron(&mut verts, &mut indices, 0.60, 0.85, 1.0, false);
+    let crystal_count = ((indices.len() / 2) as u32) - crystal_first;
+
+    // 4. Emissive Point-Light Bulb marker mesh (alpha = 0.0 selects emissive unlit shader branch)
+    let bulb_first = (indices.len() / 2) as u32;
+    try push_octahedron(&mut verts, &mut indices, 0.14, 0.16, 0.0, true);
+    let bulb_count = ((indices.len() / 2) as u32) - bulb_first;
+
+    return ok(SceneGeometryData {
+        verts: move verts,
+        indices: move indices,
+        floor_range: MeshRange { first_index: floor_first, index_count: floor_count },
+        cube_range: MeshRange { first_index: cube_first, index_count: cube_count },
+        crystal_range: MeshRange { first_index: crystal_first, index_count: crystal_count },
+        bulb_range: MeshRange { first_index: bulb_first, index_count: bulb_count },
+    });
+}
+
+fn build_frame_scene(t: f32, aspect: f32): FrameScene {
+    let cam_angle: f32 = 0.78 + t * 0.42;
+    let cam_pos = Vec3.new(
+        cam_angle.cos() * 5.6,
+        2.90 + (t * 0.65).sin() * 0.30,
+        cam_angle.sin() * 5.6,
+    );
+    let cam_view = Mat4.look_at_rh(cam_pos, Vec3.new(0.0, -0.20, 0.0), Vec3.unit_y());
+    let cam_proj = Mat4.perspective_rh(0.90, aspect, 0.1, 45.0);
+    let view_proj = cam_proj * cam_view;
+
+    let light_angle: f32 = -1.55 + t * 0.95;
+    let light_pos = Vec3.new(
+        light_angle.cos() * 2.15,
+        1.75 + (t * 1.15).sin() * 0.22,
+        light_angle.sin() * 2.15,
+    );
+    let light_view = Mat4.look_at_rh(light_pos, Vec3.new(0.0, -0.50, 0.0), Vec3.unit_y());
+    let light_proj = Mat4.perspective_rh(1.85, 1.0, 0.35, 16.0);
+    let light_vp = light_proj * light_view;
+
+    let floor_model = Mat4.identity();
+    let cube_model = Mat4.from_scale_rotation_translation(
+        Vec3.splat(1.0),
+        Quat.from_rotation_y(0.42 + t * 0.72),
+        Vec3.new(-0.75, -0.455, 0.15),
+    );
+    let crystal_model = Mat4.from_scale_rotation_translation(
+        Vec3.splat(1.0),
+        Quat.from_rotation_y(-t * 1.15) * Quat.from_rotation_z(0.20),
+        Vec3.new(1.05, 0.05 + (t * 1.50).sin() * 0.14, -0.30),
+    );
+    let bulb_model = Mat4.from_translation(light_pos);
+
+    var ubo: u8[256] = [0; 256];
+    pack_mat4_at(&mut ubo, 0, view_proj);
+    pack_mat4_at(&mut ubo, 64, light_vp);
+    // camera_pos.xyz + camera_pos.w = texel size (1.0 / SHADOW_SIZE)
+    write_f32_le(&mut ubo, 128, cam_pos.x);
+    write_f32_le(&mut ubo, 132, cam_pos.y);
+    write_f32_le(&mut ubo, 136, cam_pos.z);
+    write_f32_le(&mut ubo, 140, 1.0 / (SHADOW_SIZE as f32));
+    // light_pos.xyz + light_pos.w = point light intensity
+    write_f32_le(&mut ubo, 144, light_pos.x);
+    write_f32_le(&mut ubo, 148, light_pos.y);
+    write_f32_le(&mut ubo, 152, light_pos.z);
+    write_f32_le(&mut ubo, 156, 3.6);
+    // light_color.rgb + light_color.w = ambient strength
+    write_f32_le(&mut ubo, 160, 1.00);
+    write_f32_le(&mut ubo, 164, 0.94);
+    write_f32_le(&mut ubo, 168, 0.82);
+    write_f32_le(&mut ubo, 172, 0.24);
+
+    return FrameScene {
+        view_proj: view_proj,
+        light_vp: light_vp,
+        camera_pos: cam_pos,
+        light_pos: light_pos,
+        floor_push: pack_mat4_le(floor_model),
+        cube_push: pack_mat4_le(cube_model),
+        crystal_push: pack_mat4_le(crystal_model),
+        bulb_push: pack_mat4_le(bulb_model),
+        ubo_bytes: ubo,
+    };
+}
+
+fn draw_range_lit<B: Backend>(
+    rp: &mut rhift::RenderPass<B>,
+    push: &u8[64],
+    range: MeshRange,
+) {
+    rp.set_push_constants(0, (&(*push))[0..64]);
+    rp.draw_indexed(DrawIndexedArgs {
+        index_count: range.index_count,
+        instance_count: 1,
+        first_index: range.first_index,
+        vertex_offset: 0,
+        first_instance: 0,
+    });
+}
+
+fn record_shadow_and_scene<B: Backend>(
+    cl: &mut rhift::CommandList<B>,
+    shadow_tex: &Texture,
+    shadow_view: &TextureView,
+    depth_tex: &Texture,
+    depth_view: &TextureView,
+    shadow_initialized: &mut bool,
+    depth_initialized: &mut bool,
+    shadow_pipe: &GraphicsPipeline,
+    lit_pipe: &GraphicsPipeline,
+    shadow_bg: &BindGroup,
+    lit_bg: &BindGroup,
+    vb: &Buffer,
+    ib: &Buffer,
+    floor_r: MeshRange,
+    cube_r: MeshRange,
+    crystal_r: MeshRange,
+    bulb_r: MeshRange,
+    scene: &FrameScene,
+    color_view_key: ResourceKey,
+    width: u32,
+    height: u32,
+) {
+    // Pass 1: Render shadow casters (cube + crystal) into 1024x1024 d32_float shadow map.
+    if (!(*shadow_initialized)) {
+        cl.texture_barrier(shadow_tex, ResourceState.undefined, ResourceState.depth_write);
+        *shadow_initialized = true;
+    } else {
+        cl.texture_barrier(shadow_tex, ResourceState.shader_read, ResourceState.depth_write);
+    }
+    {
+        let empty_ca: ColorAttachment[1] = [ColorAttachment {
+            view: shadow_view.key(),
+            load: LoadOp.clear,
+            store: StoreOp.store,
+            clear_color: [0.0, 0.0, 0.0, 1.0],
+            resolve_target: null,
+        }];
+        let ds_att = DepthStencilAttachment.defaults(shadow_view.key());
+        let mrp = MultiRenderPassDesc {
+            colors: (&empty_ca)[0..0],
+            depth_stencil: ds_att,
+            width: SHADOW_SIZE,
+            height: SHADOW_SIZE,
+            layer_count: 1,
+        };
+        var rp = cl.render_ex(&mrp);
+        rp.set_viewport(Viewport {
+            x: 0.0,
+            y: 0.0,
+            width: SHADOW_SIZE as f32,
+            height: SHADOW_SIZE as f32,
+            min_depth: 0.0,
+            max_depth: 1.0,
+        });
+        rp.set_scissor(Scissor { x: 0, y: 0, width: SHADOW_SIZE, height: SHADOW_SIZE });
+        rp.set_pipeline(shadow_pipe);
+        rp.set_bind_group(0, shadow_bg);
+        rp.set_vertex_buffer(0, vb, 0, LIT_VERTEX_STRIDE);
+        rp.set_index_buffer(ib, 0, IndexFormat.u16);
+        draw_range_lit(&mut rp, &scene.cube_push, cube_r);
+        draw_range_lit(&mut rp, &scene.crystal_push, crystal_r);
+        discard move rp;
+    }
+    cl.texture_barrier(shadow_tex, ResourceState.depth_write, ResourceState.shader_read);
+
+    // Ensure main depth buffer is in depth_write state on first use.
+    if (!(*depth_initialized)) {
+        cl.texture_barrier(depth_tex, ResourceState.undefined, ResourceState.depth_write);
+        *depth_initialized = true;
+    }
+
+    // Pass 2: Main 3D camera pass with Blinn-Phong point lighting + 3x3 PCF shadows.
+    {
+        let rpd = RenderPassDesc {
+            color: ColorAttachment {
+                view: color_view_key,
+                load: LoadOp.clear,
+                store: StoreOp.store,
+                clear_color: [0.04, 0.06, 0.11, 1.0],
+                resolve_target: null,
+            },
+            depth: DepthAttachment {
+                view: depth_view.key(),
+                load: LoadOp.clear,
+                store: StoreOp.store,
+                clear_depth: 1.0,
+                read_only: false,
+            },
+            width: width,
+            height: height,
+        };
+        var rp = cl.render(&rpd);
+        rp.set_viewport(Viewport {
+            x: 0.0,
+            y: 0.0,
+            width: width as f32,
+            height: height as f32,
+            min_depth: 0.0,
+            max_depth: 1.0,
+        });
+        rp.set_scissor(Scissor { x: 0, y: 0, width: width, height: height });
+        rp.set_pipeline(lit_pipe);
+        rp.set_bind_group(0, lit_bg);
+        rp.set_vertex_buffer(0, vb, 0, LIT_VERTEX_STRIDE);
+        rp.set_index_buffer(ib, 0, IndexFormat.u16);
+        draw_range_lit(&mut rp, &scene.floor_push, floor_r);
+        draw_range_lit(&mut rp, &scene.cube_push, cube_r);
+        draw_range_lit(&mut rp, &scene.crystal_push, crystal_r);
+        draw_range_lit(&mut rp, &scene.bulb_push, bulb_r);
+        discard move rp;
+    }
+}
+
+fn create_shadow_sampler<B: Backend>(dev: &Device<B>): Sampler fails GpuError {
+    var cmp_sd = SamplerExDesc.defaults();
+    cmp_sd.min_filter = FilterMode.linear;
+    cmp_sd.mag_filter = FilterMode.linear;
+    cmp_sd.mip_filter = FilterMode.nearest;
+    cmp_sd.address_u = AddressMode.clamp_to_border;
+    cmp_sd.address_v = AddressMode.clamp_to_border;
+    cmp_sd.address_w = AddressMode.clamp_to_border;
+    cmp_sd.border_color = BorderColor.opaque_white;
+    cmp_sd.compare_enable = true;
+    cmp_sd.compare_op = CompareOp.less_equal;
+    return dev.core.create_sampler_ex(cmp_sd);
+}
+
+fn create_lit_pipeline<B: Backend>(
+    dev: &Device<B>,
+    lit_bgl: &BindGroupLayout,
+    color_format: Format,
+): GraphicsPipeline fails GpuError {
+    let bindings = shadow_vb_bindings();
+    let attrs = lit_va_attrs();
+    let desc = GraphicsPipelineDesc {
+        vs_dxil: rhift_shaders::lit_shadow_vs_dxil(),
+        ps_dxil: rhift_shaders::lit_shadow_ps_dxil(),
+        vs_spirv: rhift_shaders::lit_shadow_vs_spv(),
+        ps_spirv: rhift_shaders::lit_shadow_ps_spv(),
+        color_format: color_format,
+        depth_stencil: DepthStencilState {
+            format: Format.d32_float,
+            depth_test: true,
+            depth_write: true,
+            compare: CompareOp.less,
+        },
+        blend: BlendState { .. },
+        topology: Topology.triangle_list,
+        cull: CullMode.back,
+        front_face: FrontFace.ccw,
+        push_constant_bytes: 64,
+        vertex_bindings: (&bindings)[0..1],
+        vertex_attributes: (&attrs)[0..3],
+        bind_groups: PipelineBindGroups.one(lit_bgl.key()),
+        ..
+    };
+    return dev.core.create_graphics_pipeline(&desc);
+}
+
+fn create_shadow_pipeline<B: Backend>(
+    dev: &Device<B>,
+    shadow_bgl: &BindGroupLayout,
+): GraphicsPipeline fails GpuError {
+    let bindings = shadow_vb_bindings();
+    let attrs = shadow_va_attrs();
+    let empty_ps: u8[1] = [0];
+    let desc = GraphicsPipelineDesc {
+        vs_dxil: rhift_shaders::lit_shadow_depth_vs_dxil(),
+        ps_dxil: (&empty_ps)[0..0],
+        vs_spirv: rhift_shaders::lit_shadow_depth_vs_spv(),
+        ps_spirv: (&empty_ps)[0..0],
+        color_format: Format.unknown,
+        depth_stencil: DepthStencilState {
+            format: Format.d32_float,
+            depth_test: true,
+            depth_write: true,
+            compare: CompareOp.less,
+        },
+        blend: BlendState { .. },
+        topology: Topology.triangle_list,
+        cull: CullMode.back,
+        front_face: FrontFace.ccw,
+        push_constant_bytes: 64,
+        vertex_bindings: (&bindings)[0..1],
+        vertex_attributes: (&attrs)[0..1],
+        bind_groups: PipelineBindGroups.one(shadow_bgl.key()),
+        raster: RasterState {
+            depth_bias: 2,
+            depth_bias_slope_scale: 2.0,
+            depth_bias_clamp: 0.0,
+            depth_clip: true,
+            wireframe: false,
+        },
+        ..
+    };
+    return dev.core.create_graphics_pipeline(&desc);
+}
+
+fn render_offscreen<B: Backend>(
+    inst: &Instance<B>,
+    adapter_idx: usize,
+    frames: u32,
+    capture_pixels: bool,
+): OffscreenCapture fails GpuError {
+    let adapters = inst.adapters();
+    if (adapter_idx >= adapters.len()) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    let adapter = adapters[adapter_idx];
+    var dev = try inst.open(&adapter, DeviceDesc { .. });
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+    let geom = try build_scene_geometry();
+
+    var vb_u = Flags<BufferUsage>.empty(); vb_u.insert(.vertex);
+    var ib_u = Flags<BufferUsage>.empty(); ib_u.insert(.index);
+    var ubo_u = Flags<BufferUsage>.empty(); ubo_u.insert(.uniform);
+    var rb_u = Flags<BufferUsage>.empty(); rb_u.insert(.copy_dst);
+
+    var vb = try dev.core.create_buffer(BufferDesc { size: geom.verts.len() as u64, usage: vb_u, memory: MemoryUsage.upload });
+    try dev.core.write_buffer(&mut vb, 0, geom.verts.as_slice());
+    var ib = try dev.core.create_buffer(BufferDesc { size: geom.indices.len() as u64, usage: ib_u, memory: MemoryUsage.upload });
+    try dev.core.write_buffer(&mut ib, 0, geom.indices.as_slice());
+    var ubo = try dev.core.create_buffer(BufferDesc { size: SCENE_UBO_BUF_BYTES, usage: ubo_u, memory: MemoryUsage.upload });
+
+    let img_bytes = (OFFSCREEN_H as usize) * (OFFSCREEN_PITCH as usize);
+    let rb = try dev.core.create_buffer(BufferDesc { size: img_bytes as u64, usage: rb_u, memory: MemoryUsage.readback });
+
+    var rt_u = Flags<TextureUsage>.empty(); rt_u.insert(.color_attachment); rt_u.insert(.copy_src);
+    let color_tex = try dev.core.create_texture(TextureDesc {
+        width: OFFSCREEN_W,
+        height: OFFSCREEN_H,
+        format: Format.rgba8_unorm,
+        usage: rt_u,
+        clear_color: [0.04, 0.06, 0.11, 1.0],
+        ..
+    });
+    let color_view = try dev.core.create_texture_view(&color_tex, TextureViewDesc { .. });
+
+    var ds_u = Flags<TextureUsage>.empty(); ds_u.insert(.depth_stencil);
+    let depth_tex = try dev.core.create_texture(TextureDesc {
+        width: OFFSCREEN_W,
+        height: OFFSCREEN_H,
+        format: Format.d32_float,
+        usage: ds_u,
+        clear_depth: 1.0,
+        ..
+    });
+    let depth_view = try dev.core.create_texture_view(&depth_tex, TextureViewDesc { .. });
+
+    var sh_u = Flags<TextureUsage>.empty(); sh_u.insert(.depth_stencil); sh_u.insert(.sampled);
+    let shadow_tex = try dev.core.create_texture(TextureDesc {
+        width: SHADOW_SIZE,
+        height: SHADOW_SIZE,
+        format: Format.d32_float,
+        usage: sh_u,
+        clear_depth: 1.0,
+        ..
+    });
+    let shadow_view = try dev.core.create_texture_view(&shadow_tex, TextureViewDesc { .. });
+    let shadow_samp = try create_shadow_sampler(&dev);
+
+    var vs_f = Flags<ShaderStage>.empty(); vs_f.insert(.vertex);
+    var ps_f = Flags<ShaderStage>.empty(); ps_f.insert(.fragment);
+    var vs_ps_f = Flags<ShaderStage>.empty(); vs_ps_f.insert(.vertex); vs_ps_f.insert(.fragment);
+
+    let shadow_bgl_entries: BindGroupLayoutEntry[1] = [
+        BindGroupLayoutEntry { binding: 0, kind: BindingKind.uniform_buffer, stages: vs_f },
+    ];
+    let shadow_bgl_desc = BindGroupLayoutDesc { entries: (&shadow_bgl_entries)[0..1] };
+    let shadow_bgl = try dev.core.create_bind_group_layout(&shadow_bgl_desc);
+    let shadow_bg_entries: BindGroupEntry[1] = [
+        BindGroupEntry { binding: 0, resource: BindResource.buffer { key: ubo.key(), offset: 0, size: SCENE_UBO_BUF_BYTES } },
+    ];
+    let shadow_bg_desc = BindGroupDesc { layout: shadow_bgl.key(), entries: (&shadow_bg_entries)[0..1] };
+    let shadow_bg = try dev.core.create_bind_group(&shadow_bg_desc);
+
+    let lit_bgl_entries: BindGroupLayoutEntry[3] = [
+        BindGroupLayoutEntry { binding: 0, kind: BindingKind.uniform_buffer, stages: vs_ps_f },
+        BindGroupLayoutEntry { binding: 1, kind: BindingKind.sampled_texture, stages: ps_f },
+        BindGroupLayoutEntry { binding: 2, kind: BindingKind.sampler, stages: ps_f },
+    ];
+    let lit_bgl_desc = BindGroupLayoutDesc { entries: (&lit_bgl_entries)[0..3] };
+    let lit_bgl = try dev.core.create_bind_group_layout(&lit_bgl_desc);
+    let lit_bg_entries: BindGroupEntry[3] = [
+        BindGroupEntry { binding: 0, resource: BindResource.buffer { key: ubo.key(), offset: 0, size: SCENE_UBO_BUF_BYTES } },
+        BindGroupEntry { binding: 1, resource: BindResource.texture_view { key: shadow_view.key() } },
+        BindGroupEntry { binding: 2, resource: BindResource.sampler { key: shadow_samp.key() } },
+    ];
+    let lit_bg_desc = BindGroupDesc { layout: lit_bgl.key(), entries: (&lit_bg_entries)[0..3] };
+    let lit_bg = try dev.core.create_bind_group(&lit_bg_desc);
+
+    let shadow_pipe = try create_shadow_pipeline(&dev, &shadow_bgl);
+    let lit_pipe = try create_lit_pipeline(&dev, &lit_bgl, Format.rgba8_unorm);
+
+    var frame0 = ArrayList<u8>.new();
+    var frame1 = ArrayList<u8>.new();
+    var shadow_ready = false;
+    var depth_ready = false;
+    var color_ready = false;
+
+    var count = frames;
+    if (count == 0) { count = 2; }
+    for (var f: u32 = 0; f < count; f += 1) {
+        let t: f32 = (f as f32) * 1.2;
+        let scene = build_frame_scene(t, 1.0);
+        try dev.core.write_buffer(&mut ubo, 0, (&scene.ubo_bytes)[0..256]);
+
+        var cl = try pool.begin(&dev.core);
+        if (!color_ready) {
+            cl.texture_barrier(&color_tex, ResourceState.undefined, ResourceState.render_target);
+            color_ready = true;
+        } else {
+            cl.texture_barrier(&color_tex, ResourceState.copy_src, ResourceState.render_target);
+        }
+
+        record_shadow_and_scene(
+            &mut cl,
+            &shadow_tex, &shadow_view,
+            &depth_tex, &depth_view,
+            &mut shadow_ready, &mut depth_ready,
+            &shadow_pipe, &lit_pipe,
+            &shadow_bg, &lit_bg,
+            &vb, &ib,
+            geom.floor_range, geom.cube_range, geom.crystal_range, geom.bulb_range,
+            &scene, color_view.key(), OFFSCREEN_W, OFFSCREEN_H,
+        );
+
+        cl.texture_barrier(&color_tex, ResourceState.render_target, ResourceState.copy_src);
+        cl.buffer_barrier(&rb, ResourceState.common, ResourceState.copy_dst);
+        cl.copy_texture_to_buffer(&color_tex, &rb, OFFSCREEN_W, OFFSCREEN_H, OFFSCREEN_PITCH, 0);
+        cl.buffer_barrier(&rb, ResourceState.copy_dst, ResourceState.common);
+
+        let sub = try dev.graphics.submit(&dev.core, move cl);
+        assert(try dev.core.wait(sub, WAIT_NS), "offscreen frame wait");
+        discard try dev.core.collect_retired(dev.graphics.id());
+
+        if (capture_pixels) {
+            if (f == 0) {
+                try frame0.try_resize_zeroed(img_bytes);
+                try dev.core.read_buffer(&rb, 0, frame0.as_mut_slice());
+            } else if (f == count - 1) {
+                try frame1.try_resize_zeroed(img_bytes);
+                try dev.core.read_buffer(&rb, 0, frame1.as_mut_slice());
+            }
+        }
+    }
+
+    let idle = rhift::Submission { queue: dev.graphics.id(), serial: dev.graphics.last_submitted() };
+    try dev.core.retire_graphics_pipeline(move lit_pipe, idle);
+    try dev.core.retire_graphics_pipeline(move shadow_pipe, idle);
+    try dev.core.retire_bind_group(move lit_bg, idle);
+    try dev.core.retire_bind_group(move shadow_bg, idle);
+    try dev.core.retire_bind_group_layout(move lit_bgl, idle);
+    try dev.core.retire_bind_group_layout(move shadow_bgl, idle);
+    try dev.core.retire_sampler(move shadow_samp, idle);
+    try dev.core.retire_texture_view(move shadow_view, idle);
+    try dev.core.retire_texture(move shadow_tex, idle);
+    try dev.core.retire_texture_view(move depth_view, idle);
+    try dev.core.retire_texture(move depth_tex, idle);
+    try dev.core.retire_texture_view(move color_view, idle);
+    try dev.core.retire_texture(move color_tex, idle);
+    try dev.core.retire_buffer(move rb, idle);
+    try dev.core.retire_buffer(move ubo, idle);
+    try dev.core.retire_buffer(move ib, idle);
+    try dev.core.retire_buffer(move vb, idle);
+    assert(try dev.core.wait(idle, WAIT_NS), "offscreen idle wait");
+    discard try dev.core.collect_retired(dev.graphics.id());
+    assert(dev.core.pending_retire_count() == 0, "offscreen retire queue empty");
+
+    discard move pool;
+    let dbg = dev.core.debug_message_count();
+    discard move dev;
+
+    return ok(OffscreenCapture {
+        frame0: move frame0,
+        frame1: move frame1,
+        debug_messages: dbg,
+    });
+}
+
+@target::os("windows")
+fn to_native_window(nh: NativeHandles): NativeWindow {
+    return NativeWindow.win32 {
+        hwnd: nh.hwnd.expose_provenance(),
+        hinstance: nh.hinstance.expose_provenance(),
+    };
+}
+
+@target::os("linux")
+fn to_native_window(nh: NativeHandles): NativeWindow {
+    return NativeWindow.xcb {
+        connection: nh.connection.expose_provenance(),
+        window: nh.window,
+    };
+}
+
+fn run_windowed<B: Backend>(
+    inst: &Instance<B>,
+    adapter_idx: usize,
+    frames: u32,
+    visible: bool,
+): u32 fails GpuError {
+    let adapters = inst.adapters();
+    if (adapter_idx >= adapters.len()) {
+        return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+    }
+    var win_opt: Window? = null;
+    match Window.open(WindowConfig {
+        title: "Rhift - 3D Cube & Mesh Point-Light Shadows",
+        width: 800,
+        height: 600,
+        visible: visible,
+    }) {
+        ok(w) => { win_opt = move w; },
+        err(_) => { return err(GpuError.invalid { what: InvalidKind.invalid_state }); },
+    }
+
+    if let win_val = move win_opt {
+        var win = move win_val;
+        let adapter = adapters[adapter_idx];
+        var req = rhift::feature_set_t0();
+        req.insert(.swapchain);
+        var dev = try inst.open(&adapter, DeviceDesc { request: req, frames_in_flight: 2 });
+        var sw_cap_opt = dev.features.swapchain;
+        if let sw_cap = sw_cap_opt {
+            var cur_w = win.width();
+            var cur_h = win.height();
+            if (cur_w == 0) { cur_w = 800; }
+            if (cur_h == 0) { cur_h = 600; }
+
+            var sc_desc = SwapchainDesc { .. };
+            sc_desc.width = cur_w;
+            sc_desc.height = cur_h;
+            sc_desc.present_mode = PresentMode.fifo;
+            sc_desc.buffer_count = 2;
+
+            var sc_opt: Swapchain<B>? = null;
+            unsafe {
+                sc_opt = try dev.core.create_swapchain(sw_cap, &mut dev.graphics, to_native_window(win.native()), sc_desc);
+            }
+
+            if let sc_val = move sc_opt {
+                var sc = move sc_val;
+                let sc_fmt = sc.format();
+                var pool = try dev.core.create_command_pool(QueueKind.graphics);
+                let geom = try build_scene_geometry();
+
+                var vb_u = Flags<BufferUsage>.empty(); vb_u.insert(.vertex);
+                var ib_u = Flags<BufferUsage>.empty(); ib_u.insert(.index);
+                var ubo_u = Flags<BufferUsage>.empty(); ubo_u.insert(.uniform);
+
+                var vb = try dev.core.create_buffer(BufferDesc { size: geom.verts.len() as u64, usage: vb_u, memory: MemoryUsage.upload });
+                try dev.core.write_buffer(&mut vb, 0, geom.verts.as_slice());
+                var ib = try dev.core.create_buffer(BufferDesc { size: geom.indices.len() as u64, usage: ib_u, memory: MemoryUsage.upload });
+                try dev.core.write_buffer(&mut ib, 0, geom.indices.as_slice());
+                var ubo = try dev.core.create_buffer(BufferDesc { size: SCENE_UBO_BUF_BYTES, usage: ubo_u, memory: MemoryUsage.upload });
+
+                var ds_u = Flags<TextureUsage>.empty(); ds_u.insert(.depth_stencil);
+                var depth_tex = try dev.core.create_texture(TextureDesc {
+                    width: cur_w,
+                    height: cur_h,
+                    format: Format.d32_float,
+                    usage: ds_u,
+                    clear_depth: 1.0,
+                    ..
+                });
+                var depth_view = try dev.core.create_texture_view(&depth_tex, TextureViewDesc { .. });
+
+                var sh_u = Flags<TextureUsage>.empty(); sh_u.insert(.depth_stencil); sh_u.insert(.sampled);
+                let shadow_tex = try dev.core.create_texture(TextureDesc {
+                    width: SHADOW_SIZE,
+                    height: SHADOW_SIZE,
+                    format: Format.d32_float,
+                    usage: sh_u,
+                    clear_depth: 1.0,
+                    ..
+                });
+                let shadow_view = try dev.core.create_texture_view(&shadow_tex, TextureViewDesc { .. });
+                let shadow_samp = try create_shadow_sampler(&dev);
+
+                var vs_f = Flags<ShaderStage>.empty(); vs_f.insert(.vertex);
+                var ps_f = Flags<ShaderStage>.empty(); ps_f.insert(.fragment);
+                var vs_ps_f = Flags<ShaderStage>.empty(); vs_ps_f.insert(.vertex); vs_ps_f.insert(.fragment);
+
+                let shadow_bgl_entries: BindGroupLayoutEntry[1] = [
+                    BindGroupLayoutEntry { binding: 0, kind: BindingKind.uniform_buffer, stages: vs_f },
+                ];
+                let shadow_bgl_desc = BindGroupLayoutDesc { entries: (&shadow_bgl_entries)[0..1] };
+                let shadow_bgl = try dev.core.create_bind_group_layout(&shadow_bgl_desc);
+                let shadow_bg_entries: BindGroupEntry[1] = [
+                    BindGroupEntry { binding: 0, resource: BindResource.buffer { key: ubo.key(), offset: 0, size: SCENE_UBO_BUF_BYTES } },
+                ];
+                let shadow_bg_desc = BindGroupDesc { layout: shadow_bgl.key(), entries: (&shadow_bg_entries)[0..1] };
+                let shadow_bg = try dev.core.create_bind_group(&shadow_bg_desc);
+
+                let lit_bgl_entries: BindGroupLayoutEntry[3] = [
+                    BindGroupLayoutEntry { binding: 0, kind: BindingKind.uniform_buffer, stages: vs_ps_f },
+                    BindGroupLayoutEntry { binding: 1, kind: BindingKind.sampled_texture, stages: ps_f },
+                    BindGroupLayoutEntry { binding: 2, kind: BindingKind.sampler, stages: ps_f },
+                ];
+                let lit_bgl_desc = BindGroupLayoutDesc { entries: (&lit_bgl_entries)[0..3] };
+                let lit_bgl = try dev.core.create_bind_group_layout(&lit_bgl_desc);
+                let lit_bg_entries: BindGroupEntry[3] = [
+                    BindGroupEntry { binding: 0, resource: BindResource.buffer { key: ubo.key(), offset: 0, size: SCENE_UBO_BUF_BYTES } },
+                    BindGroupEntry { binding: 1, resource: BindResource.texture_view { key: shadow_view.key() } },
+                    BindGroupEntry { binding: 2, resource: BindResource.sampler { key: shadow_samp.key() } },
+                ];
+                let lit_bg_desc = BindGroupDesc { layout: lit_bgl.key(), entries: (&lit_bg_entries)[0..3] };
+                let lit_bg = try dev.core.create_bind_group(&lit_bg_desc);
+
+                let shadow_pipe = try create_shadow_pipeline(&dev, &shadow_bgl);
+                let lit_pipe = try create_lit_pipeline(&dev, &lit_bgl, sc_fmt);
+
+                var rendered: u32 = 0;
+                var quit = false;
+                var ood_streak: u32 = 0;
+                var occluded_polls: u32 = 0;
+                var shadow_ready = false;
+                var depth_ready = false;
+
+                while (!quit && (frames == 0 || rendered < frames)) {
+                    var ev = win.poll_event();
+                    while (true) {
+                        match ev {
+                            .none => { break; },
+                            .close_requested => { quit = true; break; },
+                            .resized { width, height } => {
+                                cur_w = width;
+                                cur_h = height;
+                                if (width > 0 && height > 0) {
+                                    try dev.wait_idle();
+                                    try sc.resize(&dev.core, &mut dev.graphics, width, height);
+                                    let new_dtex = try dev.core.create_texture(TextureDesc {
+                                        width: width,
+                                        height: height,
+                                        format: Format.d32_float,
+                                        usage: ds_u,
+                                        clear_depth: 1.0,
+                                        ..
+                                    });
+                                    let new_dview = try dev.core.create_texture_view(&new_dtex, TextureViewDesc { .. });
+                                    let old_dview = move depth_view;
+                                    let old_dtex = move depth_tex;
+                                    depth_tex = move new_dtex;
+                                    depth_view = move new_dview;
+                                    depth_ready = false;
+                                    let idle_r = rhift::Submission { queue: dev.graphics.id(), serial: dev.graphics.last_submitted() };
+                                    try dev.core.retire_texture_view(move old_dview, idle_r);
+                                    try dev.core.retire_texture(move old_dtex, idle_r);
+                                    discard try dev.core.collect_retired(dev.graphics.id());
+                                }
+                            },
+                        }
+                        ev = win.poll_event();
+                    }
+                    if (quit) { break; }
+                    if (cur_w == 0 || cur_h == 0) {
+                        continue;
+                    }
+
+                    let acq = try sc.acquire(&dev.core, &mut dev.graphics, WAIT_NS);
+                    match move acq {
+                        .ready { image } => {
+                            ood_streak = 0;
+                            occluded_polls = 0;
+                            let ext = image.extent();
+                            let t: f32 = (rendered as f32) * (1.0 / 60.0);
+                            let aspect = (ext.width as f32) / (ext.height as f32);
+                            let scene = build_frame_scene(t, aspect);
+                            try dev.core.write_buffer(&mut ubo, 0, (&scene.ubo_bytes)[0..256]);
+
+                            var cl = try pool.begin(&dev.core);
+                            cl.frame_image_barrier(&image, ResourceState.undefined, ResourceState.render_target);
+                            record_shadow_and_scene(
+                                &mut cl,
+                                &shadow_tex, &shadow_view,
+                                &depth_tex, &depth_view,
+                                &mut shadow_ready, &mut depth_ready,
+                                &shadow_pipe, &lit_pipe,
+                                &shadow_bg, &lit_bg,
+                                &vb, &ib,
+                                geom.floor_range, geom.cube_range, geom.crystal_range, geom.bulb_range,
+                                &scene, image.view_key(), ext.width, ext.height,
+                            );
+                            cl.frame_image_barrier(&image, ResourceState.render_target, ResourceState.present);
+                            let sub = try dev.graphics.submit_and_present(&dev.core, move cl, move image);
+                            assert(try dev.core.wait(sub, WAIT_NS), "windowed frame wait");
+                            discard try dev.core.collect_retired(dev.graphics.id());
+                            rendered += 1;
+                        },
+                        .suboptimal { image } => {
+                            ood_streak = 0;
+                            occluded_polls = 0;
+                            let ext = image.extent();
+                            let t: f32 = (rendered as f32) * (1.0 / 60.0);
+                            let aspect = (ext.width as f32) / (ext.height as f32);
+                            let scene = build_frame_scene(t, aspect);
+                            try dev.core.write_buffer(&mut ubo, 0, (&scene.ubo_bytes)[0..256]);
+
+                            var cl = try pool.begin(&dev.core);
+                            cl.frame_image_barrier(&image, ResourceState.undefined, ResourceState.render_target);
+                            record_shadow_and_scene(
+                                &mut cl,
+                                &shadow_tex, &shadow_view,
+                                &depth_tex, &depth_view,
+                                &mut shadow_ready, &mut depth_ready,
+                                &shadow_pipe, &lit_pipe,
+                                &shadow_bg, &lit_bg,
+                                &vb, &ib,
+                                geom.floor_range, geom.cube_range, geom.crystal_range, geom.bulb_range,
+                                &scene, image.view_key(), ext.width, ext.height,
+                            );
+                            cl.frame_image_barrier(&image, ResourceState.render_target, ResourceState.present);
+                            let sub = try dev.graphics.submit_and_present(&dev.core, move cl, move image);
+                            assert(try dev.core.wait(sub, WAIT_NS), "windowed suboptimal wait");
+                            discard try dev.core.collect_retired(dev.graphics.id());
+                            rendered += 1;
+                        },
+                        .out_of_date => {
+                            ood_streak += 1;
+                            if (ood_streak > 8) {
+                                break;
+                            }
+                            let rw = win.width();
+                            let rh = win.height();
+                            if (rw > 0 && rh > 0) {
+                                try dev.wait_idle();
+                                try sc.resize(&dev.core, &mut dev.graphics, rw, rh);
+                                cur_w = rw;
+                                cur_h = rh;
+                                let new_dtex = try dev.core.create_texture(TextureDesc {
+                                    width: rw,
+                                    height: rh,
+                                    format: Format.d32_float,
+                                    usage: ds_u,
+                                    clear_depth: 1.0,
+                                    ..
+                                });
+                                let new_dview = try dev.core.create_texture_view(&new_dtex, TextureViewDesc { .. });
+                                let old_dview = move depth_view;
+                                let old_dtex = move depth_tex;
+                                depth_tex = move new_dtex;
+                                depth_view = move new_dview;
+                                depth_ready = false;
+                                let idle_r = rhift::Submission { queue: dev.graphics.id(), serial: dev.graphics.last_submitted() };
+                                try dev.core.retire_texture_view(move old_dview, idle_r);
+                                try dev.core.retire_texture(move old_dtex, idle_r);
+                                discard try dev.core.collect_retired(dev.graphics.id());
+                            }
+                        },
+                        .occluded => {
+                            occluded_polls += 1;
+                            if (!visible || occluded_polls > 64) { break; }
+                        },
+                    }
+                }
+
+                try dev.wait_idle();
+                let idle = rhift::Submission { queue: dev.graphics.id(), serial: dev.graphics.last_submitted() };
+                try dev.core.retire_graphics_pipeline(move lit_pipe, idle);
+                try dev.core.retire_graphics_pipeline(move shadow_pipe, idle);
+                try dev.core.retire_bind_group(move lit_bg, idle);
+                try dev.core.retire_bind_group(move shadow_bg, idle);
+                try dev.core.retire_bind_group_layout(move lit_bgl, idle);
+                try dev.core.retire_bind_group_layout(move shadow_bgl, idle);
+                try dev.core.retire_sampler(move shadow_samp, idle);
+                try dev.core.retire_texture_view(move shadow_view, idle);
+                try dev.core.retire_texture(move shadow_tex, idle);
+                try dev.core.retire_texture_view(move depth_view, idle);
+                try dev.core.retire_texture(move depth_tex, idle);
+                try dev.core.retire_buffer(move ubo, idle);
+                try dev.core.retire_buffer(move ib, idle);
+                try dev.core.retire_buffer(move vb, idle);
+                assert(try dev.core.wait(idle, WAIT_NS), "windowed idle wait");
+                discard try dev.core.collect_retired(dev.graphics.id());
+                assert(dev.core.pending_retire_count() == 0, "windowed retire queue empty");
+
+                let dbg = dev.core.debug_message_count();
+                discard move pool;
+                discard move sc;
+                discard move dev;
+                discard move win;
+                if (dbg != 0) {
+                    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+                }
+                return ok(rendered);
+            }
+        }
+        discard move dev;
+        discard move win;
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+struct PixelCoord {
+    x: i32;
+    y: i32;
+}
+
+fn project_world_to_pixel(vp: Mat4, w: u32, h: u32, p: Vec3): PixelCoord {
+    let clip = vp * p.extend(1.0);
+    let inv_w = 1.0 / clip.w();
+    let ndc_x = clip.x() * inv_w;
+    let ndc_y = clip.y() * inv_w;
+    let u = ndc_x * 0.5 + 0.5;
+    let v = 0.5 - ndc_y * 0.5;
+    return PixelCoord { x: (u * (w as f32)) as i32, y: (v * (h as f32)) as i32 };
+}
+
+fn pixel_luma(img: Slice<u8>, x: i32, y: i32): u32 {
+    if (x < 0 || y < 0 || x >= (OFFSCREEN_W as i32) || y >= (OFFSCREEN_H as i32)) {
+        return 0;
+    }
+    let off = (y as usize) * (OFFSCREEN_PITCH as usize) + (x as usize) * 4;
+    return (img[off + 0] as u32) + (img[off + 1] as u32) + (img[off + 2] as u32);
+}
+
+fn verify_shadow_scene(f0: Slice<u8>, f1: Slice<u8>) {
+    // 1. Sky background in upper-left corner (4, 4) matches clear color (~10, 15, 28, 255)
+    let sky_off = 4 * (OFFSCREEN_PITCH as usize) + 4 * 4;
+    assert(f0[sky_off + 0] < 35 && f0[sky_off + 1] < 40 && f0[sky_off + 2] < 60 && f0[sky_off + 3] == 255,
+        "lit_shadow_3d sky corner must match dark night-blue clear");
+
+    // 2. Project Frame 0 geometry centers to inspect shadow contrast & glowing light bulb.
+    let s0 = build_frame_scene(0.0, 1.0);
+
+    // Light bulb must appear brightly inside frame 0.
+    let bulb_px = project_world_to_pixel(s0.view_proj, OFFSCREEN_W, OFFSCREEN_H, s0.light_pos);
+    assert(bulb_px.x >= 2 && bulb_px.x < (OFFSCREEN_W as i32) - 2 && bulb_px.y >= 2 && bulb_px.y < (OFFSCREEN_H as i32) - 2,
+        "point light bulb must project inside frame 0");
+    var max_bulb_luma: u32 = 0;
+    for (var dy: i32 = -2; dy <= 2; dy += 1) {
+        for (var dx: i32 = -2; dx <= 2; dx += 1) {
+            let l = pixel_luma(f0, bulb_px.x + dx, bulb_px.y + dy);
+            if (l > max_bulb_luma) { max_bulb_luma = l; }
+        }
+    }
+    assert(max_bulb_luma > 550, "emissive light bulb marker must be brightly visible");
+
+    // Floor point directly behind cube from light's perspective (inside cast shadow) vs lit floor point in front of cube.
+    let cube_pos = Vec3.new(-0.75, -0.455, 0.15);
+    let to_floor_dir = Vec3.new(cube_pos.x - s0.light_pos.x, 0.0, cube_pos.z - s0.light_pos.z).normalize();
+    let shadow_sample_world = Vec3.new(cube_pos.x + to_floor_dir.x * 0.95, -1.0, cube_pos.z + to_floor_dir.z * 0.95);
+    let lit_sample_world = Vec3.new(cube_pos.x - to_floor_dir.x * 1.15, -1.0, cube_pos.z - to_floor_dir.z * 1.15);
+
+    let shadow_px = project_world_to_pixel(s0.view_proj, OFFSCREEN_W, OFFSCREEN_H, shadow_sample_world);
+    let lit_px = project_world_to_pixel(s0.view_proj, OFFSCREEN_W, OFFSCREEN_H, lit_sample_world);
+    let shadow_luma = pixel_luma(f0, shadow_px.x, shadow_px.y);
+    let lit_luma = pixel_luma(f0, lit_px.x, lit_px.y);
+    assert(lit_luma > shadow_luma + 90, "lit floor pixel must be significantly brighter than shadowed floor pixel");
+
+    // 3. Camera + light animation must move scene pixels substantially between Frame 0 and Frame 1.
+    var changed: u32 = 0;
+    for (var y: usize = 0; y < (OFFSCREEN_H as usize); y += 1) {
+        for (var x: usize = 0; x < (OFFSCREEN_W as usize); x += 1) {
+            let off = y * (OFFSCREEN_PITCH as usize) + x * 4;
+            for (var c: usize = 0; c < 3; c += 1) {
+                let va = f0[off + c];
+                let vb = f1[off + c];
+                var d: u8 = 0;
+                if (va > vb) { d = va - vb; } else { d = vb - va; }
+                if (d > 16) {
+                    changed += 1;
+                    break;
+                }
+            }
+        }
+    }
+    assert(changed > 3000, "orbiting camera and moving point light must animate scene pixels");
+}
+
+fn compare_images_tol(a: Slice<u8>, b: Slice<u8>, max_tol: u8): u32 {
+    var diffs: u32 = 0;
+    for (var y: usize = 0; y < (OFFSCREEN_H as usize); y += 1) {
+        for (var x: usize = 0; x < (OFFSCREEN_W as usize); x += 1) {
+            let off = y * (OFFSCREEN_PITCH as usize) + x * 4;
+            for (var c: usize = 0; c < 4; c += 1) {
+                let va = a[off + c];
+                let vb = b[off + c];
+                var d: u8 = 0;
+                if (va > vb) { d = va - vb; } else { d = vb - va; }
+                if (d > max_tol) {
+                    diffs += 1;
+                }
+            }
+        }
+    }
+    return diffs;
+}
+
+@target::os("windows")
+fn run_cli_d3d12(offscreen: bool, software: bool, frames: u32, visible: bool, debug: bool): i32 {
+    var dbg = DebugLevel.off;
+    if (debug) { dbg = DebugLevel.validation; }
+    match Instance<D3d12>.create(InstanceDesc { debug: dbg, allow_software: true }) {
+        ok(inst) => {
+            var idx: usize = 0;
+            var found = false;
+            let ads = inst.adapters();
+            for (var i: usize = 0; i < ads.len(); i += 1) {
+                if (software && ads[i].kind == AdapterKind.software) { idx = i; found = true; break; }
+                if (!software && ads[i].kind != AdapterKind.software) { idx = i; found = true; break; }
+            }
+            if (!found && ads.len() > 0) { idx = 0; found = true; }
+            if (!found) {
+                discard io::eprintln("lit_shadow_3d D3D12: no matching adapter found");
+                return 24;
+            }
+            if (offscreen) {
+                match render_offscreen<D3d12>(&inst, idx, frames, true) {
+                    ok(cap) => {
+                        if (cap.debug_messages != 0) {
+                            discard io::eprintln($"lit_shadow_3d D3D12 debug messages: {cap.debug_messages}");
+                            return 20;
+                        }
+                        if (frames >= 2 || frames == 0) {
+                            verify_shadow_scene(cap.frame0.as_slice(), cap.frame1.as_slice());
+                        }
+                        discard io::println("lit_shadow_3d D3D12 offscreen PASS (shadow contrast + bulb + camera orbit, 0 debug)");
+                        return 0;
+                    },
+                    err(_) => { discard io::eprintln("lit_shadow_3d D3D12 offscreen failed"); return 21; },
+                }
+            }
+            match run_windowed<D3d12>(&inst, idx, frames, visible) {
+                ok(n) => { discard io::println($"lit_shadow_3d D3D12 windowed PASS ({n} frames)"); return 0; },
+                err(_) => { discard io::eprintln("lit_shadow_3d D3D12 windowed failed"); return 22; },
+            }
+        },
+        err(_) => { discard io::eprintln("lit_shadow_3d D3D12 instance failed"); return 23; },
+    }
+}
+
+@target::os("linux")
+fn run_cli_d3d12(_offscreen: bool, _software: bool, _frames: u32, _visible: bool, _debug: bool): i32 {
+    discard io::eprintln("D3D12 backend is Windows-only; use --backend vulkan");
+    return 1;
+}
+
+fn run_cli_vulkan(offscreen: bool, software: bool, frames: u32, visible: bool, debug: bool): i32 {
+    var dbg = DebugLevel.off;
+    if (debug) { dbg = DebugLevel.validation; }
+    match Instance<Vulkan>.create(InstanceDesc { debug: dbg, allow_software: true }) {
+        ok(inst) => {
+            let ads = inst.adapters();
+            if (ads.len() == 0) {
+                discard io::eprintln("lit_shadow_3d Vulkan: no adapter available");
+                return 34;
+            }
+            var idx: usize = 0;
+            if (software) {
+                var found = false;
+                for (var i: usize = 0; i < ads.len(); i += 1) {
+                    if (ads[i].kind == AdapterKind.software) { idx = i; found = true; break; }
+                }
+                if (!found) {
+                    discard io::eprintln("lit_shadow_3d Vulkan: no software adapter found");
+                    return 34;
+                }
+            }
+            if (offscreen) {
+                match render_offscreen<Vulkan>(&inst, idx, frames, true) {
+                    ok(cap) => {
+                        if (cap.debug_messages != 0) {
+                            discard io::eprintln($"lit_shadow_3d Vulkan debug messages: {cap.debug_messages}");
+                            return 30;
+                        }
+                        if (frames >= 2 || frames == 0) {
+                            verify_shadow_scene(cap.frame0.as_slice(), cap.frame1.as_slice());
+                        }
+                        discard io::println("lit_shadow_3d Vulkan offscreen PASS (shadow contrast + bulb + camera orbit, 0 debug)");
+                        return 0;
+                    },
+                    err(_) => { discard io::eprintln("lit_shadow_3d Vulkan offscreen failed"); return 31; },
+                }
+            }
+            match run_windowed<Vulkan>(&inst, idx, frames, visible) {
+                ok(n) => { discard io::println($"lit_shadow_3d Vulkan windowed PASS ({n} frames)"); return 0; },
+                err(_) => { discard io::eprintln("lit_shadow_3d Vulkan windowed failed"); return 32; },
+            }
+        },
+        err(_) => { discard io::eprintln("lit_shadow_3d Vulkan instance failed"); return 33; },
+    }
+}
+
+fn run_cli_null(frames: u32, debug: bool): i32 {
+    var dbg = DebugLevel.off;
+    if (debug) { dbg = DebugLevel.validation; }
+    match Instance<Null>.create(InstanceDesc { debug: dbg, allow_software: true }) {
+        ok(inst) => {
+            match render_offscreen<Null>(&inst, 0, frames, false) {
+                ok(cap) => {
+                    if (cap.debug_messages != 0) {
+                        discard io::eprintln($"lit_shadow_3d Null debug messages: {cap.debug_messages}");
+                        return 40;
+                    }
+                    discard io::println("lit_shadow_3d Null offscreen PASS (0 debug)");
+                    return 0;
+                },
+                err(_) => { discard io::eprintln("lit_shadow_3d Null offscreen failed"); return 41; },
+            }
+        },
+        err(_) => { discard io::eprintln("lit_shadow_3d Null instance failed"); return 42; },
+    }
+}
+
+@target::os("windows")
+fn default_backend_mode(): u32 { return 0; } // 0 = d3d12
+
+@target::os("linux")
+fn default_backend_mode(): u32 { return 1; } // 1 = vulkan
+
+fn main(): i32 {
+    let args = env::args();
+    var backend_mode = default_backend_mode(); // 0=d3d12, 1=vulkan, 2=null
+    var offscreen = false;
+    var software = false;
+    var visible = true;
+    var debug = true;
+    var frames: u32 = 0;
+    var frames_explicit = false;
+
+    var i: usize = 1;
+    while (i < args.len()) {
+        let a = args[i].to_string_lossy();
+        let ab = a.view().bytes();
+        if (ab.eq("--help".bytes()) || ab.eq("-h".bytes())) {
+            discard io::println("Usage: lit_shadow_3d [--backend d3d12|vulkan|null] [--offscreen] [--hidden] [--frames N] [--software|--warp] [--no-debug]");
+            return 0;
+        } else if (ab.eq("--backend".bytes())) {
+            if (i + 1 >= args.len()) {
+                discard io::eprintln("--backend requires 'd3d12', 'vulkan', or 'null'");
+                return 2;
+            }
+            i += 1;
+            let next = args[i].to_string_lossy();
+            let nb = next.view().bytes();
+            if (nb.eq("d3d12".bytes())) { backend_mode = 0; }
+            else if (nb.eq("vulkan".bytes())) { backend_mode = 1; }
+            else if (nb.eq("null".bytes())) { backend_mode = 2; }
+            else {
+                discard io::eprintln($"unknown --backend value '{next.view()}'");
+                return 2;
+            }
+        } else if (ab.eq("--offscreen".bytes())) {
+            offscreen = true;
+        } else if (ab.eq("--hidden".bytes())) {
+            visible = false;
+        } else if (ab.eq("--software".bytes()) || ab.eq("--warp".bytes())) {
+            software = true;
+        } else if (ab.eq("--no-debug".bytes())) {
+            debug = false;
+        } else if (ab.eq("--frames".bytes())) {
+            if (i + 1 >= args.len()) {
+                discard io::eprintln("--frames requires an integer >= 0");
+                return 2;
+            }
+            i += 1;
+            let next = args[i].to_string_lossy();
+            match next.view().parse<u32>() {
+                ok(n) => {
+                    frames = n;
+                    frames_explicit = true;
+                },
+                err(_) => {
+                    discard io::eprintln($"invalid --frames value '{next.view()}'");
+                    return 2;
+                },
+            }
+        } else {
+            discard io::eprintln($"unknown argument '{a.view()}'");
+            return 2;
+        }
+        i += 1;
+    }
+
+    if (offscreen && !frames_explicit) {
+        frames = 2;
+    }
+    if (backend_mode == 2) {
+        return run_cli_null(frames, debug);
+    }
+    if (backend_mode == 1) {
+        return run_cli_vulkan(offscreen, software, frames, visible, debug);
+    }
+    return run_cli_d3d12(offscreen, software, frames, visible, debug);
+}
+
+test "lit_shadow_null_passes" {
+    match Instance<Null>.create(InstanceDesc { debug: DebugLevel.validation, allow_software: true }) {
+        ok(inst) => {
+            match render_offscreen<Null>(&inst, 0, 2, false) {
+                ok(cap) => {
+                    assert(cap.debug_messages == 0, "Null lit_shadow_3d must have 0 debug messages");
+                },
+                err(_) => { assert(false, "Null lit_shadow_3d offscreen failed"); },
+            }
+            discard move inst;
+        },
+        err(_) => { assert(false, "Null instance failed"); },
+    }
+}
+
+@target::os("windows")
+test "lit_shadow_d3d12_vs_vulkan_parity" {
+    var d3d_frame0 = ArrayList<u8>.new();
+    match Instance<D3d12>.create(InstanceDesc { debug: DebugLevel.validation, allow_software: true }) {
+        ok(inst) => {
+            var warp_idx: usize = 0;
+            var found = false;
+            let ads = inst.adapters();
+            for (var i: usize = 0; i < ads.len(); i += 1) {
+                if (ads[i].kind == AdapterKind.software) { warp_idx = i; found = true; break; }
+            }
+            assert(found, "WARP adapter required");
+            match render_offscreen<D3d12>(&inst, warp_idx, 2, true) {
+                ok(cap) => {
+                    assert(cap.debug_messages == 0, "D3D12 WARP lit_shadow_3d 0 debug messages");
+                    verify_shadow_scene(cap.frame0.as_slice(), cap.frame1.as_slice());
+                    d3d_frame0 = move cap.frame0;
+                },
+                err(_) => { assert(false, "D3D12 WARP lit_shadow_3d offscreen failed"); },
+            }
+            match run_windowed<D3d12>(&inst, warp_idx, 2, false) {
+                ok(n) => { assert(n >= 1, "D3D12 WARP hidden window smoke must present >= 1 frame"); },
+                err(_) => { assert(false, "D3D12 WARP hidden window smoke failed"); },
+            }
+            discard move inst;
+        },
+        err(_) => { assert(false, "D3D12 instance failed"); },
+    }
+
+    match Instance<Vulkan>.create(InstanceDesc { debug: DebugLevel.validation, allow_software: true }) {
+        ok(inst) => {
+            match render_offscreen<Vulkan>(&inst, 0, 2, true) {
+                ok(cap) => {
+                    assert(cap.debug_messages == 0, "Vulkan lit_shadow_3d 0 debug messages");
+                    verify_shadow_scene(cap.frame0.as_slice(), cap.frame1.as_slice());
+                    let diffs = compare_images_tol(d3d_frame0.as_slice(), cap.frame0.as_slice(), 8);
+                    assert(diffs < 256, "D3D12 WARP vs Vulkan lit_shadow_3d parity mismatch");
+                },
+                err(_) => { assert(false, "Vulkan lit_shadow_3d offscreen failed"); },
+            }
+            match run_windowed<Vulkan>(&inst, 0, 2, false) {
+                ok(n) => { assert(n >= 1, "Vulkan hidden window smoke must present >= 1 frame"); },
+                err(_) => { assert(false, "Vulkan hidden window smoke failed"); },
+            }
+            discard move inst;
+        },
+        err(_) => { assert(false, "Vulkan instance failed"); },
+    }
+}
+
+@target::os("linux")
+test "lit_shadow_vulkan_linux" {
+    match Instance<Vulkan>.create(InstanceDesc { debug: DebugLevel.validation, allow_software: true }) {
+        ok(inst) => {
+            match render_offscreen<Vulkan>(&inst, 0, 2, true) {
+                ok(cap) => {
+                    assert(cap.debug_messages == 0, "Vulkan Linux lit_shadow_3d 0 debug messages");
+                    verify_shadow_scene(cap.frame0.as_slice(), cap.frame1.as_slice());
+                },
+                err(_) => { assert(false, "Vulkan Linux lit_shadow_3d offscreen failed"); },
+            }
+            match run_windowed<Vulkan>(&inst, 0, 2, false) {
+                ok(n) => { assert(n >= 1, "Vulkan Linux hidden window smoke must present >= 1 frame"); },
+                err(_) => { assert(false, "Vulkan Linux hidden window smoke failed"); },
+            }
+            discard move inst;
+        },
+        err(_) => { assert(false, "Vulkan Linux instance failed"); },
+    }
+}
