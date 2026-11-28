@@ -1416,6 +1416,10 @@ pub fn PipelineBindGroups.push(self: &mut PipelineBindGroups, k: ResourceKey): b
 
 pub const MAX_SHADER_ENTRY_BYTES: usize = 64;
 
+pub fn empty_bytes(): Slice<u8> {
+    return "".bytes();
+}
+
 pub fn is_valid_shader_entry(name: StringView): bool {
     let bs = name.bytes();
     if (bs.len() == 0 || bs.len() > MAX_SHADER_ENTRY_BYTES) {
@@ -1451,6 +1455,31 @@ pub ref struct GraphicsPipelineDesc {
     pub color_targets: ColorTargets = ColorTargets { .. };
     pub raster: RasterState = RasterState { .. };
     pub stencil: StencilState = StencilState { .. };
+}
+
+pub fn GraphicsPipelineDesc.depth_only(
+    vs_dxil: Slice<u8>,
+    vs_spirv: Slice<u8>,
+    depth_format: Format,
+    vertex_bindings: Slice<VertexBinding>,
+    vertex_attributes: Slice<VertexAttribute>,
+): GraphicsPipelineDesc from vs_dxil, vs_spirv, vertex_bindings, vertex_attributes {
+    return GraphicsPipelineDesc {
+        vs_dxil: vs_dxil,
+        ps_dxil: empty_bytes(),
+        vs_spirv: vs_spirv,
+        ps_spirv: empty_bytes(),
+        color_format: Format.unknown,
+        depth_stencil: DepthStencilState {
+            format: depth_format,
+            depth_test: true,
+            depth_write: true,
+            compare: CompareOp.less,
+        },
+        vertex_bindings: vertex_bindings,
+        vertex_attributes: vertex_attributes,
+        ..
+    };
 }
 
 pub ref struct ComputePipelineDesc {
@@ -1539,10 +1568,25 @@ pub struct DepthAttachment {
 }
 
 pub struct RenderPassDesc {
-    pub color: ColorAttachment?;
-    pub depth: DepthAttachment?;
+    pub color: ColorAttachment? = null;
+    pub depth: DepthAttachment? = null;
     pub width: u32;
     pub height: u32;
+}
+
+pub fn RenderPassDesc.depth_only(view: ResourceKey, width: u32, height: u32): RenderPassDesc {
+    return RenderPassDesc {
+        color: null,
+        depth: DepthAttachment {
+            view: view,
+            load: LoadOp.clear,
+            store: StoreOp.store,
+            clear_depth: 1.0,
+            read_only: false,
+        },
+        width: width,
+        height: height,
+    };
 }
 
 pub struct DepthStencilAttachment {
@@ -1998,4 +2042,28 @@ test "flags_and_defaults_work" {
     let dev_desc = DeviceDesc { .. };
     assert(dev_desc.frames_in_flight == 2, "default frames_in_flight 2");
     assert(dev_desc.request.raw() == FEATURE_SET_T0_BITS, "default DeviceDesc.request must be T0");
+
+    assert(is_valid_shader_entry("vs_main"), "valid entry name");
+    assert(is_valid_shader_entry("shadow_vs"), "valid custom entry name");
+    assert(!is_valid_shader_entry(""), "empty shader entry invalid");
+    let nul_entry: u8[5] = [118, 115, 0, 109, 10];
+    match utf8::view((&nul_entry)[0..5]) {
+        ok(sv) => { assert(!is_valid_shader_entry(sv), "interior NUL entry invalid"); },
+        err(_) => { assert(false, "valid ASCII bytes"); },
+    }
+    let too_long: u8[65] = [97; 65];
+    match utf8::view((&too_long)[0..65]) {
+        ok(sv) => { assert(!is_valid_shader_entry(sv), "65-byte entry exceeds max"); },
+        err(_) => { assert(false, "valid ASCII bytes"); },
+    }
+
+    assert(empty_bytes().len() == 0, "empty_bytes length 0");
+    let zero_key = ResourceKey { device_id: DeviceId.from_repr(0), slot: 0, generation: 0 };
+    let rpd = RenderPassDesc.depth_only(zero_key, 256, 256);
+    assert(rpd.color == null, "RenderPassDesc.depth_only has null color");
+    if let d = rpd.depth {
+        assert(d.clear_depth == 1.0 && !d.read_only, "RenderPassDesc.depth_only depth defaults");
+    } else {
+        assert(false, "RenderPassDesc.depth_only must set depth attachment");
+    }
 }

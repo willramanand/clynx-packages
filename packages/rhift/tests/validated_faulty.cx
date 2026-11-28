@@ -13,6 +13,8 @@ import rhift::BufferDesc;
 import rhift::BufferUsage;
 import rhift::ColorAttachment;
 import rhift::DebugLevel;
+import rhift::DepthStencilAttachment;
+import rhift::DepthTarget;
 import rhift::Device;
 import rhift::DeviceDesc;
 import rhift::Faulty;
@@ -27,6 +29,7 @@ import rhift::HAZARD_WRITE_WITHOUT_BARRIER;
 import rhift::HeapKind;
 import rhift::Instance;
 import rhift::InstanceDesc;
+import rhift::InvalidKind;
 import rhift::LoadOp;
 import rhift::LostReason;
 import rhift::MemoryUsage;
@@ -490,6 +493,148 @@ fn test_faulty_oom_sweep_and_device_lost() {
     assert(faulty_live_objects() == 0);
 }
 
+fn is_invalid_shader_err(e: GpuError): bool {
+    match e {
+        .invalid { what } => {
+            match what {
+                .invalid_shader => { return true; },
+                _ => { return false; },
+            }
+        },
+        _ => { return false; },
+    }
+}
+
+fn run_depth_target_and_entry_workflow() fails GpuError {
+    let inst = try Instance<Faulty<Null>>.create(InstanceDesc { .. });
+    let ad = inst.adapters()[0];
+    var dev = try inst.open(&ad, DeviceDesc { .. });
+    let z = Submission { queue: dev.graphics.id(), serial: Serial.from_repr(0) };
+
+    // Verify invalid shader entry point names are rejected cleanly before backend calls.
+    let vs_b: u8[20] = [0x03, 0x02, 0x23, 0x07, 0x00, 0x06, 0x01, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let vb_empty: rhift::VertexBinding[1] = [rhift::VertexBinding { binding: 0, stride: 0, per_instance: false }];
+    let va_empty: rhift::VertexAttribute[1] = [rhift::VertexAttribute { location: 0, binding: 0, format: Format.rgb32_float, offset: 0 }];
+    var bad_gd = rhift::GraphicsPipelineDesc.depth_only(
+        (&vs_b)[0..20],
+        (&vs_b)[0..20],
+        Format.d32_float,
+        (&vb_empty)[0..0],
+        (&va_empty)[0..0],
+    );
+    bad_gd.vs_entry = "";
+    match dev.core.create_graphics_pipeline(&bad_gd) {
+        ok(p) => { (move p).abandon(); assert(false, "empty vs_entry must be rejected"); },
+        err(e) => {
+            assert(is_invalid_shader_err(e), "expected InvalidKind.invalid_shader");
+        },
+    }
+
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+    var dt = try DepthTarget.create_d32(&dev.core, 64, 64);
+    assert(dt.extent().width == 64 && dt.extent().height == 64 && dt.format() == Format.d32_float);
+
+    var dt_opt: DepthTarget? = move dt;
+    var sub_val = z;
+
+    if let dref = &mut dt_opt {
+        match pool.begin(&dev.core) {
+            ok(cl_val) => {
+                var cl = move cl_val;
+                dref.ensure_ready(&mut cl);
+                {
+                    let ds_att = DepthStencilAttachment.defaults(dref.view_key());
+                    var _rp = cl.render_depth_only(ds_att, 64, 64);
+                }
+                match dev.graphics.submit(&dev.core, move cl) {
+                    ok(s) => { sub_val = s; },
+                    err(e) => {
+                        if let d = move dt_opt { discard (move d).retire(&dev.core, z); }
+                        discard dev.core.collect_retired(dev.graphics.id());
+                        discard move pool;
+                        (move dev).close();
+                        return err(e);
+                    },
+                }
+            },
+            err(e) => {
+                if let d = move dt_opt { discard (move d).retire(&dev.core, z); }
+                discard dev.core.collect_retired(dev.graphics.id());
+                discard move pool;
+                (move dev).close();
+                return err(e);
+            },
+        }
+
+        // Same-size resize must succeed as a no-op; zero-dimension resize must fail preserving existing target.
+        match dref.resize(&dev.core, 64, 64, sub_val) {
+            ok() => {},
+            err(e) => {
+                if let d = move dt_opt { discard (move d).retire(&dev.core, sub_val); }
+                discard dev.core.collect_retired(dev.graphics.id());
+                discard move pool;
+                (move dev).close();
+                return err(e);
+            },
+        }
+        match dref.resize(&dev.core, 0, 64, sub_val) {
+            ok() => { assert(false, "0x64 DepthTarget.resize must fail"); },
+            err(_) => {},
+        }
+        assert(dref.extent().width == 64 && dref.extent().height == 64);
+
+        match dref.resize(&dev.core, 128, 96, sub_val) {
+            ok() => {},
+            err(e) => {
+                discard dev.core.wait(sub_val, 10000000000);
+                if let d = move dt_opt { discard (move d).retire(&dev.core, sub_val); }
+                discard dev.core.collect_retired(dev.graphics.id());
+                discard move pool;
+                (move dev).close();
+                return err(e);
+            },
+        }
+        assert(dref.extent().width == 128 && dref.extent().height == 96);
+    }
+
+    discard dev.core.wait(sub_val, 10000000000);
+    if let d = move dt_opt {
+        discard (move d).retire(&dev.core, sub_val);
+    }
+    discard dev.core.collect_retired(dev.graphics.id());
+    assert(dev.core.pending_retire_count() == 0);
+    discard move pool;
+    (move dev).close();
+    return ok();
+}
+
+fn test_depth_target_faulty_oom_sweep() {
+    faulty_reset();
+    match run_depth_target_and_entry_workflow() {
+        ok() => {},
+        err(_) => { assert(false, "baseline DepthTarget workflow must pass"); },
+    }
+    let total = faulty_call_count();
+    assert(total >= 4);
+    assert(faulty_live_objects() == 0);
+
+    for (var n: u64 = 1; n <= total; n += 1) {
+        faulty_reset();
+        faulty_arm_oom_at(n);
+        match run_depth_target_and_entry_workflow() {
+            ok() => { assert(false, "expected injected OOM in DepthTarget sweep"); },
+            err(e) => {
+                let is_oom = match e {
+                    .out_of_memory { kind: _ } => true,
+                    _ => false,
+                };
+                assert(is_oom);
+            },
+        }
+        assert(faulty_live_objects() == 0);
+    }
+}
+
 @target::os("windows")
 fn test_validated_d3d12() fails GpuError {
     return test_validated_clean_and_hazards<D3d12>(DebugLevel.validation);
@@ -514,6 +659,7 @@ fn main(): i32 {
         err(_) => { discard io::eprintln("Validated<Vulkan> failed"); return 1; },
     }
     test_faulty_oom_sweep_and_device_lost();
-    discard io::println("Step7 Validated<B> + Faulty<B> OOM sweep + device_lost PASS (0 leaks, 0 debug messages)");
+    test_depth_target_faulty_oom_sweep();
+    discard io::println("Step7 Validated<B> + Faulty<B> OOM sweep + device_lost + DepthTarget PASS (0 leaks, 0 debug messages)");
     return 0;
 }

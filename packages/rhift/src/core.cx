@@ -4432,6 +4432,24 @@ pub fn CommandList.render(
     return self.render_ex(&mrp);
 }
 
+pub fn CommandList.render_depth_only(
+    self: &mut CommandList<B>,
+    ds: DepthStencilAttachment,
+    width: u32,
+    height: u32,
+): RenderPass<B> from self {
+    let zero_key = ResourceKey { device_id: self.dev_id, slot: 0, generation: 0 };
+    var cols: ColorAttachment[1] = [ColorAttachment { view: zero_key, .. }];
+    let mrp = MultiRenderPassDesc {
+        colors: (&cols)[0..0],
+        depth_stencil: ds,
+        width: width,
+        height: height,
+        layer_count: 1,
+    };
+    return self.render_ex(&mrp);
+}
+
 pub fn CommandList.render_ex(
     self: &mut CommandList<B>,
     desc: &MultiRenderPassDesc,

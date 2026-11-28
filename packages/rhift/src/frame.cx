@@ -2,8 +2,11 @@
 module frame;
 
 import core::Buffer;
+import core::CommandList;
 import core::CommandPool;
 import core::DeviceCore;
+import core::Texture;
+import core::TextureView;
 import error::GpuError;
 import error::InvalidKind;
 import error::MemoryKind;
@@ -12,11 +15,21 @@ import std::flags::Flags;
 import std::memory;
 import types::BufferDesc;
 import types::BufferUsage;
+import types::DepthAttachment;
+import types::Extent2D;
+import types::Format;
+import types::LoadOp;
 import types::MemoryUsage;
 import types::QueueId;
 import types::QueueKind;
+import types::ResourceKey;
+import types::ResourceState;
 import types::Serial;
+import types::StoreOp;
 import types::Submission;
+import types::TextureDesc;
+import types::TextureUsage;
+import types::TextureViewDesc;
 
 fn is_pow2(v: u64): bool {
     return v != 0 && (v & (v - 1)) == 0;
@@ -565,4 +578,175 @@ pub fn FrameRing.abandon(self: FrameRing<B>) {
     abandon_slot_opt<B>(move slot1);
     abandon_slot_opt<B>(move slot2);
     abandon_slot_opt<B>(move slot3);
+}
+
+// =========================================================================
+// DepthTarget: managed depth-stencil texture + view with safe swapchain resize
+// =========================================================================
+
+pub linear struct DepthTarget {
+    dt_tex: Texture;
+    dt_view: TextureView;
+    dt_width: u32;
+    dt_height: u32;
+    dt_format: Format;
+    dt_clear_depth: f32;
+    dt_initialized: bool;
+}
+
+pub fn DepthTarget.create<B: Backend>(
+    core: &DeviceCore<B>,
+    width: u32,
+    height: u32,
+    format: Format,
+    clear_depth: f32,
+): DepthTarget fails GpuError {
+    if (width == 0 || height == 0 || !format.is_depth()) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    var usage = Flags<TextureUsage>.empty();
+    usage.insert(.depth_stencil);
+    let tex = try core.create_texture(TextureDesc {
+        width: width,
+        height: height,
+        format: format,
+        usage: usage,
+        clear_depth: clear_depth,
+        ..
+    });
+    match core.create_texture_view(&tex, TextureViewDesc { .. }) {
+        ok(view) => {
+            return ok(DepthTarget {
+                dt_tex: move tex,
+                dt_view: move view,
+                dt_width: width,
+                dt_height: height,
+                dt_format: format,
+                dt_clear_depth: clear_depth,
+                dt_initialized: false,
+            });
+        },
+        err(e) => {
+            let zero_sub = Submission { queue: QueueId.from_repr(0), serial: Serial.from_repr(0) };
+            match core.retire_texture(move tex, zero_sub) {
+                ok() => { discard core.collect_retired(QueueId.from_repr(0)); },
+                err(_) => {},
+            }
+            return err(e);
+        },
+    }
+}
+
+pub fn DepthTarget.create_d32<B: Backend>(
+    core: &DeviceCore<B>,
+    width: u32,
+    height: u32,
+): DepthTarget fails GpuError {
+    return DepthTarget.create<B>(core, width, height, Format.d32_float, 1.0);
+}
+
+pub fn DepthTarget.extent(self: &DepthTarget): Extent2D {
+    return Extent2D { width: self.dt_width, height: self.dt_height };
+}
+
+pub fn DepthTarget.format(self: &DepthTarget): Format {
+    return self.dt_format;
+}
+
+pub fn DepthTarget.view_key(self: &DepthTarget): ResourceKey {
+    return self.dt_view.key();
+}
+
+pub fn DepthTarget.texture(self: &DepthTarget): &Texture from self {
+    return &self.dt_tex;
+}
+
+pub fn DepthTarget.view(self: &DepthTarget): &TextureView from self {
+    return &self.dt_view;
+}
+
+pub fn DepthTarget.attachment(self: &DepthTarget): DepthAttachment {
+    return DepthAttachment {
+        view: self.dt_view.key(),
+        load: LoadOp.clear,
+        store: StoreOp.store,
+        clear_depth: self.dt_clear_depth,
+        read_only: false,
+    };
+}
+
+pub fn DepthTarget.ensure_ready<B: Backend>(self: &mut DepthTarget, cl: &mut CommandList<B>) {
+    if (!self.dt_initialized) {
+        cl.texture_barrier(&self.dt_tex, ResourceState.undefined, ResourceState.depth_write);
+        self.dt_initialized = true;
+    }
+}
+
+pub fn DepthTarget.resize<B: Backend>(
+    self: &mut DepthTarget,
+    core: &DeviceCore<B>,
+    width: u32,
+    height: u32,
+    after: Submission,
+): void fails GpuError {
+    if (width == 0 || height == 0) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if (width == self.dt_width && height == self.dt_height) {
+        return ok();
+    }
+    let next = try DepthTarget.create<B>(core, width, height, self.dt_format, self.dt_clear_depth);
+    let DepthTarget {
+        dt_tex: new_tex,
+        dt_view: new_view,
+        ..
+    } = move next;
+    let old_view = move self.dt_view;
+    let old_tex = move self.dt_tex;
+    self.dt_view = move new_view;
+    self.dt_tex = move new_tex;
+    self.dt_width = width;
+    self.dt_height = height;
+    self.dt_initialized = false;
+    var first_err: GpuError? = null;
+    match core.retire_texture_view(move old_view, after) {
+        ok() => {},
+        err(e) => { first_err = e; },
+    }
+    match core.retire_texture(move old_tex, after) {
+        ok() => {},
+        err(e) => { if (first_err == null) { first_err = e; } },
+    }
+    discard core.collect_retired(after.queue);
+    if let e = first_err {
+        return err(e);
+    }
+    return ok();
+}
+
+pub fn DepthTarget.retire<B: Backend>(
+    self: DepthTarget,
+    core: &DeviceCore<B>,
+    after: Submission,
+) fails GpuError {
+    let DepthTarget { dt_tex, dt_view, .. } = move self;
+    var first_err: GpuError? = null;
+    match core.retire_texture_view(move dt_view, after) {
+        ok() => {},
+        err(e) => { first_err = e; },
+    }
+    match core.retire_texture(move dt_tex, after) {
+        ok() => {},
+        err(e) => { if (first_err == null) { first_err = e; } },
+    }
+    if let e = first_err {
+        return err(e);
+    }
+    return ok();
+}
+
+pub fn DepthTarget.abandon(self: DepthTarget) {
+    let DepthTarget { dt_tex, dt_view, .. } = move self;
+    (move dt_view).abandon();
+    (move dt_tex).abandon();
 }
