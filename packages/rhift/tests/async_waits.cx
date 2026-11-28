@@ -184,7 +184,7 @@ fn test_null_async_waits(): i32 fails rhift::GpuError {
             let sub_cancel = try dev.graphics.signal(&dev.core);
             let waker = r.waker();
             {
-                var pending_wait = rhift::fence_wait(&dev.core, sub_cancel);
+                var pending_wait: rhift::FenceWait<rhift::Null> = rhift::fence_wait(&dev.core, sub_cancel);
                 var cx = task::Context.with_reactor(&waker, &mut r);
                 match pending_wait.poll(&mut cx) {
                     .pending => {},

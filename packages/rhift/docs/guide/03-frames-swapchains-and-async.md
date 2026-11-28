@@ -1,6 +1,6 @@
 # 03. Frames, Swapchains & Async Reactor Loops
 
-This guide covers multi-frame CPU/GPU pacing (`FrameRing`), windowed presentation (`Swapchain`), and integrating GPU waits with Crux R9 async (`OsReactor` + `FenceWait` + `PresentWait`).
+This guide covers multi-frame CPU/GPU pacing (`FrameRing`), windowed presentation (`Swapchain`), and integrating GPU waits with Crux R9 async (`OsReactor` + `FenceWait<B>` + `PresentWait<B>`).
 
 See runnable code in:
 - [`samples/tutorials/tests/03_frame_graph_and_uploads.cx`](../../samples/tutorials/tests/03_frame_graph_and_uploads.cx)
@@ -80,17 +80,17 @@ if (try sc.wait_for_frame(10000000000)) {
 
 ---
 
-## 3. Async Waits with Crux R9 (`OsReactor`, `FenceWait`, `PresentWait`)
+## 3. Async Waits with Crux R9 (`OsReactor`, `FenceWait<B>`, `PresentWait<B>`)
 
-Instead of blocking an OS thread in `dev.core.wait(...)` or `sc.wait_for_frame(...)`, use [`FenceWait`](../../src/async_wait.cx) (`rhift::fence_wait`) and [`PresentWait`](../../src/async_wait.cx) (`rhift::present_wait`) under `std::task::reactor::OsReactor`:
+Instead of blocking an OS thread in `dev.core.wait(...)` or `sc.wait_for_frame(...)`, use [`FenceWait<B>`](../../src/async_wait.cx) (`rhift::fence_wait`) and [`PresentWait<B>`](../../src/async_wait.cx) (`rhift::present_wait`) under `std::task::reactor::OsReactor`:
 
-- `rhift::fence_wait(&dev.core, sub)` (`FenceWait`) returns `GpuError?` (`null` on success):
+- `rhift::fence_wait(&dev.core, sub)` (`FenceWait<B>`) returns `GpuError?` (`null` on success):
   - **D3D12**: Arms `ID3D12Fence::SetEventOnCompletion` on a manual-reset Win32 event (no worker thread spawned).
   - **Vulkan**: Waits on `vkWaitSemaphores` for the timeline serial and signals the event handle.
   - **Null**: Hooks `Null` serial advancement/device-lost notifications so async tests exercise real `.pending` -> OS event wakeups cleanly.
   - Under `task::block_on` (no reactor in `Context`), falls back automatically to synchronous `device_wait_serial`.
-  - Dropping `FenceWait` mid-flight immediately deregisters its `OsReactor` watch (`reactor.len()` drops back to `0`).
-- `rhift::present_wait(&*sc)` (`PresentWait`) waits on a waitable D3D12 swapchain's frame-latency handle via `OsReactor` (or completes immediately if a slot is free or on Vulkan/Null). Note: Windows `OsReactor` uses `WaitForMultipleObjectsEx`, which consumes one semaphore count upon waking from DXGI's `GetFrameLatencyWaitableObject`.
+  - Dropping `FenceWait<B>` mid-flight immediately deregisters its `OsReactor` watch (`reactor.len()` drops back to `0`).
+- `rhift::present_wait(&*sc)` (`PresentWait<B>`) waits on a waitable D3D12 swapchain's frame-latency handle via `OsReactor` (or completes immediately if a slot is free or on Vulkan/Null). Note: Windows `OsReactor` uses `WaitForMultipleObjectsEx`, which consumes one semaphore count upon waking from DXGI's `GetFrameLatencyWaitableObject`.
 
 ### Example Async Render Loop (`04_async_frame_loop.cx`)
 

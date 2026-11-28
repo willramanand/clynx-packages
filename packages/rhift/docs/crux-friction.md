@@ -625,7 +625,7 @@ fn expr_type_args<B: I>(p: void*) {
 - **What Crux should do**: Allow associated-type projections `B.Assoc` on the RHS of `type Struct.Assoc = ...;` and inside `<...>` expression type-argument lists.
 
 ## F-046 (2026-11 Adoption): Awaiting a generic Operation<T> inside async fn fails E0901
-- **Status**: open
+- **Status**: resolved in cairn `c14d2942` (dropped `tr_*` fn-pointer type erasure in `src/async_wait.cx`; `FenceWait<B>` and `PresentWait<B>` are now generic over `B: Backend`; remaining compiler limit: `await` inside a generic `async fn<B>` body stays `E0901`, so callers await from concrete `async fn` entries)
 - **Severity**: minor
 - **Symptom**: Implementing `pub ref struct FenceWait<B: Backend> impl task::Operation` compiles, and `OsReactor.block_on(fence_wait(...))` compiles when invoked directly, but `await`ing a generic operation leaf inside any `async fn` fails with `error E0901: awaiting an instance of a generic operation type is not implemented yet (R9: bind it in a non-generic leaf)`.
 - **Minimal repro** (13 lines):
