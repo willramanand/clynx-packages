@@ -116,7 +116,8 @@ if ((Select-String -Path $rhiftH -Pattern 'Vk[A-Z]|PFN_vk|ID3D12|DXGI_').Count -
     throw "internal Vulkan/D3D12/DXGI types leaked into capi/include/rhift.h"
 }
 Write-Host "[check] rhift_capi --deny-panic-from reachability gate"
-& python -I (Join-Path $repoRoot 'tools\check-capi-panic.py') --cruxc (Join-Path (Split-Path -Parent $CruxBin) 'cruxc.exe') --unsafe-checks-off
+$panicArgs = @('--crux', $CruxBin) + $extra
+& python -I (Join-Path $repoRoot 'tools\check-capi-panic.py') @panicArgs
 if ($LASTEXITCODE -ne 0) { throw "rhift_capi --deny-panic-from gate failed ($LASTEXITCODE)" }
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $clangExe = 'C:\Program Files\LLVM\bin\clang.exe'

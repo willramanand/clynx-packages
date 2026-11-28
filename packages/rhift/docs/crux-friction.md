@@ -510,7 +510,7 @@ fn main(): i32 {
 - **What Crux should do**: Guard the generated shared-library import macro with `#if defined(_WIN32)` / `#else` so the emitted C11 header is byte-identical and portable across Windows and Linux.
 
 ## F-040 (G4): `crux` package tool does not expose `--deny-panic-from` / `--panic-allowlist` (and constant shifts < bitwidth emit pre-LLVM `P0003`)
-- **Status**: resolved in cairn d4207446 (partially: constant-shift `P0003` fixed — dropped `decode_res_dev_idx`/`encode_res_index` entries; `@target::os(...)` allowlists work in `cruxc --source-plan`, unifying `capi/panic-allowlist-{windows,linux}.txt` into `capi/panic-allowlist.txt`; see **F-043** for remaining `crux [lib]` blockers)
+- **Status**: resolved in cairn `d4207446` + `1183e8aa` (closed fully now that `F-043` landed: `capi/crux.toml` uses native `[lib] deny-panic-from` + `panic-allowlist = "panic-allowlist.txt"`, constant-shift `P0003` and masked nibble cast `P0004` bounds fold, and `rhift_capi::types::decode_handle` was dropped from `capi/panic-allowlist.txt`)
 - **Severity**: ugly
 - **Symptom**: `crux check` / `crux build` has no `--deny-panic-from` or `--panic-allowlist` CLI flag (nor `[lib]` manifest field), so verifying a multi-package `[lib]` crate (`rhift_capi` depending on `rhift`, `rhift_vulkan`, `rhift_d3d12`) requires constructing a schema-2 `--source-plan` TOML and invoking `cruxc check` directly. Additionally, constant shifts like `raw >> 60` on a `u64` still emit a pre-LLVM `crux_panic (P0003)` shift-count check that triggers `--deny-panic-from`, and `--panic-allowlist` fails with `E0005` on OS-gated symbols that only exist on one OS.
 - **Minimal repro**:
@@ -554,7 +554,7 @@ fn f() { let c = CLEAR_COLOR_UNSPECIFIED; } // E9000: IR type mismatch: initiali
 - **What Crux should do**: Lower cross-package fixed-array float constants (`f32[N]`, `f64[N]`) with the matching LLVM array-of-float initializer type instead of assuming an integer initializer.
 
 ## F-043 (2026-11 Adoption): `crux` `[lib] deny-panic-from` + `panic-allowlist` blocked by dev `P0008` and multi-CGU `E0005`/unmatched `module::fn`
-- **Status**: open
+- **Status**: resolved in cairn `1183e8aa` (adopted native `[lib] deny-panic-from` + `panic-allowlist` in `capi/crux.toml` and `crux check --release`, removed schema-2 `--source-plan` / `cruxc` wrapper from `tools/check-capi-panic.py`, updated `tools/check.ps1` / `tools/check-linux.sh`)
 - **Severity**: ugly (keeps `tools/check-capi-panic.py` schema-2 `--source-plan` wrapper alive)
 - **Symptom**: Enabling `[lib] deny-panic-from = [...]` and `panic-allowlist = "panic-allowlist.txt"` in `capi/crux.toml` fails in both dev and `--release`:
   1. Dev `crux check` and `crux build` fail on every `export C unsafe fn` with `error E0613: ... -> crux_panic (P0008)` because `crux` enables unsafe pointer checks in dev and provides no `--unsafe-checks=off` CLI/manifest option (and `crux check` refuses `--profile release`).

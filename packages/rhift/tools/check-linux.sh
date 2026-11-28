@@ -118,7 +118,7 @@ if grep -Eq 'Vk[A-Z]|PFN_vk|ID3D12|DXGI_' "$repo_root/capi/include/rhift.h"; the
   exit 1
 fi
 printf '[check-linux] rhift_capi --deny-panic-from reachability gate\n'
-python3 -I "$repo_root/tools/check-capi-panic.py" --cruxc "$(dirname "$crux_bin")/cruxc" --unsafe-checks-off
+python3 -I "$repo_root/tools/check-capi-panic.py" --crux "$crux_bin" "${extra[@]}"
 capi_out="$repo_root/capi/.crux/build/$profile_dir"
 printf '[check-linux] rhift_capi C11 + C++20 + C++23 host tests + 1e6 C ABI fuzzer (%s)\n' "$profile_dir"
 clang -std=c11 -pthread -Wall -Wextra -Werror -pedantic -I"$repo_root/capi/include" "$repo_root/capi/tests/test_c11.c" -L"$capi_out" -lrhift -Wl,-rpath,"$capi_out" -o "$capi_out/test_c11"

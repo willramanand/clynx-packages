@@ -3,7 +3,6 @@
 # entries below document audited transitive pre-LLVM checks and C FFI/COM function-pointer calls.
 
 # Rhift C ABI handle-table helpers (all indices/bounds pre-validated before indexing/narrowing)
-rhift_capi::types::decode_handle: masked nibble cast ((raw >> N) & 0xF) as u8 emits pre-LLVM P0004 (library-output.md debt)
 rhift_capi::generic_state::BackendTable.adapter_count: adapter list len fits u32 (bounded by hardware GPU count)
 rhift_capi::generic_state::BackendTable.adapter_info: adapter_index checked < adapters.len() before indexing
 rhift_capi::generic_state::BackendTable.begin_create_device: adapter_index checked < adapters.len(); slot bounded by MAX_DEVICES (65535)
