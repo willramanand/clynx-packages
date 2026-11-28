@@ -1,0 +1,58 @@
+@ui 1
+@component fluent.FlDivider
+@prop string label = ""
+@prop string appearance = "default"
+
+@derived bool is_subtle = appearance == "subtle"
+@derived bool is_strong = appearance == "strong"
+@derived bool is_brand = appearance == "brand"
+
+<column class="fl-div-host">
+  @if (empty(label)) {
+    <box
+      class="fl-div-line"
+      class:is-subtle="is_subtle"
+      class:is-strong="is_strong"
+      class:is-brand="is_brand"/>
+  } else {
+    <row class="fl-div-row">
+      <box class="fl-div-half" class:is-subtle="is_subtle" class:is-strong="is_strong" class:is-brand="is_brand"/>
+      <text class="fl-div-lbl" class:is-brand="is_brand">@label</text>
+      <box class="fl-div-half" class:is-subtle="is_subtle" class:is-strong="is_strong" class:is-brand="is_brand"/>
+    </row>
+  }
+</column>
+
+<style>
+.fl-div-host {
+  flex-shrink: 0;
+  align-items: stretch;
+}
+.fl-div-line {
+  height: 1px;
+  flex-shrink: 0;
+  background-color: var(--fl-stroke-2);
+}
+.fl-div-line.is-subtle { background-color: var(--fl-stroke-2); opacity: 0.55; }
+.fl-div-line.is-strong { background-color: var(--fl-stroke-accessible); }
+.fl-div-line.is-brand { background-color: var(--fl-brand-stroke-1); }
+.fl-div-row {
+  height: 20px;
+  gap: 10px;
+  align-items: center;
+}
+.fl-div-half {
+  flex-grow: 1;
+  height: 1px;
+  background-color: var(--fl-stroke-2);
+}
+.fl-div-half.is-subtle { opacity: 0.55; }
+.fl-div-half.is-strong { background-color: var(--fl-stroke-accessible); }
+.fl-div-half.is-brand { background-color: var(--fl-brand-stroke-1); }
+.fl-div-lbl {
+  font-family: var(--fl-font-sans);
+  font-size: 12px;
+  color: var(--fl-fg-3);
+}
+.fl-div-lbl.is-brand { color: var(--fl-brand-fg-1); font-weight: 600; }
+</style>

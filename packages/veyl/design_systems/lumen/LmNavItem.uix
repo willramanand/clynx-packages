@@ -1,0 +1,64 @@
+@ui 1
+@component lumen.LmNavItem
+@prop string label = "Item"
+@prop string badge = ""
+@prop bool active = false
+@event select()
+
+<button
+  class="lm-nav-item"
+  class:is-active="active"
+  aria-label="@label"
+  on:click="emit select()">
+  <box class="lm-nav-dot" class:is-active="active"/>
+  <text class="lm-nav-label" class:is-active="active">@label</text>
+  @if (!empty(badge)) {
+    <text class="lm-nav-badge" class:is-active="active">@badge</text>
+  }
+</button>
+
+<style>
+.lm-nav-item {
+  height: 34px;
+  padding: 0px 10px;
+  gap: 8px;
+  border-radius: var(--lm-radius-md);
+  background-color: transparent;
+  align-items: center;
+  transition: background-color 110ms ease-out;
+}
+.lm-nav-item:hover {
+  background-color: var(--lm-surface-hover);
+}
+.lm-nav-item.is-active {
+  background-color: var(--lm-accent-soft);
+}
+.lm-nav-dot {
+  width: 4px;
+  height: 16px;
+  border-radius: var(--lm-radius-pill);
+  background-color: transparent;
+}
+.lm-nav-dot.is-active {
+  background-color: var(--lm-accent);
+}
+.lm-nav-label {
+  flex-grow: 1;
+  font-family: var(--lm-font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--lm-ink-muted);
+}
+.lm-nav-label.is-active {
+  font-weight: 600;
+  color: var(--lm-ink);
+}
+.lm-nav-badge {
+  font-family: var(--lm-font-mono);
+  font-size: 11px;
+  color: var(--lm-ink-faint);
+}
+.lm-nav-badge.is-active {
+  color: var(--lm-accent);
+}
+</style>

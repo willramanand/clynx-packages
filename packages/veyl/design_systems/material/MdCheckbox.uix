@@ -1,0 +1,86 @@
+@ui 1
+@component material.MdCheckbox
+@prop string label = "Option"
+@prop bool checked = false
+@prop bool indeterminate = false
+@prop bool error = false
+@prop bool disabled = false
+@event toggled()
+
+@derived bool is_filled = checked || indeterminate
+@derived bool b_on = !disabled && is_filled && !error
+@derived bool b_err = !disabled && !is_filled && error
+@derived bool b_err_on = !disabled && is_filled && error
+@derived bool b_dis_off = disabled && !is_filled
+@derived bool b_dis_on = disabled && is_filled
+@derived bool l_err = !disabled && error
+
+<button
+  class="md-chk-row"
+  class:is-disabled="disabled"
+  aria-label="@label"
+  on:click="if (!disabled) { emit toggled() }">
+  <box
+    class="md-chk-box"
+    class:b-on="b_on"
+    class:b-err="b_err"
+    class:b-err-on="b_err_on"
+    class:b-dis-off="b_dis_off"
+    class:b-dis-on="b_dis_on">
+    @if (indeterminate) {
+      <svg class="md-chk-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" aria-hidden="true">
+        <path d="M6 12h12"/>
+      </svg>
+    } else {
+      @if (checked) {
+        <svg class="md-chk-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true">
+          <path d="M5 12.5 9.5 17 19 7"/>
+        </svg>
+      }
+    }
+  </box>
+  @if (!empty(label)) {
+    <text class="md-chk-label" class:l-err="l_err" class:is-disabled="disabled">@label</text>
+  }
+</button>
+
+<style>
+.md-chk-row {
+  min-height: 36px;
+  gap: 10px;
+  padding: 0px 6px;
+  border-radius: var(--md-shape-sm);
+  background-color: transparent;
+  align-items: center;
+}
+.md-chk-row:hover { background-color: var(--md-surface-hover); }
+.md-chk-row:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+.md-chk-row.is-disabled { cursor: not-allowed; }
+.md-chk-box {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 2px;
+  border: 2px solid var(--md-on-surface-variant);
+  background-color: transparent;
+  justify-content: center;
+  align-items: center;
+}
+.md-chk-box.b-on { background-color: var(--md-primary); border-color: var(--md-primary); }
+.md-chk-box.b-err { border-color: var(--md-error); }
+.md-chk-box.b-err-on { background-color: var(--md-error); border-color: var(--md-error); }
+.md-chk-box.b-dis-off { border-color: var(--md-disabled-fg); }
+.md-chk-box.b-dis-on { background-color: var(--md-disabled-fg); border-color: transparent; }
+.md-chk-svg {
+  width: 13px;
+  height: 13px;
+  color: var(--md-on-primary);
+}
+.md-chk-label {
+  font-family: var(--md-font-sans);
+  font-size: 14px;
+  color: var(--md-on-surface);
+}
+.md-chk-label.l-err { color: var(--md-error); }
+.md-chk-label.is-disabled { color: var(--md-disabled-fg); }
+</style>

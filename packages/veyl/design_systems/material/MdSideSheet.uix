@@ -1,0 +1,86 @@
+@ui 1
+@component material.MdSideSheet
+@prop bool open = false
+@prop string title = "Details"
+@slot default
+@event close()
+
+<row class="md-sheet-scrim" class:is-open="open" top-layer="true">
+  <column class="md-sheet" on:dismiss="emit close()">
+    <row class="md-sheet-head">
+      <text class="md-sheet-title">@title</text>
+      <button class="md-sheet-close" aria-label="Close sheet" on:click="emit close()">
+        <svg class="md-sheet-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M6 6l12 12"/>
+          <path d="M18 6 6 18"/>
+        </svg>
+      </button>
+    </row>
+    <box class="md-sheet-sep"/>
+    <slot class="md-sheet-body"/>
+  </column>
+</row>
+
+<style>
+.md-sheet-scrim {
+  display: none;
+  position: fixed;
+  top: 0px;
+  left: 0px;
+  width: 100vw;
+  height: 100vh;
+  background-color: var(--md-scrim);
+  justify-content: flex-end;
+  align-items: stretch;
+  z-index: 210;
+}
+.md-sheet-scrim.is-open {
+  display: flex;
+}
+.md-sheet {
+  width: 340px;
+  height: 100vh;
+  padding: 20px;
+  gap: 14px;
+  background-color: var(--md-surface-container-low);
+  border-left-width: 1px;
+  border-color: var(--md-outline-variant);
+  box-shadow: -8px 0px 28px var(--md-shadow-3);
+  align-items: stretch;
+}
+.md-sheet-head {
+  justify-content: space-between;
+  align-items: center;
+}
+.md-sheet-title {
+  font-family: var(--md-font-sans);
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--md-on-surface);
+}
+.md-sheet-close {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  background-color: transparent;
+  align-items: center;
+  justify-content: center;
+}
+.md-sheet-close:hover { background-color: var(--md-surface-hover); }
+.md-sheet-svg {
+  width: 18px;
+  height: 18px;
+  color: var(--md-on-surface-variant);
+}
+.md-sheet-sep {
+  height: 1px;
+  background-color: var(--md-outline-variant);
+}
+.md-sheet-body {
+  flex-direction: column;
+  flex-grow: 1;
+  gap: 12px;
+  align-items: stretch;
+}
+</style>

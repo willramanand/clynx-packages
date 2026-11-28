@@ -1,0 +1,145 @@
+@ui 1
+@component material.MdTextField
+@prop string label = "Label"
+@prop string supporting = ""
+@prop string error = ""
+@prop string variant = "outlined"
+@prop string surface = "low"
+@slot default
+
+@derived bool is_filled = variant == "filled"
+@derived bool has_error = !empty(error)
+@derived bool has_support = !has_error && !empty(supporting)
+@derived bool bx_out_err = !is_filled && has_error
+@derived bool bx_fill_ok = is_filled && !has_error
+@derived bool bx_fill_err = is_filled && has_error
+@derived bool s_surf = surface == "surface"
+@derived bool s_high = surface == "high"
+@derived bool s_highest = surface == "highest"
+
+<column class="md-field">
+  <column
+    class="md-field-box"
+    class:bx-out-err="bx_out_err"
+    class:bx-fill-ok="bx_fill_ok"
+    class:bx-fill-err="bx_fill_err">
+    @if (!is_filled) {
+      <box
+        class="md-notch"
+        class:surf-surface="s_surf"
+        class:surf-high="s_high"
+        class:surf-highest="s_highest">
+        <text class="md-notch-lbl" class:is-error="has_error">@label</text>
+      </box>
+    }
+    @if (is_filled) {
+      <text class="md-fill-lbl" class:is-error="has_error">@label</text>
+    }
+    <slot class="md-field-slot"/>
+  </column>
+  @if (has_error) {
+    <text class="md-field-err">@error</text>
+  } else {
+    @if (has_support) {
+      <text class="md-field-support">@supporting</text>
+    }
+  }
+</column>
+
+<style>
+.md-field {
+  gap: 4px;
+  align-items: stretch;
+}
+.md-field-box {
+  position: relative;
+  min-width: 180px;
+  height: 56px;
+  margin-top: 7px;
+  padding: 0px 14px;
+  border-radius: var(--md-shape-xs);
+  border-width: 1px;
+  border-color: var(--md-outline);
+  background-color: transparent;
+  justify-content: center;
+  align-items: stretch;
+  transition: border-color 120ms ease-out, background-color 120ms ease-out;
+}
+.md-field-box:focus-within {
+  border-width: 2px;
+  border-color: var(--md-primary);
+}
+.md-field-box.bx-out-err {
+  border-color: var(--md-error);
+}
+.md-field-box.bx-fill-ok {
+  padding: 8px 14px 6px 14px;
+  gap: 1px;
+  background-color: var(--md-surface-container-highest);
+  border-width: 0px;
+  border-bottom-width: 1px;
+  border-color: var(--md-on-surface-variant);
+}
+.md-field-box.bx-fill-ok:focus-within {
+  border-width: 0px;
+  border-bottom-width: 2px;
+  border-color: var(--md-primary);
+}
+.md-field-box.bx-fill-err {
+  padding: 8px 14px 6px 14px;
+  gap: 1px;
+  background-color: var(--md-surface-container-highest);
+  border-width: 0px;
+  border-bottom-width: 2px;
+  border-color: var(--md-error);
+}
+.md-notch {
+  position: absolute;
+  top: -8px;
+  left: 10px;
+  padding: 0px 4px;
+  background-color: var(--md-surface-container-low);
+}
+.md-notch.surf-surface { background-color: var(--md-surface); }
+.md-notch.surf-high { background-color: var(--md-surface-container-high); }
+.md-notch.surf-highest { background-color: var(--md-surface-container-highest); }
+.md-notch-lbl {
+  font-family: var(--md-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--md-on-surface-variant);
+}
+.md-notch-lbl.is-error { color: var(--md-error); }
+.md-fill-lbl {
+  font-family: var(--md-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--md-on-surface-variant);
+}
+.md-fill-lbl.is-error { color: var(--md-error); }
+.md-field-slot {
+  flex-grow: 1;
+  flex-direction: row;
+  align-items: center;
+}
+.md-input-native {
+  flex-grow: 1;
+  height: 26px;
+  background-color: transparent;
+  color: var(--md-on-surface);
+  font-family: var(--md-font-sans);
+  font-size: 14px;
+}
+.md-field-support {
+  padding: 0px 14px;
+  font-family: var(--md-font-sans);
+  font-size: 12px;
+  color: var(--md-on-surface-variant);
+}
+.md-field-err {
+  padding: 0px 14px;
+  font-family: var(--md-font-sans);
+  font-size: 12px;
+  color: var(--md-error);
+}
+</style>

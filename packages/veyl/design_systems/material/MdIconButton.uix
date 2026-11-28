@@ -1,0 +1,104 @@
+@ui 1
+@component material.MdIconButton
+@prop string icon = "favorite"
+@prop string variant = "standard"
+@prop bool selected = false
+@prop bool disabled = false
+@prop string aria = "Icon action"
+@event press()
+
+@derived bool is_filled = variant == "filled"
+@derived bool is_tonal = variant == "tonal"
+@derived bool is_outlined = variant == "outlined"
+@derived bool is_standard = !is_filled && !is_tonal && !is_outlined
+
+@derived bool b_std_sel = !disabled && is_standard && selected
+@derived bool b_fill = !disabled && is_filled
+@derived bool b_tonal = !disabled && is_tonal
+@derived bool b_out = !disabled && is_outlined && !selected
+@derived bool b_out_sel = !disabled && is_outlined && selected
+@derived bool b_dis_fill = disabled && (is_filled || is_tonal)
+@derived bool b_dis_out = disabled && is_outlined
+
+@derived bool i_on_prim = !disabled && is_filled
+@derived bool i_on_sec = !disabled && is_tonal
+@derived bool i_prim = !disabled && is_standard && selected
+@derived bool i_inv = !disabled && is_outlined && selected
+
+<button
+  class="md-ibtn"
+  class:b-std-sel="b_std_sel"
+  class:b-fill="b_fill"
+  class:b-tonal="b_tonal"
+  class:b-out="b_out"
+  class:b-out-sel="b_out_sel"
+  class:b-dis-fill="b_dis_fill"
+  class:b-dis-out="b_dis_out"
+  aria-label="@aria"
+  on:click="if (!disabled) { emit press() }">
+  @if (icon == "settings") {
+    <svg class="md-ibtn-svg" class:i-on-prim="i_on_prim" class:i-on-sec="i_on_sec" class:i-prim="i_prim" class:i-inv="i_inv" class:i-dis="disabled" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+      <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/>
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06-2 3.46-.08-.03a1.65 1.65 0 0 0-1.82.33 1.65 1.65 0 0 0-.33 1.82l.03.08h-4l-.03-.08a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06-2-3.46.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H4v-4h.08a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06 2-3.46.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V4h4v.08a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06 2 3.46-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H20v4h-.08a1.65 1.65 0 0 0-1.51 1z"/>
+    </svg>
+  }
+  @if (icon == "edit") {
+    <svg class="md-ibtn-svg" class:i-on-prim="i_on_prim" class:i-on-sec="i_on_sec" class:i-prim="i_prim" class:i-inv="i_inv" class:i-dis="disabled" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+      <path d="M5 19h4l10-10-4-4L5 15v4z"/>
+      <path d="M13.5 6.5l4 4"/>
+    </svg>
+  }
+  @if (icon == "bookmark") {
+    <svg class="md-ibtn-svg" class:i-on-prim="i_on_prim" class:i-on-sec="i_on_sec" class:i-prim="i_prim" class:i-inv="i_inv" class:i-dis="disabled" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+      <path d="M6 4h12v16l-6-4-6 4V4z"/>
+    </svg>
+  }
+  @if (icon == "more") {
+    <svg class="md-ibtn-svg" class:i-on-prim="i_on_prim" class:i-on-sec="i_on_sec" class:i-prim="i_prim" class:i-inv="i_inv" class:i-dis="disabled" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+      <path d="M12 5h.01"/>
+      <path d="M12 12h.01"/>
+      <path d="M12 19h.01"/>
+    </svg>
+  }
+  @if (icon != "settings" && icon != "edit" && icon != "bookmark" && icon != "more") {
+    <svg class="md-ibtn-svg" class:i-on-prim="i_on_prim" class:i-on-sec="i_on_sec" class:i-prim="i_prim" class:i-inv="i_inv" class:i-dis="disabled" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+      <path d="M12 19s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 9c0 5.5-7 10-7 10z"/>
+    </svg>
+  }
+</button>
+
+<style>
+.md-ibtn {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  background-color: transparent;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+.md-ibtn:hover { background-color: var(--md-surface-hover); }
+.md-ibtn:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+.md-ibtn.b-std-sel { background-color: var(--md-primary-state-hover); }
+.md-ibtn.b-fill { background-color: var(--md-primary); }
+.md-ibtn.b-fill:hover { background-color: var(--md-primary-hover); }
+.md-ibtn.b-tonal { background-color: var(--md-secondary-container); }
+.md-ibtn.b-tonal:hover { background-color: var(--md-tonal-hover); }
+.md-ibtn.b-out { background-color: transparent; border: 1px solid var(--md-outline); }
+.md-ibtn.b-out:hover { background-color: var(--md-surface-hover); }
+.md-ibtn.b-out-sel { background-color: var(--md-inverse-surface); border: 1px solid var(--md-inverse-surface); }
+.md-ibtn.b-dis-fill { background-color: var(--md-disabled-container); cursor: not-allowed; }
+.md-ibtn.b-dis-out { background-color: transparent; border: 1px solid var(--md-disabled-outline); cursor: not-allowed; }
+.md-ibtn-svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  color: var(--md-on-surface-variant);
+}
+.md-ibtn-svg.i-on-prim { color: var(--md-on-primary); }
+.md-ibtn-svg.i-on-sec { color: var(--md-on-secondary-container); }
+.md-ibtn-svg.i-prim { color: var(--md-primary); }
+.md-ibtn-svg.i-inv { color: var(--md-inverse-on-surface); }
+.md-ibtn-svg.i-dis { color: var(--md-disabled-fg); }
+</style>

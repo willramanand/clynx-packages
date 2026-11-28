@@ -1,0 +1,90 @@
+@ui 1
+@component fluent.FlTextarea
+@prop string label = "Notes"
+@prop string hint = ""
+@prop string error = ""
+@prop string appearance = "outline"
+@slot default
+
+@derived bool is_darker = appearance == "filled-darker"
+@derived bool has_error = !empty(error)
+@derived bool has_hint = !has_error && !empty(hint)
+
+<column class="fl-ta">
+  @if (!empty(label)) {
+    <text class="fl-ta-label">@label</text>
+  }
+  <column class="fl-ta-shell" class:is-darker="is_darker" class:is-error="has_error">
+    <slot class="fl-ta-slot"/>
+  </column>
+  @if (has_error) {
+    <text class="fl-ta-err">@error</text>
+  } else {
+    @if (has_hint) {
+      <text class="fl-ta-hint">@hint</text>
+    }
+  }
+</column>
+
+<style>
+.fl-ta {
+  gap: 4px;
+  align-items: stretch;
+}
+.fl-ta-label {
+  font-family: var(--fl-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fl-fg-1);
+}
+.fl-ta-shell {
+  min-height: 76px;
+  padding: 6px 10px;
+  border-radius: var(--fl-radius-md);
+  background-color: var(--fl-bg-1);
+  border: 1px solid var(--fl-stroke-1);
+  box-shadow: 0 1px 0 var(--fl-stroke-bottom);
+  align-items: stretch;
+}
+.fl-ta-shell:focus-within {
+  box-shadow: 0 2px 0 var(--fl-compound-brand-bg);
+}
+.fl-ta-shell.is-darker {
+  background-color: var(--fl-bg-3);
+  border-width: 0px;
+  border-bottom-width: 1px;
+  border-color: var(--fl-stroke-bottom);
+  box-shadow: none;
+}
+.fl-ta-shell.is-darker:focus-within {
+  border-width: 0px;
+  border-bottom-width: 2px;
+  border-color: var(--fl-compound-brand-bg);
+}
+.fl-ta-shell.is-error {
+  border-color: var(--fl-danger-fg);
+}
+.fl-ta-slot {
+  flex-direction: column;
+  flex-grow: 1;
+  align-items: stretch;
+}
+.fl-textarea-native {
+  flex-grow: 1;
+  min-height: 62px;
+  background-color: transparent;
+  color: var(--fl-fg-1);
+  font-family: var(--fl-font-sans);
+  font-size: 14px;
+}
+.fl-ta-hint {
+  font-family: var(--fl-font-sans);
+  font-size: 12px;
+  color: var(--fl-fg-3);
+}
+.fl-ta-err {
+  font-family: var(--fl-font-sans);
+  font-size: 12px;
+  color: var(--fl-danger-fg);
+}
+</style>

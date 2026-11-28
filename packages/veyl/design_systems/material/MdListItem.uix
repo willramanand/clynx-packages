@@ -1,0 +1,100 @@
+@ui 1
+@component material.MdListItem
+@prop string headline = "List item"
+@prop string supporting = ""
+@prop string trailing = ""
+@prop string avatar_text = ""
+@prop bool selected = false
+@prop bool show_divider = false
+@event press()
+
+<column class="md-list-wrap" class:with-div="show_divider">
+  <button class="md-list-item" class:is-selected="selected" aria-label="@headline" on:click="emit press()">
+    @if (!empty(avatar_text)) {
+      <row class="md-list-avatar" class:is-selected="selected">
+        <text class="md-list-av-txt" class:is-selected="selected">@avatar_text</text>
+      </row>
+    }
+    <column class="md-list-copy">
+      <text class="md-list-head" class:is-selected="selected">@headline</text>
+      @if (!empty(supporting)) {
+        <text class="md-list-sub">@supporting</text>
+      }
+    </column>
+    @if (!empty(trailing)) {
+      <text class="md-list-trail">@trailing</text>
+    }
+  </button>
+</column>
+
+<style>
+.md-list-wrap {
+  align-items: stretch;
+  border-bottom-width: 1px;
+  border-color: transparent;
+}
+.md-list-wrap.with-div {
+  border-color: var(--md-outline-variant);
+}
+.md-list-item {
+  min-height: 54px;
+  padding: 8px 16px;
+  gap: 14px;
+  background-color: transparent;
+  align-items: center;
+  transition: background-color 120ms ease-out;
+}
+.md-list-item:hover {
+  background-color: var(--md-surface-hover);
+}
+.md-list-item.is-selected {
+  background-color: var(--md-secondary-container);
+}
+.md-list-avatar {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-primary-container);
+  align-items: center;
+  justify-content: center;
+}
+.md-list-avatar.is-selected {
+  background-color: var(--md-primary);
+}
+.md-list-av-txt {
+  font-family: var(--md-font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--md-on-primary-container);
+}
+.md-list-av-txt.is-selected {
+  color: var(--md-on-primary);
+}
+.md-list-copy {
+  flex-grow: 1;
+  gap: 2px;
+}
+.md-list-head {
+  font-family: var(--md-font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--md-on-surface);
+}
+.md-list-head.is-selected {
+  font-weight: 600;
+  color: var(--md-on-secondary-container);
+}
+.md-list-sub {
+  font-family: var(--md-font-sans);
+  font-size: 12px;
+  color: var(--md-on-surface-variant);
+}
+.md-list-trail {
+  flex-shrink: 0;
+  font-family: var(--md-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--md-on-surface-variant);
+}
+</style>

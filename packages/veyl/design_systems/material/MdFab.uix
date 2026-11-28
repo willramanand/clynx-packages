@@ -1,0 +1,131 @@
+@ui 1
+@component material.MdFab
+@prop string label = ""
+@prop string tone = "primary"
+@prop string size = "medium"
+@prop string icon = "add"
+@prop string aria = "Create"
+@event press()
+
+@derived bool extended = !empty(label)
+@derived bool is_surface = tone == "surface"
+@derived bool is_secondary = tone == "secondary"
+@derived bool is_tertiary = tone == "tertiary"
+@derived bool is_small = size == "small"
+@derived bool is_large = size == "large"
+@derived string accessible_name = extended ? label : aria
+
+<box class="md-fab-host">
+  @if (extended) {
+    <button
+      class="md-fab-ext"
+      class:tone-surface="is_surface"
+      class:tone-secondary="is_secondary"
+      class:tone-tertiary="is_tertiary"
+      aria-label="@accessible_name"
+      on:click="emit press()">
+      @if (icon == "edit") {
+        <svg class="md-fab-svg" class:tone-surface="is_surface" class:tone-secondary="is_secondary" class:tone-tertiary="is_tertiary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M5 19h4l10-10-4-4L5 15v4z"/>
+          <path d="M13.5 6.5l4 4"/>
+        </svg>
+      } else {
+        <svg class="md-fab-svg" class:tone-surface="is_surface" class:tone-secondary="is_secondary" class:tone-tertiary="is_tertiary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M12 5v14"/>
+          <path d="M5 12h14"/>
+        </svg>
+      }
+      <text class="md-fab-label" class:tone-surface="is_surface" class:tone-secondary="is_secondary" class:tone-tertiary="is_tertiary">@label</text>
+    </button>
+  } else {
+    <button
+      class="md-fab"
+      class:sz-small="is_small"
+      class:sz-large="is_large"
+      class:tone-surface="is_surface"
+      class:tone-secondary="is_secondary"
+      class:tone-tertiary="is_tertiary"
+      aria-label="@accessible_name"
+      on:click="emit press()">
+      @if (icon == "edit") {
+        <svg class="md-fab-svg" class:sz-large="is_large" class:tone-surface="is_surface" class:tone-secondary="is_secondary" class:tone-tertiary="is_tertiary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M5 19h4l10-10-4-4L5 15v4z"/>
+          <path d="M13.5 6.5l4 4"/>
+        </svg>
+      } else {
+        <svg class="md-fab-svg" class:sz-large="is_large" class:tone-surface="is_surface" class:tone-secondary="is_secondary" class:tone-tertiary="is_tertiary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M12 5v14"/>
+          <path d="M5 12h14"/>
+        </svg>
+      }
+    </button>
+  }
+</box>
+
+<style>
+.md-fab-host {
+  flex-shrink: 0;
+}
+.md-fab {
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-lg);
+  background-color: var(--md-primary-container);
+  justify-content: center;
+  align-items: center;
+  box-shadow: 0 4px 10px var(--md-shadow-2);
+  transition: background-color 140ms ease-out;
+}
+.md-fab.sz-small {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--md-shape-md);
+}
+.md-fab.sz-large {
+  width: 96px;
+  height: 96px;
+  border-radius: var(--md-shape-xl);
+}
+.md-fab-ext {
+  height: 56px;
+  padding: 0px 20px 0px 16px;
+  gap: 10px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-lg);
+  background-color: var(--md-primary-container);
+  justify-content: center;
+  align-items: center;
+  box-shadow: 0 4px 10px var(--md-shadow-2);
+  transition: background-color 140ms ease-out;
+}
+.md-fab:hover { box-shadow: 0 6px 16px var(--md-shadow-2); }
+.md-fab-ext:hover { box-shadow: 0 6px 16px var(--md-shadow-2); }
+.md-fab:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+.md-fab-ext:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+.md-fab.tone-surface { background-color: var(--md-surface-container-high); }
+.md-fab.tone-secondary { background-color: var(--md-secondary-container); }
+.md-fab.tone-tertiary { background-color: var(--md-tertiary-container); }
+.md-fab-ext.tone-surface { background-color: var(--md-surface-container-high); }
+.md-fab-ext.tone-secondary { background-color: var(--md-secondary-container); }
+.md-fab-ext.tone-tertiary { background-color: var(--md-tertiary-container); }
+.md-fab-svg {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  color: var(--md-on-primary-container);
+}
+.md-fab-svg.sz-large { width: 36px; height: 36px; }
+.md-fab-svg.tone-surface { color: var(--md-primary); }
+.md-fab-svg.tone-secondary { color: var(--md-on-secondary-container); }
+.md-fab-svg.tone-tertiary { color: var(--md-on-tertiary-container); }
+.md-fab-label {
+  font-family: var(--md-font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--md-on-primary-container);
+}
+.md-fab-label.tone-surface { color: var(--md-primary); }
+.md-fab-label.tone-secondary { color: var(--md-on-secondary-container); }
+.md-fab-label.tone-tertiary { color: var(--md-on-tertiary-container); }
+</style>

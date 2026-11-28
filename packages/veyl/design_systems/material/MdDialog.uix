@@ -1,0 +1,103 @@
+@ui 1
+@component material.MdDialog
+@prop bool open = false
+@prop string title = "Dialog"
+@prop string icon = ""
+@prop string confirm_label = "Confirm"
+@prop string cancel_label = "Cancel"
+@slot default
+@event confirm()
+@event cancel()
+
+@derived bool has_hero = !empty(icon)
+
+<column class="md-scrim" class:is-open="open" top-layer="true">
+  <column class="md-dialog" on:dismiss="emit cancel()">
+    @if (has_hero) {
+      <column class="md-dialog-hero">
+        <svg class="md-dialog-hero-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <path d="M12 3l8 4v5c0 5-3.4 8.5-8 9.8C7.4 20.5 4 17 4 12V7l8-4z"/>
+          <path d="M9 12l2 2 4-4"/>
+        </svg>
+      </column>
+    }
+    <text class="md-dialog-title" class:is-centered="has_hero">@title</text>
+    <slot class="md-dialog-body"/>
+    <row class="md-dialog-actions">
+      <button class="md-dlg-txt-btn" aria-label="@cancel_label" on:click="emit cancel()">
+        <text class="md-dlg-txt-label">@cancel_label</text>
+      </button>
+      <button class="md-dlg-txt-btn" aria-label="@confirm_label" on:click="emit confirm()">
+        <text class="md-dlg-txt-label">@confirm_label</text>
+      </button>
+    </row>
+  </column>
+</column>
+
+<style>
+.md-scrim {
+  display: none;
+  position: fixed;
+  top: 0px;
+  left: 0px;
+  width: 100vw;
+  height: 100vh;
+  background-color: var(--md-scrim);
+  justify-content: center;
+  align-items: center;
+  z-index: 200;
+}
+.md-scrim.is-open {
+  display: flex;
+}
+.md-dialog {
+  width: 400px;
+  padding: 24px;
+  gap: 16px;
+  border-radius: var(--md-shape-xl);
+  background-color: var(--md-surface-container-high);
+  box-shadow: 0 12px 32px var(--md-shadow-3);
+  align-items: stretch;
+}
+.md-dialog-hero {
+  align-items: center;
+  justify-content: center;
+}
+.md-dialog-hero-svg {
+  width: 24px;
+  height: 24px;
+  color: var(--md-secondary);
+}
+.md-dialog-title {
+  font-family: var(--md-font-sans);
+  font-size: 22px;
+  font-weight: 500;
+  color: var(--md-on-surface);
+}
+.md-dialog-title.is-centered { text-align: center; }
+.md-dialog-body {
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+.md-dialog-actions {
+  gap: 8px;
+  justify-content: flex-end;
+  align-items: center;
+}
+.md-dlg-txt-btn {
+  height: 40px;
+  padding: 0px 14px;
+  border-radius: var(--md-shape-full);
+  background-color: transparent;
+  justify-content: center;
+  align-items: center;
+}
+.md-dlg-txt-btn:hover { background-color: var(--md-primary-state-hover); }
+.md-dlg-txt-label {
+  font-family: var(--md-font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--md-primary);
+}
+</style>

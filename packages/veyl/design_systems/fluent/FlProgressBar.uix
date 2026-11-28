@@ -1,0 +1,79 @@
+@ui 1
+@component fluent.FlProgressBar
+@prop string label = "Progress"
+@prop string value_text = "70%"
+@prop f64 fill_px = 168.0
+@prop string intent = "brand"
+@prop string thickness = "large"
+
+@derived bool is_success = intent == "success"
+@derived bool is_warning = intent == "warning"
+@derived bool is_error = intent == "error"
+@derived bool is_medium = thickness == "medium"
+
+<column class="fl-prog">
+  <row class="fl-prog-head">
+    <text class="fl-prog-label">@label</text>
+    <text class="fl-prog-val">@value_text</text>
+  </row>
+  <row class="fl-prog-track" class:is-med="is_medium">
+    <box
+      class="fl-prog-fill"
+      class:is-med="is_medium"
+      class:is-success="is_success"
+      class:is-warning="is_warning"
+      class:is-error="is_error"
+      style:width="fill_px"/>
+  </row>
+</column>
+
+<style>
+.fl-prog {
+  gap: 5px;
+  align-items: stretch;
+}
+.fl-prog-head {
+  justify-content: space-between;
+  align-items: center;
+}
+.fl-prog-label {
+  font-family: var(--fl-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fl-fg-1);
+}
+.fl-prog-val {
+  font-family: var(--fl-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--fl-fg-3);
+}
+.fl-prog-track {
+  flex-grow: 1;
+  min-width: 140px;
+  height: 4px;
+  border-radius: var(--fl-radius-pill);
+  background-color: var(--fl-stroke-2);
+  overflow: hidden;
+}
+.fl-prog-track.is-med {
+  height: 2px;
+}
+.fl-prog-fill {
+  height: 4px;
+  border-radius: var(--fl-radius-pill);
+  background-color: var(--fl-compound-brand-bg);
+}
+.fl-prog-fill.is-med {
+  height: 2px;
+}
+.fl-prog-fill.is-success {
+  background-color: var(--fl-success-fg);
+}
+.fl-prog-fill.is-warning {
+  background-color: var(--fl-warning-fg);
+}
+.fl-prog-fill.is-error {
+  background-color: var(--fl-danger-fg);
+}
+</style>

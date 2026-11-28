@@ -1,0 +1,166 @@
+# `.uix` Language & Reactivity Reference
+
+`.uix` is Veyl's Razor-flavored declarative UI format. The compiler (`src/uix/parser.cx` and `src/uix/compiler.cx`) validates markup, types, CSS, and accessibility at compile time and emits deterministic `.uib` bytecode.
+
+---
+
+## 1. File Structure & Directives
+
+Every `.uix` file begins with `@ui 1` and `@component`:
+
+```uix
+@ui 1
+@component app.ProfileCard
+
+@import "Tokens.uix" as Tokens
+@import "Badge.uix" as Badge
+@import plugin "custom.Chart" as Chart
+
+@prop string title = "Profile"
+@prop bool compact = false
+@state i64 count = 0
+@state string query = ""
+@derived string summary = title + " (" + str(count) + ")"
+@slot default
+@event saved(i64 count)
+
+<column class="card">
+  ...
+</column>
+
+<style>
+  ...
+</style>
+```
+
+### Directive Summary
+
+| Directive | Purpose | Notes |
+| --- | --- | --- |
+| `@ui 1` | Format version header | Required (`UI1001` if missing). |
+| `@component <ns.Name>` | Qualified component name | Required (`UI1002` if missing; unique per project `UI2002`). |
+| `@import "<path>" [as Alias]` | Import another `.uix` component | Resolved via `veyl.json` / `compile_uix_project`. Default alias is the last segment of the target `@component` name. |
+| `@import plugin "<name>" [as Alias]` | Declare a host `SITE_PLUGIN` node | Bound at runtime via `BehaviorPluginRegistry` / C ABI `plugin_register`. |
+| `@prop <type> <name> [= expr]` | Input property passed by parent | Read-only inside handlers (`UI2201`). Omit `= expr` to make the prop required (`UI3202`). |
+| `@state <type> <name> = expr` | Mutable reactive state | Mutated by handlers (`on:click`, `@bind:value`, or host setter APIs). |
+| `@derived <type> <name> = expr` | Pure computed value | Re-evaluated lazily only when its tracked dependencies change; read-only. |
+| `@slot [name]` | Insertion point for projected child content | Parents project children directly or via `<fill slot="name">...</fill>`. |
+| `@event name([type arg, ...])` | Component output event | Emitted in handlers with `emit name(...)`; handled by parents with `on:name="..."`. |
+
+### Supported Slot Types
+
+- `bool`, `i64`, `f64`, `string`
+- Optional forms: `bool?`, `i64?`, `f64?`, `string?` (with `null` literal and `??` / `has(x)`)
+- Collection types: `list`, `model` (keyed lists / virtualized models driven by host or records)
+
+---
+
+## 2. Built-in Elements
+
+| Tag | Role / Runtime Element | Accessibility & Notes |
+| --- | --- | --- |
+| `<box>` | Generic flex/grid container | Default `ELEM_BOX`. |
+| `<row>` | Horizontal container | Sets `flex-direction: row` by default. |
+| `<column>` | Vertical container | Sets `flex-direction: column` by default. |
+| `<text>` | Text node (`ELEM_TEXT`) | Supports static text and `@expr` / `@(expr)` interpolation. |
+| `<button>` | Interactive button (`ELEM_BUTTON`) | Pointer cursor, focusable, emits `on:click`. Requires text child or `aria-label` (`UI3301`). |
+| `<text-input>` | Single-line editable text (`ELEM_TEXT_INPUT`) | Supports `@bind:value`, `placeholder`, `aria-label` (`UI3301`), clipboard, IME. |
+| `<textarea>` | Multi-line editable text (`ELEM_TEXTAREA`) | Supports `@bind:value`, `placeholder`, `aria-label` (`UI3301`), wheel scroll. |
+| `<slider>` | Range slider (`ELEM_SLIDER`) | Supports `@bind:value` on an `f64` `@state`, `min`, `max`, `step`, `aria-label` (`UI3301`). |
+| `<virtual-list>` | Virtualized scrolling list (`ELEM_VIRTUAL_LIST`) | Pairs with `@foreach` / `model` slots and `<list-item>`. |
+| `<list-item>` | List row (`ELEM_LIST_ITEM`) | Selectable/focusable item inside lists. |
+| `<svg>` | Vector icon (`ELEM_SVG`) | Inline `<path>`, `<circle>`, `<rect>`, `<line>`, `<polyline>`, `<polygon>`, `viewBox`, `stroke-width`, `fill`. Needs `aria-label` or `aria-hidden="true"` (`UI3303`). |
+| `<img>` / `<image>` | Raster/animated image (`ELEM_IMAGE`) | `src="asset_name"` (registered on `SceneHost.register_image_bytes`), `object-fit`. Needs `alt` or `aria-label` or `aria-hidden="true"` (`UI3303`). |
+| `<slot>` / `<fill>` | Content projection | Inside a child component, `<slot/>` or `<slot name="header"/>` receives parent content or `<fill slot="header">`. |
+
+---
+
+## 3. Control Flow & Interpolation
+
+- **Text interpolation:** `<text>@label</text>` or `<text>Total: @(count + 1)</text>`. Inside element text, `@` always begins an interpolation (avoid bare `@` in literal UI copy).
+- **Comments:** `@* single or multi-line comment *@`.
+- **Conditionals:** (Note: `else` has **no** `@` prefix)
+
+```uix
+@if (is_ready) {
+  <text>Ready</text>
+} else {
+  <text>Loading...</text>
+}
+```
+
+- **Keyed iteration:**
+
+```uix
+@foreach (item in items; key = item.id) {
+  <list-item aria-label="@item.name">
+    <text>@item.name</text>
+  </list-item>
+}
+```
+
+`@foreach` requires a scalar `key = ...` path (`UI3101`) so DOM/scene nodes reconcile in place without losing focus or state.
+
+---
+
+## 4. Bindings & Component Composition
+
+### Dynamic Attributes & Styles
+- **Child props:** `<LmButton label="@btn_title" variant="primary" disabled="@is_busy" />`
+- **Class toggles:** `class:is-active="active == 0"` (expression must evaluate to `bool`).
+- **Numeric inline styles:** `style:width="fill_px"` (expression must be `i64` or `f64`). Supported properties: `width`, `height`, `min-width`, `min-height`, `max-width`, `max-height`, `top`, `right`, `bottom`, `left`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `opacity`, `gap`, `padding`, `border-radius`, `border-width`, `font-size`, `font-weight`, `shadow-blur`, `backdrop-blur`, `backdrop-saturate`, `flex-grow`, `flex-shrink`.
+- **Dynamic `aria-label`:** `aria-label="@label"` accepts any `string` expression.
+
+### Two-Way Binding (`@bind:value`) & Wrapper Pattern
+`@bind:value="slot_name"` works directly on native `<text-input>`, `<textarea>`, and `<slider>` elements bound to a `@state` slot (`UI2301` rejects `@bind` on custom child components).
+
+For styled design-system field wrappers (`LmTextField`, `MdTextField`, `FlInput`), project the native `<text-input>` through `<slot/>`:
+
+```uix
+<FlInput label="Hostname" error="@host_err">
+  <text-input class="fl-input-native" @bind:value="host_name" placeholder="DESKTOP-01" aria-label="Hostname" />
+</FlInput>
+```
+
+---
+
+## 5. Events, Key Contexts, Overlays & Drag-and-Drop
+
+- **Handlers:** `on:click="count = count + 1; emit changed(count)"`
+  - Handler statements support assignment to `@state` slots, `emit event(...)`, and `if (...) { ... } else { ... }`.
+- **Key contexts & chord actions:**
+  - Attach `key-context="editor"` on a container and `on:action.save="emit save()"` to handle keymap-dispatched actions bubbling from focused descendants.
+- **Anchored overlays & dismissal:**
+  - Give a trigger `id="menu-btn"` and an overlay `anchor="menu-btn" placement="bottom-start" top-layer="true" dismiss-on-outside-click="true" on:dismiss="open = false"`.
+  - Supported `placement` values: `bottom-start` (default), `bottom-end`, `top-start`, `top-end`, `right-start`, `left-start`.
+  - `top-layer="true"` renders and hit-tests above clipping ancestors.
+- **Drag and drop:**
+  - Drag source: `draggable="true" drag-mime="text/plain"`.
+  - Drop target: `drop-accept="text/plain" on:drop="dropped = true"`.
+
+---
+
+## 6. Expressions & Built-in Functions
+
+Expressions are total (bounded, no loops or arbitrary recursion). String literals use double quotes (`"..."`; inside double-quoted attributes like `on:click="..."`, compute formatted strings in `@derived` slots):
+
+- **Operators:** `+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&`, `||`, `??` (null-coalesce), `cond ? a : b`
+  - `+` concatenates `string + string` or adds matching numeric types (`i64` or `f64`). Convert numbers with `str(...)`.
+- **Conversions:** `str(x)`, `i64(x)`, `f64(x)`, `has(opt)`
+- **Math:** `abs(x)`, `min(a, b)`, `max(a, b)`, `clamp(x, lo, hi)`, `round(f)`, `floor(f)`, `ceil(f)`
+- **Strings / Lists:** `len(s_or_list)`, `empty(s_or_list)`, `trim(s)`, `contains(s, sub)`, `starts_with(s, pre)`, `ends_with(s, suf)`
+
+---
+
+## 7. Common Compiler Diagnostics
+
+| Code | Meaning |
+| --- | --- |
+| `UI1001` / `UI1002` | Missing `@ui 1` or `@component` header |
+| `UI1020` / `UI2020` | Unresolved or cyclic `@import` |
+| `UI2101` / `UI2102` / `UI2104` | Type mismatch, unknown identifier/slot, or illegal optional operand |
+| `UI2201` / `UI2301` | Assignment to non-`@state` slot or invalid `@bind` target |
+| `UI3101` | `@foreach` missing scalar `key = ...` |
+| `UI3201` / `UI3202` | Unknown or missing required `@prop` / `@event` on child component |
+| `UI3301` / `UI3303` | Interactive element or image/SVG missing accessible name / `aria-hidden` |
+| `UI4101` / `UI4102` | Unsupported CSS property/value or forbidden selector (`#id`, `*`, `:not`, `::`, `!important`) |

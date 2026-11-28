@@ -1,0 +1,116 @@
+@ui 1
+@component fluent.FlNavItem
+@prop string label = "Home"
+@prop string icon = ""
+@prop string badge = ""
+@prop bool active = false
+@event select()
+
+@derived bool ic_act = icon == "actions"
+@derived bool ic_frm = icon == "forms"
+@derived bool ic_nav = icon == "nav"
+@derived bool ic_ppl = icon == "people"
+@derived bool ic_ov = icon == "overlays"
+@derived bool ic_def = !empty(icon) && !ic_act && !ic_frm && !ic_nav && !ic_ppl && !ic_ov
+
+<button
+  class="fl-nav-item"
+  class:is-active="active"
+  aria-label="@label"
+  on:click="emit select()">
+  <box class="fl-nav-pill" class:is-active="active"/>
+  @if (ic_act) {
+    <svg class="fl-nav-svg" class:is-active="active" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+      <path d="M13 3L5 14h6l-1 7 9-12h-6l0-6z"/>
+    </svg>
+  }
+  @if (ic_frm) {
+    <svg class="fl-nav-svg" class:is-active="active" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+      <path d="M4 6h16v12H4z"/>
+      <path d="M8 10h8"/>
+      <path d="M8 14h5"/>
+    </svg>
+  }
+  @if (ic_nav) {
+    <svg class="fl-nav-svg" class:is-active="active" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+      <path d="M4 7h16"/>
+      <path d="M4 12h16"/>
+      <path d="M4 17h10"/>
+    </svg>
+  }
+  @if (ic_ppl) {
+    <svg class="fl-nav-svg" class:is-active="active" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+      <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/>
+      <path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>
+    </svg>
+  }
+  @if (ic_ov) {
+    <svg class="fl-nav-svg" class:is-active="active" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+      <path d="M4 5h12v10H4z"/>
+      <path d="M8 9h12v10H8z"/>
+    </svg>
+  }
+  @if (ic_def) {
+    <svg class="fl-nav-svg" class:is-active="active" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+      <path d="M4 4h7v7H4z"/>
+      <path d="M13 4h7v7h-7z"/>
+      <path d="M4 13h7v7H4z"/>
+      <path d="M13 13h7v7h-7z"/>
+    </svg>
+  }
+  <text class="fl-nav-label" class:is-active="active">@label</text>
+  @if (!empty(badge)) {
+    <text class="fl-nav-badge" class:is-active="active">@badge</text>
+  }
+</button>
+
+<style>
+.fl-nav-item {
+  height: 36px;
+  padding: 0px 10px 0px 4px;
+  gap: 8px;
+  flex-shrink: 0;
+  border-radius: var(--fl-radius-md);
+  background-color: transparent;
+  border: 1px solid transparent;
+  align-items: center;
+  transition: background-color 100ms ease-out;
+}
+.fl-nav-item:hover { background-color: var(--fl-bg-subtle-hover); }
+.fl-nav-item.is-active {
+  background-color: var(--fl-bg-1);
+  border-color: var(--fl-stroke-2);
+  box-shadow: 0 1px 2px var(--fl-shadow-2);
+}
+.fl-nav-pill {
+  width: 3px;
+  height: 16px;
+  flex-shrink: 0;
+  border-radius: var(--fl-radius-pill);
+  background-color: transparent;
+}
+.fl-nav-pill.is-active { background-color: var(--fl-compound-brand-bg); }
+.fl-nav-svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--fl-fg-3);
+}
+.fl-nav-svg.is-active { color: var(--fl-compound-brand-bg); }
+.fl-nav-label {
+  flex-grow: 1;
+  font-family: var(--fl-font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--fl-fg-2);
+}
+.fl-nav-label.is-active { font-weight: 600; color: var(--fl-fg-1); }
+.fl-nav-badge {
+  flex-shrink: 0;
+  font-family: var(--fl-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--fl-fg-3);
+}
+.fl-nav-badge.is-active { color: var(--fl-fg-1); }
+</style>

@@ -1,0 +1,111 @@
+@ui 1
+@component material.MdMenu
+@prop i64 count = 4
+@prop i64 selected = -1
+@prop string item0 = "New file"
+@prop string item1 = "Duplicate"
+@prop string item2 = "Move to archive"
+@prop string item3 = "Delete item"
+@prop string kbd0 = "Ctrl+N"
+@prop string kbd1 = "Ctrl+D"
+@prop string kbd2 = "Ctrl+E"
+@prop string kbd3 = "Del"
+@prop i64 divider_after = 2
+@event select0()
+@event select1()
+@event select2()
+@event select3()
+@event dismiss()
+
+<column class="md-menu" on:dismiss="emit dismiss()">
+  <button class="md-menu-item" class:is-sel="selected == 0" aria-label="@item0" on:click="emit select0()">
+    <text class="md-menu-lbl" class:is-sel="selected == 0">@item0</text>
+    @if (!empty(kbd0)) {
+      <text class="md-menu-kbd">@kbd0</text>
+    }
+  </button>
+  @if (divider_after == 0) {
+    <box class="md-menu-sep"/>
+  }
+  @if (count >= 2) {
+    <button class="md-menu-item" class:is-sel="selected == 1" aria-label="@item1" on:click="emit select1()">
+      <text class="md-menu-lbl" class:is-sel="selected == 1">@item1</text>
+      @if (!empty(kbd1)) {
+        <text class="md-menu-kbd">@kbd1</text>
+      }
+    </button>
+    @if (divider_after == 1) {
+      <box class="md-menu-sep"/>
+    }
+  }
+  @if (count >= 3) {
+    <button class="md-menu-item" class:is-sel="selected == 2" aria-label="@item2" on:click="emit select2()">
+      <text class="md-menu-lbl" class:is-sel="selected == 2">@item2</text>
+      @if (!empty(kbd2)) {
+        <text class="md-menu-kbd">@kbd2</text>
+      }
+    </button>
+    @if (divider_after == 2) {
+      <box class="md-menu-sep"/>
+    }
+  }
+  @if (count >= 4) {
+    <button class="md-menu-item is-danger" class:is-sel="selected == 3" aria-label="@item3" on:click="emit select3()">
+      <text class="md-menu-lbl is-danger">@item3</text>
+      @if (!empty(kbd3)) {
+        <text class="md-menu-kbd">@kbd3</text>
+      }
+    </button>
+  }
+</column>
+
+<style>
+.md-menu {
+  width: 240px;
+  padding: 6px 0px;
+  gap: 2px;
+  border-radius: var(--md-shape-xs);
+  background-color: var(--md-surface-container);
+  border: 1px solid var(--md-outline-variant);
+  box-shadow: 0 6px 18px var(--md-shadow-2);
+  align-items: stretch;
+}
+.md-menu-item {
+  height: 44px;
+  padding: 0px 14px;
+  gap: 10px;
+  background-color: transparent;
+  align-items: center;
+  justify-content: space-between;
+  transition: background-color 110ms ease-out;
+}
+.md-menu-item:hover {
+  background-color: var(--md-surface-hover);
+}
+.md-menu-item.is-sel {
+  background-color: var(--md-secondary-container);
+}
+.md-menu-lbl {
+  font-family: var(--md-font-sans);
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--md-on-surface);
+}
+.md-menu-lbl.is-sel {
+  font-weight: 600;
+  color: var(--md-on-secondary-container);
+}
+.md-menu-lbl.is-danger {
+  color: var(--md-error);
+}
+.md-menu-kbd {
+  font-family: var(--md-font-mono);
+  font-size: 11px;
+  color: var(--md-on-surface-variant);
+}
+.md-menu-sep {
+  height: 1px;
+  margin: 4px 0px;
+  background-color: var(--md-outline-variant);
+}
+</style>

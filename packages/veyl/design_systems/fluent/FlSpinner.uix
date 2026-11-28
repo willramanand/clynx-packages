@@ -1,0 +1,61 @@
+@ui 1
+@component fluent.FlSpinner
+@prop string label = ""
+@prop string size = "medium"
+
+@derived bool is_tiny = size == "tiny"
+@derived bool is_small = size == "small"
+@derived bool is_large = size == "large"
+
+<row class="fl-spinr-row">
+  <svg
+    class="fl-spinr"
+    class:sz-tiny="is_tiny"
+    class:sz-small="is_small"
+    class:sz-large="is_large"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2.4"
+    aria-hidden="true">
+    <path d="M12 3a9 9 0 1 1-6.36 2.64"/>
+  </svg>
+  @if (!empty(label)) {
+    <text class="fl-spinr-lbl">@label</text>
+  }
+</row>
+
+<style>
+@keyframes fl-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.fl-spinr-row {
+  gap: 8px;
+  align-items: center;
+}
+.fl-spinr {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  color: var(--fl-compound-brand-bg);
+  animation: fl-spin 900ms linear infinite;
+}
+.fl-spinr.sz-tiny {
+  width: 16px;
+  height: 16px;
+}
+.fl-spinr.sz-small {
+  width: 20px;
+  height: 20px;
+}
+.fl-spinr.sz-large {
+  width: 36px;
+  height: 36px;
+}
+.fl-spinr-lbl {
+  font-family: var(--fl-font-sans);
+  font-size: 13px;
+  color: var(--fl-fg-2);
+}
+</style>

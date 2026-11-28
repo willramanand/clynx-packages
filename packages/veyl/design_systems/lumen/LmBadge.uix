@@ -1,0 +1,69 @@
+@ui 1
+@component lumen.LmBadge
+@prop string label = "Tag"
+@prop string tone = "neutral"
+
+@derived bool is_accent = tone == "accent"
+@derived bool is_good = tone == "good"
+@derived bool is_warn = tone == "warn"
+@derived bool is_danger = tone == "danger"
+
+<row
+  class="lm-badge"
+  class:tone-accent="is_accent"
+  class:tone-good="is_good"
+  class:tone-warn="is_warn"
+  class:tone-danger="is_danger">
+  <text
+    class="lm-badge-txt"
+    class:tone-accent="is_accent"
+    class:tone-good="is_good"
+    class:tone-warn="is_warn"
+    class:tone-danger="is_danger">@label</text>
+</row>
+
+<style>
+.lm-badge {
+  height: 22px;
+  padding: 2px 9px;
+  background-color: var(--lm-surface-sunken);
+  border: 1px solid var(--lm-line);
+  border-radius: var(--lm-radius-pill);
+  align-items: center;
+  justify-content: center;
+}
+.lm-badge.tone-accent {
+  background-color: var(--lm-accent-soft);
+  border-color: var(--lm-accent);
+}
+.lm-badge.tone-good {
+  background-color: var(--lm-success-soft);
+  border-color: var(--lm-success);
+}
+.lm-badge.tone-warn {
+  background-color: var(--lm-warning-soft);
+  border-color: var(--lm-warning);
+}
+.lm-badge.tone-danger {
+  background-color: var(--lm-danger-soft);
+  border-color: var(--lm-danger);
+}
+.lm-badge-txt {
+  font-family: var(--lm-font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--lm-ink-muted);
+}
+.lm-badge-txt.tone-accent {
+  color: var(--lm-accent);
+}
+.lm-badge-txt.tone-good {
+  color: var(--lm-success);
+}
+.lm-badge-txt.tone-warn {
+  color: var(--lm-warning);
+}
+.lm-badge-txt.tone-danger {
+  color: var(--lm-danger);
+}
+</style>

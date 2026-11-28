@@ -1,0 +1,22 @@
+@ui 1
+@component material.MdDivider
+@prop bool vertical = false
+@prop bool inset = false
+
+<box class="md-div" class:is-vert="vertical" class:is-inset="inset"/>
+
+<style>
+.md-div {
+  height: 1px;
+  flex-shrink: 0;
+  background-color: var(--md-outline-variant);
+}
+.md-div.is-inset {
+  margin-left: 16px;
+  margin-right: 16px;
+}
+.md-div.is-vert {
+  width: 1px;
+  height: 24px;
+}
+</style>

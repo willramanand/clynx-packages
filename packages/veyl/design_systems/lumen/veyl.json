@@ -1,0 +1,18 @@
+{
+  "components": [
+    "LumenTokens.uix",
+    "LmButton.uix",
+    "LmToggle.uix",
+    "LmCheckbox.uix",
+    "LmTextField.uix",
+    "LmSlider.uix",
+    "LmProgress.uix",
+    "LmTabs.uix",
+    "LmCard.uix",
+    "LmBadge.uix",
+    "LmBanner.uix",
+    "LmDialog.uix",
+    "LmNavItem.uix",
+    "LumenShowcase.uix"
+  ]
+}

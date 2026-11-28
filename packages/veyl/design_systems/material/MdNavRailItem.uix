@@ -1,0 +1,143 @@
+@ui 1
+@component material.MdNavRailItem
+@prop string label = "Inbox"
+@prop string icon = "gallery"
+@prop string badge = ""
+@prop bool active = false
+@event select()
+
+@derived bool is_act = icon == "actions"
+@derived bool is_inp = icon == "inputs"
+@derived bool is_nav = icon == "nav"
+@derived bool is_lst = icon == "lists"
+@derived bool is_ov = icon == "overlays"
+@derived bool is_td = icon == "today"
+@derived bool is_nt = icon == "notes"
+@derived bool is_def = !is_act && !is_inp && !is_nav && !is_lst && !is_ov && !is_td && !is_nt
+
+<button class="md-rail-item" aria-label="@label" on:click="emit select()">
+  <row class="md-rail-pill" class:is-active="active">
+    @if (is_act) {
+      <svg class="md-rail-svg" class:is-active="active" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+        <path d="M13 3L5 14h6l-1 7 9-12h-6l0-6z"/>
+      </svg>
+    }
+    @if (is_inp) {
+      <svg class="md-rail-svg" class:is-active="active" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+        <path d="M4 7h16"/>
+        <path d="M4 17h16"/>
+        <path d="M9 4v6"/>
+        <path d="M15 14v6"/>
+      </svg>
+    }
+    @if (is_nav) {
+      <svg class="md-rail-svg" class:is-active="active" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+        <path d="M4 6h16"/>
+        <path d="M4 12h16"/>
+        <path d="M4 18h10"/>
+      </svg>
+    }
+    @if (is_lst) {
+      <svg class="md-rail-svg" class:is-active="active" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+        <path d="M4 6h16v5H4z"/>
+        <path d="M4 14h16v4H4z"/>
+      </svg>
+    }
+    @if (is_ov) {
+      <svg class="md-rail-svg" class:is-active="active" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+        <path d="M4 5h12v10H4z"/>
+        <path d="M8 9h12v10H8z"/>
+      </svg>
+    }
+    @if (is_td) {
+      <svg class="md-rail-svg" class:is-active="active" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+        <path d="M4 7h16v13H4z"/>
+        <path d="M8 4v4"/>
+        <path d="M16 4v4"/>
+        <path d="M4 11h16"/>
+      </svg>
+    }
+    @if (is_nt) {
+      <svg class="md-rail-svg" class:is-active="active" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+        <path d="M5 4h14v16H5z"/>
+        <path d="M8 9h8"/>
+        <path d="M8 13h6"/>
+      </svg>
+    }
+    @if (is_def) {
+      <svg class="md-rail-svg" class:is-active="active" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+        <path d="M4 4h7v7H4z"/>
+        <path d="M13 4h7v7h-7z"/>
+        <path d="M4 13h7v7H4z"/>
+        <path d="M13 13h7v7h-7z"/>
+      </svg>
+    }
+    @if (!empty(badge)) {
+      <row class="md-rail-badge-pill">
+        <text class="md-rail-badge">@badge</text>
+      </row>
+    }
+  </row>
+  <text class="md-rail-label" class:is-active="active">@label</text>
+</button>
+
+<style>
+.md-rail-item {
+  width: 76px;
+  padding: 4px 0px;
+  gap: 4px;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: transparent;
+  border-radius: var(--md-shape-md);
+}
+.md-rail-item:hover { background-color: var(--md-surface-hover); }
+.md-rail-item:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+.md-rail-pill {
+  position: relative;
+  width: 56px;
+  height: 32px;
+  border-radius: var(--md-shape-full);
+  background-color: transparent;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 140ms ease-out;
+}
+.md-rail-pill.is-active { background-color: var(--md-secondary-container); }
+.md-rail-svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  color: var(--md-on-surface-variant);
+}
+.md-rail-svg.is-active { color: var(--md-on-secondary-container); }
+.md-rail-badge-pill {
+  position: absolute;
+  top: -1px;
+  right: 2px;
+  height: 16px;
+  padding: 0px 4px;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-error);
+  align-items: center;
+  justify-content: center;
+}
+.md-rail-badge {
+  font-family: var(--md-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--md-on-error);
+}
+.md-rail-label {
+  font-family: var(--md-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--md-on-surface-variant);
+}
+.md-rail-label.is-active {
+  font-weight: 600;
+  color: var(--md-on-surface);
+}
+</style>

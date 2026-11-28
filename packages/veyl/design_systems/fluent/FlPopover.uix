@@ -1,0 +1,36 @@
+@ui 1
+@component fluent.FlPopover
+@prop string title = "Popover"
+@slot default
+@event dismiss()
+
+<column class="fl-popover" on:dismiss="emit dismiss()">
+  @if (!empty(title)) {
+    <text class="fl-popover-title">@title</text>
+  }
+  <slot class="fl-popover-body"/>
+</column>
+
+<style>
+.fl-popover {
+  width: 280px;
+  padding: 14px 16px;
+  gap: 8px;
+  border-radius: var(--fl-radius-md);
+  background-color: var(--fl-bg-1);
+  border: 1px solid var(--fl-stroke-1);
+  box-shadow: 0 8px 20px var(--fl-shadow-16);
+  align-items: stretch;
+}
+.fl-popover-title {
+  font-family: var(--fl-font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fl-fg-1);
+}
+.fl-popover-body {
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+</style>

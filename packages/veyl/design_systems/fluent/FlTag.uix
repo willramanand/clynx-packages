@@ -1,0 +1,102 @@
+@ui 1
+@component fluent.FlTag
+@prop string label = "Tag"
+@prop string appearance = "filled"
+@prop string size = "medium"
+@prop bool selected = false
+@prop bool dismissible = false
+@event press()
+@event dismiss()
+
+@derived bool is_outline = appearance == "outline" && !selected
+@derived bool is_brand = appearance == "brand" && !selected
+@derived bool is_small = size == "small"
+
+<row
+  class="fl-tag"
+  class:is-outline="is_outline"
+  class:is-brand="is_brand"
+  class:is-sel="selected"
+  class:sz-sm="is_small">
+  <button class="fl-tag-hit" aria-label="@label" on:click="emit press()">
+    <text
+      class="fl-tag-lbl"
+      class:is-brand="is_brand"
+      class:is-sel="selected"
+      class:sz-sm="is_small">@label</text>
+  </button>
+  @if (dismissible) {
+    <button class="fl-tag-close" aria-label="Remove tag" on:click="emit dismiss()">
+      <svg class="fl-tag-x" class:is-sel="selected" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M7 7l10 10"/>
+        <path d="M17 7 7 17"/>
+      </svg>
+    </button>
+  }
+</row>
+
+<style>
+.fl-tag {
+  height: 28px;
+  padding: 0px 8px;
+  gap: 4px;
+  flex-shrink: 0;
+  border-radius: var(--fl-radius-md);
+  background-color: var(--fl-bg-4);
+  border: 1px solid var(--fl-stroke-2);
+  align-items: center;
+  justify-content: center;
+}
+.fl-tag:hover {
+  background-color: var(--fl-bg-5);
+}
+.fl-tag.sz-sm {
+  height: 22px;
+  padding: 0px 6px;
+}
+.fl-tag.is-outline {
+  background-color: transparent;
+  border-color: var(--fl-stroke-1);
+}
+.fl-tag.is-brand {
+  background-color: var(--fl-brand-bg-2);
+  border-color: var(--fl-brand-stroke-2);
+}
+.fl-tag.is-sel {
+  background-color: var(--fl-bg-inverted);
+  border-color: var(--fl-bg-inverted);
+}
+.fl-tag-hit {
+  background-color: transparent;
+  align-items: center;
+  justify-content: center;
+}
+.fl-tag-lbl {
+  font-family: var(--fl-font-sans);
+  font-size: 13px;
+  color: var(--fl-fg-1);
+}
+.fl-tag-lbl.sz-sm { font-size: 11px; }
+.fl-tag-lbl.is-brand { color: var(--fl-brand-fg-1); font-weight: 600; }
+.fl-tag-lbl.is-sel { color: var(--fl-fg-inverted); font-weight: 600; }
+.fl-tag-close {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: var(--fl-radius-sm);
+  background-color: transparent;
+  align-items: center;
+  justify-content: center;
+}
+.fl-tag-close:hover {
+  background-color: var(--fl-bg-subtle-hover);
+}
+.fl-tag-x {
+  width: 12px;
+  height: 12px;
+  color: var(--fl-fg-2);
+}
+.fl-tag-x.is-sel {
+  color: var(--fl-fg-inverted);
+}
+</style>

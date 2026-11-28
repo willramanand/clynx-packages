@@ -1,0 +1,106 @@
+@ui 1
+@component material.MdSegmentedButton
+@prop i64 active = 0
+@prop i64 count = 3
+@prop string seg0 = "Day"
+@prop string seg1 = "Week"
+@prop string seg2 = "Month"
+@prop string seg3 = "Year"
+@event select0()
+@event select1()
+@event select2()
+@event select3()
+
+<row class="md-seg">
+  <button class="md-seg-btn" class:is-active="active == 0" aria-label="@seg0" on:click="emit select0()">
+    @if (active == 0) {
+      <svg class="md-seg-chk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true">
+        <path d="M5 12.5 9.5 17 19 7"/>
+      </svg>
+    }
+    <text class="md-seg-txt" class:is-active="active == 0">@seg0</text>
+  </button>
+  <box class="md-seg-sep"/>
+  <button class="md-seg-btn" class:is-active="active == 1" aria-label="@seg1" on:click="emit select1()">
+    @if (active == 1) {
+      <svg class="md-seg-chk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true">
+        <path d="M5 12.5 9.5 17 19 7"/>
+      </svg>
+    }
+    <text class="md-seg-txt" class:is-active="active == 1">@seg1</text>
+  </button>
+  @if (count >= 3) {
+    <box class="md-seg-sep"/>
+    <button class="md-seg-btn" class:is-active="active == 2" aria-label="@seg2" on:click="emit select2()">
+      @if (active == 2) {
+        <svg class="md-seg-chk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true">
+          <path d="M5 12.5 9.5 17 19 7"/>
+        </svg>
+      }
+      <text class="md-seg-txt" class:is-active="active == 2">@seg2</text>
+    </button>
+  }
+  @if (count >= 4) {
+    <box class="md-seg-sep"/>
+    <button class="md-seg-btn" class:is-active="active == 3" aria-label="@seg3" on:click="emit select3()">
+      @if (active == 3) {
+        <svg class="md-seg-chk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true">
+          <path d="M5 12.5 9.5 17 19 7"/>
+        </svg>
+      }
+      <text class="md-seg-txt" class:is-active="active == 3">@seg3</text>
+    </button>
+  }
+</row>
+
+<style>
+.md-seg {
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  border: 1px solid var(--md-outline);
+  overflow: hidden;
+  align-items: stretch;
+}
+.md-seg-btn {
+  min-width: 72px;
+  height: 38px;
+  padding: 0px 14px;
+  gap: 6px;
+  background-color: transparent;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 120ms ease-out;
+}
+.md-seg-btn:hover {
+  background-color: var(--md-surface-hover);
+}
+.md-seg-btn.is-active {
+  background-color: var(--md-secondary-container);
+}
+.md-seg-btn.is-active:hover {
+  background-color: var(--md-tonal-hover);
+}
+.md-seg-sep {
+  width: 1px;
+  height: 38px;
+  flex-shrink: 0;
+  background-color: var(--md-outline);
+}
+.md-seg-chk {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--md-on-secondary-container);
+}
+.md-seg-txt {
+  font-family: var(--md-font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--md-on-surface);
+}
+.md-seg-txt.is-active {
+  font-weight: 600;
+  color: var(--md-on-secondary-container);
+}
+</style>

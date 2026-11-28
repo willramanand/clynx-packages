@@ -1,0 +1,71 @@
+@ui 1
+@component fluent.FlAccordion
+@prop string header = "Accordion Header"
+@prop bool open = false
+@slot default
+@event toggle()
+
+<column class="fl-acc">
+  <button class="fl-acc-head" aria-label="@header" on:click="emit toggle()">
+    @if (open) {
+      <svg class="fl-acc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M6 9l6 6 6-6"/>
+      </svg>
+    } else {
+      <svg class="fl-acc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M9 6l6 6-6 6"/>
+      </svg>
+    }
+    <text class="fl-acc-title">@header</text>
+  </button>
+  <column class="fl-acc-panel" class:is-open="open">
+    <slot class="fl-acc-body"/>
+  </column>
+</column>
+
+<style>
+.fl-acc {
+  border-radius: var(--fl-radius-md);
+  border-bottom-width: 1px;
+  border-color: var(--fl-stroke-2);
+  align-items: stretch;
+}
+.fl-acc-panel {
+  display: none;
+  flex-direction: column;
+  align-items: stretch;
+}
+.fl-acc-panel.is-open {
+  display: flex;
+}
+.fl-acc-head {
+  height: 40px;
+  padding: 0px 10px;
+  gap: 8px;
+  border-radius: var(--fl-radius-md);
+  background-color: transparent;
+  align-items: center;
+}
+.fl-acc-head:hover {
+  background-color: var(--fl-bg-subtle-hover);
+}
+.fl-acc-chev {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--fl-fg-2);
+}
+.fl-acc-title {
+  flex-grow: 1;
+  font-family: var(--fl-font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fl-fg-1);
+}
+.fl-acc-body {
+  flex-direction: column;
+  padding: 4px 12px 12px 32px;
+  gap: 6px;
+  align-items: stretch;
+}
+</style>

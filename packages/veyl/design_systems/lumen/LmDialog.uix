@@ -1,0 +1,104 @@
+@ui 1
+@component lumen.LmDialog
+@prop bool open = false
+@prop string title = "Confirm"
+@prop string confirm_label = "Confirm"
+@prop string cancel_label = "Cancel"
+@prop bool danger = false
+@slot default
+@event confirm()
+@event cancel()
+
+<column class="lm-scrim" class:is-open="open" top-layer="true">
+  <column class="lm-dialog" on:dismiss="emit cancel()">
+    <text class="lm-dialog-title">@title</text>
+    <slot class="lm-dialog-body"/>
+    <row class="lm-dialog-actions">
+      <button class="lm-dlg-btn" aria-label="@cancel_label" on:click="emit cancel()">
+        <text class="lm-dlg-btn-txt">@cancel_label</text>
+      </button>
+      <button
+        class="lm-dlg-btn"
+        class:is-primary="!danger"
+        class:is-danger="danger"
+        aria-label="@confirm_label"
+        on:click="emit confirm()">
+        <text class="lm-dlg-btn-txt" class:is-primary="!danger" class:is-danger="danger">@confirm_label</text>
+      </button>
+    </row>
+  </column>
+</column>
+
+<style>
+.lm-scrim {
+  display: none;
+  position: fixed;
+  top: 0px;
+  left: 0px;
+  width: 100vw;
+  height: 100vh;
+  background-color: var(--lm-scrim);
+  justify-content: center;
+  align-items: center;
+  z-index: 200;
+}
+.lm-scrim.is-open {
+  display: flex;
+}
+.lm-dialog {
+  width: 420px;
+  padding: 20px;
+  gap: 14px;
+  background-color: var(--lm-glass-solid);
+  border: 1px solid var(--lm-glass-edge);
+  border-radius: var(--lm-radius-xl);
+  box-shadow: inset 0 1px 0 var(--lm-rim-top), 0 20px 48px var(--lm-shadow-lg);
+  align-items: stretch;
+}
+.lm-dialog-title {
+  font-family: var(--lm-font-sans);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--lm-ink);
+}
+.lm-dialog-body {
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+.lm-dialog-actions {
+  gap: 8px;
+  justify-content: flex-end;
+  align-items: center;
+}
+.lm-dlg-btn {
+  min-width: 84px;
+  height: 32px;
+  padding: 6px 14px;
+  border-radius: var(--lm-radius-md);
+  background-color: var(--lm-surface-raised);
+  border: 1px solid var(--lm-line-strong);
+  justify-content: center;
+  align-items: center;
+}
+.lm-dlg-btn.is-primary {
+  background-color: var(--lm-accent);
+  border-color: var(--lm-accent);
+}
+.lm-dlg-btn.is-danger {
+  background-color: var(--lm-danger);
+  border-color: var(--lm-danger);
+}
+.lm-dlg-btn-txt {
+  font-family: var(--lm-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lm-ink);
+}
+.lm-dlg-btn-txt.is-primary {
+  color: var(--lm-on-accent);
+}
+.lm-dlg-btn-txt.is-danger {
+  color: var(--lm-on-danger);
+}
+</style>

@@ -6,17 +6,23 @@ import veyl::RendererConfig;
 import veyl::RhiftRenderer;
 import veyl::SceneHost;
 import veyl::compile_ember_ash_showcase;
+import veyl::compile_fluent_showcase;
 import veyl::compile_lumen_full_showcase;
+import veyl::compile_lumen_pkg_showcase;
+import veyl::compile_material_showcase;
 import veyl::ember_ash_showcase_component_name;
 import veyl::ember_ash_showcase_uib_bytes;
 import veyl::empty_bundle;
 import veyl::encode_qoi;
+import veyl::fluent_showcase_component_name;
 import veyl::lumen_font_bytes;
 import veyl::lumen_font_count;
 import veyl::lumen_full_showcase_component_name;
 import veyl::lumen_full_showcase_uib_bytes;
 import veyl::lumen_hero_png_bytes;
 import veyl::lumen_orb_gif_bytes;
+import veyl::lumen_pkg_showcase_component_name;
+import veyl::material_showcase_component_name;
 import veyl::monotonic_ms;
 import veyl::monotonic_us;
 @target::os("windows")
@@ -46,7 +52,7 @@ import std::process;
 import std::string::String;
 import std::string::StringView;
 import std::thread;
-import std::time::duration::Duration;
+import std::time::Duration;
 
 const SHOWCASE_W: u32 = 1200;
 const SHOWCASE_H: u32 = 760;
@@ -55,6 +61,21 @@ const MODE_LUMEN_LIGHT: u32 = 0;
 const MODE_LUMEN_DARK: u32 = 1;
 const MODE_LUMEN_LITE: u32 = 2;
 const MODE_EMBER_ASH: u32 = 3;
+const MODE_LUMEN_PKG_LIGHT: u32 = 4;
+const MODE_LUMEN_PKG_DARK: u32 = 5;
+const MODE_MATERIAL_LIGHT: u32 = 6;
+const MODE_MATERIAL_DARK: u32 = 7;
+const MODE_MATERIAL_TEAL: u32 = 8;
+const MODE_FLUENT_LIGHT: u32 = 9;
+const MODE_FLUENT_DARK: u32 = 10;
+const MODE_FLUENT_HC: u32 = 11;
+
+const BUNDLE_NONE: u32 = 0;
+const BUNDLE_LUMEN_FULL: u32 = 1;
+const BUNDLE_EMBER: u32 = 2;
+const BUNDLE_LUMEN_PKG: u32 = 3;
+const BUNDLE_MATERIAL: u32 = 4;
+const BUNDLE_FLUENT: u32 = 5;
 
 fn sv_equals(a: StringView, b: StringView): bool {
     let ab = a.bytes();
@@ -131,6 +152,14 @@ fn parse_opts(): CliOpts {
             else if (sv_equals(mv, "lumen-dark")) { opts.mode = MODE_LUMEN_DARK; }
             else if (sv_equals(mv, "lumen-lite")) { opts.mode = MODE_LUMEN_LITE; }
             else if (sv_equals(mv, "ember")) { opts.mode = MODE_EMBER_ASH; }
+            else if (sv_equals(mv, "lumen-pkg-light")) { opts.mode = MODE_LUMEN_PKG_LIGHT; }
+            else if (sv_equals(mv, "lumen-pkg-dark")) { opts.mode = MODE_LUMEN_PKG_DARK; }
+            else if (sv_equals(mv, "material-light")) { opts.mode = MODE_MATERIAL_LIGHT; }
+            else if (sv_equals(mv, "material-dark")) { opts.mode = MODE_MATERIAL_DARK; }
+            else if (sv_equals(mv, "material-teal")) { opts.mode = MODE_MATERIAL_TEAL; }
+            else if (sv_equals(mv, "fluent-light")) { opts.mode = MODE_FLUENT_LIGHT; }
+            else if (sv_equals(mv, "fluent-dark")) { opts.mode = MODE_FLUENT_DARK; }
+            else if (sv_equals(mv, "fluent-hc")) { opts.mode = MODE_FLUENT_HC; }
         }
         i += 1;
     }
@@ -138,65 +167,115 @@ fn parse_opts(): CliOpts {
 }
 
 fn mode_title(mode: u32): StringView {
-    if (mode == MODE_LUMEN_DARK) { return "Veyl Live Showcase - VeryaOS Lumen Dark [1-4 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
-    if (mode == MODE_LUMEN_LITE) { return "Veyl Live Showcase - VeryaOS Lumen Lite (Reduced Transparency) [1-4 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
-    if (mode == MODE_EMBER_ASH) { return "Veyl Live Showcase - Project Vortex Ember & Ash [1-4 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
-    return "Veyl Live Showcase - VeryaOS Lumen Light [1-4 Mode, F12 Inspector, S Snapshot, Esc Quit]";
+    if (mode == MODE_LUMEN_DARK) { return "Veyl Live Showcase - VeryaOS Lumen Dark [1-0 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
+    if (mode == MODE_LUMEN_LITE) { return "Veyl Live Showcase - VeryaOS Lumen Lite (Reduced Transparency) [1-0 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
+    if (mode == MODE_EMBER_ASH) { return "Veyl Live Showcase - Project Vortex Ember & Ash [1-0 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
+    if (mode == MODE_LUMEN_PKG_LIGHT) { return "Veyl Live Showcase - Lumen Package Light [1-0 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
+    if (mode == MODE_LUMEN_PKG_DARK) { return "Veyl Live Showcase - Lumen Package Dark [1-0 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
+    if (mode == MODE_MATERIAL_LIGHT) { return "Veyl Live Showcase - Material Design 3 Light [1-0 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
+    if (mode == MODE_MATERIAL_DARK) { return "Veyl Live Showcase - Material Design 3 Dark [1-0 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
+    if (mode == MODE_MATERIAL_TEAL) { return "Veyl Live Showcase - Material Design 3 Teal [1-0 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
+    if (mode == MODE_FLUENT_LIGHT) { return "Veyl Live Showcase - Microsoft Fluent 2 Light [1-0 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
+    if (mode == MODE_FLUENT_DARK) { return "Veyl Live Showcase - Microsoft Fluent 2 Dark [1-0 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
+    if (mode == MODE_FLUENT_HC) { return "Veyl Live Showcase - Microsoft Fluent 2 High Contrast [1-0 Mode, F12 Inspector, S Snapshot, Esc Quit]"; }
+    return "Veyl Live Showcase - VeryaOS Lumen Light [1-0 Mode, F12 Inspector, S Snapshot, Esc Quit]";
 }
 
 fn mode_slug(mode: u32): StringView {
     if (mode == MODE_LUMEN_DARK) { return "lumen_dark"; }
     if (mode == MODE_LUMEN_LITE) { return "lumen_lite"; }
     if (mode == MODE_EMBER_ASH) { return "ember_ash"; }
+    if (mode == MODE_LUMEN_PKG_LIGHT) { return "lumen_pkg_light"; }
+    if (mode == MODE_LUMEN_PKG_DARK) { return "lumen_pkg_dark"; }
+    if (mode == MODE_MATERIAL_LIGHT) { return "material_light"; }
+    if (mode == MODE_MATERIAL_DARK) { return "material_dark"; }
+    if (mode == MODE_MATERIAL_TEAL) { return "material_teal"; }
+    if (mode == MODE_FLUENT_LIGHT) { return "fluent_light"; }
+    if (mode == MODE_FLUENT_DARK) { return "fluent_dark"; }
+    if (mode == MODE_FLUENT_HC) { return "fluent_hc"; }
     return "lumen_light";
 }
 
 fn mode_clear_color(mode: u32): f32[4] {
-    if (mode == MODE_LUMEN_DARK) { return [0.043, 0.067, 0.075, 1.0]; }
+    if (mode == MODE_LUMEN_DARK || mode == MODE_LUMEN_PKG_DARK) { return [0.043, 0.067, 0.075, 1.0]; }
     if (mode == MODE_EMBER_ASH) { return [0.047, 0.039, 0.035, 1.0]; }
+    if (mode == MODE_MATERIAL_LIGHT) { return [0.996, 0.969, 1.0, 1.0]; }
+    if (mode == MODE_MATERIAL_DARK) { return [0.078, 0.071, 0.094, 1.0]; }
+    if (mode == MODE_MATERIAL_TEAL) { return [0.957, 0.984, 0.980, 1.0]; }
+    if (mode == MODE_FLUENT_LIGHT) { return [0.961, 0.961, 0.961, 1.0]; }
+    if (mode == MODE_FLUENT_DARK) { return [0.078, 0.078, 0.078, 1.0]; }
+    if (mode == MODE_FLUENT_HC) { return [0.0, 0.0, 0.0, 1.0]; }
     return [0.890, 0.918, 0.914, 1.0];
 }
 
 fn mode_is_dark(mode: u32): bool {
-    return mode == MODE_LUMEN_DARK || mode == MODE_EMBER_ASH;
+    return mode == MODE_LUMEN_DARK
+        || mode == MODE_EMBER_ASH
+        || mode == MODE_LUMEN_PKG_DARK
+        || mode == MODE_MATERIAL_DARK
+        || mode == MODE_FLUENT_DARK
+        || mode == MODE_FLUENT_HC;
+}
+
+fn mode_bundle_kind(mode: u32): u32 {
+    if (mode == MODE_EMBER_ASH) { return BUNDLE_EMBER; }
+    if (mode == MODE_LUMEN_PKG_LIGHT || mode == MODE_LUMEN_PKG_DARK) { return BUNDLE_LUMEN_PKG; }
+    if (mode == MODE_MATERIAL_LIGHT || mode == MODE_MATERIAL_DARK || mode == MODE_MATERIAL_TEAL) { return BUNDLE_MATERIAL; }
+    if (mode == MODE_FLUENT_LIGHT || mode == MODE_FLUENT_DARK || mode == MODE_FLUENT_HC) { return BUNDLE_FLUENT; }
+    return BUNDLE_LUMEN_FULL;
+}
+
+fn mode_theme_name(mode: u32): StringView {
+    if (mode == MODE_LUMEN_DARK || mode == MODE_LUMEN_PKG_DARK || mode == MODE_MATERIAL_DARK || mode == MODE_FLUENT_DARK) {
+        return "dark";
+    }
+    if (mode == MODE_LUMEN_LITE) { return "lite"; }
+    if (mode == MODE_MATERIAL_TEAL) { return "teal"; }
+    if (mode == MODE_FLUENT_HC) { return "high-contrast"; }
+    return "default";
 }
 
 fn apply_showcase_mode<B: Backend>(
     scene: &mut SceneHost,
     renderer: &mut RhiftRenderer<B>,
     mode: u32,
-    has_mounted: &mut bool,
-    loaded_is_ember: &mut bool,
+    loaded_bundle: &mut u32,
 ): bool {
-    var mounted = *has_mounted;
-    if (mode == MODE_EMBER_ASH) {
-        if (!*has_mounted || !*loaded_is_ember) {
+    let want_bundle = mode_bundle_kind(mode);
+    var mounted = *loaded_bundle == want_bundle;
+    if (!mounted) {
+        if (want_bundle == BUNDLE_EMBER) {
             var bun = match Bundle.load(ember_ash_showcase_uib_bytes()) { ok(b) => move b, err(_) => empty_bundle(), };
             mounted = scene.mount_bundle_component(move bun, ember_ash_showcase_component_name());
-            *has_mounted = mounted;
-            *loaded_is_ember = true;
-        }
-        renderer.cfg.reduce_transparency = false;
-    } else {
-        if (!*has_mounted || *loaded_is_ember) {
+        } else if (want_bundle == BUNDLE_LUMEN_PKG) {
+            let po = compile_lumen_pkg_showcase();
+            if (po.ok && !po.diags.has_errors) {
+                var bun = match Bundle.load(po.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+                mounted = scene.mount_bundle_component(move bun, lumen_pkg_showcase_component_name());
+            }
+        } else if (want_bundle == BUNDLE_MATERIAL) {
+            let po = compile_material_showcase();
+            if (po.ok && !po.diags.has_errors) {
+                var bun = match Bundle.load(po.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+                mounted = scene.mount_bundle_component(move bun, material_showcase_component_name());
+            }
+        } else if (want_bundle == BUNDLE_FLUENT) {
+            let po = compile_fluent_showcase();
+            if (po.ok && !po.diags.has_errors) {
+                var bun = match Bundle.load(po.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+                mounted = scene.mount_bundle_component(move bun, fluent_showcase_component_name());
+            }
+        } else {
             var bun = match Bundle.load(lumen_full_showcase_uib_bytes()) { ok(b) => move b, err(_) => empty_bundle(), };
             mounted = scene.mount_bundle_component(move bun, lumen_full_showcase_component_name());
-            *has_mounted = mounted;
-            *loaded_is_ember = false;
         }
-        if (mounted) {
-            if (mode == MODE_LUMEN_DARK) {
-                discard scene.comp.set_theme_by_name("dark", 0, &mut scene.store);
-                renderer.cfg.reduce_transparency = false;
-            } else if (mode == MODE_LUMEN_LITE) {
-                discard scene.comp.set_theme_by_name("lite", 0, &mut scene.store);
-                renderer.cfg.reduce_transparency = true;
-            } else {
-                discard scene.comp.set_theme_by_name("default", 0, &mut scene.store);
-                renderer.cfg.reduce_transparency = false;
-            }
-        }
+        if (mounted) { *loaded_bundle = want_bundle; }
+        else { *loaded_bundle = BUNDLE_NONE; }
     }
+    if (mounted && want_bundle != BUNDLE_EMBER) {
+        discard scene.comp.set_theme_by_name(mode_theme_name(mode), 0, &mut scene.store);
+    }
+    renderer.cfg.reduce_transparency = (mode == MODE_LUMEN_LITE || mode == MODE_FLUENT_HC);
     scene.clear_motion();
     scene.force_full_present = true;
     scene.needs_layout = true;
@@ -283,6 +362,12 @@ fn map_hotkey_mode(k: u32): u32? {
     if (k == 50 || k == 98) { return MODE_LUMEN_DARK; }
     if (k == 51 || k == 99) { return MODE_LUMEN_LITE; }
     if (k == 52 || k == 100) { return MODE_EMBER_ASH; }
+    if (k == 53 || k == 101) { return MODE_LUMEN_PKG_LIGHT; }
+    if (k == 54 || k == 102) { return MODE_LUMEN_PKG_DARK; }
+    if (k == 55 || k == 103) { return MODE_MATERIAL_LIGHT; }
+    if (k == 56 || k == 104) { return MODE_MATERIAL_DARK; }
+    if (k == 57 || k == 105) { return MODE_FLUENT_LIGHT; }
+    if (k == 48 || k == 96) { return MODE_FLUENT_DARK; }
     return null;
 }
 
@@ -414,9 +499,85 @@ fn should_enable_validation(opts: &CliOpts): bool {
 }
 
 @target::os("windows")
+fn dump_offscreen_frame<B: Backend>(
+    host: &mut Win32DesktopHost<B>,
+    ddir: StringView,
+    fname: StringView,
+    clear_rgba: f32[4],
+    px: &mut ArrayList<u8>,
+): bool {
+    discard host.scene.tick_animations(monotonic_ms() + 400);
+    match host.tick_offscreen_rgba(clear_rgba, px) {
+        ok(b) => {
+            if (!b) { return false; }
+            return write_qoi_file(join_dir_file(ddir, fname).view(), SHOWCASE_W, SHOWCASE_H, px.as_slice());
+        },
+        err(_) => { return false; },
+    };
+}
+
+@target::os("windows")
+fn dump_clicked_page<B: Backend>(
+    host: &mut Win32DesktopHost<B>,
+    ddir: StringView,
+    prefix: StringView,
+    page_slug: StringView,
+    suffix: StringView,
+    btn_label: StringView,
+    clr: f32[4],
+    px: &mut ArrayList<u8>,
+): bool {
+    if (!btn_label.bytes().is_empty()) {
+        discard click_a11y_button(&mut host.scene, btn_label);
+    }
+    var fn0 = String.from(prefix);
+    fn0.push_str(page_slug);
+    fn0.push_str(suffix);
+    fn0.push_str(".qoi");
+    return dump_offscreen_frame<B>(host, ddir, fn0.view(), clr, px);
+}
+
+@target::os("windows")
+fn dump_design_system_pages<B: Backend>(
+    host: &mut Win32DesktopHost<B>,
+    loaded_bundle: &mut u32,
+    ddir: StringView,
+    mode: u32,
+    suffix: StringView,
+    prefix: StringView,
+    lbl_overview: StringView,
+    lbl_p1: StringView,
+    lbl_p2: StringView,
+    lbl_p3: StringView,
+    lbl_p4: StringView,
+    lbl_p5: StringView,
+    lbl_dlg: StringView,
+    px: &mut ArrayList<u8>,
+): bool {
+    if (!apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, mode, loaded_bundle)) {
+        return false;
+    }
+    let clr = mode_clear_color(mode);
+    var ok_all = true;
+    if (!dump_clicked_page<B>(host, ddir, prefix, "", suffix, lbl_overview, clr, px)) { ok_all = false; }
+    if (!dump_clicked_page<B>(host, ddir, prefix, "_actions", suffix, lbl_p1, clr, px)) { ok_all = false; }
+    if (!dump_clicked_page<B>(host, ddir, prefix, "_inputs", suffix, lbl_p2, clr, px)) { ok_all = false; }
+    if (!dump_clicked_page<B>(host, ddir, prefix, "_nav", suffix, lbl_p3, clr, px)) { ok_all = false; }
+    if (!dump_clicked_page<B>(host, ddir, prefix, "_data", suffix, lbl_p4, clr, px)) { ok_all = false; }
+    if (!dump_clicked_page<B>(host, ddir, prefix, "_overlays", suffix, lbl_p5, clr, px)) { ok_all = false; }
+
+    if (!lbl_dlg.bytes().is_empty() && click_a11y_button(&mut host.scene, lbl_dlg)) {
+        if (!dump_clicked_page<B>(host, ddir, prefix, "_dialog", suffix, "", clr, px)) { ok_all = false; }
+        discard click_a11y_button(&mut host.scene, "Cancel");
+    }
+    discard click_a11y_button(&mut host.scene, lbl_overview);
+    return ok_all;
+}
+
+@target::os("windows")
 fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
     let t_start = monotonic_us();
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     if (should_enable_validation(opts)) {
         idesc.debug = DebugLevel.validation;
     } else {
@@ -466,9 +627,8 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
             discard host.scene.register_image_bytes("lumen_orb.gif", lumen_orb_gif_bytes());
             let t_assets = monotonic_us();
             var cur_mode = opts.mode;
-            var has_mounted = false;
-            var loaded_is_ember = false;
-            if (!apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, cur_mode, &mut has_mounted, &mut loaded_is_ember)) {
+            var loaded_bundle: u32 = BUNDLE_NONE;
+            if (!apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, cur_mode, &mut loaded_bundle)) {
                 discard io::eprintln("Failed to compile/mount showcase");
                 (move host).close();
                 return 2;
@@ -518,17 +678,35 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
                 }
 
                 discard click_a11y_button(&mut host.scene, "Overview and Shell");
-                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_LUMEN_DARK, &mut has_mounted, &mut loaded_is_ember);
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_LUMEN_DARK, &mut loaded_bundle);
                 match host.tick_offscreen_rgba(mode_clear_color(MODE_LUMEN_DARK), &mut px) {
                     ok(b) => { if (!b || !write_qoi_file(join_dir_file(ddir, "lumen_dark.qoi").view(), SHOWCASE_W, SHOWCASE_H, px.as_slice())) { dump_ok = false; } },
                     err(_) => { dump_ok = false; },
                 };
 
-                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_LUMEN_LITE, &mut has_mounted, &mut loaded_is_ember);
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_LUMEN_LITE, &mut loaded_bundle);
                 match host.tick_offscreen_rgba(mode_clear_color(MODE_LUMEN_LITE), &mut px) {
                     ok(b) => { if (!b || !write_qoi_file(join_dir_file(ddir, "lumen_lite.qoi").view(), SHOWCASE_W, SHOWCASE_H, px.as_slice())) { dump_ok = false; } },
                     err(_) => { dump_ok = false; },
                 };
+
+                if (!dump_design_system_pages<B>(
+                    &mut host, &mut loaded_bundle, ddir, MODE_MATERIAL_LIGHT, "_light", "material",
+                    "Overview", "Actions", "Inputs", "Navigation", "Lists & Surfaces", "Overlays", "Open Dialog", &mut px)) { dump_ok = false; }
+                if (!dump_design_system_pages<B>(
+                    &mut host, &mut loaded_bundle, ddir, MODE_MATERIAL_DARK, "_dark", "material",
+                    "Overview", "Actions", "Inputs", "Navigation", "Lists & Surfaces", "Overlays", "Open Dialog", &mut px)) { dump_ok = false; }
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_MATERIAL_TEAL, &mut loaded_bundle);
+                if (!dump_offscreen_frame<B>(&mut host, ddir, "material_teal.qoi", mode_clear_color(MODE_MATERIAL_TEAL), &mut px)) { dump_ok = false; }
+
+                if (!dump_design_system_pages<B>(
+                    &mut host, &mut loaded_bundle, ddir, MODE_FLUENT_LIGHT, "_light", "fluent",
+                    "Overview", "Actions", "Forms", "Navigation", "Data & People", "Overlays", "Open Dialog", &mut px)) { dump_ok = false; }
+                if (!dump_design_system_pages<B>(
+                    &mut host, &mut loaded_bundle, ddir, MODE_FLUENT_DARK, "_dark", "fluent",
+                    "Overview", "Actions", "Forms", "Navigation", "Data & People", "Overlays", "Open Dialog", &mut px)) { dump_ok = false; }
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_FLUENT_HC, &mut loaded_bundle);
+                if (!dump_offscreen_frame<B>(&mut host, ddir, "fluent_hc.qoi", mode_clear_color(MODE_FLUENT_HC), &mut px)) { dump_ok = false; }
 
                 let dbg = host.renderer.debug_message_count();
                 (move host).close();
@@ -574,13 +752,25 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
                 match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
                 let clicked = c1 && c2 && c3 && host.scene.last_click_clicks >= 3;
 
-                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_LUMEN_DARK, &mut has_mounted, &mut loaded_is_ember);
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_LUMEN_DARK, &mut loaded_bundle);
                 match host.tick_present(mode_clear_color(MODE_LUMEN_DARK)) { ok(_) => {}, err(_) => {}, };
-                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_LUMEN_LITE, &mut has_mounted, &mut loaded_is_ember);
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_LUMEN_LITE, &mut loaded_bundle);
                 match host.tick_present(mode_clear_color(MODE_LUMEN_LITE)) { ok(_) => {}, err(_) => {}, };
-                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_EMBER_ASH, &mut has_mounted, &mut loaded_is_ember);
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_EMBER_ASH, &mut loaded_bundle);
                 match host.tick_present(mode_clear_color(MODE_EMBER_ASH)) { ok(_) => {}, err(_) => {}, };
-                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_LUMEN_LIGHT, &mut has_mounted, &mut loaded_is_ember);
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_LUMEN_PKG_LIGHT, &mut loaded_bundle);
+                match host.tick_present(mode_clear_color(MODE_LUMEN_PKG_LIGHT)) { ok(_) => {}, err(_) => {}, };
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_MATERIAL_LIGHT, &mut loaded_bundle);
+                match host.tick_present(mode_clear_color(MODE_MATERIAL_LIGHT)) { ok(_) => {}, err(_) => {}, };
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_MATERIAL_DARK, &mut loaded_bundle);
+                match host.tick_present(mode_clear_color(MODE_MATERIAL_DARK)) { ok(_) => {}, err(_) => {}, };
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_FLUENT_LIGHT, &mut loaded_bundle);
+                match host.tick_present(mode_clear_color(MODE_FLUENT_LIGHT)) { ok(_) => {}, err(_) => {}, };
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_FLUENT_DARK, &mut loaded_bundle);
+                match host.tick_present(mode_clear_color(MODE_FLUENT_DARK)) { ok(_) => {}, err(_) => {}, };
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_FLUENT_HC, &mut loaded_bundle);
+                match host.tick_present(mode_clear_color(MODE_FLUENT_HC)) { ok(_) => {}, err(_) => {}, };
+                discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, MODE_LUMEN_LIGHT, &mut loaded_bundle);
                 match host.tick_present(mode_clear_color(MODE_LUMEN_LIGHT)) { ok(_) => {}, err(_) => {}, };
 
                 let dbg = host.renderer.debug_message_count();
@@ -598,7 +788,7 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
                 match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
                 host.window.show();
             }
-            discard io::println("Veyl Live Showcase running. Controls: [1] Lumen Light  [2] Lumen Dark  [3] Lumen Lite  [4] Ember & Ash  [F12] Inspector  [S] Save QOI  [Esc] Quit");
+            discard io::println("Veyl Live Showcase running. Keys: [1-4] Lumen/Ember  [5-6] Lumen Pkg  [7-8] Material 3  [9-0] Fluent 2  [F12] Inspector  [S] QOI  [Esc] Quit");
             var keys = ArrayList<u32>.new();
             while (!host.scene.close_requested) {
                 let now_ms = monotonic_ms();
@@ -619,7 +809,7 @@ fn run_win32_backend<B: Backend>(opts: &CliOpts): i32 {
                             if let nm = map_hotkey_mode(k) {
                                 if (nm != cur_mode) {
                                     cur_mode = nm;
-                                    discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, cur_mode, &mut has_mounted, &mut loaded_is_ember);
+                                    discard apply_showcase_mode<B>(&mut host.scene, &mut host.renderer, cur_mode, &mut loaded_bundle);
                                     discard host.window.set_title(mode_title(cur_mode));
                                     discard set_window_dark_mode(host.window.hwnd_raw(), mode_is_dark(cur_mode));
                                 }
@@ -661,7 +851,7 @@ fn run_platform(opts: &CliOpts): i32 {
 @target::os("linux")
 fn run_platform(opts: &CliOpts): i32 {
     let t_start = monotonic_us();
-    var idesc = InstanceDesc.defaults();
+    var idesc = InstanceDesc { .. };
     if (should_enable_validation(opts)) {
         idesc.debug = DebugLevel.validation;
     } else {
@@ -715,9 +905,8 @@ fn run_platform(opts: &CliOpts): i32 {
             discard host.scene.register_image_bytes("lumen_orb.gif", lumen_orb_gif_bytes());
             let t_assets = monotonic_us();
             var cur_mode = opts.mode;
-            var has_mounted = false;
-            var loaded_is_ember = false;
-            if (!apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, cur_mode, &mut has_mounted, &mut loaded_is_ember)) {
+            var loaded_bundle: u32 = BUNDLE_NONE;
+            if (!apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, cur_mode, &mut loaded_bundle)) {
                 discard io::eprintln("Failed to compile/mount showcase");
                 (move host).close();
                 return 2;
@@ -754,13 +943,25 @@ fn run_platform(opts: &CliOpts): i32 {
                 match host.tick_present(mode_clear_color(cur_mode)) { ok(_) => {}, err(_) => {}, };
                 let clicked = c1 && c2 && host.scene.last_click_clicks >= 2;
 
-                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_LUMEN_DARK, &mut has_mounted, &mut loaded_is_ember);
+                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_LUMEN_DARK, &mut loaded_bundle);
                 match host.tick_present(mode_clear_color(MODE_LUMEN_DARK)) { ok(_) => {}, err(_) => {}, };
-                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_LUMEN_LITE, &mut has_mounted, &mut loaded_is_ember);
+                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_LUMEN_LITE, &mut loaded_bundle);
                 match host.tick_present(mode_clear_color(MODE_LUMEN_LITE)) { ok(_) => {}, err(_) => {}, };
-                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_EMBER_ASH, &mut has_mounted, &mut loaded_is_ember);
+                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_EMBER_ASH, &mut loaded_bundle);
                 match host.tick_present(mode_clear_color(MODE_EMBER_ASH)) { ok(_) => {}, err(_) => {}, };
-                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_LUMEN_LIGHT, &mut has_mounted, &mut loaded_is_ember);
+                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_LUMEN_PKG_LIGHT, &mut loaded_bundle);
+                match host.tick_present(mode_clear_color(MODE_LUMEN_PKG_LIGHT)) { ok(_) => {}, err(_) => {}, };
+                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_MATERIAL_LIGHT, &mut loaded_bundle);
+                match host.tick_present(mode_clear_color(MODE_MATERIAL_LIGHT)) { ok(_) => {}, err(_) => {}, };
+                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_MATERIAL_DARK, &mut loaded_bundle);
+                match host.tick_present(mode_clear_color(MODE_MATERIAL_DARK)) { ok(_) => {}, err(_) => {}, };
+                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_FLUENT_LIGHT, &mut loaded_bundle);
+                match host.tick_present(mode_clear_color(MODE_FLUENT_LIGHT)) { ok(_) => {}, err(_) => {}, };
+                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_FLUENT_DARK, &mut loaded_bundle);
+                match host.tick_present(mode_clear_color(MODE_FLUENT_DARK)) { ok(_) => {}, err(_) => {}, };
+                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_FLUENT_HC, &mut loaded_bundle);
+                match host.tick_present(mode_clear_color(MODE_FLUENT_HC)) { ok(_) => {}, err(_) => {}, };
+                discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, MODE_LUMEN_LIGHT, &mut loaded_bundle);
                 match host.tick_present(mode_clear_color(MODE_LUMEN_LIGHT)) { ok(_) => {}, err(_) => {}, };
 
                 let dbg = host.renderer.debug_message_count();
@@ -774,7 +975,7 @@ fn run_platform(opts: &CliOpts): i32 {
                 return 1;
             }
 
-            discard io::println("Veyl Live Showcase running. Controls: [1] Lumen Light  [2] Lumen Dark  [3] Lumen Lite  [4] Ember & Ash  [F12] Inspector  [S] Save QOI  [Esc] Quit");
+            discard io::println("Veyl Live Showcase running. Keys: [1-4] Lumen/Ember  [5-6] Lumen Pkg  [7-8] Material 3  [9-0] Fluent 2  [F12] Inspector  [S] QOI  [Esc] Quit");
             var keys = ArrayList<u32>.new();
             while (!host.scene.close_requested) {
                 let now_ms = monotonic_ms();
@@ -795,7 +996,7 @@ fn run_platform(opts: &CliOpts): i32 {
                             if let nm = map_hotkey_mode(k) {
                                 if (nm != cur_mode) {
                                     cur_mode = nm;
-                                    discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, cur_mode, &mut has_mounted, &mut loaded_is_ember);
+                                    discard apply_showcase_mode<Vulkan>(&mut host.scene, &mut host.renderer, cur_mode, &mut loaded_bundle);
                                 }
                             } else if (k == 83 || k == 115) {
                                 save_snapshot_qoi<Vulkan>(&host.scene, &mut host.renderer, cur_mode);
@@ -854,8 +1055,8 @@ fn emit_uib_files(): i32 {
 }
 
 fn print_help() {
-    discard io::println("Usage: veyl_showcase [--mode lumen-light|lumen-dark|lumen-lite|ember] [--vulkan] [--warp] [--smoke] [--bench] [--validate] [--emit-uib] [--dump-dir DIR]");
-    discard io::println("Interactive keys: 1=Lumen Light, 2=Lumen Dark, 3=Lumen Lite, 4=Ember & Ash, S=Save QOI, Esc=Quit");
+    discard io::println("Usage: veyl_showcase [--mode lumen-light|lumen-dark|lumen-lite|ember|lumen-pkg-light|lumen-pkg-dark|material-light|material-dark|material-teal|fluent-light|fluent-dark|fluent-hc] [--vulkan] [--warp] [--smoke] [--bench] [--validate] [--emit-uib] [--dump-dir DIR]");
+    discard io::println("Keys: 1-4=Lumen/Ember, 5-6=Lumen Pkg, 7-8=Material 3, 9-0=Fluent 2, S=Save QOI, Esc=Quit");
 }
 
 fn main() {

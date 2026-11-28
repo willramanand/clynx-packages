@@ -1,0 +1,117 @@
+@ui 1
+@component fluent.FlToggleButton
+@prop string label = "Toggle"
+@prop bool checked = false
+@prop string appearance = "secondary"
+@prop string size = "medium"
+@prop bool disabled = false
+@event toggled()
+
+@derived bool is_primary = appearance == "primary"
+@derived bool is_outline = appearance == "outline"
+@derived bool is_subtle = appearance == "subtle"
+@derived bool is_small = size == "small"
+@derived bool is_large = size == "large"
+
+@derived bool b_sec_chk = !disabled && !is_primary && !is_outline && !is_subtle && checked
+@derived bool b_prim = !disabled && is_primary && !checked
+@derived bool b_prim_chk = !disabled && is_primary && checked
+@derived bool b_out = !disabled && is_outline && !checked
+@derived bool b_out_chk = !disabled && is_outline && checked
+@derived bool b_sub = !disabled && is_subtle && !checked
+@derived bool b_sub_chk = !disabled && is_subtle && checked
+
+@derived bool l_prim = !disabled && is_primary
+@derived bool l_out_chk = !disabled && is_outline && checked
+@derived bool l_sub = !disabled && is_subtle && !checked
+
+<button
+  class="fl-tbtn"
+  class:b-sec-chk="b_sec_chk"
+  class:b-prim="b_prim"
+  class:b-prim-chk="b_prim_chk"
+  class:b-out="b_out"
+  class:b-out-chk="b_out_chk"
+  class:b-sub="b_sub"
+  class:b-sub-chk="b_sub_chk"
+  class:size-sm="is_small"
+  class:size-lg="is_large"
+  class:is-disabled="disabled"
+  aria-label="@label"
+  on:click="if (!disabled) { emit toggled() }">
+  <text
+    class="fl-tbtn-lbl"
+    class:l-prim="l_prim"
+    class:l-out-chk="l_out_chk"
+    class:l-sub="l_sub"
+    class:size-sm="is_small"
+    class:size-lg="is_large"
+    class:is-disabled="disabled">@label</text>
+</button>
+
+<style>
+.fl-tbtn {
+  min-width: 68px;
+  height: 32px;
+  padding: 0px 12px;
+  flex-shrink: 0;
+  border-radius: var(--fl-radius-md);
+  background-color: var(--fl-bg-1);
+  border: 1px solid var(--fl-stroke-1);
+  box-shadow: 0 1px 0 var(--fl-stroke-bottom);
+  align-items: center;
+  justify-content: center;
+  transition: background-color 100ms ease-out, border-color 100ms ease-out;
+}
+.fl-tbtn:hover { background-color: var(--fl-bg-1-hover); }
+.fl-tbtn:focus-visible { outline: 2px solid var(--fl-stroke-focus); outline-offset: 1px; }
+.fl-tbtn.size-sm { min-width: 56px; height: 24px; padding: 0px 8px; }
+.fl-tbtn.size-lg { min-width: 88px; height: 40px; padding: 0px 16px; border-radius: var(--fl-radius-lg); }
+.fl-tbtn.b-sec-chk {
+  background-color: var(--fl-bg-1-pressed);
+  border-color: var(--fl-brand-stroke-1);
+  box-shadow: none;
+}
+.fl-tbtn.b-prim {
+  background-color: var(--fl-brand-bg);
+  border-color: var(--fl-brand-bg);
+  box-shadow: none;
+}
+.fl-tbtn.b-prim:hover { background-color: var(--fl-brand-bg-hover); }
+.fl-tbtn.b-prim-chk {
+  background-color: var(--fl-brand-bg-pressed);
+  border-color: var(--fl-brand-stroke-1);
+  box-shadow: none;
+}
+.fl-tbtn.b-out { background-color: transparent; box-shadow: none; }
+.fl-tbtn.b-out-chk {
+  background-color: var(--fl-brand-bg-2);
+  border-color: var(--fl-brand-stroke-1);
+  box-shadow: none;
+}
+.fl-tbtn.b-sub { background-color: transparent; border-color: transparent; box-shadow: none; }
+.fl-tbtn.b-sub:hover { background-color: var(--fl-bg-subtle-hover); }
+.fl-tbtn.b-sub-chk {
+  background-color: var(--fl-bg-4);
+  border-color: var(--fl-stroke-1);
+  box-shadow: none;
+}
+.fl-tbtn.is-disabled {
+  background-color: var(--fl-bg-disabled);
+  border-color: var(--fl-stroke-disabled);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.fl-tbtn-lbl {
+  font-family: var(--fl-font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fl-fg-1);
+}
+.fl-tbtn-lbl.size-sm { font-size: 12px; }
+.fl-tbtn-lbl.size-lg { font-size: 15px; }
+.fl-tbtn-lbl.l-prim { color: var(--fl-fg-on-brand); }
+.fl-tbtn-lbl.l-out-chk { color: var(--fl-brand-fg-1); }
+.fl-tbtn-lbl.l-sub { font-weight: 400; color: var(--fl-fg-2); }
+.fl-tbtn-lbl.is-disabled { color: var(--fl-fg-disabled); }
+</style>

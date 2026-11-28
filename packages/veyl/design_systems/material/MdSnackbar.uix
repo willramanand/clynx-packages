@@ -1,0 +1,86 @@
+@ui 1
+@component material.MdSnackbar
+@prop bool open = false
+@prop string message = "Action completed"
+@prop string action_label = ""
+@prop bool floating = false
+@event action()
+@event dismiss()
+
+<box class="md-sb-host" class:is-floating="floating">
+  @if (open) {
+    <row class="md-snackbar">
+      <text class="md-snackbar-msg">@message</text>
+      @if (!empty(action_label)) {
+        <button class="md-snackbar-act" aria-label="@action_label" on:click="emit action()">
+          <text class="md-snackbar-act-txt">@action_label</text>
+        </button>
+      }
+      <button class="md-snackbar-close" aria-label="Dismiss snackbar" on:click="emit dismiss()">
+        <svg class="md-snackbar-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M6 6l12 12"/>
+          <path d="M18 6 6 18"/>
+        </svg>
+      </button>
+    </row>
+  }
+</box>
+
+<style>
+.md-sb-host {
+  flex-shrink: 0;
+}
+.md-sb-host.is-floating {
+  position: fixed;
+  right: 24px;
+  bottom: 20px;
+  z-index: 150;
+}
+.md-snackbar {
+  min-width: 320px;
+  height: 48px;
+  padding: 0px 8px 0px 16px;
+  gap: 8px;
+  border-radius: var(--md-shape-xs);
+  background-color: var(--md-inverse-surface);
+  box-shadow: 0 6px 18px var(--md-shadow-2);
+  align-items: center;
+}
+.md-snackbar-msg {
+  flex-grow: 1;
+  font-family: var(--md-font-sans);
+  font-size: 14px;
+  color: var(--md-inverse-on-surface);
+}
+.md-snackbar-act {
+  height: 36px;
+  padding: 0px 10px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-xs);
+  background-color: transparent;
+  justify-content: center;
+  align-items: center;
+}
+.md-snackbar-act:hover { background-color: rgba(208, 188, 255, 0.14); }
+.md-snackbar-act-txt {
+  font-family: var(--md-font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--md-inverse-primary);
+}
+.md-snackbar-close {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  background-color: transparent;
+  justify-content: center;
+  align-items: center;
+}
+.md-snackbar-close:hover { background-color: rgba(255, 255, 255, 0.10); }
+.md-snackbar-svg {
+  width: 16px;
+  height: 16px;
+  color: var(--md-inverse-on-surface);
+}
+</style>

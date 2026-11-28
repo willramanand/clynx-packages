@@ -12,11 +12,12 @@ Windows x64 is first-class; Linux (WSL/Vulkan 1.3/XCB/`xkbcommon`/Wayland seam/F
 ## Repository Layout
 
 - `src/` — Crux engine & framework modules: `core`, `tree`, `layout`, `text`, `input`, `a11y`, `render`, `bundle`, `framework`, `behavior`, `controls`, `uix`, `cli`, `abi`, `platform/{win32,linux}`, `lib.cx`.
+- `design_systems/` — Reusable multi-file `.uix` design-system packages: `lumen/` (VeryaOS Lumen), `material/` (Material Design 3), and `fluent/` (Microsoft Fluent 2).
 - `shaders/` — Offline P3.1–P3.3 `.slang` shaders (`common`, `quad`, `path_slug`, `composite`, `backdrop_blur_down`, `backdrop_blur_up`) compiled to DXIL (`sm_6_0`) + SPIR-V 1.6 (`spirv-val --target-env vulkan1.3`).
 - `include/veyl/` — Versioned C11 ABI headers (`veyl.h`, `veyl_framework.h`).
 - `bindings/` — External typed runtime veneers (`cpp/veyl.hpp`, `crux/veyl.cx`, `csharp/Veyl.cs`).
 - `tools/` — `veyl-cli` (`check`, `build`, `inspect`, `watch`, `bindgen`, `lsp`), `veyl-bench`, `veyl-gpu-bench`, `veyl-showcase` (live interactive desktop showcase app), `bindgen/gen.py`, `compile_shaders.py`, `bench_baselines.py`, `check_perf_gate.py`, `check.ps1`, `check-linux.sh`.
-- `examples/` — `examples/workbench/` proof screens (`workbench.uix`, `lumen_shell.uix`, `ember_ash_hud.uix`) and `examples/design_systems/` (7 unstyled `headless/` control templates, exact `lumen/` 37-component VeryaOS Lumen showcase [`lumen_full_showcase.uix`](examples/design_systems/lumen/lumen_full_showcase.uix), and `ember_ash/` showcases).
+- `examples/` — `examples/samples/` runnable multi-file apps (`settings_app`, `tasks_app`, `system_monitor`, `hello_crux`), `examples/workbench/` proof screens (`workbench.uix`, `lumen_shell.uix`, `ember_ash_hud.uix`), and `examples/design_systems/` legacy single-file/headless showcases.
 - `tests/` — Cross-process C/C++/Crux/C# ABI hosts, UIA probe (`tests/uia/`), Linux AT-SPI2 D-Bus probe (`tests/linux/`), and Python test suites (`tests/tools/`).
 
 ## Build & Verify
@@ -38,7 +39,8 @@ C:/Users/willr/AppData/Local/Programs/Python/Python313/python.exe tools/compile_
 C:/Users/willr/AppData/Local/Programs/Python/Python313/python.exe tools/check_perf_gate.py
 
 # Live interactive design-system showcase window (Windows D3D12 / Vulkan)
-# Modes: lumen-light (default), lumen-dark, lumen-lite, ember-ash
+# Modes: lumen-light (default), lumen-dark, lumen-lite, ember, lumen-pkg-light, lumen-pkg-dark,
+#        material-light, material-dark, material-teal, fluent-light, fluent-dark, fluent-hc
 # Hotkeys (when no text field is focused): 1-4 / Numpad 1-4 switch theme, F12 toggles Inspector, S saves QOI screenshot, Esc exits
 C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/crux.exe build --offline --release --manifest-path tools/veyl-showcase/crux.toml
 tools/veyl-showcase/.crux/build/release/veyl_showcase.exe
@@ -55,6 +57,10 @@ bash tools/check-linux.sh
 
 ## Documentation & Status
 
+- [Documentation Index (`docs/README.md`)](docs/README.md) — Central entry point for author guides, design systems, samples, and specs.
+- [Author Guides (`docs/guides/`)](docs/guides/getting-started.md) — Getting Started, [`.uix` Language](docs/guides/uix-language.md), [Styling & Theming](docs/guides/styling-and-theming.md), [Controls & A11y](docs/guides/controls-and-accessibility.md), [Design Systems](docs/guides/design-systems.md), and [Host Integration](docs/guides/host-integration.md).
+- [Reusable Design Systems (`design_systems/`)](design_systems/README.md) — Lumen, Material Design 3, and Fluent 2 `.uix` packages.
+- [Sample Apps (`examples/samples/`)](examples/samples/README.md) — Multi-file desktop UI samples and `hello_crux` starter.
 - [Current Status (`STATE.md`)](STATE.md) — Current verified state (`<= 40` lines) and blockers.
 - [Roadmap (`ROADMAP.md`)](ROADMAP.md) — Phases P0–P8 completion and remaining Rhift G2 / platform gates.
 - [G0 Architecture Design](docs/architecture/veyl-design.md) — Core decisions (D1–D10).
