@@ -224,7 +224,7 @@ pub fn signal_wait_handle(ev: &wait::WaitHandle) {
         var one: u64 = 1;
         // SAFETY: 8-byte increment on live eventfd.
         unsafe {
-            discard write(ev.as_raw(), (&raw one).cast_const(), 8);
+            discard write(ev.as_raw(), (&raw one).cast<u8>(), 8);
         }
     }
 }
