@@ -1047,6 +1047,12 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
     }
     var bw = b.w;
     var bh = b.h;
+    // Snap layout coordinates and non-zero box extents to whole DIP pixels before applying
+    // smooth animation transforms so fractional column heights never create 40x39 or 16x15 circles.
+    ax = floor_f32_scalar(ax + 0.5);
+    ay = floor_f32_scalar(ay + 0.5);
+    if (bw >= 1.0) { bw = floor_f32_scalar(bw + 0.5); }
+    if (bh >= 1.0) { bh = floor_f32_scalar(bh + 0.5); }
     let pe_opt = store.paint_ext_at(slot);
     if let pe = pe_opt {
         if (pe.top_layer && !emitting_top_layer) {

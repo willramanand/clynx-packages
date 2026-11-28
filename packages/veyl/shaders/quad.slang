@@ -31,8 +31,11 @@ VsOut vs_main(uint vertex_id : SV_VertexID, uint instance_id : SV_InstanceID) {
     };
     uint qidx = g_frame.first_quad + instance_id;
     QuadInstance q = g_quads[qidx];
+    uint kind = q.flags & 0xFu;
+    bool pad_aa = (kind == QUAD_KIND_SOLID || kind == QUAD_KIND_BORDER || kind == QUAD_KIND_GRADIENT || kind == QUAD_KIND_IMAGE);
+    float pad = pad_aa ? 1.0 : 0.0;
     float2 corner = CORNERS[vertex_id % 6u];
-    float2 pos = q.rect.xy + corner * q.rect.zw;
+    float2 pos = (q.rect.xy - pad) + corner * (q.rect.zw + 2.0 * pad);
     float2 ndc = pos * g_frame.inv_viewport * float2(2.0, -2.0) + float2(-1.0, 1.0);
 
     VsOut o;
@@ -109,41 +112,88 @@ float4 ps_main(VsOut inp) : SV_Target0 {
 
     if (kind == QUAD_KIND_IMAGE) {
         float4 uv_rect = g_paint_words[q.payload_offset].data;
-        float2 iuv = lerp(uv_rect.xy, uv_rect.zw, local_uv);
+        float2 iuv = lerp(uv_rect.xy, uv_rect.zw, saturate(local_uv));
         float4 sample_col = g_atlas_tex.Sample(g_linear_sampler, iuv);
         float4 tint = unpack_rgba8(q.style.y);
         float2 half_size = 0.5 * q.rect.zw;
-        float d = sd_rounded_box(inp.px_pos - (q.rect.xy + half_size), half_size, radii);
-        float aa = saturate(0.5 - d);
+        float max_r = min(half_size.x, half_size.y);
+        float4 clamped_r = min(radii, float4(max_r, max_r, max_r, max_r));
+        float d = sd_rounded_box(inp.px_pos - (q.rect.xy + half_size), half_size, clamped_r);
+        float aa = smoothstep(0.55, -0.55, d);
+        if (aa <= 0.0) { discard; }
         return float4(sample_col.rgb * tint.rgb, sample_col.a * tint.a * aa * group_op * clip_mask);
     }
 
+    static const float2 RGSS[4] = {
+        float2(-0.375, -0.125),
+        float2( 0.125, -0.375),
+        float2( 0.375,  0.125),
+        float2(-0.125,  0.375),
+    };
+
     float2 half_size = 0.5 * q.rect.zw;
     float2 p = inp.px_pos - (q.rect.xy + half_size);
-    float d_outer = sd_rounded_box(p, half_size, radii);
-    float outer_cov = saturate(0.5 - d_outer);
-    if (outer_cov <= 0.0) { discard; }
+    float max_r = min(half_size.x, half_size.y);
+    float4 clamped_r = min(radii, float4(max_r, max_r, max_r, max_r));
+    bool is_rounded = max(max(clamped_r.x, clamped_r.y), max(clamped_r.z, clamped_r.w)) > 0.0;
 
     float4 fill_col = (kind == QUAD_KIND_GRADIENT) ? sample_gradient(q, inp.px_pos) : unpack_rgba8(q.style.y);
     float4 border_col = unpack_rgba8(q.style.z);
     float4 bw = unpack_4u8(q.style.w); // T, R, B, L
-
     float max_b = max(max(bw.x, bw.y), max(bw.z, bw.w));
-    if (max_b <= 0.0) {
-        return float4(fill_col.rgb, fill_col.a * outer_cov * group_op * clip_mask);
-    }
 
     float2 inner_half = max(half_size - 0.5 * float2(bw.w + bw.y, bw.x + bw.z), float2(0.0, 0.0));
     float2 inner_shift = 0.5 * float2(bw.w - bw.y, bw.x - bw.z);
-    float4 inner_r = max(radii - max_b, float4(0.0, 0.0, 0.0, 0.0));
-    float d_inner = sd_rounded_box(p - inner_shift, inner_half, inner_r);
-    float inner_cov = saturate(0.5 - d_inner);
-    float border_cov = max(outer_cov - inner_cov, 0.0);
+    float4 inner_r = max(
+        clamped_r - float4(max(bw.w, bw.x), max(bw.y, bw.x), max(bw.y, bw.z), max(bw.w, bw.z)),
+        float4(0.0, 0.0, 0.0, 0.0)
+    );
+
+    float outer_cov = 0.0;
+    float inner_cov = 0.0;
+    float border_cov = 0.0;
+    if (!is_rounded) {
+        float d_outer = sd_rounded_box(p, half_size, clamped_r);
+        outer_cov = saturate(0.5 - d_outer);
+        if (outer_cov <= 0.0) { discard; }
+        if (max_b <= 0.0) {
+            return float4(fill_col.rgb, fill_col.a * outer_cov * group_op * clip_mask);
+        }
+        float d_inner = sd_rounded_box(p - inner_shift, inner_half, inner_r);
+        inner_cov = saturate(0.5 - d_inner);
+        border_cov = max(outer_cov - inner_cov, 0.0);
+    } else {
+        if (max_b <= 0.0) {
+            [unroll]
+            for (int k = 0; k < 4; k++) {
+                float d_o = sd_rounded_box(p + RGSS[k], half_size, clamped_r);
+                outer_cov += smoothstep(0.5, -0.5, d_o);
+            }
+            outer_cov *= 0.25;
+            if (outer_cov <= 0.0) { discard; }
+            return float4(fill_col.rgb, fill_col.a * outer_cov * group_op * clip_mask);
+        }
+        [unroll]
+        for (int k = 0; k < 4; k++) {
+            float2 pk = p + RGSS[k];
+            float d_o = sd_rounded_box(pk, half_size, clamped_r);
+            float oc = smoothstep(0.5, -0.5, d_o);
+            float d_i = sd_rounded_box(pk - inner_shift, inner_half, inner_r);
+            float ic = smoothstep(0.5, -0.5, d_i);
+            outer_cov += oc;
+            inner_cov += ic;
+            border_cov += max(oc - ic, 0.0);
+        }
+        outer_cov *= 0.25;
+        inner_cov *= 0.25;
+        border_cov *= 0.25;
+        if (outer_cov <= 0.0) { discard; }
+    }
 
     if ((q.flags & QUAD_FLAG_DASHED_BORDER) != 0u) {
         float4 dparams = g_paint_words[q.payload_offset].data;
         float period = max(dparams.x + dparams.y, 1.0);
-        bool is_circle = (abs(half_size.x - half_size.y) < 0.5) && (radii.x >= half_size.x - 0.5);
+        bool is_circle = (abs(half_size.x - half_size.y) < 0.5) && (clamped_r.x >= half_size.x - 0.5);
         float adj_period = period;
         float dash_len = dparams.x;
         float phase = 0.0;
@@ -165,9 +215,16 @@ float4 ps_main(VsOut inp) : SV_Target0 {
         border_cov *= saturate(signed_d + 0.5);
     }
 
-    float4 out_col = float4(
-        fill_col.rgb * (fill_col.a * inner_cov) + border_col.rgb * (border_col.a * border_cov),
-        fill_col.a * inner_cov + border_col.a * border_cov
-    );
-    return float4(out_col.rgb / max(out_col.a, 1e-4), out_col.a * group_op * clip_mask);
+    float fa = fill_col.a * inner_cov;
+    float ba = border_col.a * border_cov;
+    float total_a = fa + ba;
+    if (total_a <= 0.0) { discard; }
+    if (fa <= 0.0) {
+        return float4(border_col.rgb, ba * group_op * clip_mask);
+    }
+    if (ba <= 0.0) {
+        return float4(fill_col.rgb, fa * group_op * clip_mask);
+    }
+    float3 lin_mix = (srgb_to_linear(fill_col.rgb) * fa + srgb_to_linear(border_col.rgb) * ba) / total_a;
+    return float4(linear_to_srgb(lin_mix), total_a * group_op * clip_mask);
 }

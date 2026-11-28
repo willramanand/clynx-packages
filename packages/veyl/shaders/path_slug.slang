@@ -162,7 +162,18 @@ float4 ps_main(PathVsOut inp) : SV_Target0 {
     float clip_mask = saturate(0.5 - max(clip_d.x, clip_d.y));
     if (clip_mask <= 0.0) { discard; }
 
-    float cov = eval_tile_coverage(q, inp.px_pos);
+    static const float2 RGSS[4] = {
+        float2(-0.375, -0.125),
+        float2( 0.125, -0.375),
+        float2( 0.375,  0.125),
+        float2(-0.125,  0.375),
+    };
+    float cov = 0.0;
+    [unroll]
+    for (int k = 0; k < 4; k++) {
+        cov += eval_tile_coverage(q, inp.px_pos + RGSS[k]);
+    }
+    cov *= 0.25;
     if (cov <= 0.0) { discard; }
 
     float group_op = float((q.flags >> 4) & 0xFFu) / 255.0;

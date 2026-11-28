@@ -690,10 +690,10 @@ pub fn PathMesh.compile(builder: &PathBuilder, winding: u32, tile_size: f32): Pa
 
     if (mesh.curves.is_empty()) { return ok(move mesh); }
 
-    let pad_min_x = mesh.min_x - 1.0;
-    let pad_min_y = mesh.min_y - 1.0;
-    let pad_max_x = mesh.max_x + 1.0;
-    let pad_max_y = mesh.max_y + 1.0;
+    let pad_min_x = mesh.min_x - 1.5;
+    let pad_min_y = mesh.min_y - 1.5;
+    let pad_max_x = mesh.max_x + 1.5;
+    let pad_max_y = mesh.max_y + 1.5;
     let w = max_f32(1.0, pad_max_x - pad_min_x);
     let h = max_f32(1.0, pad_max_y - pad_min_y);
     var nx = (w / tile_size).ceil() as u32;
@@ -1044,8 +1044,8 @@ pub fn PathBuilder.build_stroked_mesh(
         if (cross < 0.02) {
             pts.push(tp2);
         } else {
-            for (var s: usize = 1; s <= 8; s += 1) {
-                let t = (s as f32) * 0.125;
+            for (var s: usize = 1; s <= 16; s += 1) {
+                let t = (s as f32) * 0.0625;
                 let omt = 1.0 - t;
                 let qx = omt * omt * tp0.x + 2.0 * omt * t * tp1.x + t * t * tp2.x;
                 let qy = omt * omt * tp0.y + 2.0 * omt * t * tp1.y + t * t * tp2.y;

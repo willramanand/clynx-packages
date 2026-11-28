@@ -59,6 +59,19 @@ float4 unpack_4u8(uint packed) {
     );
 }
 
+float3 srgb_to_linear(float3 c) {
+    float3 lo = c / 12.92;
+    float3 hi = pow(max((c + 0.055) / 1.055, 0.0), float3(2.4, 2.4, 2.4));
+    return select(c <= 0.04045, lo, hi);
+}
+
+float3 linear_to_srgb(float3 c) {
+    float3 cl = max(c, 0.0);
+    float3 lo = cl * 12.92;
+    float3 hi = 1.055 * pow(cl, float3(1.0 / 2.4, 1.0 / 2.4, 1.0 / 2.4)) - 0.055;
+    return select(cl <= 0.0031308, lo, hi);
+}
+
 float sd_rounded_box(float2 p, float2 half_size, float4 radii) {
     // radii = (tl, tr, br, bl)
     float2 r_top = (p.x > 0.0) ? float2(radii.y, radii.z) : float2(radii.x, radii.w);
