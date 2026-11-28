@@ -466,7 +466,7 @@ fn main(): i32 {
 - **What Crux should do**: Include the full parameter and return types of `Fn`/`FnMut`/`FnOnce` trait-object types in generic specialization mangling hashes.
 
 ## F-037 (G4): `ArrayList<T>` and `std::memory::replace<T>` do not admit `<linear T>`
-- **Status**: resolved in cairn d4207446 (partially: `ArrayList<linear T>` + `std::memory::replace<linear T>` + `destroy_empty` work and were adopted in `tests/p1_perf_scale.cx`; `capi/src/generic_state.cx` still uses `Raw*Parts` due to **F-044**)
+- **Status**: resolved in cairn `d4207446` + `1f4e4ad1` + `8f2fe849` (closed fully: `ArrayList<linear T>` + `memory::replace<linear T>` + `Mutex<linear T>` / `AtomicShared<linear T>` + `drop fn` optional-linear slots work; deleted all `Raw*Parts` and `into_raw_parts`/`from_raw_parts` helpers from `src/core.cx`, `src/lib.cx`, and `capi/src/generic_state.cx`)
 - **Severity**: ugly
 - **Symptom**: Attempting to store a `linear struct` (or `T?` wrapping a `linear struct`) inside `ArrayList<Slot>` or move it out with `std::memory::replace(&mut slot.item, null)` fails with `E0102: type ... is linear, but 'T' in 'len' / 'replace' does not admit linear types (declare <linear T>)`.
 - **Minimal repro**:
@@ -577,7 +577,7 @@ export C unsafe fn f(p: u32*?, x: u64): u8 { unsafe { if let q = p { *q = 1; } }
 - **What Crux should do**: Skip `P0008` in dev `--deny-panic-from` (or expose `--unsafe-checks=off` / `[lib]` opt-out), resolve `module::fn` and `pkg::module::fn` consistently across multi-CGU `[lib]` builds, and fold `(x & 0xF) as u8` cast bounds before IR emission.
 
 ## F-044 (2026-11 Adoption): `std::sync::Mutex<T>` / `AtomicShared<T>` lack `<linear T>`, and `drop fn` structs with linear fields remain linear
-- **Status**: open
+- **Status**: resolved in cairn `1f4e4ad1` + `8f2fe849` (dropped `Raw*Parts` and `into_raw_parts`/`from_raw_parts` from `src/core.cx`/`src/lib.cx`; `capi/src/generic_state.cx` stores linear resource tokens directly in `BufSlot`..`CmdSlot<B>` with `drop fn`)
 - **Severity**: ugly (keeps `Raw*Parts` in `src/core.cx` and `capi/src/generic_state.cx`)
 - **Symptom**: `ArrayList<linear T>` now compiles and works for local scopes ended with `destroy_empty()`, but storing linear resource tokens (`Buffer?`..`CommandList<B>?`) inside CAPI handle-table slots fails because:
   1. Neither `std::sync::Mutex<T>` nor `std::sync::AtomicShared<T>` declares `<linear T>`, and `DeviceTable<B>` lives in `AtomicShared<Mutex<DeviceTable<B>>>`.

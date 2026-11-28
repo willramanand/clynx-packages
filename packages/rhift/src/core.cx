@@ -745,152 +745,11 @@ pub fn BindGroup.abandon(self: BindGroup) {
     discard res_key;
 }
 
-// TEMP WORKAROUND (F-044): `Mutex<T>` / `AtomicShared<T>` do not yet admit `<linear T>`,
-// so `rhift_capi` handle tables store plain non-linear `Raw*Parts` and reconstruct the
-// linear owner tokens when invoking core or retiring them.
-pub struct RawBufferParts {
-    res_key: ResourceKey;
-    buf_size: u64;
-    buf_usage: BufferUsageFlags;
-    buf_memory: MemoryUsage;
-    has_heap: bool;
-    heap_slot: u32;
-    heap_gen: u32;
-    heap_alloc: AllocHandle?;
-}
-pub fn Buffer.into_raw_parts(self: Buffer): RawBufferParts {
-    let Buffer { res_key, buf_size, buf_usage, buf_memory, has_heap, heap_slot, heap_gen, heap_alloc } = move self;
-    return RawBufferParts {
-        res_key: res_key, buf_size: buf_size, buf_usage: buf_usage, buf_memory: buf_memory,
-        has_heap: has_heap, heap_slot: heap_slot, heap_gen: heap_gen, heap_alloc: heap_alloc,
-    };
-}
-pub unsafe fn Buffer.from_raw_parts(p: RawBufferParts): Buffer {
-    return Buffer {
-        res_key: p.res_key, buf_size: p.buf_size, buf_usage: p.buf_usage, buf_memory: p.buf_memory,
-        has_heap: p.has_heap, heap_slot: p.heap_slot, heap_gen: p.heap_gen, heap_alloc: p.heap_alloc,
-    };
-}
-
-pub struct RawTextureParts {
-    res_key: ResourceKey;
-    tex_dim: TextureDim;
-    tex_width: u32;
-    tex_height: u32;
-    tex_depth_or_layers: u32;
-    tex_mip_levels: u32;
-    tex_sample_count: u32;
-    tex_format: Format;
-    tex_usage: TextureUsageFlags;
-    has_heap: bool;
-    heap_slot: u32;
-    heap_gen: u32;
-    heap_alloc: AllocHandle?;
-}
-pub fn Texture.into_raw_parts(self: Texture): RawTextureParts {
-    let Texture { res_key, tex_dim, tex_width, tex_height, tex_depth_or_layers, tex_mip_levels, tex_sample_count, tex_format, tex_usage, has_heap, heap_slot, heap_gen, heap_alloc } = move self;
-    return RawTextureParts {
-        res_key: res_key, tex_dim: tex_dim, tex_width: tex_width, tex_height: tex_height,
-        tex_depth_or_layers: tex_depth_or_layers, tex_mip_levels: tex_mip_levels,
-        tex_sample_count: tex_sample_count, tex_format: tex_format, tex_usage: tex_usage,
-        has_heap: has_heap, heap_slot: heap_slot, heap_gen: heap_gen, heap_alloc: heap_alloc,
-    };
-}
-pub unsafe fn Texture.from_raw_parts(p: RawTextureParts): Texture {
-    return Texture {
-        res_key: p.res_key, tex_dim: p.tex_dim, tex_width: p.tex_width, tex_height: p.tex_height,
-        tex_depth_or_layers: p.tex_depth_or_layers, tex_mip_levels: p.tex_mip_levels,
-        tex_sample_count: p.tex_sample_count, tex_format: p.tex_format, tex_usage: p.tex_usage,
-        has_heap: p.has_heap, heap_slot: p.heap_slot, heap_gen: p.heap_gen, heap_alloc: p.heap_alloc,
-    };
-}
-
-pub struct RawTextureViewParts {
-    res_key: ResourceKey;
-    view_format: Format;
-    view_width: u32;
-    view_height: u32;
-    parent_slot: u32;
-    parent_gen: u32;
-}
 pub fn TextureView.belongs_to(self: &TextureView, tex: &Texture): bool {
     let tk = tex.key();
     return self.res_key.device_id.repr() == tk.device_id.repr()
         && self.parent_slot == tk.slot
         && self.parent_gen == tk.generation;
-}
-
-pub fn TextureView.into_raw_parts(self: TextureView): RawTextureViewParts {
-    let TextureView { res_key, view_format, view_width, view_height, parent_slot, parent_gen } = move self;
-    return RawTextureViewParts {
-        res_key: res_key, view_format: view_format, view_width: view_width,
-        view_height: view_height, parent_slot: parent_slot, parent_gen: parent_gen,
-    };
-}
-pub unsafe fn TextureView.from_raw_parts(p: RawTextureViewParts): TextureView {
-    return TextureView {
-        res_key: p.res_key, view_format: p.view_format, view_width: p.view_width,
-        view_height: p.view_height, parent_slot: p.parent_slot, parent_gen: p.parent_gen,
-    };
-}
-
-pub struct RawSamplerParts {
-    res_key: ResourceKey;
-}
-pub fn Sampler.into_raw_parts(self: Sampler): RawSamplerParts {
-    let Sampler { res_key } = move self;
-    return RawSamplerParts { res_key: res_key };
-}
-pub unsafe fn Sampler.from_raw_parts(p: RawSamplerParts): Sampler {
-    return Sampler { res_key: p.res_key };
-}
-
-pub struct RawGraphicsPipelineParts {
-    res_key: ResourceKey;
-    push_bytes: u32;
-}
-pub fn GraphicsPipeline.into_raw_parts(self: GraphicsPipeline): RawGraphicsPipelineParts {
-    let GraphicsPipeline { res_key, push_bytes } = move self;
-    return RawGraphicsPipelineParts { res_key: res_key, push_bytes: push_bytes };
-}
-pub unsafe fn GraphicsPipeline.from_raw_parts(p: RawGraphicsPipelineParts): GraphicsPipeline {
-    return GraphicsPipeline { res_key: p.res_key, push_bytes: p.push_bytes };
-}
-
-pub struct RawComputePipelineParts {
-    res_key: ResourceKey;
-    push_bytes: u32;
-}
-pub fn ComputePipeline.into_raw_parts(self: ComputePipeline): RawComputePipelineParts {
-    let ComputePipeline { res_key, push_bytes } = move self;
-    return RawComputePipelineParts { res_key: res_key, push_bytes: push_bytes };
-}
-pub unsafe fn ComputePipeline.from_raw_parts(p: RawComputePipelineParts): ComputePipeline {
-    return ComputePipeline { res_key: p.res_key, push_bytes: p.push_bytes };
-}
-
-pub struct RawBindGroupLayoutParts {
-    res_key: ResourceKey;
-}
-pub fn BindGroupLayout.into_raw_parts(self: BindGroupLayout): RawBindGroupLayoutParts {
-    let BindGroupLayout { res_key } = move self;
-    return RawBindGroupLayoutParts { res_key: res_key };
-}
-pub unsafe fn BindGroupLayout.from_raw_parts(p: RawBindGroupLayoutParts): BindGroupLayout {
-    return BindGroupLayout { res_key: p.res_key };
-}
-
-pub struct RawBindGroupParts {
-    res_key: ResourceKey;
-    parent_count: u8;
-    parents: ParentPin[17];
-}
-pub fn BindGroup.into_raw_parts(self: BindGroup): RawBindGroupParts {
-    let BindGroup { res_key, parent_count, parents } = move self;
-    return RawBindGroupParts { res_key: res_key, parent_count: parent_count, parents: parents };
-}
-pub unsafe fn BindGroup.from_raw_parts(p: RawBindGroupParts): BindGroup {
-    return BindGroup { res_key: p.res_key, parent_count: p.parent_count, parents: p.parents };
 }
 
 pub struct RawAcquired {
@@ -899,20 +758,6 @@ pub struct RawAcquired {
     pub width: u32;
     pub height: u32;
     pub format: Format;
-}
-
-pub struct RawCommandListParts {
-    raw: RawCommandList;
-    dev_id: DeviceId;
-    cmd_kind: QueueKind;
-    label_depth: u32;
-}
-pub fn CommandList.into_raw_parts(self: CommandList<B>): RawCommandListParts {
-    let CommandList { raw, dev_id, cmd_kind, label_depth } = move self;
-    return RawCommandListParts { raw: raw, dev_id: dev_id, cmd_kind: cmd_kind, label_depth: label_depth };
-}
-pub unsafe fn CommandList.from_raw_parts(p: RawCommandListParts): CommandList<B> {
-    return CommandList<B> { raw: p.raw, dev_id: p.dev_id, cmd_kind: p.cmd_kind, label_depth: p.label_depth };
 }
 
 // =========================================================================
