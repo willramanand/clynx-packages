@@ -7678,6 +7678,21 @@ fn create_vk_shader_mod(dev: &VkDeviceShared, spv: Slice<u8>): vk::VkShaderModul
     return ok(sm);
 }
 
+fn copy_vk_entry_name(name: StringView, out: &mut u8[65]): bool {
+    let bs = name.bytes();
+    if (bs.len() == 0 || bs.len() > 64) {
+        return false;
+    }
+    for (var i: usize = 0; i < bs.len(); i += 1) {
+        if (bs[i] == 0) {
+            return false;
+        }
+        (*out)[i] = bs[i];
+    }
+    (*out)[bs.len()] = 0;
+    return true;
+}
+
 pub unsafe fn Vulkan.create_graphics_pipeline(
     dev_raw: RawDevice,
     desc: &GraphicsPipelineDesc,
@@ -7765,6 +7780,14 @@ pub unsafe fn Vulkan.create_graphics_pipeline(
         return err(GpuError.invalid { what: InvalidKind.invalid_shader });
     }
     if (has_ps && !validate_spirv_container(desc.ps_spirv)) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
+    }
+    var vs_entry_buf: u8[65] = [0; 65];
+    var ps_entry_buf: u8[65] = [0; 65];
+    if (!copy_vk_entry_name(desc.vs_entry, &mut vs_entry_buf)) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
+    }
+    if (has_ps && !copy_vk_entry_name(desc.ps_entry, &mut ps_entry_buf)) {
         return err(GpuError.invalid { what: InvalidKind.invalid_shader });
     }
     unsafe {
@@ -7858,7 +7881,7 @@ pub unsafe fn Vulkan.create_graphics_pipeline(
                 flags: 0,
                 stage: vk::VkShaderStageFlagBits.VK_SHADER_STAGE_VERTEX_BIT,
                 module_: vs_mod,
-                pName: c"vs_main".ptr(),
+                pName: (&raw vs_entry_buf[0]).cast<c_char>(),
                 pSpecializationInfo: null,
             },
             vk::VkPipelineShaderStageCreateInfo {
@@ -7867,7 +7890,7 @@ pub unsafe fn Vulkan.create_graphics_pipeline(
                 flags: 0,
                 stage: vk::VkShaderStageFlagBits.VK_SHADER_STAGE_FRAGMENT_BIT,
                 module_: ps_mod,
-                pName: c"ps_main".ptr(),
+                pName: (&raw ps_entry_buf[0]).cast<c_char>(),
                 pSpecializationInfo: null,
             },
         ];
@@ -8267,6 +8290,10 @@ pub unsafe fn Vulkan.create_compute_pipeline(
     if (!validate_spirv_container(desc.cs_spirv)) {
         return err(GpuError.invalid { what: InvalidKind.invalid_shader });
     }
+    var cs_entry_buf: u8[65] = [0; 65];
+    if (!copy_vk_entry_name(desc.cs_entry, &mut cs_entry_buf)) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
+    }
     unsafe {
         let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
         if (dev.lost_code.load() != 0) {
@@ -8344,7 +8371,7 @@ pub unsafe fn Vulkan.create_compute_pipeline(
                 flags: 0,
                 stage: vk::VkShaderStageFlagBits.VK_SHADER_STAGE_COMPUTE_BIT,
                 module_: cs_mod,
-                pName: c"cs_main".ptr(),
+                pName: (&raw cs_entry_buf[0]).cast<c_char>(),
                 pSpecializationInfo: null,
             },
             layout: layout,
@@ -12433,6 +12460,18 @@ pub unsafe fn Vulkan.create_mesh_pipeline(
     if (has_ps && !validate_spirv_container(desc.ps_spirv)) {
         return err(GpuError.invalid { what: InvalidKind.invalid_shader });
     }
+    var as_entry_buf: u8[65] = [0; 65];
+    var ms_entry_buf: u8[65] = [0; 65];
+    var ps_entry_buf: u8[65] = [0; 65];
+    if (has_as && !copy_vk_entry_name(desc.as_entry, &mut as_entry_buf)) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
+    }
+    if (!copy_vk_entry_name(desc.ms_entry, &mut ms_entry_buf)) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
+    }
+    if (has_ps && !copy_vk_entry_name(desc.ps_entry, &mut ps_entry_buf)) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_shader });
+    }
 
     unsafe {
         let dev = (*dev_raw.ptr.cast<VkDeviceHandle>()).shared.get();
@@ -12544,7 +12583,7 @@ pub unsafe fn Vulkan.create_mesh_pipeline(
                 flags: 0,
                 stage: vk::VkShaderStageFlagBits.VK_SHADER_STAGE_TASK_BIT_EXT,
                 module_: as_mod,
-                pName: c"as_main".ptr(),
+                pName: (&raw as_entry_buf[0]).cast<c_char>(),
                 pSpecializationInfo: null,
             };
             stage_count += 1;
@@ -12555,7 +12594,7 @@ pub unsafe fn Vulkan.create_mesh_pipeline(
             flags: 0,
             stage: vk::VkShaderStageFlagBits.VK_SHADER_STAGE_MESH_BIT_EXT,
             module_: ms_mod,
-            pName: c"ms_main".ptr(),
+            pName: (&raw ms_entry_buf[0]).cast<c_char>(),
             pSpecializationInfo: null,
         };
         stage_count += 1;
@@ -12566,7 +12605,7 @@ pub unsafe fn Vulkan.create_mesh_pipeline(
                 flags: 0,
                 stage: vk::VkShaderStageFlagBits.VK_SHADER_STAGE_FRAGMENT_BIT,
                 module_: ps_mod,
-                pName: c"ps_main".ptr(),
+                pName: (&raw ps_entry_buf[0]).cast<c_char>(),
                 pSpecializationInfo: null,
             };
             stage_count += 1;

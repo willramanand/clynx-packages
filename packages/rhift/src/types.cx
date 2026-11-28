@@ -1414,11 +1414,28 @@ pub fn PipelineBindGroups.push(self: &mut PipelineBindGroups, k: ResourceKey): b
     return true;
 }
 
+pub const MAX_SHADER_ENTRY_BYTES: usize = 64;
+
+pub fn is_valid_shader_entry(name: StringView): bool {
+    let bs = name.bytes();
+    if (bs.len() == 0 || bs.len() > MAX_SHADER_ENTRY_BYTES) {
+        return false;
+    }
+    for (var i: usize = 0; i < bs.len(); i += 1) {
+        if (bs[i] == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 pub ref struct GraphicsPipelineDesc {
     pub vs_dxil: Slice<u8>;
     pub ps_dxil: Slice<u8>;
     pub vs_spirv: Slice<u8>;
     pub ps_spirv: Slice<u8>;
+    pub vs_entry: StringView = "vs_main";
+    pub ps_entry: StringView = "ps_main";
     pub color_format: Format = Format.rgba8_unorm;
     pub depth_stencil: DepthStencilState = DepthStencilState { .. };
     pub blend: BlendState = BlendState { .. };
@@ -1439,6 +1456,7 @@ pub ref struct GraphicsPipelineDesc {
 pub ref struct ComputePipelineDesc {
     pub cs_dxil: Slice<u8>;
     pub cs_spirv: Slice<u8>;
+    pub cs_entry: StringView = "cs_main";
     pub push_constant_bytes: u32 = 0;
     pub bind_groups: PipelineBindGroups = PipelineBindGroups { .. };
     pub cache: ResourceKey? = null;
@@ -1767,6 +1785,9 @@ pub ref struct MeshPipelineDesc {
     pub as_spirv: Slice<u8>;
     pub ms_spirv: Slice<u8>;
     pub ps_spirv: Slice<u8>;
+    pub as_entry: StringView = "as_main";
+    pub ms_entry: StringView = "ms_main";
+    pub ps_entry: StringView = "ps_main";
     pub color_format: Format = Format.rgba8_unorm;
     pub depth_stencil: DepthStencilState = DepthStencilState { .. };
     pub blend: BlendState = BlendState { .. };

@@ -199,6 +199,8 @@ pub import types::Limits;
 pub import types::LoadOp;
 pub import types::MAX_DIRTY_RECTS;
 pub import types::MAX_DYNAMIC_OFFSETS;
+pub import types::MAX_SHADER_ENTRY_BYTES;
+pub import types::is_valid_shader_entry;
 pub import types::MemoryUsage;
 pub import types::MeshPipelineDesc;
 pub import types::MultiRenderPassDesc;
