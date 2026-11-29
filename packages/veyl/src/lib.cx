@@ -287,6 +287,7 @@ pub import render::path::PathMeshTable;
 pub import render::path::PathTile;
 pub import render::path::QuadCurve;
 pub import render::path::compile_svg_icon_mesh;
+pub import render::rhift_cache::TransientBgPool;
 pub import render::rhift_renderer::AdoptedTarget;
 pub import render::rhift_renderer::RecordedUiFrame;
 pub import render::rhift_renderer::RhiftRenderer;
