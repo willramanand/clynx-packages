@@ -74,7 +74,10 @@ fn embedded_logical_dim(phys: u32, scale: f32): u32 {
 }
 
 fn EmbeddedHost.to_logical_xy(self: &EmbeddedHost<B>, x: f32, y: f32): (f32, f32) {
-    let s = if (self.scene.dpi_scale > 0.0) { self.scene.dpi_scale } else { 1.0 };
+    var s: f32 = 1.0;
+    if (self.scene.dpi_scale > 0.0) {
+        s = self.scene.dpi_scale;
+    }
     return (x / s, y / s);
 }
 

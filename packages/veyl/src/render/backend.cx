@@ -1091,8 +1091,16 @@ pub fn PaintList.scale_in_place(self: &mut PaintList, scale: f32) {
         let y1 = floor_f32_scalar(((d.y + d.h) as f32) * scale + 0.999) as u32;
         d.x = x0;
         d.y = y0;
-        d.w = if (x1 > x0) { x1 - x0 } else { 1 };
-        d.h = if (y1 > y0) { y1 - y0 } else { 1 };
+        var dw: u32 = 1;
+        if (x1 > x0) {
+            dw = x1 - x0;
+        }
+        var dh: u32 = 1;
+        if (y1 > y0) {
+            dh = y1 - y0;
+        }
+        d.w = dw;
+        d.h = dh;
     }
 }
 
