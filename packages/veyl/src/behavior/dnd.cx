@@ -87,17 +87,51 @@ pub fn DragDropManager.register_target(self: &mut DragDropManager, spec: DropTar
 }
 
 pub fn DragDropManager.is_dragging(self: &DragDropManager): bool {
-    return match self.phase { .dragging => true, _ => false, };
+    return match self.phase {
+        .dragging => true,
+        _ => false,
+    };
 }
 
 pub fn DragDropManager.current_hover(self: &DragDropManager): NodeId => self.hovered_target;
 
+pub fn DragDropManager.source_node(self: &DragDropManager): NodeId {
+    if (
+        match self.phase {
+            .idle => true,
+            _ => false,
+        }
+    ) {
+        return NodeId.invalid();
+    }
+    return self.payload.source;
+}
+
+pub fn DragDropManager.active_payload(self: &DragDropManager): &DragPayload? from self {
+    if (
+        match self.phase {
+            .idle => true,
+            _ => false,
+        }
+    ) {
+        return null;
+    }
+    return &self.payload;
+}
+
 fn mime_matches(accept: StringView, offered: StringView): bool {
-    if (sv_eq(accept, "*") || sv_eq(accept, "*/*")) { return true; }
+    if (sv_eq(accept, "*") || sv_eq(accept, "*/*")) {
+        return true;
+    }
     return sv_eq(accept, offered);
 }
 
-fn find_matching_target(targets: &ArrayList<DropTargetSpec>, mime: StringView, x: f32, y: f32): NodeId {
+fn find_matching_target(
+    targets: &ArrayList<DropTargetSpec>,
+    mime: StringView,
+    x: f32,
+    y: f32
+): NodeId {
     var i = targets.len();
     while (i > 0) {
         i -= 1;
@@ -109,7 +143,12 @@ fn find_matching_target(targets: &ArrayList<DropTargetSpec>, mime: StringView, x
     return NodeId.invalid();
 }
 
-pub fn DragDropManager.begin_press(self: &mut DragDropManager, x: f32, y: f32, payload: DragPayload) {
+pub fn DragDropManager.begin_press(
+    self: &mut DragDropManager,
+    x: f32,
+    y: f32,
+    payload: DragPayload
+) {
     self.phase = .pending;
     self.start_x = x;
     self.start_y = y;
@@ -124,11 +163,21 @@ pub fn DragDropManager.move_pointer(self: &mut DragDropManager, x: f32, y: f32):
     self.pointer_x = x;
     self.pointer_y = y;
 
-    if (match self.phase { .idle => true, _ => false, }) {
+    if (
+        match self.phase {
+            .idle => true,
+            _ => false,
+        }
+    ) {
         return .none;
     }
 
-    if (match self.phase { .pending => true, _ => false, }) {
+    if (
+        match self.phase {
+            .pending => true,
+            _ => false,
+        }
+    ) {
         let dx = x - self.start_x;
         let dy = y - self.start_y;
         let d2 = dx * dx + dy * dy;
@@ -137,7 +186,12 @@ pub fn DragDropManager.move_pointer(self: &mut DragDropManager, x: f32, y: f32):
             return .none;
         }
         self.phase = .dragging;
-        let hit0 = find_matching_target(&self.targets, self.payload.mime.view(), x, y);
+        let hit0 = find_matching_target(
+            &self.targets,
+            self.payload.mime.view(),
+            x,
+            y
+        );
         self.hovered_target = hit0;
         return .drag_started;
     }
@@ -180,19 +234,28 @@ pub fn DragDropManager.release_pointer(self: &mut DragDropManager, x: f32, y: f3
 }
 
 pub fn DragDropManager.cancel(self: &mut DragDropManager): DndEvent {
-    if (match self.phase { .idle => true, _ => false, }) {
+    if (
+        match self.phase {
+            .idle => true,
+            _ => false,
+        }
+    ) {
         return .none;
     }
     let was_drag = self.is_dragging();
     self.phase = .idle;
     self.payload = DragPayload.empty();
     self.hovered_target = NodeId.invalid();
-    if (was_drag) { return .cancelled; }
+    if (was_drag) {
+        return .cancelled;
+    }
     return .none;
 }
 
 pub fn DragDropManager.take_dropped_payload(self: &mut DragDropManager): DragPayload? {
-    if (!self.has_dropped_payload) { return null; }
+    if (!self.has_dropped_payload) {
+        return null;
+    }
     self.has_dropped_payload = false;
     var p = memory::replace(&mut self.last_dropped, DragPayload.empty());
     return move p;

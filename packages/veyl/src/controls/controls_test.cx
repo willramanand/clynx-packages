@@ -5,22 +5,38 @@ import a11y::tree::A11Y_DISABLED;
 import a11y::tree::A11Y_EXPANDED;
 import a11y::tree::A11Y_MIXED;
 import a11y::tree::A11Y_SELECTED;
+import behavior::dnd::DndEvent;
+import behavior::dnd::DragDropManager;
 import behavior::overlay::PopoverConfig;
 import behavior::scroll::RectF;
 import controls::primitives::ButtonControl;
 import controls::primitives::CheckboxControl;
+import controls::primitives::CompassControl;
 import controls::primitives::DialogControl;
 import controls::primitives::DisclosureControl;
+import controls::primitives::GridControl;
 import controls::primitives::MenuControl;
 import controls::primitives::NumberStepperControl;
 import controls::primitives::ProgressControl;
 import controls::primitives::RadioGroupControl;
+import controls::primitives::ScrollListControl;
 import controls::primitives::SliderControl;
+import controls::primitives::SlotControl;
+import controls::primitives::StepTrackControl;
 import controls::primitives::SwitchControl;
 import controls::primitives::TableControl;
 import controls::primitives::TabsControl;
 import controls::primitives::TextFieldControl;
 import controls::primitives::ToastQueueControl;
+import controls::primitives::TooltipControl;
+import controls::primitives::bar_fraction;
+import controls::primitives::compass_cardinal_label;
+import controls::primitives::compass_fade;
+import controls::primitives::compass_heading;
+import controls::primitives::compass_x;
+import controls::primitives::group_thousands;
+import controls::state::KEY_BACKSPACE;
+import controls::state::KEY_DELETE;
 import controls::state::KEY_DOWN;
 import controls::state::KEY_END;
 import controls::state::KEY_ENTER;
@@ -31,6 +47,8 @@ import controls::state::KEY_RIGHT;
 import controls::state::KEY_SPACE;
 import controls::state::KEY_UP;
 import input::router::FocusManager;
+import std::collection::ArrayList;
+import std::memory;
 import std::string::String;
 import tree::node_store::FLAG_FOCUSABLE;
 import tree::node_store::FLAG_VISIBLE;
@@ -47,12 +65,21 @@ test "controls_button_checkbox_switch_and_disclosure" {
     btn.disabled_reason = String.from("Needs Smithing 40");
     assert(!btn.activate(), "disabled button rejects activation");
     let bsp = btn.a11y_spec();
-    assert((bsp.states & A11Y_DISABLED) != 0 && bsp.value == "Needs Smithing 40", "disabled reason reflected in a11y");
+    assert(
+        (bsp.states & A11Y_DISABLED) != 0 && bsp.value == "Needs Smithing 40",
+        "disabled reason reflected in a11y"
+    );
 
     var cb = CheckboxControl.new("Auto save", .indeterminate);
-    assert((cb.a11y_spec().states & A11Y_MIXED) != 0, "indeterminate checkbox has MIXED state");
+    assert(
+        (cb.a11y_spec().states & A11Y_MIXED) != 0,
+        "indeterminate checkbox has MIXED state"
+    );
     assert(cb.toggle(), "indeterminate toggles to checked");
-    assert((cb.a11y_spec().states & A11Y_CHECKED) != 0, "checked checkbox has CHECKED state");
+    assert(
+        (cb.a11y_spec().states & A11Y_CHECKED) != 0,
+        "checked checkbox has CHECKED state"
+    );
     assert(cb.on_key(KEY_SPACE), "Space toggles checkbox off");
     assert((cb.a11y_spec().states & A11Y_CHECKED) == 0, "unchecked after second toggle");
 
@@ -61,8 +88,14 @@ test "controls_button_checkbox_switch_and_disclosure" {
     assert((sw.a11y_spec().states & A11Y_CHECKED) != 0, "switch a11y CHECKED");
 
     var disc = DisclosureControl.new("Advanced", false);
-    assert((disc.a11y_spec().states & A11Y_EXPANDED) == 0, "closed disclosure not EXPANDED");
-    assert(disc.toggle() && (disc.a11y_spec().states & A11Y_EXPANDED) != 0, "open disclosure EXPANDED");
+    assert(
+        (disc.a11y_spec().states & A11Y_EXPANDED) == 0,
+        "closed disclosure not EXPANDED"
+    );
+    assert(
+        disc.toggle() && (disc.a11y_spec().states & A11Y_EXPANDED) != 0,
+        "open disclosure EXPANDED"
+    );
 }
 
 test "controls_radio_tabs_slider_and_stepper" {
@@ -75,28 +108,60 @@ test "controls_radio_tabs_slider_and_stepper" {
 
     var tabs = TabsControl.new(3, 0, .horizontal, true);
     tabs.set_tab_disabled(1, true);
-    assert(tabs.on_key(KEY_RIGHT) && tabs.roving.active == 2 && tabs.selected == 0, "manual tabs move roving focus without changing selected");
+    assert(
+        tabs.on_key(KEY_RIGHT) && tabs.roving.active == 2 && tabs.selected == 0,
+        "manual tabs move roving focus without changing selected"
+    );
     assert(tabs.on_key(KEY_ENTER) && tabs.selected == 2, "Enter activates roving tab");
-    assert((tabs.a11y_tab_spec(2, "Inventory").states & A11Y_SELECTED) != 0, "selected tab a11y SELECTED");
+    assert(
+        (tabs.a11y_tab_spec(2, "Inventory").states & A11Y_SELECTED) != 0,
+        "selected tab a11y SELECTED"
+    );
 
     var sl = SliderControl.new("Master volume", 0.0, 100.0, 5.0, 23.0);
     assert(sl.value == 25.0, "slider snaps initial value to step=5");
     assert(sl.on_key(KEY_RIGHT) && sl.value == 30.0, "Right steps slider to 30");
     assert(sl.set_ratio(0.5) && sl.value == 50.0, "set_ratio(0.5) sets 50");
-    assert(sl.on_key(KEY_HOME) && sl.value == 0.0 && sl.on_key(KEY_END) && sl.value == 100.0, "Home/End clamp min/max");
+    assert(
+        sl.on_key(KEY_HOME) && sl.value == 0.0 && sl.on_key(KEY_END) && sl.value == 100.0,
+        "Home/End clamp min/max"
+    );
 
     var st = NumberStepperControl.new("Quantity", 1.0, 5.0, 1.0, 2.0);
     assert(st.increment() && st.value == 3.0, "stepper increments");
-    assert(st.set_max() && st.value == 5.0 && !st.can_increment(), "stepper set_max hits cap");
+    assert(
+        st.set_max() && st.value == 5.0 && !st.can_increment(),
+        "stepper set_max hits cap"
+    );
     assert(st.decrement() && st.value == 4.0, "stepper decrements");
 }
 
 test "controls_menu_dialog_toast_progress_table_and_textfield" {
     var store = NodeStore.new(64);
-    let root = match store.create_with_key(NodeKey { instance_id: 1, site: 1, row_key_hash: 1 }) { ok(id) => id, err(_) => NodeId.invalid(), };
-    let trigger = match store.create_with_key(NodeKey { instance_id: 1, site: 2, row_key_hash: 2 }) { ok(id) => id, err(_) => NodeId.invalid(), };
-    let pop_root = match store.create_with_key(NodeKey { instance_id: 1, site: 3, row_key_hash: 3 }) { ok(id) => id, err(_) => NodeId.invalid(), };
-    let fld_node = match store.create_with_key(NodeKey { instance_id: 1, site: 4, row_key_hash: 4 }) { ok(id) => id, err(_) => NodeId.invalid(), };
+    let root = match store.create_with_key(
+        NodeKey { instance_id: 1, site: 1, row_key_hash: 1 }
+    ) {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let trigger = match store.create_with_key(
+        NodeKey { instance_id: 1, site: 2, row_key_hash: 2 }
+    ) {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let pop_root = match store.create_with_key(
+        NodeKey { instance_id: 1, site: 3, row_key_hash: 3 }
+    ) {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let fld_node = match store.create_with_key(
+        NodeKey { instance_id: 1, site: 4, row_key_hash: 4 }
+    ) {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
     discard store.append_child(root, trigger);
     discard store.append_child(root, pop_root);
     discard store.append_child(root, fld_node);
@@ -111,56 +176,302 @@ test "controls_menu_dialog_toast_progress_table_and_textfield" {
     menu.push_separator();
     menu.push_item("Sell (locked)", true, false);
     menu.push_item("Drop", false, false);
-    menu.open_at(RectF { x: 10.0, y: 10.0, w: 40.0, h: 24.0 }, 160.0, 120.0, RectF { x: 0.0, y: 0.0, w: 800.0, h: 600.0 }, &mut fm, pop_root);
+    menu.open_at(
+        RectF { x: 10.0, y: 10.0, w: 40.0, h: 24.0 },
+        160.0,
+        120.0,
+        RectF { x: 0.0, y: 0.0, w: 800.0, h: 600.0 },
+        &mut fm,
+        pop_root
+    );
     assert(menu.roving.active == 0, "menu focuses first enabled item");
-    assert(menu.on_key(KEY_DOWN, &mut fm, &store) == null && menu.roving.active == 3, "Down skips separator and disabled item to index 3");
+    assert(
+        menu.on_key(KEY_DOWN, &mut fm, &store) == null && menu.roving.active == 3,
+        "Down skips separator and disabled item to index 3"
+    );
     let picked = menu.on_key(KEY_ENTER, &mut fm, &store);
     var picked_ok = false;
-    if let p = picked { picked_ok = p == 3; }
+    if let p = picked {
+        picked_ok = p == 3;
+    }
     assert(picked_ok && !menu.popover.open_flag, "Enter activates index 3 and closes menu");
 
     var dlg = DialogControl.new("Drop Masterwork Sword?", pop_root, true, true);
     assert(!dlg.dismiss_on_backdrop, "danger dialog does not dismiss on backdrop click");
     dlg.open(&mut fm);
-    assert(!dlg.on_backdrop_click(&mut fm, &store) && dlg.open_flag, "backdrop click ignored for danger dialog");
-    assert(dlg.on_escape(&mut fm, &store) && !dlg.open_flag, "Escape closes danger dialog");
+    assert(
+        !dlg.on_backdrop_click(&mut fm, &store) && dlg.open_flag,
+        "backdrop click ignored for danger dialog"
+    );
+    assert(
+        dlg.on_escape(&mut fm, &store) && !dlg.open_flag,
+        "Escape closes danger dialog"
+    );
 
     var tq = ToastQueueControl.new(2);
     let t1 = tq.push(.info, "Saved", "Slot 1", 100, 1000);
     let _t2 = tq.push(.warn, "Weight", "Almost encumbered", 100, 1000);
     tq.set_hovered(t1, true);
     assert(tq.visible_count() == 2, "queue caps visible count");
-    assert(tq.tick(1100) == 1 && tq.items.len() == 1 && tq.items[0].id == t1, "hovered toast paused while unhovered expired");
+    assert(
+        tq.tick(1100) == 1 && tq.items.len() == 1 && tq.items[0].id == t1,
+        "hovered toast paused while unhovered expired"
+    );
 
     var bar = ProgressControl.new("HP", 100.0, 100.0, .danger);
     bar.set_value(60.0, 1000);
-    assert(bar.is_flashing(1050) && !bar.is_flashing(1200), "damage flash window accurate");
-    assert(bar.ghost_ratio() == 1.0 && bar.ratio() == 0.6, "lagging ghost trail starts at old value");
+    assert(
+        bar.is_flashing(1050) && !bar.is_flashing(1200),
+        "damage flash window accurate"
+    );
+    assert(
+        bar.ghost_ratio() == 1.0 && bar.ratio() == 0.6,
+        "lagging ghost trail starts at old value"
+    );
     discard bar.tick(50);
-    assert(bar.ghost_ratio() < 1.0 && bar.ghost_ratio() > 0.6, "ghost trail decays smoothly toward value");
+    assert(
+        bar.ghost_ratio() < 1.0 && bar.ghost_ratio() > 0.6,
+        "ghost trail decays smoothly toward value"
+    );
 
     var tbl = TableControl.new(28.0, 2, true);
     tbl.list.set_viewport(400.0, 140.0, 100);
     tbl.toggle_sort(1);
     var sc_ok = false;
-    if let sc = tbl.sort_col { sc_ok = sc == 1; }
+    if let sc = tbl.sort_col {
+        sc_ok = sc == 1;
+    }
     assert(sc_ok && tbl.sort_asc, "table sort col 1 ascending");
     tbl.toggle_sort(1);
     assert(!tbl.sort_asc, "second click toggles descending");
     tbl.toggle_select(5, 100);
     tbl.toggle_select(9, 100);
-    assert(tbl.is_row_selected(5) && tbl.is_row_selected(9), "multi-select keeps both rows");
+    assert(
+        tbl.is_row_selected(5) && tbl.is_row_selected(9),
+        "multi-select keeps both rows"
+    );
     var mv_ok = false;
-    if let fi = tbl.move_focus(1, 100) { mv_ok = fi == 10; }
+    if let fi = tbl.move_focus(1, 100) {
+        mv_ok = fi == 10;
+    }
     assert(mv_ok, "virtualized row focus advances");
 
     var tf = TextFieldControl.new(fld_node, "Character Name");
     tf.max_length = 8;
     let ins_ok = tf.insert_text("Brann", 10);
     var rem_ok = false;
-    if let rem = tf.remaining_chars() { rem_ok = rem == 3; }
+    if let rem = tf.remaining_chars() {
+        rem_ok = rem == 3;
+    }
     assert(ins_ok && rem_ok, "text field enforces max_length");
     assert(!tf.insert_text("Oskar", 20), "over-limit insert rejected");
     tf.set_status(.invalid, "Must not be empty");
-    assert(tf.interaction.invalid && tf.error == "Must not be empty", "validation state updated");
+    assert(
+        tf.interaction.invalid && tf.error == "Must not be empty",
+        "validation state updated"
+    );
+}
+
+test "p5_1_generic_grid_slot_dnd_compass_scroll_list_tooltip_ime_and_steptrack" {
+    // 1. GridControl 2D navigation & disabled skipping
+    var grid = GridControl.new("Item Grid", 4, 8);
+    assert(grid.rows() == 2, "4x2 grid has 2 rows");
+    grid.set_cell_disabled(1, true);
+    assert(grid.on_key(KEY_RIGHT) && grid.focused == 2, "Right skips disabled cell 1");
+    assert(grid.on_key(KEY_DOWN) && grid.focused == 6, "Down moves to row 1 col 2");
+    assert(grid.on_key(KEY_ENTER), "Enter selects focused cell 6");
+    var gsel_ok = false;
+    if let gs = grid.selected {
+        gsel_ok = gs == 6;
+    }
+    assert(
+        gsel_ok && grid.row_of(6) == 1 && grid.col_of(6) == 2,
+        "selected row/col accurate"
+    );
+
+    // 2. SlotControl + DragDropManager + group_thousands + cooldown/progress clamping
+    var dnd = DragDropManager.new();
+    let na = NodeId.from_parts(10, 1);
+    let nb = NodeId.from_parts(11, 1);
+    var slot_a = SlotControl.new(1, "Slot A");
+    slot_a.set_bounds(RectF { x: 0.0, y: 0.0, w: 60.0, h: 60.0 });
+    slot_a.empty = false;
+    slot_a.count = 12840;
+    slot_a.set_cooldown(0.45);
+    slot_a.set_progress(82.0);
+    assert(slot_a.count_text() == "12,840", "group_thousands formats positive");
+    assert(group_thousands(-1234567) == "-1,234,567", "group_thousands formats negative");
+    assert(
+        group_thousands(-9223372036854775807 - 1) == "-9,223,372,036,854,775,808",
+        "group_thousands handles INT64_MIN"
+    );
+    let nan_f32 = memory::bitcast<f32>(0x7FC0_0000 as u32);
+    slot_a.set_cooldown(nan_f32);
+    assert(slot_a.cooldown == 0.0, "NaN cooldown drops cleanly to 0");
+
+    var slot_b = SlotControl.new(2, "Slot B");
+    slot_b.set_bounds(RectF { x: 80.0, y: 0.0, w: 60.0, h: 60.0 });
+    dnd.register_target(slot_a.drop_target_spec(na));
+    dnd.register_target(slot_b.drop_target_spec(nb));
+
+    var pdata = ArrayList<u8>.new();
+    pdata.push(42);
+    assert(
+        slot_a.begin_drag(&mut dnd, 20.0, 20.0, na, move pdata),
+        "slot A begins drag"
+    );
+    assert(
+        match dnd.move_pointer(30.0, 20.0) {
+            .drag_started => true,
+            _ => false,
+        },
+        "drag crosses threshold"
+    );
+    assert(
+        match dnd.move_pointer(100.0, 20.0) {
+            .target_enter { target } => target.eq(nb),
+            _ => false,
+        },
+        "drag enters slot B"
+    );
+    slot_a.sync_dnd(&dnd, na);
+    slot_b.sync_dnd(&dnd, nb);
+    assert(slot_a.picked && !slot_a.drop_target, "source slot marked picked");
+    assert(slot_b.drop_target && !slot_b.picked, "hovered target slot marked drop_target");
+    assert(
+        match dnd.release_pointer(100.0, 20.0) {
+            .dropped { target } => target.eq(nb),
+            _ => false,
+        },
+        "release drops on slot B"
+    );
+    if let dropped = dnd.take_dropped_payload() {
+        assert(
+            dropped.data.len() == 1 && dropped.data[0] == 42,
+            "dropped payload preserved"
+        );
+    } else {
+        assert(false, "dropped payload present");
+    }
+
+    // 3. TooltipControl delays, warmup, placement, and Escape
+    var tip = TooltipControl.new();
+    tip.behavior.set_delays(500, 100, 300);
+    let anchor = RectF { x: 100.0, y: 100.0, w: 60.0, h: 60.0 };
+    tip.show_for(1, anchor, "Title", "Detail body", 1000);
+    assert(!tip.is_open() && !tip.tick(1499), "tooltip waits full 500ms");
+    assert(tip.tick(1500) && tip.is_open(), "tooltip opens at 500ms");
+    assert(tip.on_escape(1520) && !tip.is_open(), "Escape closes tooltip");
+
+    // 4. ScrollListControl virtualized keyboard & wheel navigation
+    var sl = ScrollListControl.new("Entries", 30.0, 1);
+    sl.set_viewport(300.0, 90.0);
+    sl.set_rows(50);
+    assert(sl.on_key(KEY_DOWN) && sl.on_key(KEY_DOWN), "list advances focus");
+    assert(sl.on_key(KEY_ENTER), "Enter selects focused row");
+    var sl_sel_ok = false;
+    if let si = sl.list.selected_index {
+        sl_sel_ok = si == 2;
+    }
+    assert(sl_sel_ok, "row 2 selected");
+    assert(
+        sl.wheel(2.0) && sl.visible_range()[0] >= 2,
+        "wheel scrolls virtual window"
+    );
+
+    // 5. TextFieldControl with IME preedit/commit/cancel & nav keys
+    var store = NodeStore.new(16);
+    let fld_node = match store.create_with_key(
+        NodeKey { instance_id: 2, site: 1, row_key_hash: 1 }
+    ) {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    var tf = TextFieldControl.new(fld_node, "Filter");
+    tf.max_length = 12;
+    assert(tf.insert_text("ab", 10), "insert ab");
+    tf.ime_preedit("か", 3);
+    assert(
+        tf.is_composing() && tf.displayed_text() == "abか",
+        "IME preedit visible in displayed_text"
+    );
+    assert(
+        tf.ime_commit("漢", 20) && !tf.is_composing() && String.from(tf.value()) == "ab漢",
+        "IME commit updates value"
+    );
+    assert(
+        tf.on_key(KEY_LEFT, false, 30) && tf.caret() == 2,
+        "Left moves by scalar boundary"
+    );
+    assert(
+        tf.on_key(KEY_DELETE, false, 40) && String.from(tf.value()) == "ab",
+        "Delete removes scalar forward"
+    );
+    assert(
+        tf.on_key(KEY_BACKSPACE, false, 50) && String.from(tf.value()) == "a",
+        "Backspace removes scalar back"
+    );
+
+    // 6. TabsControl + StepTrackControl
+    var tabs = TabsControl.new(3, 0, .horizontal, false);
+    tabs.set_count(5);
+    assert(
+        tabs.select(4) && tabs.selected_index() == 4,
+        "TabsControl resizes and selects tab 4"
+    );
+    var steps = StepTrackControl.new(4, 0);
+    assert(
+        steps.next() && steps.next() && steps.current == 2,
+        "StepTrackControl advances"
+    );
+    assert(
+        steps.select_done(0) && steps.current == 0 && !steps.select_done(3),
+        "can jump back to done steps, not future"
+    );
+
+    // 7. ProgressControl NaN/max safety + CompassControl wrapping & fade
+    let nan_f64 = memory::bitcast<f64>((0x7FF80000 as u64) << 32);
+    assert(
+        bar_fraction(nan_f64, 100.0) == 0.0 && bar_fraction(50.0, 0.0) == 0.0,
+        "bar_fraction safe on NaN/zero max"
+    );
+    var bar = ProgressControl.new("Vital", 80.0, 100.0, .accent);
+    bar.set_max(200.0, 100);
+    assert((bar.ratio() - 0.4).abs() < 1e-6, "set_max updates ratio to 80/200");
+
+    assert(
+        compass_heading(-90.0) == 270.0 && compass_heading(450.0) == 90.0,
+        "compass_heading wraps"
+    );
+    assert(
+        String.from(compass_cardinal_label(90.0)) == "E" && String.from(
+            compass_cardinal_label(355.0)
+        ) == "N",
+        "cardinal label accurate"
+    );
+    var cmp = CompassControl.new(520.0, 180.0);
+    cmp.set_heading(90.0);
+    assert(cmp.add_marker(78.0, "Target", 1, 0xE07A3FFF), "adds compass marker");
+    let marks = cmp.visible_cardinals();
+    var east_center_ok = false;
+    for (var mi: usize = 0; mi < marks.len(); mi += 1) {
+        if (marks[mi].label == "E") {
+            east_center_ok = (marks[mi].x - 260.0).abs() < 0.01 && marks[mi].fade == 1.0;
+        }
+    }
+    assert(east_center_ok, "East centered at 260px when heading=90");
+    let m_lays = cmp.marker_layouts();
+    assert(
+        m_lays.len() == 1 && m_lays[0].x < 260.0 && !m_lays[0].clamped,
+        "bearing 78 sits left of center 90"
+    );
+    assert(
+        compass_fade(0.0, 520.0) == 0.0 && compass_fade(260.0, 520.0) == 1.0,
+        "18% edge fade accurate"
+    );
+    if let cx_w = compass_x(180.0, 90.0, 520.0, 180.0) {
+        assert((cx_w - 520.0).abs() < 0.01, "90 deg half-span offset hits strip right edge");
+    } else {
+        assert(false, "compass_x finite");
+    }
 }

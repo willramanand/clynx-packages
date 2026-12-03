@@ -4,15 +4,19 @@ module controls::state;
 
 import std::collection::ArrayList;
 
+pub const KEY_BACKSPACE: u32 = 8;
 pub const KEY_ENTER: u32 = 13;
 pub const KEY_ESCAPE: u32 = 27;
 pub const KEY_SPACE: u32 = 32;
+pub const KEY_PAGE_UP: u32 = 33;
+pub const KEY_PAGE_DOWN: u32 = 34;
 pub const KEY_END: u32 = 35;
 pub const KEY_HOME: u32 = 36;
 pub const KEY_LEFT: u32 = 37;
 pub const KEY_UP: u32 = 38;
 pub const KEY_RIGHT: u32 = 39;
 pub const KEY_DOWN: u32 = 40;
+pub const KEY_DELETE: u32 = 46;
 
 pub enum Orientation {
     horizontal,
@@ -60,7 +64,9 @@ pub fn InteractionState.defaults(): InteractionState {
 pub fn InteractionState.can_interact(self: &InteractionState): bool => !self.disabled;
 
 pub fn InteractionState.on_pointer_enter(self: &mut InteractionState) {
-    if (!self.disabled) { self.hovered = true; }
+    if (!self.disabled) {
+        self.hovered = true;
+    }
 }
 
 pub fn InteractionState.on_pointer_leave(self: &mut InteractionState) {
@@ -69,7 +75,9 @@ pub fn InteractionState.on_pointer_leave(self: &mut InteractionState) {
 }
 
 pub fn InteractionState.on_pointer_down(self: &mut InteractionState): bool {
-    if (self.disabled) { return false; }
+    if (self.disabled) {
+        return false;
+    }
     self.pressed = true;
     self.focused = true;
     self.focus_visible = false;
@@ -137,7 +145,9 @@ pub fn RovingIndex.move_last(self: &mut RovingIndex, disabled: Slice<bool>): boo
 
 pub fn RovingIndex.move_next(self: &mut RovingIndex, disabled: Slice<bool>): bool {
     let n = disabled.len();
-    if (n == 0) { return false; }
+    if (n == 0) {
+        return false;
+    }
     var idx = self.active;
     for (var step: usize = 0; step < n; step += 1) {
         if (idx + 1 < n) {
@@ -157,7 +167,9 @@ pub fn RovingIndex.move_next(self: &mut RovingIndex, disabled: Slice<bool>): boo
 
 pub fn RovingIndex.move_prev(self: &mut RovingIndex, disabled: Slice<bool>): bool {
     let n = disabled.len();
-    if (n == 0) { return false; }
+    if (n == 0) {
+        return false;
+    }
     var idx = self.active;
     for (var step: usize = 0; step < n; step += 1) {
         if (idx > 0) {
@@ -177,6 +189,10 @@ pub fn RovingIndex.move_prev(self: &mut RovingIndex, disabled: Slice<bool>): boo
 
 /// Ensures at least `n` items exist in `disabled` without clobbering existing entries.
 pub fn sync_disabled_len(disabled: &mut ArrayList<bool>, n: usize) {
-    while (disabled.len() < n) { disabled.push(false); }
-    while (disabled.len() > n) { discard disabled.pop(); }
+    while (disabled.len() < n) {
+        disabled.push(false);
+    }
+    while (disabled.len() > n) {
+        discard disabled.pop();
+    }
 }

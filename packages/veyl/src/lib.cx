@@ -54,20 +54,35 @@ pub import controls::enterprise::TreeNodeEntry;
 pub import controls::enterprise::TreeViewControl;
 pub import controls::primitives::ButtonControl;
 pub import controls::primitives::CheckboxControl;
+pub import controls::primitives::CompassControl;
+pub import controls::primitives::CompassMarkLayout;
+pub import controls::primitives::CompassMarker;
+pub import controls::primitives::CompassMarkerLayout;
 pub import controls::primitives::ControlMenuItem;
 pub import controls::primitives::DialogControl;
 pub import controls::primitives::DisclosureControl;
+pub import controls::primitives::GridControl;
 pub import controls::primitives::MenuControl;
 pub import controls::primitives::NumberStepperControl;
 pub import controls::primitives::ProgressControl;
 pub import controls::primitives::RadioGroupControl;
+pub import controls::primitives::ScrollListControl;
 pub import controls::primitives::SliderControl;
+pub import controls::primitives::SlotControl;
+pub import controls::primitives::StepTrackControl;
 pub import controls::primitives::SwitchControl;
 pub import controls::primitives::TableControl;
 pub import controls::primitives::TabsControl;
 pub import controls::primitives::TextFieldControl;
 pub import controls::primitives::ToastItem;
 pub import controls::primitives::ToastQueueControl;
+pub import controls::primitives::TooltipControl;
+pub import controls::primitives::bar_fraction;
+pub import controls::primitives::compass_cardinal_label;
+pub import controls::primitives::compass_fade;
+pub import controls::primitives::compass_heading;
+pub import controls::primitives::compass_x;
+pub import controls::primitives::group_thousands;
 pub import controls::state::CheckState;
 pub import controls::state::ControlTone;
 pub import controls::state::InteractionState;
@@ -379,15 +394,7 @@ pub fn version_packed(): u32 {
 test "veyl_version_packed" {
     assert(version_packed() == 0x0000_0100, "unexpected packed version");
     assert(
-        p1_slice_gate_marker() == 1
-        && p2_abi_gate_marker() == 1
-        && p2_abi_fuzz_gate_marker() == 1
-        && p4_behavior_gate_marker() == 1
-        && p4_cli_gate_marker() == 1
-        && p4_controls_gate_marker() == 1
-        && p4_uix_gate_marker() == 1
-        && p4_workbench_gate_marker() == 1
-        && desktop_host_test_gate_marker() == 1,
+        p1_slice_gate_marker() == 1 && p2_abi_gate_marker() == 1 && p2_abi_fuzz_gate_marker() == 1 && p4_behavior_gate_marker() == 1 && p4_cli_gate_marker() == 1 && p4_controls_gate_marker() == 1 && p4_uix_gate_marker() == 1 && p4_workbench_gate_marker() == 1 && desktop_host_test_gate_marker() == 1,
         "gate markers linked",
     );
 }

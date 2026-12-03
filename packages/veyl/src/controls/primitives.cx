@@ -24,21 +24,31 @@ import a11y::tree::ROLE_LIST_ITEM;
 import a11y::tree::ROLE_STATUS;
 import a11y::tree::ROLE_SWITCH;
 import a11y::tree::ROLE_TEXT_INPUT;
+import behavior::dnd::DragDropManager;
+import behavior::dnd::DragPayload;
+import behavior::dnd::DropTargetSpec;
 import behavior::overlay::FocusScopeBehavior;
 import behavior::overlay::PopoverBehavior;
 import behavior::overlay::PopoverConfig;
+import behavior::overlay::TooltipBehavior;
 import behavior::scroll::RectF;
 import behavior::scroll::VirtualListBehavior;
 import behavior::text_input::TextInputBehavior;
+import bundle::format::is_finite_f32;
+import bundle::format::is_finite_f64;
 import controls::state::CheckState;
 import controls::state::ControlTone;
 import controls::state::InteractionState;
+import controls::state::KEY_BACKSPACE;
+import controls::state::KEY_DELETE;
 import controls::state::KEY_DOWN;
 import controls::state::KEY_END;
 import controls::state::KEY_ENTER;
 import controls::state::KEY_ESCAPE;
 import controls::state::KEY_HOME;
 import controls::state::KEY_LEFT;
+import controls::state::KEY_PAGE_DOWN;
+import controls::state::KEY_PAGE_UP;
 import controls::state::KEY_RIGHT;
 import controls::state::KEY_SPACE;
 import controls::state::KEY_UP;
@@ -77,7 +87,9 @@ pub fn ButtonControl.new(label: StringView, toggleable: bool): ButtonControl {
 }
 
 pub fn ButtonControl.activate(self: &mut ButtonControl): bool {
-    if (!self.interaction.can_interact()) { return false; }
+    if (!self.interaction.can_interact()) {
+        return false;
+    }
     if (self.toggleable) {
         self.pressed_state = !self.pressed_state;
     }
@@ -94,8 +106,12 @@ pub fn ButtonControl.on_key(self: &mut ButtonControl, keysym: u32): bool {
 pub fn ButtonControl.a11y_spec(self: &ButtonControl): A11ySpec {
     var sp = A11ySpec.new(ROLE_BUTTON);
     var st = A11Y_FOCUSABLE;
-    if (self.interaction.disabled) { st |= A11Y_DISABLED; }
-    if (self.toggleable && self.pressed_state) { st |= A11Y_CHECKED; }
+    if (self.interaction.disabled) {
+        st |= A11Y_DISABLED;
+    }
+    if (self.toggleable && self.pressed_state) {
+        st |= A11Y_CHECKED;
+    }
     sp.states = st;
     sp.actions = ACT_CLICK | ACT_FOCUS;
     sp.name = String.from(self.label.view());
@@ -130,7 +146,9 @@ pub fn CheckboxControl.set_state(self: &mut CheckboxControl, next: CheckState) {
 }
 
 pub fn CheckboxControl.toggle(self: &mut CheckboxControl): bool {
-    if (!self.interaction.can_interact()) { return false; }
+    if (!self.interaction.can_interact()) {
+        return false;
+    }
     self.state = match self.state {
         .unchecked => .checked,
         .indeterminate => .checked,
@@ -149,10 +167,16 @@ pub fn CheckboxControl.on_key(self: &mut CheckboxControl, keysym: u32): bool {
 pub fn CheckboxControl.a11y_spec(self: &CheckboxControl): A11ySpec {
     var sp = A11ySpec.new(ROLE_CHECK_BOX);
     var st = A11Y_FOCUSABLE;
-    if (self.interaction.disabled) { st |= A11Y_DISABLED; }
+    if (self.interaction.disabled) {
+        st |= A11Y_DISABLED;
+    }
     match self.state {
-        .checked => { st |= A11Y_CHECKED; },
-        .indeterminate => { st |= A11Y_MIXED; },
+        .checked => {
+            st |= A11Y_CHECKED;
+        },
+        .indeterminate => {
+            st |= A11Y_MIXED;
+        },
         .unchecked => {},
     };
     sp.states = st;
@@ -186,7 +210,9 @@ pub fn SwitchControl.set_on(self: &mut SwitchControl, on: bool) {
 }
 
 pub fn SwitchControl.toggle(self: &mut SwitchControl): bool {
-    if (!self.interaction.can_interact()) { return false; }
+    if (!self.interaction.can_interact()) {
+        return false;
+    }
     self.on = !self.on;
     return true;
 }
@@ -201,8 +227,12 @@ pub fn SwitchControl.on_key(self: &mut SwitchControl, keysym: u32): bool {
 pub fn SwitchControl.a11y_spec(self: &SwitchControl): A11ySpec {
     var sp = A11ySpec.new(ROLE_SWITCH);
     var st = A11Y_FOCUSABLE;
-    if (self.interaction.disabled) { st |= A11Y_DISABLED; }
-    if (self.on) { st |= A11Y_CHECKED; }
+    if (self.interaction.disabled) {
+        st |= A11Y_DISABLED;
+    }
+    if (self.on) {
+        st |= A11Y_CHECKED;
+    }
     sp.states = st;
     sp.actions = ACT_CLICK | ACT_FOCUS;
     sp.name = String.from(self.label.view());
@@ -222,11 +252,18 @@ pub struct RadioGroupControl {
     pub label: String;
 }
 
-pub fn RadioGroupControl.new(label: StringView, count: usize, initial: usize, orientation: Orientation): RadioGroupControl {
+pub fn RadioGroupControl.new(
+    label: StringView,
+    count: usize,
+    initial: usize,
+    orientation: Orientation
+): RadioGroupControl {
     var dis = ArrayList<bool>.new();
     sync_disabled_len(&mut dis, count);
     var sel = initial;
-    if (count > 0 && sel >= count) { sel = 0; }
+    if (count > 0 && sel >= count) {
+        sel = 0;
+    }
     return {
         orientation: orientation,
         options_disabled: move dis,
@@ -237,24 +274,40 @@ pub fn RadioGroupControl.new(label: StringView, count: usize, initial: usize, or
     };
 }
 
-pub fn RadioGroupControl.set_option_disabled(self: &mut RadioGroupControl, idx: usize, disabled: bool) {
+pub fn RadioGroupControl.set_option_disabled(
+    self: &mut RadioGroupControl,
+    idx: usize,
+    disabled: bool
+) {
     if (idx < self.options_disabled.len()) {
         self.options_disabled[idx] = disabled;
     }
 }
 
 pub fn RadioGroupControl.select(self: &mut RadioGroupControl, idx: usize): bool {
-    if (!self.interaction.can_interact() || idx >= self.options_disabled.len()) { return false; }
-    if (self.options_disabled[idx]) { return false; }
+    if (!self.interaction.can_interact() || idx >= self.options_disabled.len()) {
+        return false;
+    }
+    if (self.options_disabled[idx]) {
+        return false;
+    }
     self.selected = idx;
     self.roving.active = idx;
     return true;
 }
 
 pub fn RadioGroupControl.on_key(self: &mut RadioGroupControl, keysym: u32): bool {
-    if (!self.interaction.can_interact() || self.options_disabled.is_empty()) { return false; }
-    let prev_key = match self.orientation { .horizontal => KEY_LEFT, .vertical => KEY_UP, };
-    let next_key = match self.orientation { .horizontal => KEY_RIGHT, .vertical => KEY_DOWN, };
+    if (!self.interaction.can_interact() || self.options_disabled.is_empty()) {
+        return false;
+    }
+    let prev_key = match self.orientation {
+        .horizontal => KEY_LEFT,
+        .vertical => KEY_UP,
+    };
+    let next_key = match self.orientation {
+        .horizontal => KEY_RIGHT,
+        .vertical => KEY_DOWN,
+    };
     var moved = false;
     var r = self.roving;
     if (keysym == next_key) {
@@ -276,18 +329,26 @@ pub fn RadioGroupControl.on_key(self: &mut RadioGroupControl, keysym: u32): bool
 
 pub fn RadioGroupControl.a11y_group_spec(self: &RadioGroupControl): A11ySpec {
     var sp = A11ySpec.new(ROLE_GROUP);
-    if (self.interaction.disabled) { sp.states = A11Y_DISABLED; }
+    if (self.interaction.disabled) {
+        sp.states = A11Y_DISABLED;
+    }
     sp.name = String.from(self.label.view());
     return move sp;
 }
 
-pub fn RadioGroupControl.a11y_item_spec(self: &RadioGroupControl, idx: usize, item_label: StringView): A11ySpec {
+pub fn RadioGroupControl.a11y_item_spec(
+    self: &RadioGroupControl,
+    idx: usize,
+    item_label: StringView
+): A11ySpec {
     var sp = A11ySpec.new(ROLE_LIST_ITEM);
     var st = A11Y_FOCUSABLE;
     if (self.interaction.disabled || (idx < self.options_disabled.len() && self.options_disabled[idx])) {
         st |= A11Y_DISABLED;
     }
-    if (idx == self.selected) { st |= A11Y_CHECKED | A11Y_SELECTED; }
+    if (idx == self.selected) {
+        st |= A11Y_CHECKED | A11Y_SELECTED;
+    }
     sp.states = st;
     sp.actions = ACT_CLICK | ACT_FOCUS;
     sp.name = String.from(item_label);
@@ -301,14 +362,25 @@ pub fn RadioGroupControl.a11y_item_spec(self: &RadioGroupControl, idx: usize, it
 // ============================================================================
 
 fn snap_and_clamp_f64(v: f64, lo: f64, hi: f64, step: f64): f64 {
+    if (!is_finite_f64(v)) {
+        return lo;
+    }
     var clamped = v;
-    if (clamped < lo) { clamped = lo; }
-    if (clamped > hi) { clamped = hi; }
-    if (step > 0.0) {
+    if (clamped < lo) {
+        clamped = lo;
+    }
+    if (clamped > hi) {
+        clamped = hi;
+    }
+    if (step > 0.0 && is_finite_f64(step)) {
         let steps = ((clamped - lo) / step).round();
         clamped = lo + steps * step;
-        if (clamped < lo) { clamped = lo; }
-        if (clamped > hi) { clamped = hi; }
+        if (clamped < lo) {
+            clamped = lo;
+        }
+        if (clamped > hi) {
+            clamped = hi;
+        }
     }
     return clamped;
 }
@@ -326,7 +398,9 @@ pub struct SliderControl {
 
 pub fn SliderControl.new(label: StringView, min: f64, max: f64, step: f64, initial: f64): SliderControl {
     var hi = max;
-    if (hi < min) { hi = min; }
+    if (hi < min) {
+        hi = min;
+    }
     let v = snap_and_clamp_f64(initial, min, hi, step);
     return {
         min: min,
@@ -342,10 +416,16 @@ pub fn SliderControl.new(label: StringView, min: f64, max: f64, step: f64, initi
 
 pub fn SliderControl.ratio(self: &SliderControl): f64 {
     let span = self.max - self.min;
-    if (span <= 0.0) { return 0.0; }
+    if (span <= 0.0) {
+        return 0.0;
+    }
     var r = (self.value - self.min) / span;
-    if (r < 0.0) { r = 0.0; }
-    if (r > 1.0) { r = 1.0; }
+    if (r < 0.0) {
+        r = 0.0;
+    }
+    if (r > 1.0) {
+        r = 1.0;
+    }
     return r;
 }
 
@@ -357,35 +437,59 @@ pub fn SliderControl.set_value(self: &mut SliderControl, v: f64): bool {
 }
 
 pub fn SliderControl.set_ratio(self: &mut SliderControl, t: f64): bool {
-    if (!self.interaction.can_interact()) { return false; }
+    if (!self.interaction.can_interact()) {
+        return false;
+    }
     var ct = t;
-    if (ct < 0.0) { ct = 0.0; }
-    if (ct > 1.0) { ct = 1.0; }
+    if (ct < 0.0) {
+        ct = 0.0;
+    }
+    if (ct > 1.0) {
+        ct = 1.0;
+    }
     let v = self.min + ct * (self.max - self.min);
     return self.set_value(v);
 }
 
 pub fn SliderControl.step_by(self: &mut SliderControl, delta_steps: i64): bool {
-    if (!self.interaction.can_interact()) { return false; }
+    if (!self.interaction.can_interact()) {
+        return false;
+    }
     var unit = self.step;
-    if (unit <= 0.0) { unit = (self.max - self.min) / 20.0; }
+    if (unit <= 0.0) {
+        unit = (self.max - self.min) / 20.0;
+    }
     let v = self.value + (delta_steps as f64) * unit;
     return self.set_value(v);
 }
 
 pub fn SliderControl.on_key(self: &mut SliderControl, keysym: u32): bool {
-    if (!self.interaction.can_interact()) { return false; }
-    if (keysym == KEY_RIGHT || keysym == KEY_UP) { return self.step_by(1); }
-    if (keysym == KEY_LEFT || keysym == KEY_DOWN) { return self.step_by(-1); }
-    if (keysym == KEY_HOME) { let lo = self.min; return self.set_value(lo); }
-    if (keysym == KEY_END) { let hi = self.max; return self.set_value(hi); }
+    if (!self.interaction.can_interact()) {
+        return false;
+    }
+    if (keysym == KEY_RIGHT || keysym == KEY_UP) {
+        return self.step_by(1);
+    }
+    if (keysym == KEY_LEFT || keysym == KEY_DOWN) {
+        return self.step_by(-1);
+    }
+    if (keysym == KEY_HOME) {
+        let lo = self.min;
+        return self.set_value(lo);
+    }
+    if (keysym == KEY_END) {
+        let hi = self.max;
+        return self.set_value(hi);
+    }
     return false;
 }
 
 pub fn SliderControl.a11y_spec(self: &SliderControl): A11ySpec {
     var sp = A11ySpec.new(ROLE_GENERIC_CONTAINER);
     var st = A11Y_FOCUSABLE;
-    if (self.interaction.disabled) { st |= A11Y_DISABLED; }
+    if (self.interaction.disabled) {
+        st |= A11Y_DISABLED;
+    }
     sp.states = st;
     sp.actions = ACT_FOCUS | ACT_SET_VALUE;
     sp.name = String.from(self.label.view());
@@ -405,11 +509,21 @@ pub struct NumberStepperControl {
     pub label: String;
 }
 
-pub fn NumberStepperControl.new(label: StringView, min: f64, max: f64, step: f64, initial: f64): NumberStepperControl {
+pub fn NumberStepperControl.new(
+    label: StringView,
+    min: f64,
+    max: f64,
+    step: f64,
+    initial: f64
+): NumberStepperControl {
     var hi = max;
-    if (hi < min) { hi = min; }
+    if (hi < min) {
+        hi = min;
+    }
     var st = step;
-    if (st <= 0.0) { st = 1.0; }
+    if (st <= 0.0) {
+        st = 1.0;
+    }
     return {
         min: min,
         max: hi,
@@ -420,11 +534,9 @@ pub fn NumberStepperControl.new(label: StringView, min: f64, max: f64, step: f64
     };
 }
 
-pub fn NumberStepperControl.can_increment(self: &NumberStepperControl): bool =>
-    self.interaction.can_interact() && self.value + 1e-9 < self.max;
+pub fn NumberStepperControl.can_increment(self: &NumberStepperControl): bool => self.interaction.can_interact() && self.value + 1e-9 < self.max;
 
-pub fn NumberStepperControl.can_decrement(self: &NumberStepperControl): bool =>
-    self.interaction.can_interact() && self.value - 1e-9 > self.min;
+pub fn NumberStepperControl.can_decrement(self: &NumberStepperControl): bool => self.interaction.can_interact() && self.value - 1e-9 > self.min;
 
 pub fn NumberStepperControl.set_value(self: &mut NumberStepperControl, v: f64): bool {
     let next = snap_and_clamp_f64(v, self.min, self.max, self.step);
@@ -434,19 +546,25 @@ pub fn NumberStepperControl.set_value(self: &mut NumberStepperControl, v: f64): 
 }
 
 pub fn NumberStepperControl.increment(self: &mut NumberStepperControl): bool {
-    if (!self.can_increment()) { return false; }
+    if (!self.can_increment()) {
+        return false;
+    }
     let v = self.value + self.step;
     return self.set_value(v);
 }
 
 pub fn NumberStepperControl.decrement(self: &mut NumberStepperControl): bool {
-    if (!self.can_decrement()) { return false; }
+    if (!self.can_decrement()) {
+        return false;
+    }
     let v = self.value - self.step;
     return self.set_value(v);
 }
 
 pub fn NumberStepperControl.set_max(self: &mut NumberStepperControl): bool {
-    if (!self.interaction.can_interact()) { return false; }
+    if (!self.interaction.can_interact()) {
+        return false;
+    }
     let hi = self.max;
     return self.set_value(hi);
 }
@@ -463,11 +581,18 @@ pub struct TabsControl {
     pub manual_activation: bool;
 }
 
-pub fn TabsControl.new(count: usize, initial: usize, orientation: Orientation, manual_activation: bool): TabsControl {
+pub fn TabsControl.new(
+    count: usize,
+    initial: usize,
+    orientation: Orientation,
+    manual_activation: bool
+): TabsControl {
     var dis = ArrayList<bool>.new();
     sync_disabled_len(&mut dis, count);
     var sel = initial;
-    if (count > 0 && sel >= count) { sel = 0; }
+    if (count > 0 && sel >= count) {
+        sel = 0;
+    }
     return {
         orientation: orientation,
         tab_disabled: move dis,
@@ -478,20 +603,51 @@ pub fn TabsControl.new(count: usize, initial: usize, orientation: Orientation, m
 }
 
 pub fn TabsControl.set_tab_disabled(self: &mut TabsControl, idx: usize, disabled: bool) {
-    if (idx < self.tab_disabled.len()) { self.tab_disabled[idx] = disabled; }
+    if (idx < self.tab_disabled.len()) {
+        self.tab_disabled[idx] = disabled;
+    }
 }
 
+pub fn TabsControl.set_count(self: &mut TabsControl, count: usize) {
+    sync_disabled_len(&mut self.tab_disabled, count);
+    if (count == 0) {
+        self.selected = 0;
+        self.roving.active = 0;
+        return;
+    }
+    if (self.selected >= count) {
+        self.selected = count - 1;
+    }
+    if (self.roving.active >= count) {
+        self.roving.active = self.selected;
+    }
+}
+
+pub fn TabsControl.active_index(self: &TabsControl): usize => self.roving.active;
+
+pub fn TabsControl.selected_index(self: &TabsControl): usize => self.selected;
+
 pub fn TabsControl.select(self: &mut TabsControl, idx: usize): bool {
-    if (idx >= self.tab_disabled.len() || self.tab_disabled[idx]) { return false; }
+    if (idx >= self.tab_disabled.len() || self.tab_disabled[idx]) {
+        return false;
+    }
     self.selected = idx;
     self.roving.active = idx;
     return true;
 }
 
 pub fn TabsControl.on_key(self: &mut TabsControl, keysym: u32): bool {
-    if (self.tab_disabled.is_empty()) { return false; }
-    let prev_key = match self.orientation { .horizontal => KEY_LEFT, .vertical => KEY_UP, };
-    let next_key = match self.orientation { .horizontal => KEY_RIGHT, .vertical => KEY_DOWN, };
+    if (self.tab_disabled.is_empty()) {
+        return false;
+    }
+    let prev_key = match self.orientation {
+        .horizontal => KEY_LEFT,
+        .vertical => KEY_UP,
+    };
+    let next_key = match self.orientation {
+        .horizontal => KEY_RIGHT,
+        .vertical => KEY_DOWN,
+    };
     var moved = false;
     var r = self.roving;
     if (keysym == next_key) {
@@ -522,8 +678,12 @@ pub fn TabsControl.a11y_list_spec(self: &TabsControl, label: StringView): A11ySp
 pub fn TabsControl.a11y_tab_spec(self: &TabsControl, idx: usize, tab_label: StringView): A11ySpec {
     var sp = A11ySpec.new(ROLE_LIST_ITEM);
     var st = A11Y_FOCUSABLE;
-    if (idx < self.tab_disabled.len() && self.tab_disabled[idx]) { st |= A11Y_DISABLED; }
-    if (idx == self.selected) { st |= A11Y_SELECTED; }
+    if (idx < self.tab_disabled.len() && self.tab_disabled[idx]) {
+        st |= A11Y_DISABLED;
+    }
+    if (idx == self.selected) {
+        st |= A11Y_SELECTED;
+    }
     sp.states = st;
     sp.actions = ACT_CLICK | ACT_FOCUS;
     sp.name = String.from(tab_label);
@@ -555,21 +715,29 @@ pub fn DisclosureControl.set_open(self: &mut DisclosureControl, open: bool) {
 }
 
 pub fn DisclosureControl.toggle(self: &mut DisclosureControl): bool {
-    if (!self.interaction.can_interact()) { return false; }
+    if (!self.interaction.can_interact()) {
+        return false;
+    }
     self.open = !self.open;
     return true;
 }
 
 pub fn DisclosureControl.on_key(self: &mut DisclosureControl, keysym: u32): bool {
-    if (keysym == KEY_ENTER || keysym == KEY_SPACE) { return self.toggle(); }
+    if (keysym == KEY_ENTER || keysym == KEY_SPACE) {
+        return self.toggle();
+    }
     return false;
 }
 
 pub fn DisclosureControl.a11y_spec(self: &DisclosureControl): A11ySpec {
     var sp = A11ySpec.new(ROLE_BUTTON);
     var st = A11Y_FOCUSABLE;
-    if (self.interaction.disabled) { st |= A11Y_DISABLED; }
-    if (self.open) { st |= A11Y_EXPANDED; }
+    if (self.interaction.disabled) {
+        st |= A11Y_DISABLED;
+    }
+    if (self.open) {
+        st |= A11Y_EXPANDED;
+    }
     sp.states = st;
     sp.actions = ACT_CLICK | ACT_EXPAND | ACT_COLLAPSE | ACT_FOCUS;
     sp.name = String.from(self.label.view());
@@ -603,23 +771,32 @@ pub fn MenuControl.new(config: PopoverConfig): MenuControl {
     };
 }
 
-pub fn MenuControl.push_item(self: &mut MenuControl, label: StringView, disabled: bool, checked: bool) {
-    self.items.push(ControlMenuItem {
-        label: String.from(label),
-        separator: false,
-        disabled: disabled,
-        checked: checked,
-    });
+pub fn MenuControl.push_item(
+    self: &mut MenuControl,
+    label: StringView,
+    disabled: bool,
+    checked: bool
+) {
+    self.items.push(
+        ControlMenuItem {
+            label: String.from(label),
+            separator: false,
+            disabled: disabled,
+            checked: checked,
+        }
+    );
     self.non_selectable.push(disabled);
 }
 
 pub fn MenuControl.push_separator(self: &mut MenuControl) {
-    self.items.push(ControlMenuItem {
-        label: String.new(),
-        separator: true,
-        disabled: true,
-        checked: false,
-    });
+    self.items.push(
+        ControlMenuItem {
+            label: String.new(),
+            separator: true,
+            disabled: true,
+            checked: false,
+        }
+    );
     self.non_selectable.push(true);
 }
 
@@ -642,8 +819,15 @@ pub fn MenuControl.close(self: &mut MenuControl, fm: &mut FocusManager, store: &
     self.popover.close(fm, store);
 }
 
-pub fn MenuControl.on_key(self: &mut MenuControl, keysym: u32, fm: &mut FocusManager, store: &NodeStore): usize? {
-    if (!self.popover.open_flag) { return null; }
+pub fn MenuControl.on_key(
+    self: &mut MenuControl,
+    keysym: u32,
+    fm: &mut FocusManager,
+    store: &NodeStore
+): usize? {
+    if (!self.popover.open_flag) {
+        return null;
+    }
     if (keysym == KEY_ESCAPE) {
         discard self.popover.on_escape(fm, store);
         return null;
@@ -675,8 +859,14 @@ pub fn MenuControl.on_key(self: &mut MenuControl, keysym: u32, fm: &mut FocusMan
     return null;
 }
 
-pub fn MenuControl.activate_focused(self: &mut MenuControl, fm: &mut FocusManager, store: &NodeStore): usize? {
-    if (!self.popover.open_flag) { return null; }
+pub fn MenuControl.activate_focused(
+    self: &mut MenuControl,
+    fm: &mut FocusManager,
+    store: &NodeStore
+): usize? {
+    if (!self.popover.open_flag) {
+        return null;
+    }
     let idx = self.roving.active;
     if (idx < self.non_selectable.len() && !self.non_selectable[idx]) {
         self.popover.close(fm, store);
@@ -687,7 +877,9 @@ pub fn MenuControl.activate_focused(self: &mut MenuControl, fm: &mut FocusManage
 
 pub fn MenuControl.a11y_menu_spec(self: &MenuControl, label: StringView): A11ySpec {
     var sp = A11ySpec.new(ROLE_LIST);
-    if (self.popover.open_flag) { sp.states = A11Y_EXPANDED; }
+    if (self.popover.open_flag) {
+        sp.states = A11Y_EXPANDED;
+    }
     sp.name = String.from(label);
     return move sp;
 }
@@ -717,32 +909,54 @@ pub fn DialogControl.new(title: StringView, root: NodeId, modal: bool, danger: b
 }
 
 pub fn DialogControl.open(self: &mut DialogControl, fm: &mut FocusManager) {
-    if (self.open_flag) { return; }
+    if (self.open_flag) {
+        return;
+    }
     self.open_flag = true;
     self.scope.enter(fm);
 }
 
-pub fn DialogControl.close(self: &mut DialogControl, fm: &mut FocusManager, store: &NodeStore) {
-    if (!self.open_flag) { return; }
+pub fn DialogControl.close(
+    self: &mut DialogControl,
+    fm: &mut FocusManager,
+    store: &NodeStore
+) {
+    if (!self.open_flag) {
+        return;
+    }
     self.open_flag = false;
     self.scope.leave(fm, store);
 }
 
-pub fn DialogControl.on_escape(self: &mut DialogControl, fm: &mut FocusManager, store: &NodeStore): bool {
-    if (!self.open_flag) { return false; }
+pub fn DialogControl.on_escape(
+    self: &mut DialogControl,
+    fm: &mut FocusManager,
+    store: &NodeStore
+): bool {
+    if (!self.open_flag) {
+        return false;
+    }
     self.close(fm, store);
     return true;
 }
 
-pub fn DialogControl.on_backdrop_click(self: &mut DialogControl, fm: &mut FocusManager, store: &NodeStore): bool {
-    if (!self.open_flag || !self.dismiss_on_backdrop) { return false; }
+pub fn DialogControl.on_backdrop_click(
+    self: &mut DialogControl,
+    fm: &mut FocusManager,
+    store: &NodeStore
+): bool {
+    if (!self.open_flag || !self.dismiss_on_backdrop) {
+        return false;
+    }
     self.close(fm, store);
     return true;
 }
 
 pub fn DialogControl.a11y_spec(self: &DialogControl): A11ySpec {
     var sp = A11ySpec.new(ROLE_DIALOG);
-    if (self.open_flag) { sp.states = A11Y_FOCUSABLE; }
+    if (self.open_flag) {
+        sp.states = A11Y_FOCUSABLE;
+    }
     sp.actions = ACT_FOCUS;
     sp.name = String.from(self.title.view());
     return move sp;
@@ -771,12 +985,10 @@ pub struct ToastQueueControl {
 
 pub fn ToastQueueControl.new(max_visible: usize): ToastQueueControl {
     var mv = max_visible;
-    if (mv == 0) { mv = 1; }
-    return {
-        max_visible: mv,
-        next_id: 1,
-        items: ArrayList<ToastItem>.new(),
-    };
+    if (mv == 0) {
+        mv = 1;
+    }
+    return { max_visible: mv, next_id: 1, items: ArrayList<ToastItem>.new(), };
 }
 
 pub fn ToastQueueControl.push(
@@ -789,16 +1001,18 @@ pub fn ToastQueueControl.push(
 ): u64 {
     let id = self.next_id;
     self.next_id += 1;
-    self.items.push(ToastItem {
-        id: id,
-        tone: tone,
-        title: String.from(title),
-        body: String.from(body),
-        created_ms: now_ms,
-        duration_ms: duration_ms,
-        remaining_ms: duration_ms,
-        paused: false,
-    });
+    self.items.push(
+        ToastItem {
+            id: id,
+            tone: tone,
+            title: String.from(title),
+            body: String.from(body),
+            created_ms: now_ms,
+            duration_ms: duration_ms,
+            remaining_ms: duration_ms,
+            paused: false,
+        }
+    );
     return id;
 }
 
@@ -808,11 +1022,15 @@ pub fn ToastQueueControl.dismiss(self: &mut ToastQueueControl, id: u64): bool {
             var tail = ArrayList<ToastItem>.new();
             var idx = self.items.len() - 1;
             while (idx > i) {
-                if let item = self.items.pop() { tail.push(move item); }
+                if let item = self.items.pop() {
+                    tail.push(move item);
+                }
                 idx -= 1;
             }
             discard self.items.pop();
-            while let item = tail.pop() { self.items.push(move item); }
+            while let item = tail.pop() {
+                self.items.push(move item);
+            }
             return true;
         }
     }
@@ -832,7 +1050,9 @@ pub fn ToastQueueControl.tick(self: &mut ToastQueueControl, dt_ms: u64): usize {
     var expired: usize = 0;
     var kept = ArrayList<ToastItem>.new();
     var rev = ArrayList<ToastItem>.new();
-    while let item = self.items.pop() { rev.push(move item); }
+    while let item = self.items.pop() {
+        rev.push(move item);
+    }
     while let cur0 = rev.pop() {
         var cur = move cur0;
         if (cur.duration_ms > 0 && !cur.paused) {
@@ -849,7 +1069,9 @@ pub fn ToastQueueControl.tick(self: &mut ToastQueueControl, dt_ms: u64): usize {
 }
 
 pub fn ToastQueueControl.visible_count(self: &ToastQueueControl): usize {
-    if (self.items.len() < self.max_visible) { return self.items.len(); }
+    if (self.items.len() < self.max_visible) {
+        return self.items.len();
+    }
     return self.max_visible;
 }
 
@@ -868,9 +1090,19 @@ pub struct ProgressControl {
     pub label: String;
 }
 
+/// Returns `[0, 1]` fill ratio for `value / max`; NaN or non-positive `max` returns `0.0`.
+pub fn bar_fraction(value: f64, max: f64): f64 {
+    if (!is_finite_f64(max) || !(max > 0.0) || !is_finite_f64(value)) {
+        return 0.0;
+    }
+    return snap_and_clamp_f64(value / max, 0.0, 1.0, 0.0);
+}
+
 pub fn ProgressControl.new(label: StringView, value: f64, max: f64, tone: ControlTone): ProgressControl {
     var hi = max;
-    if (hi <= 0.0) { hi = 1.0; }
+    if (!is_finite_f64(hi) || hi <= 0.0) {
+        hi = 1.0;
+    }
     let v = snap_and_clamp_f64(value, 0.0, hi, 0.0);
     return {
         value: v,
@@ -884,10 +1116,25 @@ pub fn ProgressControl.new(label: StringView, value: f64, max: f64, tone: Contro
     };
 }
 
+pub fn ProgressControl.set_max(self: &mut ProgressControl, next_max: f64, now_ms: u64) {
+    var hi = next_max;
+    if (!is_finite_f64(hi) || hi <= 0.0) {
+        hi = 1.0;
+    }
+    self.max = hi;
+    let cur = self.value;
+    self.set_value(cur, now_ms);
+    if (self.ghost > hi) {
+        self.ghost = hi;
+    }
+}
+
 pub fn ProgressControl.set_value(self: &mut ProgressControl, next_v: f64, now_ms: u64) {
     let clamped = snap_and_clamp_f64(next_v, 0.0, self.max, 0.0);
     if (clamped < self.value) {
-        if (self.ghost < self.value) { self.ghost = self.value; }
+        if (self.ghost < self.value) {
+            self.ghost = self.value;
+        }
         self.flash_until_ms = now_ms + 160;
     } else if (clamped > self.ghost) {
         self.ghost = clamped;
@@ -910,13 +1157,11 @@ pub fn ProgressControl.tick(self: &mut ProgressControl, dt_ms: u64): bool {
 }
 
 pub fn ProgressControl.ratio(self: &ProgressControl): f64 {
-    if (self.max <= 0.0) { return 0.0; }
-    return snap_and_clamp_f64(self.value / self.max, 0.0, 1.0, 0.0);
+    return bar_fraction(self.value, self.max);
 }
 
 pub fn ProgressControl.ghost_ratio(self: &ProgressControl): f64 {
-    if (self.max <= 0.0) { return 0.0; }
-    return snap_and_clamp_f64(self.ghost / self.max, 0.0, 1.0, 0.0);
+    return bar_fraction(self.ghost, self.max);
 }
 
 pub fn ProgressControl.is_flashing(self: &ProgressControl, now_ms: u64): bool => now_ms < self.flash_until_ms;
@@ -962,13 +1207,17 @@ pub fn TableControl.toggle_sort(self: &mut TableControl, col: u32) {
 
 pub fn TableControl.is_row_selected(self: &TableControl, row_idx: u64): bool {
     for (var i: usize = 0; i < self.selected_rows.len(); i += 1) {
-        if (self.selected_rows[i] == row_idx) { return true; }
+        if (self.selected_rows[i] == row_idx) {
+            return true;
+        }
     }
     return false;
 }
 
 pub fn TableControl.toggle_select(self: &mut TableControl, row_idx: u64, total_rows: u64) {
-    if (row_idx >= total_rows) { return; }
+    if (row_idx >= total_rows) {
+        return;
+    }
     self.list.select(row_idx, total_rows);
     if (!self.multi_select) {
         self.selected_rows.clear();
@@ -978,7 +1227,9 @@ pub fn TableControl.toggle_select(self: &mut TableControl, row_idx: u64, total_r
     for (var i: usize = 0; i < self.selected_rows.len(); i += 1) {
         if (self.selected_rows[i] == row_idx) {
             let last = self.selected_rows.len() - 1;
-            if (i != last) { self.selected_rows[i] = self.selected_rows[last]; }
+            if (i != last) {
+                self.selected_rows[i] = self.selected_rows[last];
+            }
             discard self.selected_rows.pop();
             return;
         }
@@ -1016,17 +1267,30 @@ pub fn TextFieldControl.new(node: NodeId, label: StringView): TextFieldControl {
     };
 }
 
-pub fn TextFieldControl.set_status(self: &mut TextFieldControl, status: ValidationStatus, message: StringView) {
+pub fn TextFieldControl.set_status(
+    self: &mut TextFieldControl,
+    status: ValidationStatus,
+    message: StringView
+) {
     self.status = status;
-    self.interaction.invalid = match status { .invalid => true, _ => false, };
+    self.interaction.invalid = match status {
+        .invalid => true,
+        _ => false,
+    };
     self.error = match status {
         .invalid => String.from(message),
         _ => String.new(),
     };
 }
 
-pub fn TextFieldControl.insert_text(self: &mut TextFieldControl, input: StringView, now_ms: u64): bool {
-    if (self.interaction.disabled) { return false; }
+pub fn TextFieldControl.insert_text(
+    self: &mut TextFieldControl,
+    input: StringView,
+    now_ms: u64
+): bool {
+    if (self.interaction.disabled) {
+        return false;
+    }
     self.inner.disabled = false;
     if (self.max_length > 0) {
         let cur_len = self.inner.edit.value().bytes().len();
@@ -1039,19 +1303,1030 @@ pub fn TextFieldControl.insert_text(self: &mut TextFieldControl, input: StringVi
 }
 
 pub fn TextFieldControl.remaining_chars(self: &TextFieldControl): usize? {
-    if (self.max_length == 0) { return null; }
+    if (self.max_length == 0) {
+        return null;
+    }
     let used = self.inner.edit.value().bytes().len();
-    if (used >= self.max_length) { return 0; }
+    if (used >= self.max_length) {
+        return 0;
+    }
     return self.max_length - used;
 }
 
 pub fn TextFieldControl.a11y_spec(self: &TextFieldControl): A11ySpec {
     var sp = A11ySpec.new(ROLE_TEXT_INPUT);
     var st = A11Y_FOCUSABLE;
-    if (self.interaction.disabled) { st |= A11Y_DISABLED; }
+    if (self.interaction.disabled) {
+        st |= A11Y_DISABLED;
+    }
     sp.states = st;
     sp.actions = ACT_FOCUS | ACT_SET_VALUE;
     sp.name = String.from(self.label.view());
     sp.value = String.from(self.inner.edit.value());
     return move sp;
+}
+
+pub fn TextFieldControl.value(self: &TextFieldControl): StringView from self => self.inner.value();
+
+pub fn TextFieldControl.displayed_text(self: &TextFieldControl): String => self.inner.displayed_text();
+
+pub fn TextFieldControl.caret(self: &TextFieldControl): usize => self.inner.caret();
+
+pub fn TextFieldControl.is_composing(self: &TextFieldControl): bool => self.inner.is_composing();
+
+pub fn TextFieldControl.ime_anchor_rect(self: &TextFieldControl): RectF => self.inner.ime_anchor_rect;
+
+pub fn TextFieldControl.set_text(self: &mut TextFieldControl, v: StringView) {
+    self.inner.disabled = self.interaction.disabled;
+    self.inner.set_text(v);
+}
+
+pub fn TextFieldControl.focus(
+    self: &mut TextFieldControl,
+    fm: &mut FocusManager,
+    store: &NodeStore,
+    via_keyboard: bool
+): bool {
+    if (self.interaction.disabled) {
+        return false;
+    }
+    self.inner.disabled = false;
+    let ok = self.inner.focus(fm, store, via_keyboard);
+    if (ok) {
+        self.interaction.on_focus(via_keyboard);
+    }
+    return ok;
+}
+
+pub fn TextFieldControl.blur(self: &mut TextFieldControl, fm: &mut FocusManager): bool {
+    self.interaction.on_blur();
+    return self.inner.blur(fm);
+}
+
+pub fn TextFieldControl.backspace(self: &mut TextFieldControl, now_ms: u64): bool {
+    if (self.interaction.disabled) {
+        return false;
+    }
+    self.inner.disabled = false;
+    return self.inner.backspace(now_ms);
+}
+
+pub fn TextFieldControl.delete_forward(self: &mut TextFieldControl, now_ms: u64): bool {
+    if (self.interaction.disabled) {
+        return false;
+    }
+    self.inner.disabled = false;
+    return self.inner.delete_forward(now_ms);
+}
+
+pub fn TextFieldControl.ime_preedit(
+    self: &mut TextFieldControl,
+    preview: StringView,
+    cursor_in_preview: usize
+) {
+    if (self.interaction.disabled) {
+        return;
+    }
+    self.inner.disabled = false;
+    self.inner.ime_preedit(preview, cursor_in_preview);
+}
+
+pub fn TextFieldControl.ime_commit(
+    self: &mut TextFieldControl,
+    committed: StringView,
+    now_ms: u64
+): bool {
+    if (self.interaction.disabled) {
+        return false;
+    }
+    self.inner.disabled = false;
+    if (self.max_length > 0) {
+        let cur_len = self.inner.edit.value().bytes().len();
+        let add_len = committed.bytes().len();
+        if (cur_len + add_len > self.max_length) {
+            self.inner.ime_cancel();
+            return false;
+        }
+    }
+    return self.inner.ime_commit(committed, now_ms);
+}
+
+pub fn TextFieldControl.ime_cancel(self: &mut TextFieldControl) {
+    self.inner.ime_cancel();
+}
+
+pub fn TextFieldControl.move_left(self: &mut TextFieldControl, extend: bool) {
+    if (self.interaction.disabled) {
+        return;
+    }
+    self.inner.disabled = false;
+    self.inner.move_left(extend);
+}
+
+pub fn TextFieldControl.move_right(self: &mut TextFieldControl, extend: bool) {
+    if (self.interaction.disabled) {
+        return;
+    }
+    self.inner.disabled = false;
+    self.inner.move_right(extend);
+}
+
+pub fn TextFieldControl.move_home(self: &mut TextFieldControl, extend: bool) {
+    if (self.interaction.disabled) {
+        return;
+    }
+    self.inner.disabled = false;
+    self.inner.move_home(extend);
+}
+
+pub fn TextFieldControl.move_end(self: &mut TextFieldControl, extend: bool) {
+    if (self.interaction.disabled) {
+        return;
+    }
+    self.inner.disabled = false;
+    self.inner.move_end(extend);
+}
+
+pub fn TextFieldControl.select_all(self: &mut TextFieldControl) {
+    if (self.interaction.disabled) {
+        return;
+    }
+    self.inner.disabled = false;
+    self.inner.select_all();
+}
+
+pub fn TextFieldControl.on_key(
+    self: &mut TextFieldControl,
+    keysym: u32,
+    extend: bool,
+    now_ms: u64
+): bool {
+    if (self.interaction.disabled) {
+        return false;
+    }
+    self.inner.disabled = false;
+    return self.inner.on_key(keysym, extend, now_ms);
+}
+
+// ============================================================================
+// 15. GridControl (2D tile/cell grid selection & arrow-key navigation)
+// ============================================================================
+
+pub struct GridControl {
+    pub cols: usize;
+    pub cell_count: usize;
+    pub disabled_cells: ArrayList<bool>;
+    pub selected: usize?;
+    pub focused: usize;
+    pub wrap: bool;
+    pub interaction: InteractionState;
+    pub label: String;
+}
+
+pub fn GridControl.new(label: StringView, cols: usize, cell_count: usize): GridControl {
+    var c = cols;
+    if (c == 0) {
+        c = 1;
+    }
+    var dis = ArrayList<bool>.new();
+    sync_disabled_len(&mut dis, cell_count);
+    var sel: usize? = null;
+    if (cell_count > 0) {
+        sel = 0 as usize;
+    }
+    return {
+        cols: c,
+        cell_count: cell_count,
+        disabled_cells: move dis,
+        selected: sel,
+        focused: 0,
+        wrap: false,
+        interaction: InteractionState.defaults(),
+        label: String.from(label),
+    };
+}
+
+pub fn GridControl.resize(self: &mut GridControl, cols: usize, cell_count: usize) {
+    var c = cols;
+    if (c == 0) {
+        c = 1;
+    }
+    self.cols = c;
+    self.cell_count = cell_count;
+    sync_disabled_len(&mut self.disabled_cells, cell_count);
+    if (cell_count == 0) {
+        self.focused = 0;
+        self.selected = null;
+        return;
+    }
+    if (self.focused >= cell_count) {
+        self.focused = cell_count - 1;
+    }
+    if let sel = self.selected {
+        if (sel >= cell_count) {
+            self.selected = cell_count - 1;
+        }
+    }
+}
+
+pub fn GridControl.rows(self: &GridControl): usize {
+    if (self.cell_count == 0 || self.cols == 0) {
+        return 0;
+    }
+    return (self.cell_count + self.cols - 1) / self.cols;
+}
+
+pub fn GridControl.row_of(self: &GridControl, idx: usize): usize {
+    if (self.cols == 0) {
+        return 0;
+    }
+    return idx / self.cols;
+}
+
+pub fn GridControl.col_of(self: &GridControl, idx: usize): usize {
+    if (self.cols == 0) {
+        return 0;
+    }
+    return idx % self.cols;
+}
+
+pub fn GridControl.index_at(self: &GridControl, row: usize, col: usize): usize? {
+    if (col >= self.cols) {
+        return null;
+    }
+    let idx = row * self.cols + col;
+    if (idx >= self.cell_count) {
+        return null;
+    }
+    return idx;
+}
+
+pub fn GridControl.set_cell_disabled(self: &mut GridControl, idx: usize, disabled: bool) {
+    if (idx < self.disabled_cells.len()) {
+        self.disabled_cells[idx] = disabled;
+    }
+}
+
+pub fn GridControl.select(self: &mut GridControl, idx: usize): bool {
+    if (!self.interaction.can_interact() || idx >= self.cell_count) {
+        return false;
+    }
+    if (idx < self.disabled_cells.len() && self.disabled_cells[idx]) {
+        return false;
+    }
+    self.selected = idx;
+    self.focused = idx;
+    return true;
+}
+
+fn grid_step_linear(self: &GridControl, start: usize, delta: i64): usize? {
+    if (self.cell_count == 0) {
+        return null;
+    }
+    var cur = start as i64;
+    let n = self.cell_count as i64;
+    for (var step: usize = 0; step < self.cell_count; step += 1) {
+        cur += delta;
+        if (cur < 0) {
+            if (!self.wrap) {
+                return null;
+            }
+            cur = n - 1;
+        } else if (cur >= n) {
+            if (!self.wrap) {
+                return null;
+            }
+            cur = 0;
+        }
+        let ui = cur as usize;
+        if (!self.disabled_cells[ui]) {
+            return ui;
+        }
+    }
+    return null;
+}
+
+fn grid_step_vertical(self: &GridControl, start: usize, dr: i64): usize? {
+    let total_rows = self.rows();
+    if (total_rows == 0 || self.cols == 0) {
+        return null;
+    }
+    let col = self.col_of(start);
+    var r = self.row_of(start) as i64;
+    for (var step: usize = 0; step < total_rows; step += 1) {
+        r += dr;
+        if (r < 0) {
+            if (!self.wrap) {
+                return null;
+            }
+            r = (total_rows - 1) as i64;
+        } else if (r >= (total_rows as i64)) {
+            if (!self.wrap) {
+                return null;
+            }
+            r = 0;
+        }
+        let cand = (r as usize) * self.cols + col;
+        if (cand < self.cell_count && !self.disabled_cells[cand]) {
+            return cand;
+        }
+    }
+    return null;
+}
+
+pub fn GridControl.on_key(self: &mut GridControl, keysym: u32): bool {
+    if (!self.interaction.can_interact() || self.cell_count == 0) {
+        return false;
+    }
+    if (keysym == KEY_RIGHT) {
+        if let nxt = grid_step_linear(&*self, self.focused, 1) {
+            self.focused = nxt;
+            return true;
+        }
+        return false;
+    }
+    if (keysym == KEY_LEFT) {
+        if let nxt = grid_step_linear(&*self, self.focused, -1) {
+            self.focused = nxt;
+            return true;
+        }
+        return false;
+    }
+    if (keysym == KEY_DOWN) {
+        if let nxt = grid_step_vertical(&*self, self.focused, 1) {
+            self.focused = nxt;
+            return true;
+        }
+        return false;
+    }
+    if (keysym == KEY_UP) {
+        if let nxt = grid_step_vertical(&*self, self.focused, -1) {
+            self.focused = nxt;
+            return true;
+        }
+        return false;
+    }
+    if (keysym == KEY_HOME) {
+        for (var i: usize = 0; i < self.cell_count; i += 1) {
+            if (!self.disabled_cells[i]) {
+                self.focused = i;
+                return true;
+            }
+        }
+        return false;
+    }
+    if (keysym == KEY_END) {
+        var i = self.cell_count;
+        while (i > 0) {
+            i -= 1;
+            if (!self.disabled_cells[i]) {
+                self.focused = i;
+                return true;
+            }
+        }
+        return false;
+    }
+    if (keysym == KEY_ENTER || keysym == KEY_SPACE) {
+        let f = self.focused;
+        return self.select(f);
+    }
+    return false;
+}
+
+pub fn GridControl.a11y_grid_spec(self: &GridControl): A11ySpec {
+    var sp = A11ySpec.new(ROLE_LIST);
+    if (self.interaction.disabled) {
+        sp.states = A11Y_DISABLED;
+    }
+    sp.name = String.from(self.label.view());
+    sp.size_of_set = self.cell_count as u32;
+    return move sp;
+}
+
+pub fn GridControl.a11y_cell_spec(self: &GridControl, idx: usize, cell_label: StringView): A11ySpec {
+    var sp = A11ySpec.new(ROLE_LIST_ITEM);
+    var st = A11Y_FOCUSABLE;
+    if (self.interaction.disabled || (idx < self.disabled_cells.len() && self.disabled_cells[idx])) {
+        st |= A11Y_DISABLED;
+    }
+    if let sel = self.selected {
+        if (sel == idx) {
+            st |= A11Y_SELECTED;
+        }
+    }
+    sp.states = st;
+    sp.actions = ACT_CLICK | ACT_FOCUS;
+    sp.name = String.from(cell_label);
+    sp.pos_in_set = (idx as u32) + 1;
+    sp.size_of_set = self.cell_count as u32;
+    return move sp;
+}
+
+// ============================================================================
+// 16. SlotControl + group_thousands (interactive well with DragDropManager)
+// ============================================================================
+
+/// Formats an integer with US-style comma thousands grouping (e.g. `12840 -> "12,840"`).
+pub fn group_thousands(amount: i64): String {
+    let negative = amount < 0;
+    var mag: u64 = 0;
+    if (negative) {
+        mag = ((0 - (amount + 1)) as u64) + 1;
+    } else {
+        mag = amount as u64;
+    }
+    var rev_digits = ArrayList<u8>.new();
+    if (mag == 0) {
+        rev_digits.push(48);
+    } else {
+        var v = mag;
+        while (v > 0) {
+            rev_digits.push((48 + (v % 10)) as u8);
+            v /= 10;
+        }
+    }
+    var out = String.new();
+    if (negative) {
+        out.push_str("-");
+    }
+    let n = rev_digits.len();
+    var i = n;
+    while (i > 0) {
+        if (i < n && (i % 3) == 0) {
+            out.push_str(",");
+        }
+        i -= 1;
+        var b: u8[1] = [rev_digits[i]];
+        out.push_utf8_lossy((&b)[0..1]);
+    }
+    return move out;
+}
+
+/// Generic interactive tile/slot well integrating `DragDropManager`, progress/wear strip, cooldown, and count.
+pub struct SlotControl {
+    pub id: u64;
+    pub label: String;
+    pub key_hint: String;
+    pub count: i64;
+    pub quality_tier: i32;
+    pub progress: f64?;
+    pub cooldown: f32;
+    pub empty: bool;
+    pub locked: bool;
+    pub selected: bool;
+    pub readied: bool;
+    pub drop_target: bool;
+    pub picked: bool;
+    pub veiled: bool;
+    pub warning: bool;
+    pub bounds: RectF;
+    pub drag_mime: String;
+    pub accept_mime: String;
+    pub interaction: InteractionState;
+}
+
+pub fn SlotControl.new(id: u64, label: StringView): SlotControl {
+    return {
+        id: id,
+        label: String.from(label),
+        key_hint: String.new(),
+        count: 0,
+        quality_tier: -1,
+        progress: null,
+        cooldown: 0.0,
+        empty: true,
+        locked: false,
+        selected: false,
+        readied: false,
+        drop_target: false,
+        picked: false,
+        veiled: false,
+        warning: false,
+        bounds: RectF { x: 0.0, y: 0.0, w: 60.0, h: 60.0 },
+        drag_mime: String.from("application/x-veyl-slot"),
+        accept_mime: String.from("application/x-veyl-slot"),
+        interaction: InteractionState.defaults(),
+    };
+}
+
+pub fn SlotControl.set_bounds(self: &mut SlotControl, bounds: RectF) {
+    self.bounds = bounds;
+}
+
+pub fn SlotControl.set_cooldown(self: &mut SlotControl, cd: f32) {
+    if (!is_finite_f32(cd) || cd <= 0.0) {
+        self.cooldown = 0.0;
+        return;
+    }
+    if (cd >= 1.0) {
+        self.cooldown = 1.0;
+        return;
+    }
+    self.cooldown = cd;
+}
+
+pub fn SlotControl.set_progress(self: &mut SlotControl, pct: f64?) {
+    if let p = pct {
+        if (!is_finite_f64(p)) {
+            self.progress = null;
+            return;
+        }
+        self.progress = snap_and_clamp_f64(p, 0.0, 100.0, 0.0);
+    } else {
+        self.progress = null;
+    }
+}
+
+pub fn SlotControl.count_text(self: &SlotControl): String {
+    if (self.count <= 1 || self.veiled) {
+        return String.new();
+    }
+    return group_thousands(self.count);
+}
+
+pub fn SlotControl.drop_target_spec(self: &SlotControl, node: NodeId): DropTargetSpec {
+    return {
+        node: node,
+        bounds: self.bounds,
+        accept_mime: String.from(self.accept_mime.view()),
+        enabled: !self.locked && !self.interaction.disabled,
+    };
+}
+
+pub fn SlotControl.begin_drag(
+    self: &mut SlotControl,
+    dnd: &mut DragDropManager,
+    x: f32,
+    y: f32,
+    node: NodeId,
+    data: ArrayList<u8>,
+): bool {
+    if (self.empty || self.locked || self.interaction.disabled) {
+        return false;
+    }
+    var payload = DragPayload.empty();
+    payload.mime = String.from(self.drag_mime.view());
+    payload.label = String.from(self.label.view());
+    payload.data = move data;
+    payload.source = node;
+    dnd.begin_press(x, y, move payload);
+    return true;
+}
+
+pub fn SlotControl.sync_dnd(self: &mut SlotControl, dnd: &DragDropManager, node: NodeId) {
+    let dragging = dnd.is_dragging();
+    self.drop_target = dragging && dnd.current_hover().eq(node);
+    self.picked = dragging && dnd.source_node().eq(node);
+}
+
+pub fn SlotControl.on_key(self: &mut SlotControl, keysym: u32): bool {
+    if (self.locked || !self.interaction.can_interact()) {
+        return false;
+    }
+    if (keysym == KEY_ENTER || keysym == KEY_SPACE) {
+        self.selected = true;
+        return true;
+    }
+    return false;
+}
+
+pub fn SlotControl.a11y_spec(self: &SlotControl): A11ySpec {
+    var sp = A11ySpec.new(ROLE_BUTTON);
+    var st = A11Y_FOCUSABLE;
+    if (self.interaction.disabled || self.locked) {
+        st |= A11Y_DISABLED;
+    }
+    if (self.selected) {
+        st |= A11Y_SELECTED;
+    }
+    sp.states = st;
+    sp.actions = ACT_CLICK | ACT_FOCUS;
+    sp.name = String.from(self.label.view());
+    return move sp;
+}
+
+// ============================================================================
+// 17. TooltipControl, ScrollListControl, StepTrackControl, CompassControl
+// ============================================================================
+
+/// Generic tooltip controller combining `TooltipBehavior` timing/placement with text payload.
+pub struct TooltipControl {
+    pub behavior: TooltipBehavior;
+    pub title: String;
+    pub body: String;
+    pub max_width: f32;
+}
+
+pub fn TooltipControl.new(): TooltipControl {
+    return {
+        behavior: TooltipBehavior.new(),
+        title: String.new(),
+        body: String.new(),
+        max_width: 280.0,
+    };
+}
+
+pub fn TooltipControl.set_content(
+    self: &mut TooltipControl,
+    title: StringView,
+    body: StringView
+) {
+    self.title = String.from(title);
+    self.body = String.from(body);
+}
+
+pub fn TooltipControl.show_for(
+    self: &mut TooltipControl,
+    trigger_id: u64,
+    anchor: RectF,
+    title: StringView,
+    body: StringView,
+    now_ms: u64,
+) {
+    self.set_content(title, body);
+    self.behavior.on_trigger_enter(trigger_id, anchor, now_ms);
+}
+
+pub fn TooltipControl.focus_for(
+    self: &mut TooltipControl,
+    trigger_id: u64,
+    anchor: RectF,
+    title: StringView,
+    body: StringView,
+) {
+    self.set_content(title, body);
+    self.behavior.on_trigger_focus(trigger_id, anchor);
+}
+
+pub fn TooltipControl.leave(self: &mut TooltipControl, now_ms: u64) {
+    self.behavior.on_trigger_leave(now_ms);
+}
+
+pub fn TooltipControl.tick(self: &mut TooltipControl, now_ms: u64): bool => self.behavior.tick(
+    now_ms
+);
+
+pub fn TooltipControl.on_escape(self: &mut TooltipControl, now_ms: u64): bool => self.behavior.on_escape(
+    now_ms
+);
+
+pub fn TooltipControl.is_open(self: &TooltipControl): bool => self.behavior.is_open();
+
+pub fn TooltipControl.placed_rect(
+    self: &TooltipControl,
+    tip_w: f32,
+    tip_h: f32,
+    viewport: RectF
+): RectF {
+    var w = tip_w;
+    if (w > self.max_width) {
+        w = self.max_width;
+    }
+    return self.behavior.placed_rect(w, tip_h, viewport);
+}
+
+/// Generic scrollable list control combining `VirtualListBehavior` with item count and keyboard/wheel nav.
+pub struct ScrollListControl {
+    pub list: VirtualListBehavior;
+    pub total_rows: u64;
+    pub interaction: InteractionState;
+    pub label: String;
+}
+
+pub fn ScrollListControl.new(label: StringView, row_height: f32, overscan: u64): ScrollListControl {
+    return {
+        list: VirtualListBehavior.new(row_height, overscan),
+        total_rows: 0,
+        interaction: InteractionState.defaults(),
+        label: String.from(label),
+    };
+}
+
+pub fn ScrollListControl.set_rows(self: &mut ScrollListControl, total_rows: u64) {
+    self.total_rows = total_rows;
+    if let sel = self.list.selected_index {
+        if (sel >= total_rows) {
+            self.list.selected_index = null;
+        }
+    }
+    if let foc = self.list.focused_index {
+        if (foc >= total_rows) {
+            if (total_rows > 0) {
+                self.list.focused_index = total_rows - 1;
+            } else {
+                self.list.focused_index = null;
+            }
+        }
+    }
+    self.list.update_window_bounds(total_rows);
+}
+
+pub fn ScrollListControl.set_viewport(self: &mut ScrollListControl, w: f32, h: f32) {
+    self.list.set_viewport(w, h, self.total_rows);
+}
+
+pub fn ScrollListControl.select(self: &mut ScrollListControl, idx: u64): bool {
+    if (!self.interaction.can_interact() || idx >= self.total_rows) {
+        return false;
+    }
+    self.list.select(idx, self.total_rows);
+    return true;
+}
+
+pub fn ScrollListControl.wheel(self: &mut ScrollListControl, delta_y: f32): bool {
+    if (!self.interaction.can_interact()) {
+        return false;
+    }
+    return self.list.scroll_wheel(delta_y, self.total_rows);
+}
+
+pub fn ScrollListControl.on_key(self: &mut ScrollListControl, keysym: u32): bool {
+    if (!self.interaction.can_interact()) {
+        return false;
+    }
+    return self.list.on_key(keysym, self.total_rows);
+}
+
+pub fn ScrollListControl.visible_range(self: &ScrollListControl): u64[2] => self.list.visible_range(
+    self.total_rows
+);
+
+pub fn ScrollListControl.a11y_list_spec(self: &ScrollListControl): A11ySpec {
+    var sp = A11ySpec.new(ROLE_LIST);
+    if (self.interaction.disabled) {
+        sp.states = A11Y_DISABLED;
+    }
+    sp.name = String.from(self.label.view());
+    sp.size_of_set = self.total_rows as u32;
+    return move sp;
+}
+
+/// Generic multi-step progress/wizard track matching `StepTrackSpec` semantics.
+pub struct StepTrackControl {
+    pub steps_count: usize;
+    pub current: usize;
+    pub max_reached: usize;
+}
+
+pub fn StepTrackControl.new(steps_count: usize, current: usize): StepTrackControl {
+    var cnt = steps_count;
+    if (cnt == 0) {
+        cnt = 1;
+    }
+    var cur = current;
+    if (cur >= cnt) {
+        cur = cnt - 1;
+    }
+    return { steps_count: cnt, current: cur, max_reached: cur };
+}
+
+pub fn StepTrackControl.can_select(self: &StepTrackControl, idx: usize): bool {
+    return idx < self.current && idx < self.steps_count;
+}
+
+pub fn StepTrackControl.select_done(self: &mut StepTrackControl, idx: usize): bool {
+    if (!self.can_select(idx)) {
+        return false;
+    }
+    self.current = idx;
+    return true;
+}
+
+pub fn StepTrackControl.next(self: &mut StepTrackControl): bool {
+    if (self.current + 1 >= self.steps_count) {
+        return false;
+    }
+    self.current += 1;
+    if (self.current > self.max_reached) {
+        self.max_reached = self.current;
+    }
+    return true;
+}
+
+pub fn StepTrackControl.prev(self: &mut StepTrackControl): bool {
+    if (self.current == 0) {
+        return false;
+    }
+    self.current -= 1;
+    return true;
+}
+
+pub fn StepTrackControl.set_current(self: &mut StepTrackControl, idx: usize) {
+    if (idx >= self.steps_count) {
+        return;
+    }
+    self.current = idx;
+    if (idx > self.max_reached) {
+        self.max_reached = idx;
+    }
+}
+
+pub const COMPASS_DEFAULT_WIDTH: f32 = 520.0;
+pub const COMPASS_DEFAULT_SPAN: f32 = 180.0;
+pub const COMPASS_FADE_EDGE: f32 = 0.18;
+pub const COMPASS_MARK_PAD: f32 = 20.0;
+pub const COMPASS_OBJ_INSET: f32 = 8.0;
+pub const COMPASS_MAX_MARKERS: usize = 16;
+
+/// Wraps any finite angle in degrees into `[0, 360)`; non-finite values map to `0.0`.
+pub fn compass_heading(degrees: f32): f32 {
+    if (!is_finite_f32(degrees)) {
+        return 0.0;
+    }
+    let d = degrees as f64;
+    var h = d - (d / 360.0).floor() * 360.0;
+    if (h < 0.0) {
+        h += 360.0;
+    }
+    if (h >= 360.0) {
+        return 0.0;
+    }
+    return h as f32;
+}
+
+/// Computes horizontal X pixel offset for `bearing` on a strip of `width` px spanning `span` deg centered at `heading`.
+/// Returns `null` if `bearing` is non-finite or `span <= 0`.
+pub fn compass_x(bearing: f32, heading: f32, width: f32, span: f32): f32? {
+    if (!is_finite_f32(bearing) || !is_finite_f32(span) || span <= 0.0) {
+        return null;
+    }
+    let hb = compass_heading(bearing) as f64;
+    let hh = compass_heading(heading) as f64;
+    let sum = hb - hh + 540.0;
+    let mod_val = sum - (sum / 360.0).floor() * 360.0;
+    let delta = mod_val - 180.0;
+    return ((delta / (span as f64) + 0.5) * (width as f64)) as f32;
+}
+
+/// Computes 18%-edge linear fade alpha along a compass strip of `width` px.
+pub fn compass_fade(x: f32, width: f32): f32 {
+    if (!is_finite_f32(width) || !(width > 0.0) || !is_finite_f32(x)) {
+        return 0.0;
+    }
+    let t = x / width;
+    if (!(t > 0.0 && t < 1.0)) {
+        return 0.0;
+    }
+    if (t < COMPASS_FADE_EDGE) {
+        return t / COMPASS_FADE_EDGE;
+    }
+    if (t > 1.0 - COMPASS_FADE_EDGE) {
+        return (1.0 - t) / COMPASS_FADE_EDGE;
+    }
+    return 1.0;
+}
+
+/// Returns the closest 8-way cardinal label (`"N"`, `"NE"`, ..., `"NW"`) for `degrees`.
+pub fn compass_cardinal_label(degrees: f32): StringView {
+    let h = compass_heading(degrees);
+    let idx = (((h + 22.5) / 45.0) as usize) % 8;
+    let labels: StringView[8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    return labels[idx];
+}
+
+pub struct CompassMarker {
+    pub bearing_deg: f32;
+    pub label: String;
+    pub kind: u8;
+    pub color_rgba: u32;
+}
+
+pub struct CompassMarkLayout {
+    pub label: String;
+    pub bearing_deg: f32;
+    pub x: f32;
+    pub fade: f32;
+    pub major: bool;
+}
+
+pub struct CompassMarkerLayout {
+    pub label: String;
+    pub bearing_deg: f32;
+    pub x: f32;
+    pub fade: f32;
+    pub clamped: bool;
+    pub kind: u8;
+    pub color_rgba: u32;
+}
+
+/// Generic heading strip / compass control computing visible cardinal marks, edge-clamped markers, and fade alphas.
+pub struct CompassControl {
+    pub heading_deg: f32;
+    pub width_px: f32;
+    pub span_deg: f32;
+    pub markers: ArrayList<CompassMarker>;
+}
+
+pub fn CompassControl.new(width_px: f32, span_deg: f32): CompassControl {
+    var w = width_px;
+    if (!is_finite_f32(w) || w <= 0.0) {
+        w = COMPASS_DEFAULT_WIDTH;
+    }
+    var sp = span_deg;
+    if (!is_finite_f32(sp) || sp <= 0.0) {
+        sp = COMPASS_DEFAULT_SPAN;
+    }
+    return {
+        heading_deg: 0.0,
+        width_px: w,
+        span_deg: sp,
+        markers: ArrayList<CompassMarker>.new(),
+    };
+}
+
+pub fn CompassControl.set_heading(self: &mut CompassControl, degrees: f32) {
+    self.heading_deg = compass_heading(degrees);
+}
+
+pub fn CompassControl.clear_markers(self: &mut CompassControl) {
+    self.markers.clear();
+}
+
+pub fn CompassControl.add_marker(
+    self: &mut CompassControl,
+    bearing_deg: f32,
+    label: StringView,
+    kind: u8,
+    color_rgba: u32,
+): bool {
+    if (!is_finite_f32(bearing_deg) || self.markers.len() >= COMPASS_MAX_MARKERS) {
+        return false;
+    }
+    self.markers.push(
+        {
+            bearing_deg: compass_heading(bearing_deg),
+            label: String.from(label),
+            kind: kind,
+            color_rgba: color_rgba,
+        }
+    );
+    return true;
+}
+
+pub fn CompassControl.visible_cardinals(self: &CompassControl): ArrayList<CompassMarkLayout> {
+    let names: StringView[8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    let bearings: f32[8] = [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0];
+    var out = ArrayList<CompassMarkLayout>.new();
+    for (var i: usize = 0; i < 8; i += 1) {
+        if let x = compass_x(
+            bearings[i],
+            self.heading_deg,
+            self.width_px,
+            self.span_deg
+        ) {
+            if (x > 0.0 - COMPASS_MARK_PAD && x < self.width_px + COMPASS_MARK_PAD) {
+                out.push(
+                    {
+                        label: String.from(names[i]),
+                        bearing_deg: bearings[i],
+                        x: x,
+                        fade: compass_fade(x, self.width_px),
+                        major: (i % 2) == 0,
+                    }
+                );
+            }
+        }
+    }
+    return move out;
+}
+
+pub fn CompassControl.marker_layouts(self: &CompassControl): ArrayList<CompassMarkerLayout> {
+    var out = ArrayList<CompassMarkerLayout>.new();
+    let lo = COMPASS_OBJ_INSET;
+    var hi = self.width_px * 0.5;
+    if (self.width_px > COMPASS_OBJ_INSET * 2.0) {
+        hi = self.width_px - COMPASS_OBJ_INSET;
+    }
+    for (var i: usize = 0; i < self.markers.len(); i += 1) {
+        let m = &self.markers[i];
+        if let raw_x = compass_x(
+            m.bearing_deg,
+            self.heading_deg,
+            self.width_px,
+            self.span_deg
+        ) {
+            var cx = raw_x;
+            var clamped = false;
+            if (cx < lo) {
+                cx = lo;
+                clamped = true;
+            }
+            if (cx > hi) {
+                cx = hi;
+                clamped = true;
+            }
+            out.push(
+                {
+                    label: String.from(m.label.view()),
+                    bearing_deg: m.bearing_deg,
+                    x: cx,
+                    fade: compass_fade(cx, self.width_px),
+                    clamped: clamped,
+                    kind: m.kind,
+                    color_rgba: m.color_rgba,
+                }
+            );
+        }
+    }
+    return move out;
 }

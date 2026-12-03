@@ -44,7 +44,9 @@ struct SampleModel impl VirtualModel {
 fn SampleModel.row_count(self: &Self): u64 => self.count;
 
 fn SampleModel.fetch_row(self: &mut Self, index: u64): RecordRow? {
-    if (index >= self.count) { return null; }
+    if (index >= self.count) {
+        return null;
+    }
     var row = RecordRow.new(index as i64, "r");
     row.fields.push(.str_val { v: String.from("Row item") });
     return move row;
@@ -56,17 +58,30 @@ struct SpinPlugin impl BehaviorPlugin {
 }
 
 fn SpinPlugin.name(self: &Self): StringView => "demo.spin";
-fn SpinPlugin.on_attach(self: &mut Self, node: NodeId) { self.attached = node.repr(); }
+fn SpinPlugin.on_attach(self: &mut Self, node: NodeId) {
+    self.attached = node.repr();
+}
 fn SpinPlugin.on_event(self: &mut Self, ev: PluginEvent): PluginOutcome {
     self.value += ev.a;
-    return PluginOutcome { handled: 1, pad0: 0, pad1: 0, emit_slot: 0, emit_i64: self.value };
+    return PluginOutcome {
+        handled: 1,
+        pad0: 0,
+        pad1: 0,
+        emit_slot: 0,
+        emit_i64: self.value
+    };
 }
-fn SpinPlugin.on_detach(self: &mut Self, node: NodeId) { discard node; self.attached = 0; }
+fn SpinPlugin.on_detach(self: &mut Self, node: NodeId) {
+    discard node;
+    self.attached = 0;
+}
 
 extern C fn c_test_attach(ud: void*?, node_raw: u64) {
     if let p = ud {
         let cnt = p.cast<i64>();
-        unsafe { *cnt += (node_raw & 0) as i64 + 1; }
+        unsafe {
+            *cnt += (node_raw & 0) as i64 + 1;
+        }
     }
 }
 
@@ -75,7 +90,13 @@ extern C fn c_test_event(ud: void*?, ev: const PluginEvent*): PluginOutcome {
         let cnt = p.cast<i64>();
         unsafe {
             *cnt += (*ev).a;
-            return PluginOutcome { handled: 1, pad0: 0, pad1: 0, emit_slot: 2, emit_i64: *cnt };
+            return PluginOutcome {
+                handled: 1,
+                pad0: 0,
+                pad1: 0,
+                emit_slot: 2,
+                emit_i64: *cnt
+            };
         }
     }
     return PluginOutcome { handled: 0, pad0: 0, pad1: 0, emit_slot: -1, emit_i64: 0 };
@@ -108,7 +129,10 @@ test "behavior_scroll_clamping_thumb_drag_and_inertia_rest" {
         active = s.tick_inertia(16);
         ticks += 1;
     }
-    assert(!active && s.velocity_y == 0.0, "inertia settles cleanly to zero velocity (0 idle wakes)");
+    assert(
+        !active && s.velocity_y == 0.0,
+        "inertia settles cleanly to zero velocity (0 idle wakes)"
+    );
     assert(s.offset_y > 20.0 && s.offset_y <= 750.0, "inertia advanced offset");
 }
 
@@ -117,8 +141,12 @@ test "behavior_virtual_list_keyboard_nav_and_pinned_focus" {
     var a11y = A11yRegistry.new(2048);
     var root = NodeId.invalid();
     match ns.create_with_key(NodeKey { instance_id: 1, site: 1, row_key_hash: 0 }) {
-        ok(id) => { root = id; },
-        err(_) => { assert(false, "root created"); },
+        ok(id) => {
+            root = id;
+        },
+        err(_) => {
+            assert(false, "root created");
+        },
     };
 
     var vl = VirtualListBehavior.new(30.0, 2);
@@ -127,9 +155,14 @@ test "behavior_virtual_list_keyboard_nav_and_pinned_focus" {
 
     match vl.sync(&mut model, root, &mut ns, &mut a11y) {
         ok() => {},
-        err(_) => { assert(false, "initial virtual list sync ok"); },
+        err(_) => {
+            assert(false, "initial virtual list sync ok");
+        },
     };
-    assert(vl.window.mounted.len() == 7, "visible(5) + overscan(2) == 7 materialized of 500");
+    assert(
+        vl.window.mounted.len() == 7,
+        "visible(5) + overscan(2) == 7 materialized of 500"
+    );
 
     // End jumps focus to row 499, then scroll back to 0 -> focus row 499 stays pinned!
     let last_f = vl.end(500);
@@ -137,11 +170,15 @@ test "behavior_virtual_list_keyboard_nav_and_pinned_focus" {
     discard vl.scroll_by(-20000.0, 500);
     match vl.sync(&mut model, root, &mut ns, &mut a11y) {
         ok() => {},
-        err(_) => { assert(false, "pinned focus sync ok"); },
+        err(_) => {
+            assert(false, "pinned focus sync ok");
+        },
     };
     var has_pinned = false;
     for (var i: usize = 0; i < vl.window.mounted.len(); i += 1) {
-        if (vl.window.mounted[i].index == 499) { has_pinned = true; }
+        if (vl.window.mounted[i].index == 499) {
+            has_pinned = true;
+        }
     }
     assert(has_pinned, "F16 A5 focused row 499 stays mounted off-screen");
 }
@@ -159,15 +196,21 @@ test "behavior_popover_flip_clamp_outside_click_and_focus_trap" {
     var pop_root = NodeId.invalid();
     var pop_btn = NodeId.invalid();
     match ns.create_with_key(NodeKey { instance_id: 1, site: 1, row_key_hash: 1 }) {
-        ok(id) => { orig = id; },
+        ok(id) => {
+            orig = id;
+        },
         err(_) => {},
     };
     match ns.create_with_key(NodeKey { instance_id: 1, site: 2, row_key_hash: 2 }) {
-        ok(id) => { pop_root = id; },
+        ok(id) => {
+            pop_root = id;
+        },
         err(_) => {},
     };
     match ns.create_with_key(NodeKey { instance_id: 1, site: 3, row_key_hash: 3 }) {
-        ok(id) => { pop_btn = id; },
+        ok(id) => {
+            pop_btn = id;
+        },
         err(_) => {},
     };
     discard ns.append_child(pop_root, pop_btn);
@@ -186,7 +229,10 @@ test "behavior_popover_flip_clamp_outside_click_and_focus_trap" {
     assert(moved.eq(pop_btn), "tab moves inside trapped popover");
 
     // Click inside anchor or placed rect must NOT dismiss
-    assert(!pop.on_pointer_down(anchor.x + 5.0, anchor.y + 5.0, &mut fm, &ns), "anchor click ignored");
+    assert(
+        !pop.on_pointer_down(anchor.x + 5.0, anchor.y + 5.0, &mut fm, &ns),
+        "anchor click ignored"
+    );
     assert(pop.open_flag, "still open");
     // Outside click dismisses and restores focus to `orig`!
     assert(pop.on_pointer_down(10.0, 10.0, &mut fm, &ns), "outside click dismisses");
@@ -220,18 +266,22 @@ test "behavior_dnd_threshold_mime_hover_drop_and_cancel" {
     var dnd = DragDropManager.new();
     let n1 = NodeId.from_parts(1, 1);
     let n2 = NodeId.from_parts(2, 1);
-    dnd.register_target(DropTargetSpec {
-        node: n1,
-        bounds: RectF { x: 100.0, y: 0.0, w: 100.0, h: 100.0 },
-        accept_mime: String.from("text/plain"),
-        enabled: true,
-    });
-    dnd.register_target(DropTargetSpec {
-        node: n2,
-        bounds: RectF { x: 220.0, y: 0.0, w: 100.0, h: 100.0 },
-        accept_mime: String.from("application/x-wrong"),
-        enabled: true,
-    });
+    dnd.register_target(
+        DropTargetSpec {
+            node: n1,
+            bounds: RectF { x: 100.0, y: 0.0, w: 100.0, h: 100.0 },
+            accept_mime: String.from("text/plain"),
+            enabled: true,
+        }
+    );
+    dnd.register_target(
+        DropTargetSpec {
+            node: n2,
+            bounds: RectF { x: 220.0, y: 0.0, w: 100.0, h: 100.0 },
+            accept_mime: String.from("application/x-wrong"),
+            enabled: true,
+        }
+    );
 
     var pay = DragPayload.empty();
     pay.mime = String.from("text/plain");
@@ -239,18 +289,48 @@ test "behavior_dnd_threshold_mime_hover_drop_and_cancel" {
     dnd.begin_press(10.0, 10.0, move pay);
 
     // Sub-threshold move stays pending
-    assert(match dnd.move_pointer(12.0, 12.0) { .none => true, _ => false, }, "sub-threshold does not start");
+    assert(
+        match dnd.move_pointer(12.0, 12.0) {
+            .none => true,
+            _ => false,
+        },
+        "sub-threshold does not start"
+    );
     assert(!dnd.is_dragging(), "not dragging yet");
 
     // Crosses 5px threshold -> dragging
-    assert(match dnd.move_pointer(20.0, 10.0) { .drag_started => true, _ => false, }, "drag started past threshold");
+    assert(
+        match dnd.move_pointer(20.0, 10.0) {
+            .drag_started => true,
+            _ => false,
+        },
+        "drag started past threshold"
+    );
     // Enter n1 (matching MIME)
-    assert(match dnd.move_pointer(150.0, 50.0) { .target_enter { target } => target.eq(n1), _ => false, }, "enter n1");
+    assert(
+        match dnd.move_pointer(150.0, 50.0) {
+            .target_enter { target } => target.eq(n1),
+            _ => false,
+        },
+        "enter n1"
+    );
     // Move to n2 (wrong MIME) -> target_leave n1!
-    assert(match dnd.move_pointer(250.0, 50.0) { .target_leave { target } => target.eq(n1), _ => false, }, "wrong MIME causes leave");
+    assert(
+        match dnd.move_pointer(250.0, 50.0) {
+            .target_leave { target } => target.eq(n1),
+            _ => false,
+        },
+        "wrong MIME causes leave"
+    );
     // Back over n1 & release -> dropped!
     discard dnd.move_pointer(150.0, 50.0);
-    assert(match dnd.release_pointer(150.0, 50.0) { .dropped { target } => target.eq(n1), _ => false, }, "dropped on n1");
+    assert(
+        match dnd.release_pointer(150.0, 50.0) {
+            .dropped { target } => target.eq(n1),
+            _ => false,
+        },
+        "dropped on n1"
+    );
     if let p = dnd.take_dropped_payload() {
         assert(p.label == "Dragged", "payload delivered");
     } else {
@@ -263,7 +343,9 @@ test "behavior_text_input_ime_bind_scroll_and_a11y" {
     var a11y = A11yRegistry.new(32);
     var node = NodeId.invalid();
     match ns.create_with_key(NodeKey { instance_id: 1, site: 1, row_key_hash: 9 }) {
-        ok(id) => { node = id; },
+        ok(id) => {
+            node = id;
+        },
         err(_) => {},
     };
     discard ns.set_flags(node, FLAG_VISIBLE | FLAG_FOCUSABLE);
@@ -279,7 +361,13 @@ test "behavior_text_input_ime_bind_scroll_and_a11y" {
     assert(ti.edit.is_composing(), "IME composition active");
     // Host write while composing must queue per F12
     let hw = ti.apply_host_value("host_override");
-    assert(match hw { .queued => true, _ => false, }, "host write queued during IME");
+    assert(
+        match hw {
+            .queued => true,
+            _ => false,
+        },
+        "host write queued during IME"
+    );
 
     assert(ti.ime_commit("你好世界ABCDEFG", 100), "IME commit succeeds");
     assert(ti.scroll.offset_x > 0.0, "caret scroll keeps long text cursor in viewport");
@@ -296,9 +384,10 @@ test "behavior_text_input_ime_bind_scroll_and_a11y" {
 test "behavior_plugin_crux_interface_and_c_abi_registry" {
     var sp = SpinPlugin { value: 10, attached: 0 };
     sp.on_attach(NodeId.from_parts(7, 1));
-    let out = dispatch_crux(&mut sp, PluginEvent {
-        kind: 1, pad0: 0, node_raw: 7, a: 5, b: 0, f0: 0.0, f1: 0.0,
-    });
+    let out = dispatch_crux(
+        &mut sp,
+        PluginEvent { kind: 1, pad0: 0, node_raw: 7, a: 5, b: 0, f0: 0.0, f1: 0.0, }
+    );
     assert(out.handled != 0 && out.emit_i64 == 15, "Crux BehaviorPlugin interface dispatched");
 
     var acc: i64 = 100;
@@ -311,7 +400,16 @@ test "behavior_plugin_crux_interface_and_c_abi_registry" {
         on_event: c_test_event,
         on_detach: null,
     };
-    assert(match reg.register_c_plugin("bad.abi", bad_abi) { ok(_) => false, err(e) => match e { .invalid_abi => true, _ => false, }, }, "rejects bad ABI version");
+    assert(
+        match reg.register_c_plugin("bad.abi", bad_abi) {
+            ok(_) => false,
+            err(e) => match e {
+                .invalid_abi => true,
+                _ => false,
+            },
+        },
+        "rejects bad ABI version"
+    );
 
     let good_desc = CBehaviorPluginDesc {
         abi_version: PLUGIN_ABI_VERSION,
@@ -323,18 +421,79 @@ test "behavior_plugin_crux_interface_and_c_abi_registry" {
     };
     var pid: u32 = 0;
     match reg.register_c_plugin("custom.stepper", good_desc) {
-        ok(id) => { pid = id; },
-        err(_) => { assert(false, "valid plugin registers"); },
+        ok(id) => {
+            pid = id;
+        },
+        err(_) => {
+            assert(false, "valid plugin registers");
+        },
     };
     var found_pid: u32 = 0;
-    if let fid = reg.find_by_name("custom.stepper") { found_pid = fid; }
+    if let fid = reg.find_by_name("custom.stepper") {
+        found_pid = fid;
+    }
     assert(found_pid == pid && pid != 0, "find_by_name locates registered plugin");
-    assert(match reg.register_c_plugin("custom.stepper", good_desc) { ok(_) => false, err(e) => match e { .duplicate_name => true, _ => false, }, }, "duplicate plugin name rejected");
+    assert(
+        match reg.register_c_plugin("custom.stepper", good_desc) {
+            ok(_) => false,
+            err(e) => match e {
+                .duplicate_name => true,
+                _ => false,
+            },
+        },
+        "duplicate plugin name rejected"
+    );
 
     discard reg.attach(pid, NodeId.from_parts(3, 1));
-    match reg.dispatch(pid, PluginEvent { kind: 1, pad0: 0, node_raw: 3, a: 25, b: 0, f0: 0.0, f1: 0.0 }) {
-        ok(po) => { assert(po.handled != 0 && po.emit_i64 == 126, "C callback received user_data and event"); },
-        err(_) => { assert(false, "dispatch succeeded"); },
+    match reg.dispatch(
+        pid,
+        PluginEvent { kind: 1, pad0: 0, node_raw: 3, a: 25, b: 0, f0: 0.0, f1: 0.0 }
+    ) {
+        ok(po) => {
+            assert(
+                po.handled != 0 && po.emit_i64 == 126,
+                "C callback received user_data and event"
+            );
+        },
+        err(_) => {
+            assert(false, "dispatch succeeded");
+        },
     };
-    assert(reg.unregister(pid) && reg.active_count() == 0, "unregister drops active count to 0");
+    assert(
+        reg.unregister(pid) && reg.active_count() == 0,
+        "unregister drops active count to 0"
+    );
+}
+
+test "p5_1_behavior_scroll_tooltip_text_nav_and_dnd_helpers" {
+    var vl = VirtualListBehavior.new(25.0, 2);
+    vl.set_viewport(200.0, 75.0, 40);
+    assert(
+        vl.on_key(40, 40) && vl.on_key(34, 40),
+        "VirtualListBehavior Down + PageDown moves focus"
+    );
+    assert(
+        vl.scroll_wheel(1.0, 40) && vl.visible_range(40)[0] >= 1,
+        "VirtualListBehavior wheel updates visible_range"
+    );
+
+    var tip = TooltipBehavior.new();
+    tip.set_delays(500, 120, 250);
+    tip.on_trigger_enter(9, RectF { x: 10.0, y: 10.0, w: 40.0, h: 20.0 }, 100);
+    assert(
+        !tip.tick(599) && tip.tick(600) && tip.is_open(),
+        "custom delay 500ms opens tooltip"
+    );
+    tip.reset();
+    assert(!tip.is_open(), "reset closes tooltip cleanly");
+
+    var ti = TextInputBehavior.new(NodeId.from_parts(5, 1));
+    assert(ti.insert_text("hello", 10), "insert hello");
+    assert(ti.on_key(37, false, 20) && ti.caret() == 4, "Left moves caret");
+    assert(
+        ti.on_key(46, false, 30) && String.from(ti.value()) == "hell",
+        "Delete removes forward char"
+    );
+    assert(ti.on_key(36, false, 40) && ti.caret() == 0, "Home moves to 0");
+    assert(ti.on_key(35, false, 50) && ti.caret() == 4, "End moves to end");
 }
