@@ -249,6 +249,21 @@ pub unsafe fn Profiled.swapchain_register_frame_wait(sc: B.Swapchain, cx: &mut t
     unsafe { return B.swapchain_register_frame_wait(sc, cx); }
 }
 
+pub unsafe fn Profiled.swapchain_wait_for_visible(sc: B.Swapchain, timeout_ns: u64): bool fails GpuError {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { return B.swapchain_wait_for_visible(sc, timeout_ns); }
+}
+
+pub unsafe fn Profiled.swapchain_visibility_wait_handle(sc: B.Swapchain): usize? {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { return B.swapchain_visibility_wait_handle(sc); }
+}
+
+pub unsafe fn Profiled.swapchain_register_visibility_wait(sc: B.Swapchain, cx: &mut task::Context): task::Registration? fails io::Error {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { return B.swapchain_register_visibility_wait(sc, cx); }
+}
+
 pub unsafe fn Profiled.swapchain_native_handle(sc: B.Swapchain): usize? {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.swapchain_native_handle(sc); }

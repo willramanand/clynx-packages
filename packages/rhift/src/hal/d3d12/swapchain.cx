@@ -10,6 +10,8 @@ import error::native_err;
 import hal::backend::RawAcquired;
 import hal::backend::RawSlot;
 import hal::backend::box_raw;
+import hal::backend::make_manual_wait_event;
+import hal::backend::reset_wait_handle;
 import hal::backend::unbox_raw;
 import rhift_d3d12::d3d12 as d3d;
 import std::collection::ArrayList;
@@ -568,9 +570,29 @@ pub unsafe fn d3d12_create_swapchain(
                         &mut tex_slots,
                         &mut view_slots,
                     );
+                    var occlusion_event_opt: WaitHandle? = null;
+                    var occlusion_cookie_opt: u32? = null;
+                    if (!is_dcomp) {
+                        match make_manual_wait_event() {
+                            ok(ev) => {
+                                var cookie: c_ulong = 0;
+                                let ev_ptr = memory::with_exposed_provenance<void>(ev.as_raw());
+                                match dev.factory.get().RegisterOcclusionStatusEvent(ev_ptr, &mut cookie) {
+                                    ok() => {
+                                        occlusion_event_opt = move ev;
+                                        occlusion_cookie_opt = cookie as u32;
+                                    },
+                                    err(_) => {},
+                                }
+                            },
+                            err(_) => {},
+                        }
+                    }
                     let ptr = try box_raw<D3d12Swapchain>(D3d12Swapchain {
                         dev: (*dev_box).shared.clone(),
                         wait_handle: move wait_handle_opt,
+                        occlusion_event: move occlusion_event_opt,
+                        occlusion_cookie: occlusion_cookie_opt,
                         swapchain: move sc3,
                         buffers: move buffers,
                         tex_slots: move tex_slots,
@@ -674,6 +696,99 @@ pub unsafe fn d3d12_swapchain_register_frame_wait(
         let sc = sc_raw.ptr;
         if let wh = &(*sc).wait_handle {
             return cx.register(wh);
+        }
+        return ok(null);
+    }
+}
+
+fn probe_dxgi_visible(dev: &D3d12DeviceShared, sc: &mut D3d12Swapchain): bool fails GpuError {
+    if let reason = lost_reason_from_code(dev.lost_code.load()) {
+        return err(GpuError.device_lost { reason: reason });
+    }
+    let hr = hr_status_code(sc.swapchain.get().Present(0, DXGI_PRESENT_TEST));
+    if (hr == DXGI_STATUS_OCCLUDED) {
+        return ok(false);
+    }
+    if (hr < 0) {
+        latch_lost_from_hr(dev, hr);
+        return err(map_hr(com::HResult.new(hr), 48));
+    }
+    sc.occluded = false;
+    return ok(true);
+}
+
+pub unsafe fn d3d12_swapchain_wait_for_visible(sc_raw: D3d12SwapchainRef, timeout_ns: u64): bool fails GpuError {
+    unsafe {
+        let sc = sc_raw.ptr;
+        let dev = (*sc).dev.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        if ((*sc).minimized || (*sc).width == 0 || (*sc).height == 0) {
+            return ok(false);
+        }
+        if (!(*sc).occluded) {
+            return ok(true);
+        }
+        if (try probe_dxgi_visible(dev, &mut *sc)) {
+            return ok(true);
+        }
+        if (timeout_ns == 0) {
+            return ok(false);
+        }
+        if let ev = &(*sc).occlusion_event {
+            if (timeout_ns == 0xFFFFFFFFFFFFFFFF) {
+                while (true) {
+                    reset_wait_handle(ev);
+                    if (try probe_dxgi_visible(dev, &mut *sc)) {
+                        return ok(true);
+                    }
+                    match ev.wait_forever() {
+                        ok() => {
+                            if (try probe_dxgi_visible(dev, &mut *sc)) {
+                                return ok(true);
+                            }
+                        },
+                        err(_) => { return err(native_err(BACKEND_D3D12, com::E_FAIL, 48)); },
+                    }
+                }
+            }
+            // D1091: reset edge event, re-probe before waiting, wait, then re-probe.
+            reset_wait_handle(ev);
+            if (try probe_dxgi_visible(dev, &mut *sc)) {
+                return ok(true);
+            }
+            match ev.wait(Duration.from_nanos(timeout_ns)) {
+                ok(res) => {
+                    discard res;
+                    return probe_dxgi_visible(dev, &mut *sc);
+                },
+                err(_) => { return err(native_err(BACKEND_D3D12, com::E_FAIL, 48)); },
+            }
+        }
+        return ok(false);
+    }
+}
+
+pub unsafe fn d3d12_swapchain_visibility_wait_handle(sc_raw: D3d12SwapchainRef): usize? {
+    unsafe {
+        let sc = sc_raw.ptr;
+        if let ev = &(*sc).occlusion_event {
+            return ev.as_raw();
+        }
+        return null;
+    }
+}
+
+pub unsafe fn d3d12_swapchain_register_visibility_wait(
+    sc_raw: D3d12SwapchainRef,
+    cx: &mut task::Context,
+): task::Registration? fails io::Error {
+    unsafe {
+        let sc = sc_raw.ptr;
+        if let ev = &(*sc).occlusion_event {
+            reset_wait_handle(ev);
+            return cx.register(ev);
         }
         return ok(null);
     }

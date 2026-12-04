@@ -8,6 +8,7 @@ import hal::backend::RawSlot;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::flags::Flags;
+import std::os::WaitHandle;
 import std::os::wait;
 import std::sync::AtomicShared;
 import std::sync::Mutex;
@@ -267,6 +268,8 @@ pub struct NullSwapchain {
     pub next_image: u32;
     pub held_image: u32?;
     pub minimized: bool;
+    pub occluded: Atomic<u32>;
+    pub visibility_event: WaitHandle?;
     pub injected_status: Atomic<u32>; // 0=none, 1=suboptimal, 2=out_of_date, 3=occluded
     pub injected_surface_lost: Atomic<u32>;
     pub present_count: Atomic<u64>;

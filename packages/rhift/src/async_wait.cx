@@ -1,4 +1,4 @@
-// R9 async reactor Operation leaves (`FenceWait<B>`, `PresentWait<B>`) for `std::task::OsReactor`.
+// R9 async reactor Operation leaves (`FenceWait<B>`, `PresentWait<B>`, `VisibilityWait<B>`) for `std::task::OsReactor`.
 // Follows D1091: readiness comes strictly from GPU serial/state, never OS event polarity;
 // OS WaitHandles act solely as edge-wake sources registered on `task::Context`.
 module async_wait;
@@ -198,6 +198,91 @@ pub fn PresentWait.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Gpu
                     // No reactor in Context (e.g. task::block_on): block until a frame slot opens.
                     match B.swapchain_wait_for_frame(raw_sc, 0xFFFFFFFFFFFFFFFF) {
                         ok(_) => { return task::Poll<GpuError?>.ready { value: null }; },
+                        err(e) => { return task::Poll<GpuError?>.ready { value: e }; },
+                    }
+                },
+                err(_) => {
+                    return task::Poll<GpuError?>.ready { value: GpuError.invalid { what: InvalidKind.invalid_state } };
+                },
+            }
+        }
+    }
+    self.registration = null;
+    return task::Poll<GpuError?>.ready { value: GpuError.invalid { what: InvalidKind.invalid_state } };
+}
+
+/// Async `Operation` leaf waiting for a swapchain to become visible (un-occluded).
+///
+/// Finishes with `null` once the swapchain is visible, or with `GpuError` on failure/loss.
+/// Follows D1091: readiness comes strictly from probing `swapchain_wait_for_visible(0)`,
+/// never from OS event polarity alone. When polled under an `OsReactor` while occluded,
+/// registers the backend's visibility wait handle on `cx`, re-probes (D1091), and suspends;
+/// without a reactor (`std::task::block_on`), falls back to `swapchain_wait_for_visible`.
+pub ref struct VisibilityWait<B: Backend> impl task::Operation {
+    swap: &Swapchain<B>;
+    registration: task::Registration?;
+}
+
+/// Output of awaiting `VisibilityWait<B>`: `null` when visible, or `GpuError` on error.
+type VisibilityWait.Output = GpuError?;
+
+/// Constructs an async `VisibilityWait<B>` operation tied to `&swap`.
+pub fn visibility_wait<B: Backend>(swap: &Swapchain<B>): VisibilityWait<B> from swap {
+    return VisibilityWait<B> {
+        swap: swap,
+        registration: null,
+    };
+}
+
+/// Advances `VisibilityWait<B>`: probes `swapchain_wait_for_visible(0)` first; if occluded,
+/// registers the visibility wait handle on `cx`, re-probes (D1091), and returns `.pending`
+/// (or falls back synchronously to `swapchain_wait_for_visible` when `cx` has no reactor).
+pub fn VisibilityWait.poll(self: &mut Self, cx: &mut task::Context): task::Poll<GpuError?> {
+    if (!(*self.swap.alive_ref())) {
+        self.registration = null;
+        return task::Poll<GpuError?>.ready { value: GpuError.invalid { what: InvalidKind.invalid_state } };
+    }
+    unsafe {
+        if let raw_sc = self.swap.raw_handle() {
+            match B.swapchain_wait_for_visible(raw_sc, 0) {
+                ok(visible) => {
+                    if (visible) {
+                        self.registration = null;
+                        return task::Poll<GpuError?>.ready { value: null };
+                    }
+                },
+                err(e) => {
+                    self.registration = null;
+                    return task::Poll<GpuError?>.ready { value: e };
+                },
+            }
+            self.registration = null;
+            match B.swapchain_register_visibility_wait(raw_sc, cx) {
+                ok(reg) => {
+                    if let r = move reg {
+                        // D1091: re-probe after resetting & registering so an edge before
+                        // reset/register cannot strand the waiter.
+                        match B.swapchain_wait_for_visible(raw_sc, 0) {
+                            ok(visible) => {
+                                if (visible) {
+                                    return task::Poll<GpuError?>.ready { value: null };
+                                }
+                            },
+                            err(e) => {
+                                return task::Poll<GpuError?>.ready { value: e };
+                            },
+                        }
+                        self.registration = move r;
+                        return task::Poll<GpuError?>.pending;
+                    }
+                    // No reactor in Context (or backend lacks a wait handle): fall back cleanly.
+                    match B.swapchain_wait_for_visible(raw_sc, 0xFFFFFFFFFFFFFFFF) {
+                        ok(visible) => {
+                            if (visible) {
+                                return task::Poll<GpuError?>.ready { value: null };
+                            }
+                            return task::Poll<GpuError?>.ready { value: GpuError.invalid { what: InvalidKind.invalid_state } };
+                        },
                         err(e) => { return task::Poll<GpuError?>.ready { value: e }; },
                     }
                 },

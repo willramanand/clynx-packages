@@ -6,11 +6,17 @@ import error::InvalidKind;
 import hal::backend::RawAcquired;
 import hal::backend::RawSlot;
 import hal::backend::box_raw;
+import hal::backend::make_manual_wait_event;
+import hal::backend::reset_wait_handle;
+import hal::backend::signal_wait_handle;
 import hal::backend::unbox_raw;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::io;
+import std::os::WaitHandle;
+import std::os::WaitResult;
 import std::task;
+import std::time::Duration;
 import types::AcquireStatus;
 import types::DirtyRect;
 import types::Extent2D;
@@ -240,8 +246,25 @@ pub unsafe fn null_swapchain_inject_surface_lost_raw(sc: NullSwapchainHandle, lo
         let s = sc.ptr;
         if (lost) {
             (*s).injected_surface_lost.store(1);
+            if let ev = &(*s).visibility_event {
+                signal_wait_handle(ev);
+            }
         } else {
             (*s).injected_surface_lost.store(0);
+        }
+    }
+}
+
+pub unsafe fn null_swapchain_inject_occluded_raw(sc: NullSwapchainHandle, occluded: bool) {
+    unsafe {
+        let s = sc.ptr;
+        if (occluded) {
+            (*s).occluded.store(1);
+        } else {
+            (*s).occluded.store(0);
+            if let ev = &(*s).visibility_event {
+                signal_wait_handle(ev);
+            }
         }
     }
 }
@@ -291,6 +314,11 @@ pub unsafe fn null_create_swapchain(
             &mut tex_slots,
             &mut view_slots,
         );
+        var vis_ev: WaitHandle? = null;
+        match make_manual_wait_event() {
+            ok(ev) => { vis_ev = move ev; },
+            err(_) => {},
+        }
         let sc = NullSwapchain {
             shared: (*d).shared.clone(),
             tex_slots: move tex_slots,
@@ -306,6 +334,8 @@ pub unsafe fn null_create_swapchain(
             next_image: 0,
             held_image: null,
             minimized: false,
+            occluded: Atomic<u32>.new(0),
+            visibility_event: move vis_ev,
             injected_status: Atomic<u32>.new(0),
             injected_surface_lost: Atomic<u32>.new(0),
             present_count: Atomic<u64>.new(0),
@@ -378,6 +408,88 @@ pub unsafe fn null_swapchain_register_frame_wait(
     return ok(null);
 }
 
+fn null_check_visible(s: &NullSwapchain): bool fails GpuError {
+    if let reason = lost_reason_from_code(s.shared.get().lost_code.load()) {
+        return err(GpuError.device_lost { reason: reason });
+    }
+    if (s.injected_surface_lost.load() != 0) {
+        return err(GpuError.surface_lost);
+    }
+    if (s.minimized || s.width == 0 || s.height == 0) {
+        return ok(false);
+    }
+    return ok(s.occluded.load() == 0 && s.injected_status.load() != 3);
+}
+
+pub unsafe fn null_swapchain_wait_for_visible(sc: NullSwapchainHandle, timeout_ns: u64): bool fails GpuError {
+    unsafe {
+        let s = sc.ptr;
+        if (try null_check_visible(&*s)) {
+            return ok(true);
+        }
+        if ((*s).minimized || (*s).width == 0 || (*s).height == 0) {
+            return ok(false);
+        }
+        if (timeout_ns == 0) {
+            return ok(false);
+        }
+        if let ev = &(*s).visibility_event {
+            if (timeout_ns == 0xFFFFFFFFFFFFFFFF) {
+                while (true) {
+                    reset_wait_handle(ev);
+                    if (try null_check_visible(&*s)) {
+                        return ok(true);
+                    }
+                    match ev.wait_forever() {
+                        ok() => {
+                            if (try null_check_visible(&*s)) {
+                                return ok(true);
+                            }
+                        },
+                        err(_) => { return err(GpuError.invalid { what: InvalidKind.invalid_state }); },
+                    }
+                }
+            }
+            reset_wait_handle(ev);
+            if (try null_check_visible(&*s)) {
+                return ok(true);
+            }
+            match ev.wait(Duration.from_nanos(timeout_ns)) {
+                ok(res) => {
+                    discard res;
+                    return null_check_visible(&*s);
+                },
+                err(_) => { return err(GpuError.invalid { what: InvalidKind.invalid_state }); },
+            }
+        }
+        return ok(false);
+    }
+}
+
+pub unsafe fn null_swapchain_visibility_wait_handle(sc: NullSwapchainHandle): usize? {
+    unsafe {
+        let s = sc.ptr;
+        if let ev = &(*s).visibility_event {
+            return ev.as_raw();
+        }
+        return null;
+    }
+}
+
+pub unsafe fn null_swapchain_register_visibility_wait(
+    sc: NullSwapchainHandle,
+    cx: &mut task::Context,
+): task::Registration? fails io::Error {
+    unsafe {
+        let s = sc.ptr;
+        if let ev = &(*s).visibility_event {
+            reset_wait_handle(ev);
+            return cx.register(ev);
+        }
+        return ok(null);
+    }
+}
+
 pub unsafe fn null_swapchain_native_handle(sc: NullSwapchainHandle): usize? {
     discard sc;
     return null;
@@ -425,6 +537,10 @@ pub unsafe fn null_swapchain_resize(
             (*s).width = width;
             (*s).height = height;
             (*s).minimized = false;
+            (*s).occluded.store(0);
+            if let ev = &(*s).visibility_event {
+                signal_wait_handle(ev);
+            }
         }
         (*s).next_image = 0;
         (*s).injected_status.store(0);
@@ -476,7 +592,7 @@ pub unsafe fn null_swapchain_acquire(
                 view_slot: zero_slot,
             });
         }
-        if (inj == 3) {
+        if (inj == 3 || (*s).occluded.load() != 0) {
             return ok(RawAcquired {
                 status: AcquireStatus.occluded,
                 image_index: 0,

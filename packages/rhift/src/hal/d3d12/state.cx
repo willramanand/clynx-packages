@@ -574,6 +574,8 @@ pub struct D3d12Swapchain {
     // Declared FIRST so `dev` (holding ID3D12Device + DLLs) drops LAST after swapchain + buffers.
     pub dev: AtomicShared<D3d12DeviceShared>;
     pub wait_handle: WaitHandle?;
+    pub occlusion_event: WaitHandle?;
+    pub occlusion_cookie: u32?;
     pub swapchain: Com<d3d::IDXGISwapChain3>;
     pub buffers: ArrayList<Com<d3d::ID3D12Resource>>;
     pub tex_slots: ArrayList<RawSlot>;
@@ -653,6 +655,12 @@ drop fn D3d12Swapchain(self: &mut D3d12Swapchain) {
     if (last > 0 && shared.lost_code.load() == 0) {
         discard wait_fence_slot(shared, &shared.gfx_fence, last, 0xFFFFFFFFFFFFFFFF);
     }
+    // Unregister DXGI occlusion event BEFORE dropping `occlusion_event` or `dev` (guarding double-unregister).
+    if let cookie = self.occlusion_cookie {
+        self.occlusion_cookie = null;
+        shared.factory.get().UnregisterOcclusionStatus(cookie as c_ulong);
+    }
+    self.occlusion_event = null;
     d3d12_reap_store(shared);
     d3d12_clear_swapchain_slots(shared, &mut self.tex_slots, &mut self.view_slots);
     self.buffers.clear();

@@ -494,8 +494,10 @@ fn test_null_swapchain(): i32 fails GpuError {
                 }
 
                 // 5. Minimized (0x0) -> occluded -> restore.
+                if (!(try sc.wait_for_visible(0))) { return ok(55); }
                 try sc.resize(&dev.core, &mut dev.graphics, 0, 0);
                 if (sc.extent() != Extent2D { width: 0, height: 0 }) { return ok(40); }
+                if (try sc.wait_for_visible(0)) { return ok(56); }
                 match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
                     .occluded => {},
                     .ready { image } => { try dev.graphics.skip(&dev.core, move image); return ok(41); },
@@ -503,6 +505,7 @@ fn test_null_swapchain(): i32 fails GpuError {
                     .out_of_date => { return ok(43); },
                 }
                 try sc.resize(&dev.core, &mut dev.graphics, 320, 240);
+                if (!(try sc.wait_for_visible(0))) { return ok(57); }
 
                 // 6. Held-image error-exit backstop.
                 match acquire_and_abort_early(&mut dev, sc) {
@@ -591,6 +594,9 @@ fn exercise_gpu_swapchain<B: Backend>(
             if (sc.image_count() < 2) {
                 return ok(101);
             }
+            if (!(try sc.wait_for_visible(0))) {
+                return ok(107);
+            }
             // Present 3 frames.
             var last_sub = rhift::Submission { queue: dev.graphics.id(), serial: rhift::Serial.from_repr(0) };
             for (var i: u32 = 0; i < 3; i += 1) {
@@ -678,6 +684,7 @@ fn exercise_gpu_swapchain<B: Backend>(
 
             // Minimized (0x0) -> occluded -> restore 128x128 -> present 1 frame.
             try sc.resize(&dev.core, &mut dev.graphics, 0, 0);
+            if (try sc.wait_for_visible(0)) { return ok(108); }
             match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
                 .occluded => {},
                 .ready { image } => { try dev.graphics.skip(&dev.core, move image); return ok(103); },
@@ -685,6 +692,7 @@ fn exercise_gpu_swapchain<B: Backend>(
                 .out_of_date => { return ok(105); },
             }
             try sc.resize(&dev.core, &mut dev.graphics, 128, 128);
+            if (!(try sc.wait_for_visible(0))) { return ok(109); }
             match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
                 .ready { image } => {
                     last_sub = try dev.graphics.present(&dev.core, move image);
@@ -732,6 +740,8 @@ fn exercise_dcomp_waitable(
         }
         if let sc = &mut sc_opt {
             if (sc.wait_handle() == null) { return ok(130); }
+            if (sc.visibility_wait_handle() != null) { return ok(136); }
+            if (!(try sc.wait_for_visible(0))) { return ok(137); }
             if (sc.native_handle() == null) { return ok(131); }
             for (var i: u32 = 0; i < 2; i += 1) {
                 if (!(try sc.wait_for_frame(WAIT_TIMEOUT_NS))) { return ok(132); }

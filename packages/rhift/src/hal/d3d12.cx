@@ -180,6 +180,18 @@ pub unsafe fn D3d12.swapchain_register_frame_wait(
 ): task::Registration? fails io::Error {
     unsafe { return hal::d3d12::swapchain::d3d12_swapchain_register_frame_wait(sc_raw, cx); }
 }
+pub unsafe fn D3d12.swapchain_wait_for_visible(sc_raw: D3d12SwapchainRef, timeout_ns: u64): bool fails GpuError {
+    unsafe { return hal::d3d12::swapchain::d3d12_swapchain_wait_for_visible(sc_raw, timeout_ns); }
+}
+pub unsafe fn D3d12.swapchain_visibility_wait_handle(sc_raw: D3d12SwapchainRef): usize? {
+    unsafe { return hal::d3d12::swapchain::d3d12_swapchain_visibility_wait_handle(sc_raw); }
+}
+pub unsafe fn D3d12.swapchain_register_visibility_wait(
+    sc_raw: D3d12SwapchainRef,
+    cx: &mut task::Context,
+): task::Registration? fails io::Error {
+    unsafe { return hal::d3d12::swapchain::d3d12_swapchain_register_visibility_wait(sc_raw, cx); }
+}
 pub unsafe fn D3d12.swapchain_native_handle(sc_raw: D3d12SwapchainRef): usize? {
     unsafe { return hal::d3d12::swapchain::d3d12_swapchain_native_handle(sc_raw); }
 }

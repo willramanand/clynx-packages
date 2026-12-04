@@ -6,8 +6,10 @@ pub import allocator::AllocStats;
 pub import allocator::OffsetAllocator;
 pub import async_wait::FenceWait;
 pub import async_wait::PresentWait;
+pub import async_wait::VisibilityWait;
 pub import async_wait::fence_wait;
 pub import async_wait::present_wait;
+pub import async_wait::visibility_wait;
 pub import cache::LoadedCacheFile;
 pub import cache::PIPELINE_CACHE_HEADER_LEN;
 pub import cache::PIPELINE_CACHE_MAX_BYTES;
@@ -336,6 +338,14 @@ pub fn null_swapchain_inject_surface_lost(sc: &Swapchain<Null>, lost: bool) {
     unsafe {
         if let raw = sc.raw_handle() {
             Null.swapchain_inject_surface_lost_raw(raw, lost);
+        }
+    }
+}
+
+pub fn null_swapchain_inject_occluded(sc: &Swapchain<Null>, occluded: bool) {
+    unsafe {
+        if let raw = sc.raw_handle() {
+            Null.swapchain_inject_occluded_raw(raw, occluded);
         }
     }
 }

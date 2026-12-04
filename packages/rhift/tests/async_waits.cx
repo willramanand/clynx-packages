@@ -2,6 +2,7 @@
 module async_waits_test;
 
 import rhift;
+import std::dylib::Library;
 import std::io;
 import std::task;
 import std::task::reactor::OsReactor;
@@ -370,7 +371,19 @@ fn main(): i32 {
             return 80;
         },
     }
-    discard io::println("R9 async_waits (FenceWait + PresentWait frame loop) PASS");
+    match test_visibility_waits() {
+        ok(vrc2) => {
+            if (vrc2 != 0) {
+                discard io::eprintln($"[async_waits] visibility wait failed rc={vrc2}");
+                return vrc2;
+            }
+        },
+        err(_) => {
+            discard io::eprintln("[async_waits] visibility wait failed with GpuError");
+            return 200;
+        },
+    }
+    discard io::println("R9 async_waits (FenceWait + PresentWait + VisibilityWait) PASS");
     return 0;
 }
 
@@ -620,5 +633,440 @@ fn test_async_frame_loops(): i32 fails rhift::GpuError {
             err(_) => {},
         }
     }
+    return ok(0);
+}
+
+async fn null_vis_wait_op(sc: &rhift::Swapchain<rhift::Null>): i32 {
+    let vw_err = await rhift::visibility_wait(sc);
+    if (vw_err != null) { return 211; }
+    return 0;
+}
+
+async fn null_vis_wait_expect_surface_lost(sc: &rhift::Swapchain<rhift::Null>): i32 {
+    let vw_err = await rhift::visibility_wait(sc);
+    if let e = vw_err {
+        if let .surface_lost = e {
+            return 0;
+        }
+        return 212;
+    }
+    return 213;
+}
+
+async fn generic_vis_wait_op<B: rhift::Backend>(sc: &rhift::Swapchain<B>): i32 {
+    let vw_err = await rhift::visibility_wait(sc);
+    if (vw_err != null) { return 221; }
+    return 0;
+}
+
+fn exercise_decorator_visibility<B: rhift::Backend>(dev: &mut rhift::Device<B>): i32 fails rhift::GpuError {
+    if let cap = dev.features.swapchain {
+        var sc: rhift::Swapchain<B>? = null;
+        unsafe {
+            sc = try dev.core.create_swapchain(cap, &mut dev.graphics, rhift::NativeWindow.headless, rhift::SwapchainDesc {
+                width: 128,
+                height: 128,
+                format: rhift::Format.rgba8_unorm,
+                buffer_count: 2,
+                present_mode: rhift::PresentMode.fifo,
+                alpha_mode: rhift::AlphaMode.opaque,
+                waitable: false,
+            });
+        }
+        if let sc_mut = &mut sc {
+            if (sc_mut.visibility_wait_handle() == null) { return ok(222); }
+            if (!(try sc_mut.wait_for_visible(0))) { return ok(223); }
+            match OsReactor.new() {
+                ok(reactor) => {
+                    var r = move reactor;
+                    match r.block_on(generic_vis_wait_op(&*sc_mut)) {
+                        ok(rc) => { if (rc != 0) { return ok(rc); } },
+                        err(_) => { return ok(224); },
+                    }
+                    if (r.len() != 0) { return ok(225); }
+                },
+                err(_) => { return ok(224); },
+            }
+            try sc_mut.resize(&dev.core, &mut dev.graphics, 0, 0);
+            if (try sc_mut.wait_for_visible(0)) { return ok(226); }
+            try sc_mut.resize(&dev.core, &mut dev.graphics, 64, 64);
+            if (!(try sc_mut.wait_for_visible(0))) { return ok(227); }
+        }
+        if let sc_close = move sc { (move sc_close).close(); }
+        return ok(0);
+    }
+    return ok(220);
+}
+
+@target::os("windows")
+type VisFnGetModuleHandleW = extern C fn((const u16*)?): void*?;
+@target::os("windows")
+type VisFnCreateWindowExW = extern C fn(
+    u32, const u16*, const u16*, u32, i32, i32, i32, i32, void*?, void*?, void*?, void*?
+): void*?;
+@target::os("windows")
+type VisFnDestroyWindow = extern C fn(void*): i32;
+
+@target::os("windows")
+struct VisTestWindow {
+    kernel32: Library;
+    user32: Library;
+    fn_destroy: VisFnDestroyWindow;
+    hwnd: void*;
+    hinstance: void*?;
+}
+
+@target::os("windows")
+drop fn VisTestWindow(self: &mut VisTestWindow) {
+    unsafe {
+        discard (self.fn_destroy)(self.hwnd);
+    }
+}
+
+@target::os("windows")
+fn open_vis_test_window(w: u32, h: u32): VisTestWindow? {
+    unsafe {
+        var k32_opt: Library? = null;
+        match Library.open("kernel32.dll") { ok(l) => { k32_opt = move l; }, err(_) => { return null; } }
+        var u32_opt: Library? = null;
+        match Library.open("user32.dll") { ok(l) => { u32_opt = move l; }, err(_) => { return null; } }
+        if let kernel32 = move k32_opt {
+            if let user32 = move u32_opt {
+                var fn_gmh_opt: VisFnGetModuleHandleW? = null;
+                match kernel32.symbol<VisFnGetModuleHandleW>("GetModuleHandleW") { ok(s) => { fn_gmh_opt = s.get(); }, err(_) => { return null; } }
+                var fn_cw_opt: VisFnCreateWindowExW? = null;
+                match user32.symbol<VisFnCreateWindowExW>("CreateWindowExW") { ok(s) => { fn_cw_opt = s.get(); }, err(_) => { return null; } }
+                var fn_dw_opt: VisFnDestroyWindow? = null;
+                match user32.symbol<VisFnDestroyWindow>("DestroyWindow") { ok(s) => { fn_dw_opt = s.get(); }, err(_) => { return null; } }
+                if let fn_gmh = fn_gmh_opt {
+                    if let fn_cw = fn_cw_opt {
+                        if let fn_dw = fn_dw_opt {
+                            let cls: u16[7] = [83, 84, 65, 84, 73, 67, 0];
+                            let title: u16[6] = [82, 104, 105, 102, 116, 0];
+                            let hinst = fn_gmh(null);
+                            if let hwnd = fn_cw(0, &raw cls[0], &raw title[0], 0x00CF0000, 0, 0, w as i32, h as i32, null, null, hinst, null) {
+                                return VisTestWindow {
+                                    kernel32: move kernel32,
+                                    user32: move user32,
+                                    fn_destroy: fn_dw,
+                                    hwnd: hwnd,
+                                    hinstance: hinst,
+                                };
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return null;
+}
+
+@target::os("windows")
+fn VisTestWindow.native(self: &VisTestWindow): rhift::NativeWindow {
+    var hinst_addr: usize = 0;
+    if let hi = self.hinstance {
+        hinst_addr = hi.expose_provenance();
+    }
+    return rhift::NativeWindow.win32 {
+        hwnd: self.hwnd.expose_provenance(),
+        hinstance: hinst_addr,
+    };
+}
+
+fn test_visibility_waits(): i32 fails rhift::GpuError {
+    var sc_req = rhift::feature_set_t0();
+    sc_req.insert(.swapchain);
+
+    // 1. Null visibility wait: visible fast path, occluded -> OsReactor wake, block_on fallback,
+    //    cancellation deregister, surface_lost wake, and 0x0 minimized handling.
+    let inst = try rhift::Instance<rhift::Null>.create(rhift::InstanceDesc { .. });
+    let ad = inst.adapters()[0];
+    var dev = try inst.open(&ad, rhift::DeviceDesc { request: sc_req, .. });
+    if let cap = dev.features.swapchain {
+        var sc: rhift::Swapchain<rhift::Null>? = null;
+        unsafe {
+            sc = try dev.core.create_swapchain(cap, &mut dev.graphics, rhift::NativeWindow.headless, rhift::SwapchainDesc {
+                width: 256,
+                height: 256,
+                format: rhift::Format.rgba8_unorm,
+                buffer_count: 2,
+                present_mode: rhift::PresentMode.fifo,
+                alpha_mode: rhift::AlphaMode.opaque,
+                waitable: false,
+            });
+        }
+        if let sc_mut = &mut sc {
+            if (sc_mut.visibility_wait_handle() == null) { return ok(201); }
+            if (!(try sc_mut.wait_for_visible(0))) { return ok(202); }
+            if (task::block_on(rhift::visibility_wait(&*sc_mut)) != null) { return ok(203); }
+
+            match OsReactor.new() {
+                ok(reactor) => {
+                    var r = move reactor;
+                    // Fast path under OsReactor.
+                    match r.block_on(null_vis_wait_op(&*sc_mut)) {
+                        ok(rc) => { if (rc != 0) { return ok(rc); } },
+                        err(_) => { return ok(204); },
+                    }
+                    if (r.len() != 0) { return ok(205); }
+
+                    // Occluded -> pending -> background thread clears occluded -> OsReactor wakes.
+                    rhift::null_swapchain_inject_occluded(&*sc_mut, true);
+                    if (try sc_mut.wait_for_visible(0)) { return ok(206); }
+                    if (try sc_mut.wait_for_visible(1000000)) { return ok(207); }
+
+                    var ran_bg = false;
+                    unsafe {
+                        if let raw_sc = sc_mut.raw_handle() {
+                            ran_bg = true;
+                            let bg_sc = raw_sc;
+                            let unoccluder = thread::start(fn [move bg_sc](): i32 {
+                                thread::sleep(Duration.from_millis(12));
+                                unsafe {
+                                    rhift::Null.swapchain_inject_occluded_raw(bg_sc, false);
+                                }
+                                return 0;
+                            });
+                            match r.block_on(null_vis_wait_op(&*sc_mut)) {
+                                ok(rc) => {
+                                    discard (move unoccluder).join();
+                                    if (rc != 0) { return ok(rc); }
+                                },
+                                err(_) => {
+                                    discard (move unoccluder).join();
+                                    return ok(208);
+                                },
+                            }
+                        }
+                    }
+                    if (!ran_bg || r.len() != 0) { return ok(209); }
+                    if (!(try sc_mut.wait_for_visible(0))) { return ok(210); }
+
+                    // No-reactor block_on fallback while occluded -> background un-occludes.
+                    rhift::null_swapchain_inject_occluded(&*sc_mut, true);
+                    unsafe {
+                        if let raw_sc = sc_mut.raw_handle() {
+                            let bg_sc = raw_sc;
+                            let unoccluder2 = thread::start(fn [move bg_sc](): i32 {
+                                thread::sleep(Duration.from_millis(12));
+                                unsafe {
+                                    rhift::Null.swapchain_inject_occluded_raw(bg_sc, false);
+                                }
+                                return 0;
+                            });
+                            let b_err = task::block_on(rhift::visibility_wait(&*sc_mut));
+                            discard (move unoccluder2).join();
+                            if (b_err != null) { return ok(214); }
+                        }
+                    }
+                    if (!(try sc_mut.wait_for_visible(0))) { return ok(215); }
+
+                    // Cancellation: dropping pending VisibilityWait deregisters from OsReactor.
+                    rhift::null_swapchain_inject_occluded(&*sc_mut, true);
+                    let waker = r.waker();
+                    {
+                        var pending_vis: rhift::VisibilityWait<rhift::Null> = rhift::visibility_wait(&*sc_mut);
+                        var cx = task::Context.with_reactor(&waker, &mut r);
+                        match pending_vis.poll(&mut cx) {
+                            .pending => {},
+                            .ready { value } => {
+                                discard value;
+                                return ok(216);
+                            },
+                        }
+                        if (r.len() != 1) { return ok(217); }
+                    }
+                    if (r.len() != 0) { return ok(218); }
+
+                    // Surface-lost wake while occluded.
+                    unsafe {
+                        if let raw_sc = sc_mut.raw_handle() {
+                            let bg_sc = raw_sc;
+                            let killer = thread::start(fn [move bg_sc](): i32 {
+                                thread::sleep(Duration.from_millis(12));
+                                unsafe {
+                                    rhift::Null.swapchain_inject_surface_lost_raw(bg_sc, true);
+                                }
+                                return 0;
+                            });
+                            match r.block_on(null_vis_wait_expect_surface_lost(&*sc_mut)) {
+                                ok(rc) => {
+                                    discard (move killer).join();
+                                    if (rc != 0) { return ok(rc); }
+                                },
+                                err(_) => {
+                                    discard (move killer).join();
+                                    return ok(219);
+                                },
+                            }
+                        }
+                    }
+                    if (r.len() != 0) { return ok(219); }
+                    rhift::null_swapchain_inject_surface_lost(&*sc_mut, false);
+                    rhift::null_swapchain_inject_occluded(&*sc_mut, false);
+
+                    // Minimized 0x0 -> not visible -> resize restores visible.
+                    try sc_mut.resize(&dev.core, &mut dev.graphics, 0, 0);
+                    if (try sc_mut.wait_for_visible(0)) { return ok(228); }
+                    if (try sc_mut.wait_for_visible(1000000)) { return ok(229); }
+                    try sc_mut.resize(&dev.core, &mut dev.graphics, 256, 256);
+                    if (!(try sc_mut.wait_for_visible(0))) { return ok(230); }
+                },
+                err(_) => { return ok(204); },
+            }
+        }
+        if let sc_close = move sc { (move sc_close).close(); }
+    } else {
+        return ok(200);
+    }
+    (move dev).close();
+
+    // 2. All 5 HAL decorators forwarding check (Validated, Profiled, Traced, Budgeted, Faulty).
+    {
+        let i_val = try rhift::Instance<rhift::Validated<rhift::Null>>.create(rhift::InstanceDesc { .. });
+        let a_val = i_val.adapters()[0];
+        var d_val = try i_val.open(&a_val, rhift::DeviceDesc { request: sc_req, .. });
+        let rc_v = try exercise_decorator_visibility(&mut d_val);
+        (move d_val).close();
+        if (rc_v != 0) { return ok(rc_v); }
+    }
+    {
+        let i_prof = try rhift::Instance<rhift::Profiled<rhift::Null>>.create(rhift::InstanceDesc { .. });
+        let a_prof = i_prof.adapters()[0];
+        var d_prof = try i_prof.open(&a_prof, rhift::DeviceDesc { request: sc_req, .. });
+        let rc_p = try exercise_decorator_visibility(&mut d_prof);
+        (move d_prof).close();
+        if (rc_p != 0) { return ok(rc_p); }
+    }
+    {
+        let i_tr = try rhift::Instance<rhift::Traced<rhift::Null>>.create(rhift::InstanceDesc { .. });
+        let a_tr = i_tr.adapters()[0];
+        var d_tr = try i_tr.open(&a_tr, rhift::DeviceDesc { request: sc_req, .. });
+        let rc_t = try exercise_decorator_visibility(&mut d_tr);
+        (move d_tr).close();
+        if (rc_t != 0) { return ok(rc_t); }
+    }
+    {
+        let i_bd = try rhift::Instance<rhift::Budgeted<rhift::Null>>.create(rhift::InstanceDesc { .. });
+        let a_bd = i_bd.adapters()[0];
+        var d_bd = try i_bd.open(&a_bd, rhift::DeviceDesc { request: sc_req, .. });
+        let rc_b = try exercise_decorator_visibility(&mut d_bd);
+        (move d_bd).close();
+        if (rc_b != 0) { return ok(rc_b); }
+    }
+    {
+        let i_ft = try rhift::Instance<rhift::Faulty<rhift::Null>>.create(rhift::InstanceDesc { .. });
+        let a_ft = i_ft.adapters()[0];
+        var d_ft = try i_ft.open(&a_ft, rhift::DeviceDesc { request: sc_req, .. });
+        let rc_f = try exercise_decorator_visibility(&mut d_ft);
+        (move d_ft).close();
+        if (rc_f != 0) { return ok(rc_f); }
+    }
+
+    // 3. D3D12 HWND + DComp swapchain visibility wait(0ms) and clean occlusion teardown.
+    @target::os("windows") {
+        match rhift::Instance<D3d12>.create(rhift::InstanceDesc {
+            debug: rhift::DebugLevel.validation,
+            allow_software: true,
+            ..
+        }) {
+            ok(d_inst) => {
+                let ads = d_inst.adapters();
+                for (var i: usize = 0; i < ads.len(); i += 1) {
+                    var d_dev_opt: rhift::Device<D3d12>? = null;
+                    match d_inst.open(&ads[i], rhift::DeviceDesc { request: sc_req, .. }) {
+                        ok(d) => { d_dev_opt = move d; },
+                        err(_) => { continue; },
+                    }
+                    if let d_dev = &mut d_dev_opt {
+                        if let cap = d_dev.features.swapchain {
+                            if let win = open_vis_test_window(256, 256) {
+                                var hwnd_sc: rhift::Swapchain<D3d12>? = null;
+                                unsafe {
+                                    hwnd_sc = try d_dev.core.create_swapchain(cap, &mut d_dev.graphics, win.native(), rhift::SwapchainDesc {
+                                        width: 256,
+                                        height: 256,
+                                        format: rhift::Format.rgba8_unorm,
+                                        buffer_count: 2,
+                                        present_mode: rhift::PresentMode.fifo,
+                                        alpha_mode: rhift::AlphaMode.opaque,
+                                        waitable: false,
+                                    });
+                                }
+                                if let sc_mut = &mut hwnd_sc {
+                                    // Non-dcomp HWND swapchain registers DXGI occlusion event.
+                                    if (sc_mut.visibility_wait_handle() == null) { return ok(240); }
+                                    if (!(try sc_mut.wait_for_visible(0))) { return ok(241); }
+                                    if (task::block_on(rhift::visibility_wait(&*sc_mut)) != null) { return ok(242); }
+                                    match OsReactor.new() {
+                                        ok(reactor) => {
+                                            var r = move reactor;
+                                            match r.block_on(generic_vis_wait_op(&*sc_mut)) {
+                                                ok(rc) => { if (rc != 0) { return ok(rc); } },
+                                                err(_) => { return ok(243); },
+                                            }
+                                            if (r.len() != 0) { return ok(244); }
+                                        },
+                                        err(_) => { return ok(243); },
+                                    }
+                                    try sc_mut.resize(&d_dev.core, &mut d_dev.graphics, 0, 0);
+                                    if (try sc_mut.wait_for_visible(0)) { return ok(245); }
+                                    try sc_mut.resize(&d_dev.core, &mut d_dev.graphics, 128, 128);
+                                    if (sc_mut.visibility_wait_handle() == null) { return ok(246); }
+                                    if (!(try sc_mut.wait_for_visible(0))) { return ok(247); }
+                                    // Presenting to a hidden HWND triggers real DXGI_STATUS_OCCLUDED;
+                                    // verify non-blocking and short-timeout visibility probes handle it cleanly.
+                                    match try sc_mut.acquire(&d_dev.core, &mut d_dev.graphics, 5000000000) {
+                                        .ready { image } => {
+                                            discard try d_dev.graphics.present(&d_dev.core, move image);
+                                            discard try sc_mut.wait_for_visible(0);
+                                            discard try sc_mut.wait_for_visible(1000000);
+                                        },
+                                        .suboptimal { image } => {
+                                            discard try d_dev.graphics.present(&d_dev.core, move image);
+                                            discard try sc_mut.wait_for_visible(0);
+                                        },
+                                        .out_of_date => {},
+                                        .occluded => {
+                                            if (try sc_mut.wait_for_visible(0)) { return ok(252); }
+                                        },
+                                    }
+                                }
+                                try d_dev.wait_idle();
+                                if let sc_close = move hwnd_sc { (move sc_close).close(); }
+                                try d_dev.wait_idle();
+                            }
+
+                            var dcomp_sc: rhift::Swapchain<D3d12>? = null;
+                            unsafe {
+                                dcomp_sc = try d_dev.core.create_swapchain(cap, &mut d_dev.graphics, rhift::NativeWindow.dcomp, rhift::SwapchainDesc {
+                                    width: 128,
+                                    height: 128,
+                                    format: rhift::Format.rgba8_unorm,
+                                    buffer_count: 2,
+                                    present_mode: rhift::PresentMode.fifo,
+                                    alpha_mode: rhift::AlphaMode.premultiplied,
+                                    waitable: false,
+                                });
+                            }
+                            if let sc_mut = &mut dcomp_sc {
+                                if (sc_mut.visibility_wait_handle() != null) { return ok(248); }
+                                if (!(try sc_mut.wait_for_visible(0))) { return ok(249); }
+                                if (task::block_on(rhift::visibility_wait(&*sc_mut)) != null) { return ok(250); }
+                            }
+                            try d_dev.wait_idle();
+                            if let sc_close = move dcomp_sc { (move sc_close).close(); }
+                            try d_dev.wait_idle();
+                            if (d_dev.core.debug_message_count() != 0) { return ok(251); }
+                        }
+                    }
+                    if let d_close = move d_dev_opt { (move d_close).close(); }
+                }
+            },
+            err(_) => {},
+        }
+    }
+
     return ok(0);
 }

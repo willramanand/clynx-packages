@@ -858,6 +858,30 @@ pub unsafe fn vk_swapchain_register_frame_wait(
     return ok(null);
 }
 
+pub unsafe fn vk_swapchain_wait_for_visible(sc_raw: VulkanSwapchainRef, timeout_ns: u64): bool fails GpuError {
+    discard timeout_ns;
+    unsafe {
+        let sc = sc_raw.ptr;
+        if ((*sc).dev.get().lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        return ok(!(*sc).minimized && (*sc).extent.width > 0 && (*sc).extent.height > 0);
+    }
+}
+
+pub unsafe fn vk_swapchain_visibility_wait_handle(sc_raw: VulkanSwapchainRef): usize? {
+    discard sc_raw;
+    return null;
+}
+
+pub unsafe fn vk_swapchain_register_visibility_wait(
+    sc_raw: VulkanSwapchainRef,
+    _cx: &mut task::Context,
+): task::Registration? fails io::Error {
+    discard sc_raw;
+    return ok(null);
+}
+
 pub unsafe fn vk_swapchain_native_handle(sc_raw: VulkanSwapchainRef): usize? {
     unsafe {
         let r = (*sc_raw.ptr).swapchain.repr();

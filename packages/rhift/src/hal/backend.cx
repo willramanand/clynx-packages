@@ -299,6 +299,9 @@ pub interface Backend {
     unsafe fn swapchain_wait_for_frame(sc: Self.Swapchain, timeout_ns: u64): bool fails GpuError;
     unsafe fn swapchain_wait_handle(sc: Self.Swapchain): usize?;
     unsafe fn swapchain_register_frame_wait(sc: Self.Swapchain, cx: &mut task::Context): task::Registration? fails io::Error;
+    unsafe fn swapchain_wait_for_visible(sc: Self.Swapchain, timeout_ns: u64): bool fails GpuError;
+    unsafe fn swapchain_visibility_wait_handle(sc: Self.Swapchain): usize?;
+    unsafe fn swapchain_register_visibility_wait(sc: Self.Swapchain, cx: &mut task::Context): task::Registration? fails io::Error;
     unsafe fn swapchain_native_handle(sc: Self.Swapchain): usize?;
     unsafe fn swapchain_resize(
         dev: Self.Device,

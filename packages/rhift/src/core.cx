@@ -3374,6 +3374,24 @@ pub fn Swapchain.wait_handle(self: &Swapchain<B>): usize? {
     }
 }
 
+pub fn Swapchain.wait_for_visible(self: &Swapchain<B>, timeout_ns: u64): bool fails GpuError {
+    if (!self.alive) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    unsafe {
+        return B.swapchain_wait_for_visible(self.raw, timeout_ns);
+    }
+}
+
+pub fn Swapchain.visibility_wait_handle(self: &Swapchain<B>): usize? {
+    if (!self.alive) {
+        return null;
+    }
+    unsafe {
+        return B.swapchain_visibility_wait_handle(self.raw);
+    }
+}
+
 pub fn Swapchain.native_handle(self: &Swapchain<B>): usize? {
     if (!self.alive) {
         return null;

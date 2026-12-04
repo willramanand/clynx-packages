@@ -475,6 +475,18 @@ pub unsafe fn Validated.swapchain_register_frame_wait(sc: ValidatedSwapchainRef<
     unsafe { return B.swapchain_register_frame_wait((*sc.ptr).inner, cx); }
 }
 
+pub unsafe fn Validated.swapchain_wait_for_visible(sc: ValidatedSwapchainRef<B>, timeout_ns: u64): bool fails GpuError {
+    unsafe { return B.swapchain_wait_for_visible((*sc.ptr).inner, timeout_ns); }
+}
+
+pub unsafe fn Validated.swapchain_visibility_wait_handle(sc: ValidatedSwapchainRef<B>): usize? {
+    unsafe { return B.swapchain_visibility_wait_handle((*sc.ptr).inner); }
+}
+
+pub unsafe fn Validated.swapchain_register_visibility_wait(sc: ValidatedSwapchainRef<B>, cx: &mut task::Context): task::Registration? fails io::Error {
+    unsafe { return B.swapchain_register_visibility_wait((*sc.ptr).inner, cx); }
+}
+
 pub unsafe fn Validated.swapchain_native_handle(sc: ValidatedSwapchainRef<B>): usize? {
     unsafe { return B.swapchain_native_handle((*sc.ptr).inner); }
 }

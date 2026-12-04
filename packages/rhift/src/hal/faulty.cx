@@ -333,6 +333,18 @@ pub unsafe fn Faulty.swapchain_register_frame_wait(sc: B.Swapchain, cx: &mut tas
     unsafe { return B.swapchain_register_frame_wait(sc, cx); }
 }
 
+pub unsafe fn Faulty.swapchain_wait_for_visible(sc: B.Swapchain, timeout_ns: u64): bool fails GpuError {
+    unsafe { return B.swapchain_wait_for_visible(sc, timeout_ns); }
+}
+
+pub unsafe fn Faulty.swapchain_visibility_wait_handle(sc: B.Swapchain): usize? {
+    unsafe { return B.swapchain_visibility_wait_handle(sc); }
+}
+
+pub unsafe fn Faulty.swapchain_register_visibility_wait(sc: B.Swapchain, cx: &mut task::Context): task::Registration? fails io::Error {
+    unsafe { return B.swapchain_register_visibility_wait(sc, cx); }
+}
+
 pub unsafe fn Faulty.swapchain_native_handle(sc: B.Swapchain): usize? {
     unsafe { return B.swapchain_native_handle(sc); }
 }

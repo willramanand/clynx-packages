@@ -180,6 +180,18 @@ pub unsafe fn Vulkan.swapchain_register_frame_wait(
 ): task::Registration? fails io::Error {
     unsafe { return hal::vulkan::swapchain::vk_swapchain_register_frame_wait(sc_raw, _cx); }
 }
+pub unsafe fn Vulkan.swapchain_wait_for_visible(sc_raw: VulkanSwapchainRef, timeout_ns: u64): bool fails GpuError {
+    unsafe { return hal::vulkan::swapchain::vk_swapchain_wait_for_visible(sc_raw, timeout_ns); }
+}
+pub unsafe fn Vulkan.swapchain_visibility_wait_handle(sc_raw: VulkanSwapchainRef): usize? {
+    unsafe { return hal::vulkan::swapchain::vk_swapchain_visibility_wait_handle(sc_raw); }
+}
+pub unsafe fn Vulkan.swapchain_register_visibility_wait(
+    sc_raw: VulkanSwapchainRef,
+    _cx: &mut task::Context,
+): task::Registration? fails io::Error {
+    unsafe { return hal::vulkan::swapchain::vk_swapchain_register_visibility_wait(sc_raw, _cx); }
+}
 pub unsafe fn Vulkan.swapchain_native_handle(sc_raw: VulkanSwapchainRef): usize? {
     unsafe { return hal::vulkan::swapchain::vk_swapchain_native_handle(sc_raw); }
 }

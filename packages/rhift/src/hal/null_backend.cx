@@ -161,6 +161,9 @@ pub unsafe fn Null.swapchain_inject_status_raw(sc: NullSwapchainHandle, status: 
 pub unsafe fn Null.swapchain_inject_surface_lost_raw(sc: NullSwapchainHandle, lost: bool) {
     unsafe { hal::null_backend::swapchain::null_swapchain_inject_surface_lost_raw(sc, lost); }
 }
+pub unsafe fn Null.swapchain_inject_occluded_raw(sc: NullSwapchainHandle, occluded: bool) {
+    unsafe { hal::null_backend::swapchain::null_swapchain_inject_occluded_raw(sc, occluded); }
+}
 pub unsafe fn Null.swapchain_stats_raw(sc: NullSwapchainHandle): NullSwapchainStats {
     unsafe { return hal::null_backend::swapchain::null_swapchain_stats_raw(sc); }
 }
@@ -198,6 +201,18 @@ pub unsafe fn Null.swapchain_register_frame_wait(
     _cx: &mut task::Context,
 ): task::Registration? fails io::Error {
     unsafe { return hal::null_backend::swapchain::null_swapchain_register_frame_wait(sc, _cx); }
+}
+pub unsafe fn Null.swapchain_wait_for_visible(sc: NullSwapchainHandle, timeout_ns: u64): bool fails GpuError {
+    unsafe { return hal::null_backend::swapchain::null_swapchain_wait_for_visible(sc, timeout_ns); }
+}
+pub unsafe fn Null.swapchain_visibility_wait_handle(sc: NullSwapchainHandle): usize? {
+    unsafe { return hal::null_backend::swapchain::null_swapchain_visibility_wait_handle(sc); }
+}
+pub unsafe fn Null.swapchain_register_visibility_wait(
+    sc: NullSwapchainHandle,
+    cx: &mut task::Context,
+): task::Registration? fails io::Error {
+    unsafe { return hal::null_backend::swapchain::null_swapchain_register_visibility_wait(sc, cx); }
 }
 pub unsafe fn Null.swapchain_native_handle(sc: NullSwapchainHandle): usize? {
     unsafe { return hal::null_backend::swapchain::null_swapchain_native_handle(sc); }
