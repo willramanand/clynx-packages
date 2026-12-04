@@ -3,6 +3,10 @@
 module render::win32_host;
 
 @target::os("windows")
+import framework::vm::UiList;
+@target::os("windows")
+import framework::vm::UiListPatch;
+@target::os("windows")
 import framework::vm::Value;
 @target::os("windows")
 import layout::engine::AvailableSpace;
@@ -35,6 +39,10 @@ import render::desktop_host::UiStatePatch;
 @target::os("windows")
 import render::embedded_host::EmbeddedHost;
 @target::os("windows")
+import render::rhift_cache::TransientBgPool;
+@target::os("windows")
+import render::rhift_renderer::RecordedUiFrame;
+@target::os("windows")
 import render::rhift_renderer::RhiftRenderer;
 @target::os("windows")
 import render::rhift_resources::RenderFrameResult;
@@ -57,6 +65,8 @@ import rhift::AlphaMode;
 @target::os("windows")
 import rhift::Backend;
 @target::os("windows")
+import rhift::CommandList;
+@target::os("windows")
 import rhift::D3d12;
 @target::os("windows")
 import rhift::DebugLevel;
@@ -67,11 +77,21 @@ import rhift::Instance;
 @target::os("windows")
 import rhift::InstanceDesc;
 @target::os("windows")
+import rhift::LoadOp;
+@target::os("windows")
 import rhift::NativeWindow;
+@target::os("windows")
+import rhift::ResourceState;
 @target::os("windows")
 import rhift::Serial;
 @target::os("windows")
 import rhift::Submission;
+@target::os("windows")
+import rhift::Texture;
+@target::os("windows")
+import rhift::TextureView;
+@target::os("windows")
+import rhift::UploadRing;
 @target::os("windows")
 import rhift::Vulkan;
 @target::os("windows")
@@ -94,6 +114,10 @@ import text::backend::TextBackend;
 import tree::node_store::NodeId;
 @target::os("windows")
 import tree::node_store::NodeStore;
+@target::os("windows")
+import uix::diag::UiCompileDiag;
+@target::os("windows")
+import uix::diag::UiCompileResult;
 
 @target::os("windows")
 struct Win32TextSync impl TextSyncSink {
@@ -658,8 +682,37 @@ pub fn Win32EmbeddedHost.prepare(self: &mut Win32EmbeddedHost<B>, now_ms: u64): 
 }
 
 @target::os("windows")
+pub fn Win32EmbeddedHost.compile_and_mount_uix(
+    self: &mut Win32EmbeddedHost<B>,
+    src: StringView
+): bool {
+    return self.inner.compile_and_mount_uix(src);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.compile_and_mount_uix_checked(
+    self: &mut Win32EmbeddedHost<B>,
+    src: StringView,
+): UiCompileResult {
+    return self.inner.compile_and_mount_uix_checked(src);
+}
+
+@target::os("windows")
 pub fn Win32EmbeddedHost.hot_reload_uix(self: &mut Win32EmbeddedHost<B>, src: StringView): HotReloadReport {
     return self.inner.hot_reload_uix(src);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.hot_reload_uix_checked(
+    self: &mut Win32EmbeddedHost<B>,
+    src: StringView,
+): UiCompileResult {
+    return self.inner.hot_reload_uix_checked(src);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.last_compile_diagnostics(self: &Win32EmbeddedHost<B>): ArrayList<UiCompileDiag> {
+    return self.inner.last_compile_diagnostics();
 }
 
 @target::os("windows")
@@ -669,6 +722,65 @@ pub fn Win32EmbeddedHost.set_state(
     val: Value
 ): bool {
     return self.inner.set_state(name, move val);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.set_state_bool(
+    self: &mut Win32EmbeddedHost<B>,
+    name: StringView,
+    v: bool
+): bool {
+    return self.inner.set_state_bool(name, v);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.set_state_i64(
+    self: &mut Win32EmbeddedHost<B>,
+    name: StringView,
+    v: i64
+): bool {
+    return self.inner.set_state_i64(name, v);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.set_state_f64(
+    self: &mut Win32EmbeddedHost<B>,
+    name: StringView,
+    v: f64
+): bool {
+    return self.inner.set_state_f64(name, v);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.set_state_str(
+    self: &mut Win32EmbeddedHost<B>,
+    name: StringView,
+    v: StringView
+): bool {
+    return self.inner.set_state_str(name, v);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.set_list_state(
+    self: &mut Win32EmbeddedHost<B>,
+    name: StringView,
+    list: UiList,
+): bool {
+    return self.inner.set_list_state(name, move list);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.apply_list_patch(
+    self: &mut Win32EmbeddedHost<B>,
+    name: StringView,
+    patch: &UiListPatch,
+): bool {
+    return self.inner.apply_list_patch(name, patch);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.get_list_state(self: &Win32EmbeddedHost<B>, name: StringView): UiList? {
+    return self.inner.get_list_state(name);
 }
 
 @target::os("windows")
@@ -692,6 +804,173 @@ pub fn Win32EmbeddedHost.snapshot_state(self: &Win32EmbeddedHost<B>): ArrayList<
 @target::os("windows")
 pub fn Win32EmbeddedHost.drain_events(self: &mut Win32EmbeddedHost<B>): ArrayList<UiEmittedEvent> {
     return self.inner.drain_events();
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.register_image_bytes(
+    self: &mut Win32EmbeddedHost<B>,
+    name: StringView,
+    data: Slice<u8>,
+): bool {
+    return self.inner.register_image_bytes(name, data);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.register_image_rgba(
+    self: &mut Win32EmbeddedHost<B>,
+    id: StringView,
+    width: u32,
+    height: u32,
+    rgba_bytes: Slice<u8>,
+): bool {
+    return self.inner.register_image_rgba(id, width, height, rgba_bytes);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.set_ime_preedit(
+    self: &mut Win32EmbeddedHost<B>,
+    text: StringView,
+    cursor: usize
+) {
+    self.inner.set_ime_preedit(text, cursor);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.clear_ime_preedit(self: &mut Win32EmbeddedHost<B>) {
+    self.inner.clear_ime_preedit();
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.commit_ime_text(self: &mut Win32EmbeddedHost<B>, text: StringView) {
+    self.inner.commit_ime_text(text);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.ime_caret_screen_rect(self: &Win32EmbeddedHost<B>): f32[4]? {
+    return self.inner.ime_caret_screen_rect();
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.is_ime_composing(self: &Win32EmbeddedHost<B>): bool {
+    return self.inner.is_ime_composing();
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.wants_pointer(self: &Win32EmbeddedHost<B>, x: f32, y: f32): bool {
+    return self.inner.wants_pointer(x, y);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.wants_keyboard(self: &Win32EmbeddedHost<B>): bool {
+    return self.inner.wants_keyboard();
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.resize(
+    self: &mut Win32EmbeddedHost<B>,
+    width: u32,
+    height: u32,
+    dpi_scale: f32
+) {
+    self.inner.resize(width, height, dpi_scale);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.pointer_move(self: &mut Win32EmbeddedHost<B>, x: f32, y: f32) {
+    self.inner.pointer_move(x, y);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.pointer_down(
+    self: &mut Win32EmbeddedHost<B>,
+    x: f32,
+    y: f32,
+    button: u8,
+    now_ms: u64,
+) {
+    self.inner.pointer_down(x, y, button, now_ms);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.pointer_up(
+    self: &mut Win32EmbeddedHost<B>,
+    x: f32,
+    y: f32,
+    button: u8
+) {
+    self.inner.pointer_up(x, y, button);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.scroll(
+    self: &mut Win32EmbeddedHost<B>,
+    x: f32,
+    y: f32,
+    dx: i32,
+    dy: i32
+) {
+    self.inner.scroll(x, y, dx, dy);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.key_down(self: &mut Win32EmbeddedHost<B>, key: u32, mods: u8) {
+    self.inner.key_down(key, mods);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.key_up(self: &mut Win32EmbeddedHost<B>, key: u32) {
+    self.inner.key_up(key);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.text_input(self: &mut Win32EmbeddedHost<B>, text: StringView) {
+    self.inner.text_input(text);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.render_into_texture(
+    self: &mut Win32EmbeddedHost<B>,
+    target_tex: &Texture,
+    target_view: &TextureView,
+    initial_state: ResourceState,
+    final_state: ResourceState,
+    load_op: LoadOp,
+    clear_color: f32[4],
+): RenderFrameResult fails GpuError {
+    return self.inner.render_into_texture(
+        target_tex,
+        target_view,
+        initial_state,
+        final_state,
+        load_op,
+        clear_color,
+    );
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.record_into_command_list(
+    self: &mut Win32EmbeddedHost<B>,
+    cl: &mut CommandList<B>,
+    upload: &mut UploadRing,
+    bgs: &mut TransientBgPool,
+    target_tex: &Texture,
+    target_view: &TextureView,
+    initial_state: ResourceState,
+    final_state: ResourceState,
+    load_op: LoadOp,
+    clear_color: f32[4],
+): RecordedUiFrame fails GpuError {
+    return self.inner.record_into_command_list(
+        cl,
+        upload,
+        bgs,
+        target_tex,
+        target_view,
+        initial_state,
+        final_state,
+        load_op,
+        clear_color,
+    );
 }
 
 @target::os("windows")

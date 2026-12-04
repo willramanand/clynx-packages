@@ -99,6 +99,7 @@ pub struct EventDecl {
 pub struct RecordField {
     pub name: String;
     pub type_name: String;
+    pub optional: bool = false;
 }
 
 pub struct RecordDecl {

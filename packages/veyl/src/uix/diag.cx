@@ -13,11 +13,92 @@ pub enum Severity {
     warning,
 }
 
+pub enum UiDiagSeverity {
+    error,
+    warning,
+}
+
 pub struct Span {
     pub start: u32;
     pub end: u32;
     pub line: u32;
     pub col: u32;
+}
+
+pub struct UiCompileDiag {
+    pub code: String;
+    pub severity: UiDiagSeverity;
+    pub line: u32;
+    pub col: u32;
+    pub start: u32;
+    pub end: u32;
+    pub message: String;
+}
+
+pub fn UiCompileDiag.clone(self: &UiCompileDiag): UiCompileDiag {
+    let sev = match self.severity {
+        .error => UiDiagSeverity.error,
+        .warning => UiDiagSeverity.warning,
+    };
+    return {
+        code: String.from(self.code.view()),
+        severity: sev,
+        line: self.line,
+        col: self.col,
+        start: self.start,
+        end: self.end,
+        message: String.from(self.message.view()),
+    };
+}
+
+pub fn UiCompileDiag.from_uix_diag(d: &UixDiag): UiCompileDiag {
+    let sev = match d.severity {
+        .error => UiDiagSeverity.error,
+        .warning => UiDiagSeverity.warning,
+    };
+    return {
+        code: String.from(d.code.view()),
+        severity: sev,
+        line: d.span.line,
+        col: d.span.col,
+        start: d.span.start,
+        end: d.span.end,
+        message: String.from(d.message.view()),
+    };
+}
+
+pub struct UiCompileResult {
+    pub ok: bool;
+    pub diagnostics: ArrayList<UiCompileDiag>;
+    pub error: String;
+}
+
+pub fn UiCompileResult.succeeded(): UiCompileResult {
+    return {
+        ok: true,
+        diagnostics: ArrayList<UiCompileDiag>.new(),
+        error: String.from(""),
+    };
+}
+
+pub fn UiCompileResult.from_diag_bag(ok: bool, bag: &DiagBag, error: StringView): UiCompileResult {
+    var diags = ArrayList<UiCompileDiag>.with_capacity(bag.items.len());
+    for (var i: usize = 0; i < bag.items.len(); i += 1) {
+        diags.push(UiCompileDiag.from_uix_diag(&bag.items[i]));
+    }
+    return { ok: ok, diagnostics: move diags, error: String.from(error), };
+}
+
+pub fn UiCompileResult.clone(self: &UiCompileResult): UiCompileResult {
+    var diags = ArrayList<UiCompileDiag>.with_capacity(self.diagnostics.len());
+    for (var i: usize = 0; i < self.diagnostics.len(); i += 1) {
+        diags.push(self.diagnostics[i].clone());
+    }
+    return {
+        ok: self.ok,
+        diagnostics: move diags,
+        error: String.from(self.error.view()),
+    };
 }
 
 pub fn empty_span(): Span {
@@ -40,12 +121,7 @@ pub fn line_col_at(src: StringView, byte_offset: usize): Span {
             col += 1;
         }
     }
-    return {
-        start: lim as u32,
-        end: lim as u32,
-        line: line,
-        col: col,
-    };
+    return { start: lim as u32, end: lim as u32, line: line, col: col, };
 }
 
 pub struct UixDiag {
@@ -62,15 +138,20 @@ pub struct DiagBag {
 }
 
 pub fn DiagBag.new(): DiagBag {
-    return {
-        items: ArrayList<UixDiag>.new(),
-        has_errors: false,
-        overflowed: false,
-    };
+    return { items: ArrayList<UixDiag>.new(), has_errors: false, overflowed: false, };
 }
 
-fn DiagBag.push_internal(self: &mut DiagBag, code: StringView, sev: Severity, span: Span, msg: StringView) {
-    let is_err = match sev { .error => true, .warning => false, };
+fn DiagBag.push_internal(
+    self: &mut DiagBag,
+    code: StringView,
+    sev: Severity,
+    span: Span,
+    msg: StringView
+) {
+    let is_err = match sev {
+        .error => true,
+        .warning => false,
+    };
     if (is_err) {
         self.has_errors = true;
     }
@@ -79,28 +160,42 @@ fn DiagBag.push_internal(self: &mut DiagBag, code: StringView, sev: Severity, sp
     }
     if (self.items.len() >= MAX_DIAGS_PER_FILE) {
         self.overflowed = true;
-        self.items.push(UixDiag {
-            code: String.from("UI1999"),
-            severity: .error,
-            span: span,
-            message: String.from("diagnostic limit (100) reached"),
-        });
+        self.items.push(
+            UixDiag {
+                code: String.from("UI1999"),
+                severity: .error,
+                span: span,
+                message: String.from("diagnostic limit (100) reached"),
+            }
+        );
         self.has_errors = true;
         return;
     }
-    self.items.push(UixDiag {
-        code: String.from(code),
-        severity: sev,
-        span: span,
-        message: String.from(msg),
-    });
+    self.items.push(
+        UixDiag {
+            code: String.from(code),
+            severity: sev,
+            span: span,
+            message: String.from(msg),
+        }
+    );
 }
 
-pub fn DiagBag.push_error(self: &mut DiagBag, code: StringView, span: Span, msg: StringView) {
+pub fn DiagBag.push_error(
+    self: &mut DiagBag,
+    code: StringView,
+    span: Span,
+    msg: StringView
+) {
     self.push_internal(code, .error, span, msg);
 }
 
-pub fn DiagBag.push_warning(self: &mut DiagBag, code: StringView, span: Span, msg: StringView) {
+pub fn DiagBag.push_warning(
+    self: &mut DiagBag,
+    code: StringView,
+    span: Span,
+    msg: StringView
+) {
     self.push_internal(code, .warning, span, msg);
 }
 
@@ -122,9 +217,13 @@ pub fn sv_eq(a: StringView, b: StringView): bool {
 pub fn sv_slice(s: StringView, start: usize, end: usize): StringView from s {
     let total = s.bytes().len();
     var e = end;
-    if (e > total) { e = total; }
+    if (e > total) {
+        e = total;
+    }
     var a = start;
-    if (a > e) { a = e; }
+    if (a > e) {
+        a = e;
+    }
     let sub = s.bytes()[a..e];
     return match utf8::view(sub) {
         ok(v) => v,
@@ -150,15 +249,26 @@ pub fn push_usize(out: &mut String, v: usize) {
     while (len > 0) {
         len -= 1;
         let ch = buf[len];
-        if (ch == 48) { out.push('0'); }
-        else if (ch == 49) { out.push('1'); }
-        else if (ch == 50) { out.push('2'); }
-        else if (ch == 51) { out.push('3'); }
-        else if (ch == 52) { out.push('4'); }
-        else if (ch == 53) { out.push('5'); }
-        else if (ch == 54) { out.push('6'); }
-        else if (ch == 55) { out.push('7'); }
-        else if (ch == 56) { out.push('8'); }
-        else { out.push('9'); }
+        if (ch == 48) {
+            out.push('0');
+        } else if (ch == 49) {
+            out.push('1');
+        } else if (ch == 50) {
+            out.push('2');
+        } else if (ch == 51) {
+            out.push('3');
+        } else if (ch == 52) {
+            out.push('4');
+        } else if (ch == 53) {
+            out.push('5');
+        } else if (ch == 54) {
+            out.push('6');
+        } else if (ch == 55) {
+            out.push('7');
+        } else if (ch == 56) {
+            out.push('8');
+        } else {
+            out.push('9');
+        }
     }
 }

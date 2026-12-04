@@ -175,6 +175,10 @@ pub const TEXT_TRANSFORM_UPPERCASE: u8 = 1;
 pub const TEXT_TRANSFORM_LOWERCASE: u8 = 2;
 pub const TEXT_TRANSFORM_CAPITALIZE: u8 = 3;
 
+/// CSS text-overflow modes.
+pub const TEXT_OVERFLOW_CLIP: u8 = 0;
+pub const TEXT_OVERFLOW_ELLIPSIS: u8 = 1;
+
 /// Compact hot layout + basic visual style: 160 bytes per node.
 /// Cold features (grid tracks, multi-stop gradients, shadows, materials, blend layers,
 /// transitions, text runs) live in cold pools via ExtHandles (0 bytes when unused).
@@ -190,23 +194,23 @@ pub struct NodeStyle {
     pub overflow_x: u8 = OVERFLOW_VISIBLE;
     pub overflow_y: u8 = OVERFLOW_VISIBLE;
     pub cursor: u8 = 0;
-    pub margin_auto: u8 = 0;            // bit 0..3 = top, right, bottom, left auto
+    pub margin_auto: u8 = 0; // bit 0..3 = top, right, bottom, left auto
 
-    pub bg_rgba: u32 = 0;               // 0xRRGGBBAA
+    pub bg_rgba: u32 = 0; // 0xRRGGBBAA
     pub border_rgba: u32 = 0;
     pub opacity: f32 = 1.0;
 
     pub flex_grow: f32 = 0.0;
     pub flex_shrink: f32 = 1.0;
-    pub aspect_ratio: f32 = 0.0;        // <= 0 = none
+    pub aspect_ratio: f32 = 0.0; // <= 0 = none
 
     pub gap_x: f32 = 0.0;
     pub gap_y: f32 = 0.0;
 
-    pub pad: f32[4] = [0.0; 4];         // top, right, bottom, left (px)
-    pub margin: f32[4] = [0.0; 4];      // top, right, bottom, left (px)
-    pub border_w: f32[4] = [0.0; 4];    // top, right, bottom, left (px)
-    pub radii: f32[4] = [0.0; 4];       // tl, tr, br, bl (px)
+    pub pad: f32[4] = [0.0; 4]; // top, right, bottom, left (px)
+    pub margin: f32[4] = [0.0; 4]; // top, right, bottom, left (px)
+    pub border_w: f32[4] = [0.0; 4]; // top, right, bottom, left (px)
+    pub radii: f32[4] = [0.0; 4]; // tl, tr, br, bl (px)
 
     pub width: f32 = 0.0;
     pub height: f32 = 0.0;
@@ -216,7 +220,7 @@ pub struct NodeStyle {
     pub max_h: f32 = 0.0;
     pub flex_basis: f32 = 0.0;
 
-    pub inset: f32[4] = [0.0; 4];       // top, right, bottom, left
+    pub inset: f32[4] = [0.0; 4]; // top, right, bottom, left
 
     // Packed 2-bit units:
     // dim_units:   [w:0..1, h:2..3, min_w:4..5, min_h:6..7, max_w:8..9, max_h:10..11, basis:12..13]
@@ -324,12 +328,24 @@ pub struct GridTrack {
     pub max_value: f32 = 0.0;
 }
 
-pub fn GridTrack.px(v: f32): GridTrack { return { kind: TRACK_PX, value: v }; }
-pub fn GridTrack.pct(v: f32): GridTrack { return { kind: TRACK_PCT, value: v }; }
-pub fn GridTrack.fr(v: f32): GridTrack { return { kind: TRACK_FR, value: v }; }
-pub fn GridTrack.auto(): GridTrack { return { kind: TRACK_AUTO }; }
-pub fn GridTrack.min_content(): GridTrack { return { kind: TRACK_MIN_CONTENT }; }
-pub fn GridTrack.max_content(): GridTrack { return { kind: TRACK_MAX_CONTENT }; }
+pub fn GridTrack.px(v: f32): GridTrack {
+    return { kind: TRACK_PX, value: v };
+}
+pub fn GridTrack.pct(v: f32): GridTrack {
+    return { kind: TRACK_PCT, value: v };
+}
+pub fn GridTrack.fr(v: f32): GridTrack {
+    return { kind: TRACK_FR, value: v };
+}
+pub fn GridTrack.auto(): GridTrack {
+    return { kind: TRACK_AUTO };
+}
+pub fn GridTrack.min_content(): GridTrack {
+    return { kind: TRACK_MIN_CONTENT };
+}
+pub fn GridTrack.max_content(): GridTrack {
+    return { kind: TRACK_MAX_CONTENT };
+}
 pub fn GridTrack.minmax(min_kind: u8, min_val: f32, max_kind: u8, max_val: f32): GridTrack {
     return {
         kind: TRACK_MINMAX,
@@ -348,11 +364,11 @@ pub struct GridStyle {
     pub row_count: u8 = 0;
     pub auto_flow_col: bool = false;
     pub pad: u8 = 0;
-    pub auto_row_px: f32 = 0.0;         // 0 = auto content height
+    pub auto_row_px: f32 = 0.0; // 0 = auto content height
     pub auto_col_px: f32 = 0.0;
-    pub col_start: i16 = 0;             // 0 = auto, 1-based explicit column line
+    pub col_start: i16 = 0; // 0 = auto, 1-based explicit column line
     pub col_span: u16 = 1;
-    pub row_start: i16 = 0;             // 0 = auto, 1-based explicit row line
+    pub row_start: i16 = 0; // 0 = auto, 1-based explicit row line
     pub row_span: u16 = 1;
 }
 
@@ -430,7 +446,7 @@ pub struct PaintExt {
     pub drop_accept: String;
     pub key_context: String;
     pub border_side_rgba: u32[4] = [0; 4]; // T, R, B, L
-    pub border_side_mask: u8 = 0;          // bit 0..3 = side has explicit color
+    pub border_side_mask: u8 = 0; // bit 0..3 = side has explicit color
 }
 
 pub fn PaintExt.defaults(): PaintExt {
@@ -461,15 +477,23 @@ pub struct CalcDim {
     pub max_px: f32 = 0.0;
 }
 
-pub fn CalcDim.eval(self: &CalcDim, parent_dim: f32, viewport_w: f32, viewport_h: f32, rem_px: f32): f32 {
-    var v = self.px
-        + (self.pct * 0.01 * parent_dim)
-        + (self.vw * 0.01 * viewport_w)
-        + (self.vh * 0.01 * viewport_h)
-        + (self.rem * rem_px);
-    if (self.has_min && v < self.min_px) { v = self.min_px; }
-    if (self.has_max && v > self.max_px) { v = self.max_px; }
-    if (v < 0.0) { v = 0.0; }
+pub fn CalcDim.eval(
+    self: &CalcDim,
+    parent_dim: f32,
+    viewport_w: f32,
+    viewport_h: f32,
+    rem_px: f32
+): f32 {
+    var v = self.px + (self.pct * 0.01 * parent_dim) + (self.vw * 0.01 * viewport_w) + (self.vh * 0.01 * viewport_h) + (self.rem * rem_px);
+    if (self.has_min && v < self.min_px) {
+        v = self.min_px;
+    }
+    if (self.has_max && v > self.max_px) {
+        v = self.max_px;
+    }
+    if (v < 0.0) {
+        v = 0.0;
+    }
     return v;
 }
 
@@ -515,6 +539,7 @@ pub struct TextExt {
     pub text_shadow_dy: f32 = 0.0;
     pub text_shadow_blur: f32 = 0.0;
     pub text_shadow_rgba: u32 = 0;
+    pub text_overflow: u8 = TEXT_OVERFLOW_CLIP;
 }
 
 pub fn TextExt.defaults(): TextExt {
@@ -528,7 +553,7 @@ pub fn TextExt.defaults(): TextExt {
 pub enum TreeError {
     stale_node,
     capacity_exceeded,
-    invalid_hierarchy,      // cycle, self-parent, or cross-parent insert_before
+    invalid_hierarchy, // cycle, self-parent, or cross-parent insert_before
     alloc wraps AllocError,
 }
 
@@ -536,15 +561,15 @@ pub enum TreeError {
 /// Zero GC, generational safety, hot/cold separation, 4-level dirty propagation.
 pub struct NodeStore {
     generations: ArrayList<u32>;
-    alive: ArrayList<u8>;           // 1 = live, 0 = free/retired
+    alive: ArrayList<u8>; // 1 = live, 0 = free/retired
     links: ArrayList<TreeLink>;
     boxes: ArrayList<LayoutBox>;
     styles: ArrayList<NodeStyle>;
     exts: ArrayList<ExtHandles>;
     keys: ArrayList<NodeKey>;
-    grids: ArrayList<GridStyle>;    // cold pool: 1-based handles in exts[slot].grid
+    grids: ArrayList<GridStyle>; // cold pool: 1-based handles in exts[slot].grid
     paint_exts: ArrayList<PaintExt>; // cold pool: 1-based handles in exts[slot].paint_ext
-    text_exts: ArrayList<TextExt>;   // cold pool: 1-based handles in exts[slot].text
+    text_exts: ArrayList<TextExt>; // cold pool: 1-based handles in exts[slot].text
     style_exts: ArrayList<StyleExt>; // cold pool: 1-based handles in exts[slot].style_ext
     free_list: ArrayList<u32>;
     max_nodes: u32;
@@ -777,7 +802,9 @@ pub fn NodeStore.set_node_text_shadow_blur(self: &mut NodeStore, id: NodeId, blu
     let idx = try self.resolve(id);
     let tidx = try self.ensure_text_ext_slot(idx);
     var b = blur;
-    if (b < 0.0) { b = 0.0; }
+    if (b < 0.0) {
+        b = 0.0;
+    }
     self.text_exts[tidx].text_shadow_blur = b;
     self.mark_dirty_slot(idx as u32, DIRTY_OWN_PAINT);
     return ok();
@@ -791,10 +818,30 @@ pub fn NodeStore.set_node_text_shadow_color(self: &mut NodeStore, id: NodeId, rg
     return ok();
 }
 
+pub fn NodeStore.set_node_nowrap(self: &mut NodeStore, id: NodeId, nowrap: bool) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].nowrap = nowrap;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.set_node_text_overflow(self: &mut NodeStore, id: NodeId, mode: u8) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].text_overflow = mode;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok();
+}
+
 pub fn NodeStore.reset_node_text_style(self: &mut NodeStore, id: NodeId) {
-    if (!self.is_alive(id)) { return; }
+    if (!self.is_alive(id)) {
+        return;
+    }
     let h = self.exts[id.index() as usize].text;
-    if (h == 0) { return; }
+    if (h == 0) {
+        return;
+    }
     let te = &mut self.text_exts[(h - 1) as usize];
     te.fg_rgba = 0xFFFF_FFFF;
     te.placeholder_rgba = 0;
@@ -802,6 +849,7 @@ pub fn NodeStore.reset_node_text_style(self: &mut NodeStore, id: NodeId) {
     te.font_weight = 400;
     te.line_height = 0.0;
     te.letter_spacing = 0.0;
+    te.nowrap = false;
     te.tabular_nums = false;
     te.lining_nums = false;
     te.font_italic = false;
@@ -811,6 +859,7 @@ pub fn NodeStore.reset_node_text_style(self: &mut NodeStore, id: NodeId) {
     te.text_shadow_dy = 0.0;
     te.text_shadow_blur = 0.0;
     te.text_shadow_rgba = 0;
+    te.text_overflow = TEXT_OVERFLOW_CLIP;
 }
 
 pub fn NodeStore.set_node_line_height(self: &mut NodeStore, id: NodeId, lh: f32) fails TreeError {
@@ -1069,7 +1118,12 @@ pub fn NodeStore.append_child(self: &mut NodeStore, parent: NodeId, child: NodeI
 
 /// Inserts or moves `child` directly before `before` under `parent` in O(1),
 /// preserving `child`'s NodeId, focus, and local state (keyed list reorder).
-pub fn NodeStore.insert_before(self: &mut NodeStore, parent: NodeId, child: NodeId, before: NodeId) fails TreeError {
+pub fn NodeStore.insert_before(
+    self: &mut NodeStore,
+    parent: NodeId,
+    child: NodeId,
+    before: NodeId
+) fails TreeError {
     if (!before.is_valid()) {
         return self.append_child(parent, child);
     }
@@ -1158,10 +1212,18 @@ fn NodeStore.mark_dirty_slot(self: &mut NodeStore, slot: u32, own_bits: u16) {
     self.links[idx].dirty = self.links[idx].dirty | own_bits;
 
     var prop: u16 = 0;
-    if ((own_bits & DIRTY_OWN_STYLE) != 0) { prop = prop | DIRTY_SUBTREE_STYLE; }
-    if ((own_bits & DIRTY_OWN_LAYOUT) != 0) { prop = prop | DIRTY_SUBTREE_LAYOUT; }
-    if ((own_bits & DIRTY_OWN_PAINT) != 0) { prop = prop | DIRTY_SUBTREE_PAINT; }
-    if ((own_bits & DIRTY_OWN_A11Y) != 0) { prop = prop | DIRTY_SUBTREE_A11Y; }
+    if ((own_bits & DIRTY_OWN_STYLE) != 0) {
+        prop = prop | DIRTY_SUBTREE_STYLE;
+    }
+    if ((own_bits & DIRTY_OWN_LAYOUT) != 0) {
+        prop = prop | DIRTY_SUBTREE_LAYOUT;
+    }
+    if ((own_bits & DIRTY_OWN_PAINT) != 0) {
+        prop = prop | DIRTY_SUBTREE_PAINT;
+    }
+    if ((own_bits & DIRTY_OWN_A11Y) != 0) {
+        prop = prop | DIRTY_SUBTREE_A11Y;
+    }
 
     if ((self.links[idx].flags & FLAG_LAYOUT_BOUNDARY) != 0) {
         prop = prop & ~DIRTY_SUBTREE_LAYOUT;
@@ -1193,16 +1255,25 @@ pub fn NodeStore.clear_dirty(self: &mut NodeStore, id: NodeId, bits: u16) fails 
 
 test "node_store_generations_and_reuse" {
     var store = NodeStore.new(8);
-    let a = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let a = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
     assert(a.is_valid() && store.is_alive(a), "a alive");
     assert(store.live_count() == 1, "1 live");
 
-    let count = match store.destroy_subtree(a) { ok(n) => n, err(_) => 0, };
+    let count = match store.destroy_subtree(a) {
+        ok(n) => n,
+        err(_) => 0,
+    };
     assert(count == 1, "destroyed 1");
     assert(!store.is_alive(a), "a stale after destroy");
     assert(store.live_count() == 0, "0 live");
 
-    let b = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let b = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
     assert(b.index() == a.index(), "reused slot 0");
     assert(b.generation() == a.generation() + 1, "generation bumped");
     assert(!store.is_alive(a), "old handle stays stale");
@@ -1211,15 +1282,27 @@ test "node_store_generations_and_reuse" {
 
 test "node_store_topology_keyed_move_and_cycle_reject" {
     var store = NodeStore.new(16);
-    let root = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
-    let c1 = match store.create_with_key(NodeKey { instance_id: 1, site: 10, row_key_hash: 101 }) {
-        ok(id) => id, err(_) => NodeId.invalid(),
+    let root = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
     };
-    let c2 = match store.create_with_key(NodeKey { instance_id: 1, site: 10, row_key_hash: 202 }) {
-        ok(id) => id, err(_) => NodeId.invalid(),
+    let c1 = match store.create_with_key(
+        NodeKey { instance_id: 1, site: 10, row_key_hash: 101 }
+    ) {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
     };
-    let c3 = match store.create_with_key(NodeKey { instance_id: 1, site: 10, row_key_hash: 303 }) {
-        ok(id) => id, err(_) => NodeId.invalid(),
+    let c2 = match store.create_with_key(
+        NodeKey { instance_id: 1, site: 10, row_key_hash: 202 }
+    ) {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let c3 = match store.create_with_key(
+        NodeKey { instance_id: 1, site: 10, row_key_hash: 303 }
+    ) {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
     };
 
     discard store.append_child(root, c1);
@@ -1228,29 +1311,53 @@ test "node_store_topology_keyed_move_and_cycle_reject" {
 
     // Move c3 before c1 -> order becomes [c3, c1, c2], preserving NodeId & NodeKey.
     discard store.insert_before(root, c3, c1);
-    let f = match store.first_child(root) { ok(id) => id, err(_) => NodeId.invalid(), };
-    let s = match store.next_sibling(f) { ok(id) => id, err(_) => NodeId.invalid(), };
-    let t = match store.next_sibling(s) { ok(id) => id, err(_) => NodeId.invalid(), };
+    let f = match store.first_child(root) {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let s = match store.next_sibling(f) {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let t = match store.next_sibling(s) {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
     assert(f.eq(c3) && s.eq(c1) && t.eq(c2), "reorder preserves identity");
 
     // Cycle check: appending root under its own child c1 must fail invalid_hierarchy.
     let cyc = match store.append_child(c1, root) {
         ok() => false,
-        err(e) => match e { .invalid_hierarchy => true, _ => false, },
+        err(e) => match e {
+            .invalid_hierarchy => true,
+            _ => false,
+        },
     };
     assert(cyc, "cycle rejected");
 
     // Destroying root destroys all 4 nodes.
-    let gone = match store.destroy_subtree(root) { ok(n) => n, err(_) => 0, };
+    let gone = match store.destroy_subtree(root) {
+        ok(n) => n,
+        err(_) => 0,
+    };
     assert(gone == 4 && store.live_count() == 0, "subtree destroy frees all");
     assert(!store.is_alive(c3), "descendant stale");
 }
 
 test "node_store_dirty_propagation_and_layout_boundary" {
     var store = NodeStore.new(16);
-    let root = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
-    let panel = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
-    let leaf = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let root = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let panel = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let leaf = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
     discard store.append_child(root, panel);
     discard store.append_child(panel, leaf);
 
@@ -1265,8 +1372,14 @@ test "node_store_dirty_propagation_and_layout_boundary" {
     // Dirtying leaf layout+paint propagates both to panel, but stops layout above panel!
     discard store.mark_dirty(leaf, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
 
-    let d_panel = match store.dirty_bits(panel) { ok(b) => b, err(_) => 0, };
-    let d_root = match store.dirty_bits(root) { ok(b) => b, err(_) => 0, };
+    let d_panel = match store.dirty_bits(panel) {
+        ok(b) => b,
+        err(_) => 0,
+    };
+    let d_root = match store.dirty_bits(root) {
+        ok(b) => b,
+        err(_) => 0,
+    };
     assert((d_panel & DIRTY_SUBTREE_LAYOUT) != 0, "panel sees subtree layout");
     assert((d_panel & DIRTY_SUBTREE_PAINT) != 0, "panel sees subtree paint");
     assert((d_root & DIRTY_SUBTREE_LAYOUT) == 0, "root shielded from layout behind boundary");
@@ -1275,23 +1388,37 @@ test "node_store_dirty_propagation_and_layout_boundary" {
 
 test "node_store_capacity_cap" {
     var store = NodeStore.new(2);
-    let a = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
-    let b = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let a = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let b = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
     assert(a.is_valid() && b.is_valid(), "2 nodes created");
 
     let hit_cap = match store.create() {
         ok(_) => false,
-        err(e) => match e { .capacity_exceeded => true, _ => false, },
+        err(e) => match e {
+            .capacity_exceeded => true,
+            _ => false,
+        },
     };
     assert(hit_cap && store.live_count() == 2, "3rd node hits capacity atomically");
 }
 
 test "node_store_10k_nodes_build_and_destroy_smoke" {
     var store = NodeStore.new(20_000);
-    let root = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let root = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
     assert(root.is_valid(), "root created");
     for (var i: u32 = 0; i < 10_000; i += 1) {
-        let child = match store.create_with_key(NodeKey { instance_id: 1, site: 1, row_key_hash: i as u64 }) {
+        let child = match store.create_with_key(
+            NodeKey { instance_id: 1, site: 1, row_key_hash: i as u64 }
+        ) {
             ok(id) => id,
             err(_) => NodeId.invalid(),
         };
@@ -1299,17 +1426,35 @@ test "node_store_10k_nodes_build_and_destroy_smoke" {
         discard store.append_child(root, child);
     }
     assert(store.live_count() == 10_001, "10,001 live nodes");
-    let gone = match store.destroy_subtree(root) { ok(n) => n, err(_) => 0, };
+    let gone = match store.destroy_subtree(root) {
+        ok(n) => n,
+        err(_) => 0,
+    };
     assert(gone == 10_001 && store.live_count() == 0, "all 10,001 destroyed iteratively");
 }
 
 test "node_store_cold_paint_ext_and_text_ext" {
     var store = NodeStore.new(16);
-    let plain = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
-    let styled = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
-    let txt = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
-    assert(store.paint_ext_pool_len() == 0 && store.text_ext_pool_len() == 0, "0 cold pool entries initially");
-    assert(store.paint_ext_at(plain.index()) == null && store.text_ext_at(plain.index()) == null, "plain node has null cold exts");
+    let plain = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let styled = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let txt = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    assert(
+        store.paint_ext_pool_len() == 0 && store.text_ext_pool_len() == 0,
+        "0 cold pool entries initially"
+    );
+    assert(
+        store.paint_ext_at(plain.index()) == null && store.text_ext_at(plain.index()) == null,
+        "plain node has null cold exts"
+    );
 
     var pe = PaintExt.defaults();
     pe.dashed_border = true;
@@ -1317,9 +1462,15 @@ test "node_store_cold_paint_ext_and_text_ext" {
     pe.shadow_blur = 8.0;
     pe.shadow_rgba = 0x00000080;
     discard store.set_paint_ext(styled, move pe);
-    assert(store.paint_ext_pool_len() == 1 && store.text_ext_pool_len() == 0, "1 PaintExt, 0 TextExt");
+    assert(
+        store.paint_ext_pool_len() == 1 && store.text_ext_pool_len() == 0,
+        "1 PaintExt, 0 TextExt"
+    );
     if let got_pe = store.paint_ext_at(styled.index()) {
-        assert(got_pe.dashed_border && got_pe.has_shadow && got_pe.shadow_blur == 8.0, "PaintExt persisted");
+        assert(
+            got_pe.dashed_border && got_pe.has_shadow && got_pe.shadow_blur == 8.0,
+            "PaintExt persisted"
+        );
     } else {
         assert(false, "expected PaintExt");
     }
@@ -1329,7 +1480,10 @@ test "node_store_cold_paint_ext_and_text_ext" {
     discard store.set_node_font_size(txt, 18.0);
     assert(store.text_ext_pool_len() == 1, "updating existing TextExt reuses cold slot");
     if let got_te = store.text_ext_at(txt.index()) {
-        assert(got_te.text == "Hello Veyl" && got_te.fg_rgba == 0xFFEEDDAA && got_te.font_size == 18.0, "TextExt updated");
+        assert(
+            got_te.text == "Hello Veyl" && got_te.fg_rgba == 0xFFEEDDAA && got_te.font_size == 18.0,
+            "TextExt updated"
+        );
     } else {
         assert(false, "expected TextExt");
     }

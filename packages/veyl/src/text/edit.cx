@@ -10,8 +10,8 @@ import text::backend::prev_scalar_boundary;
 
 /// F12 two-way binding policy when host writes during an active edit or IME composition.
 pub enum BindPolicy {
-    queue,      // default (F12 / FW-A D6): latest host write queued, applied after commit/blur
-    reject,     // host write returns rejected_edit_active + diagnostic
+    queue, // default (F12 / FW-A D6): latest host write queued, applied after commit/blur
+    reject, // host write returns rejected_edit_active + diagnostic
 }
 
 pub enum WriteOrigin {
@@ -31,7 +31,7 @@ struct UndoSnapshot {
     anchor: usize;
     head: usize;
     timestamp_ms: u64;
-    kind: u8;       // 1 = typing burst, 2 = delete burst, 3 = other
+    kind: u8; // 1 = typing burst, 2 = delete burst, 3 = other
 }
 
 const UNDO_LIMIT: usize = 256;
@@ -90,16 +90,28 @@ pub fn EditController.value(self: &EditController): StringView from self => self
 pub fn EditController.is_composing(self: &EditController): bool => self.composing;
 pub fn EditController.comp_start_byte(self: &EditController): usize => self.comp_start;
 pub fn EditController.comp_preview_bytes(self: &EditController): usize => self.comp_preview.len();
+pub fn EditController.comp_cursor_byte(self: &EditController): usize => self.comp_cursor;
 pub fn EditController.caret(self: &EditController): usize => self.head;
+
+pub fn EditController.displayed_caret(self: &EditController): usize {
+    if (self.composing) {
+        return self.comp_start + self.comp_cursor;
+    }
+    return self.head;
+}
 pub fn EditController.anchor_pos(self: &EditController): usize => self.anchor;
 
 pub fn EditController.sel_start(self: &EditController): usize {
-    if (self.anchor < self.head) { return self.anchor; }
+    if (self.anchor < self.head) {
+        return self.anchor;
+    }
     return self.head;
 }
 
 pub fn EditController.sel_end(self: &EditController): usize {
-    if (self.anchor > self.head) { return self.anchor; }
+    if (self.anchor > self.head) {
+        return self.anchor;
+    }
     return self.head;
 }
 
@@ -108,12 +120,16 @@ pub fn EditController.has_selection(self: &EditController): bool => self.anchor 
 pub fn EditController.selected_text(self: &EditController): String {
     let s = self.sel_start();
     let e = self.sel_end();
-    if (s >= e || e > self.text.len()) { return String.new(); }
+    if (s >= e || e > self.text.len()) {
+        return String.new();
+    }
     return String.from(self.text.view()[s..e]);
 }
 
 pub fn EditController.cut(self: &mut EditController, now_ms: u64): String {
-    if (self.composing || !self.has_selection()) { return String.new(); }
+    if (self.composing || !self.has_selection()) {
+        return String.new();
+    }
     let out = self.selected_text();
     let s = self.sel_start();
     let e = self.sel_end();
@@ -133,7 +149,9 @@ pub fn EditController.displayed_text(self: &EditController): String {
     let view = self.text.view();
     let vlen = view.bytes().len();
     var split = self.comp_start;
-    if (split > vlen) { split = vlen; }
+    if (split > vlen) {
+        split = vlen;
+    }
     var out = String.with_capacity(vlen + self.comp_preview.len());
     out.push_str(view[0..split]);
     out.push_str(self.comp_preview.view());
@@ -152,16 +170,23 @@ fn EditController.push_undo(self: &mut EditController, now_ms: u64, kind: u8) {
     if (self.undo_stack.len() >= UNDO_LIMIT) {
         discard self.undo_stack.remove(0);
     }
-    self.undo_stack.push(UndoSnapshot {
-        text: String.from(self.text.view()),
-        anchor: self.anchor,
-        head: self.head,
-        timestamp_ms: now_ms,
-        kind: kind,
-    });
+    self.undo_stack.push(
+        UndoSnapshot {
+            text: String.from(self.text.view()),
+            anchor: self.anchor,
+            head: self.head,
+            timestamp_ms: now_ms,
+            kind: kind,
+        }
+    );
 }
 
-fn EditController.replace_range_internal(self: &mut EditController, start: usize, end: usize, replacement: StringView) {
+fn EditController.replace_range_internal(
+    self: &mut EditController,
+    start: usize,
+    end: usize,
+    replacement: StringView
+) {
     let view = self.text.view();
     let vlen = view.bytes().len();
     let rlen = replacement.bytes().len();
@@ -260,7 +285,9 @@ pub fn EditController.move_left(self: &mut EditController, extend: bool) {
     }
     let prev = prev_scalar_boundary(self.text.view().bytes(), self.head);
     self.head = prev;
-    if (!extend) { self.anchor = prev; }
+    if (!extend) {
+        self.anchor = prev;
+    }
 }
 
 pub fn EditController.move_right(self: &mut EditController, extend: bool) {
@@ -272,15 +299,13 @@ pub fn EditController.move_right(self: &mut EditController, extend: bool) {
     }
     let next = next_scalar_boundary(self.text.view().bytes(), self.head);
     self.head = next;
-    if (!extend) { self.anchor = next; }
+    if (!extend) {
+        self.anchor = next;
+    }
 }
 
 fn is_word_scalar(cp: u32): bool {
-    return (cp >= 48 && cp <= 57)
-        || (cp >= 65 && cp <= 90)
-        || (cp >= 97 && cp <= 122)
-        || cp == 95
-        || cp >= 0x80;
+    return (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 95 || cp >= 0x80;
 }
 
 pub fn EditController.move_word_left(self: &mut EditController, extend: bool) {
@@ -290,16 +315,22 @@ pub fn EditController.move_word_left(self: &mut EditController, extend: bool) {
         let prev = prev_scalar_boundary(bytes, p);
         let cp = decode_utf8_at(bytes, prev)[0];
         p = prev;
-        if (is_word_scalar(cp)) { break; }
+        if (is_word_scalar(cp)) {
+            break;
+        }
     }
     while (p > 0) {
         let prev = prev_scalar_boundary(bytes, p);
         let cp = decode_utf8_at(bytes, prev)[0];
-        if (!is_word_scalar(cp)) { break; }
+        if (!is_word_scalar(cp)) {
+            break;
+        }
         p = prev;
     }
     self.head = p;
-    if (!extend) { self.anchor = p; }
+    if (!extend) {
+        self.anchor = p;
+    }
 }
 
 pub fn EditController.move_word_right(self: &mut EditController, extend: bool) {
@@ -309,15 +340,21 @@ pub fn EditController.move_word_right(self: &mut EditController, extend: bool) {
         let cp = decode_utf8_at(bytes, p)[0];
         let next = next_scalar_boundary(bytes, p);
         p = next;
-        if (is_word_scalar(cp)) { break; }
+        if (is_word_scalar(cp)) {
+            break;
+        }
     }
     while (p < bytes.len()) {
         let cp = decode_utf8_at(bytes, p)[0];
-        if (!is_word_scalar(cp)) { break; }
+        if (!is_word_scalar(cp)) {
+            break;
+        }
         p = next_scalar_boundary(bytes, p);
     }
     self.head = p;
-    if (!extend) { self.anchor = p; }
+    if (!extend) {
+        self.anchor = p;
+    }
 }
 
 pub fn EditController.select_all(self: &mut EditController) {
@@ -333,21 +370,29 @@ pub fn EditController.select_word_at(self: &mut EditController, byte_pos: usize)
         return;
     }
     var p = byte_pos;
-    if (p >= bytes.len()) { p = prev_scalar_boundary(bytes, bytes.len()); }
-    while (p > 0 && (bytes[p] & 0xC0) == 0x80) { p -= 1; }
+    if (p >= bytes.len()) {
+        p = prev_scalar_boundary(bytes, bytes.len());
+    }
+    while (p > 0 && (bytes[p] & 0xC0) == 0x80) {
+        p -= 1;
+    }
     let cp0 = decode_utf8_at(bytes, p)[0];
     let want_word = is_word_scalar(cp0);
     var s = p;
     while (s > 0) {
         let prev = prev_scalar_boundary(bytes, s);
         let cp = decode_utf8_at(bytes, prev)[0];
-        if (is_word_scalar(cp) != want_word) { break; }
+        if (is_word_scalar(cp) != want_word) {
+            break;
+        }
         s = prev;
     }
     var e = next_scalar_boundary(bytes, p);
     while (e < bytes.len()) {
         let cp = decode_utf8_at(bytes, e)[0];
-        if (is_word_scalar(cp) != want_word) { break; }
+        if (is_word_scalar(cp) != want_word) {
+            break;
+        }
         e = next_scalar_boundary(bytes, e);
     }
     self.anchor = s;
@@ -357,7 +402,9 @@ pub fn EditController.select_word_at(self: &mut EditController, byte_pos: usize)
 pub fn EditController.select_line_at(self: &mut EditController, byte_pos: usize) {
     let bytes = self.text.view().bytes();
     var p = byte_pos;
-    if (p > bytes.len()) { p = bytes.len(); }
+    if (p > bytes.len()) {
+        p = bytes.len();
+    }
     var s = p;
     while (s > 0 && bytes[s - 1] != 10) {
         s -= 1;
@@ -366,7 +413,9 @@ pub fn EditController.select_line_at(self: &mut EditController, byte_pos: usize)
     while (e < bytes.len() && bytes[e] != 10) {
         e += 1;
     }
-    if (e < bytes.len() && bytes[e] == 10) { e += 1; }
+    if (e < bytes.len() && bytes[e] == 10) {
+        e += 1;
+    }
     self.anchor = s;
     self.head = e;
 }
@@ -374,9 +423,13 @@ pub fn EditController.select_line_at(self: &mut EditController, byte_pos: usize)
 pub fn EditController.set_caret(self: &mut EditController, pos: usize, extend: bool) {
     var p = pos;
     let blen = self.text.len();
-    if (p > blen) { p = blen; }
+    if (p > blen) {
+        p = blen;
+    }
     self.head = p;
-    if (!extend) { self.anchor = p; }
+    if (!extend) {
+        self.anchor = p;
+    }
 }
 
 pub fn EditController.move_home(self: &mut EditController, extend: bool) {
@@ -391,7 +444,9 @@ pub fn EditController.move_end(self: &mut EditController, extend: bool) {
 pub fn EditController.move_up(self: &mut EditController, extend: bool) {
     let bytes = self.text.view().bytes();
     var p = self.head;
-    if (p > bytes.len()) { p = bytes.len(); }
+    if (p > bytes.len()) {
+        p = bytes.len();
+    }
     var line_start = p;
     while (line_start > 0 && bytes[line_start - 1] != 10) {
         line_start -= 1;
@@ -408,7 +463,9 @@ pub fn EditController.move_up(self: &mut EditController, extend: bool) {
     }
     let prev_len = prev_end - prev_start;
     var target = prev_start + col;
-    if (col > prev_len) { target = prev_end; }
+    if (col > prev_len) {
+        target = prev_end;
+    }
     // Snap down to scalar boundary if col split multi-byte UTF-8
     while (target > prev_start && (bytes[target] & 0xC0) == 0x80) {
         target -= 1;
@@ -421,7 +478,9 @@ pub fn EditController.move_down(self: &mut EditController, extend: bool) {
     {
         let bytes = self.text.view().bytes();
         var p = self.head;
-        if (p > bytes.len()) { p = bytes.len(); }
+        if (p > bytes.len()) {
+            p = bytes.len();
+        }
         var line_start = p;
         while (line_start > 0 && bytes[line_start - 1] != 10) {
             line_start -= 1;
@@ -441,7 +500,9 @@ pub fn EditController.move_down(self: &mut EditController, extend: bool) {
             }
             let next_len = next_end - next_start;
             target = next_start + col;
-            if (col > next_len) { target = next_end; }
+            if (col > next_len) {
+                target = next_end;
+            }
             while (target > next_start && target < bytes.len() && (bytes[target] & 0xC0) == 0x80) {
                 target -= 1;
             }
@@ -451,15 +512,19 @@ pub fn EditController.move_down(self: &mut EditController, extend: bool) {
 }
 
 pub fn EditController.undo(self: &mut EditController): bool {
-    if (self.composing) { return false; }
+    if (self.composing) {
+        return false;
+    }
     if let snap = self.undo_stack.pop() {
-        self.redo_stack.push(UndoSnapshot {
-            text: String.from(self.text.view()),
-            anchor: self.anchor,
-            head: self.head,
-            timestamp_ms: 0,
-            kind: 3,
-        });
+        self.redo_stack.push(
+            UndoSnapshot {
+                text: String.from(self.text.view()),
+                anchor: self.anchor,
+                head: self.head,
+                timestamp_ms: 0,
+                kind: 3,
+            }
+        );
         self.text = move snap.text;
         self.anchor = snap.anchor;
         self.head = snap.head;
@@ -471,15 +536,19 @@ pub fn EditController.undo(self: &mut EditController): bool {
 }
 
 pub fn EditController.redo(self: &mut EditController): bool {
-    if (self.composing) { return false; }
+    if (self.composing) {
+        return false;
+    }
     if let snap = self.redo_stack.pop() {
-        self.undo_stack.push(UndoSnapshot {
-            text: String.from(self.text.view()),
-            anchor: self.anchor,
-            head: self.head,
-            timestamp_ms: 0,
-            kind: 3,
-        });
+        self.undo_stack.push(
+            UndoSnapshot {
+                text: String.from(self.text.view()),
+                anchor: self.anchor,
+                head: self.head,
+                timestamp_ms: 0,
+                kind: 3,
+            }
+        );
         self.text = move snap.text;
         self.anchor = snap.anchor;
         self.head = snap.head;
@@ -491,7 +560,11 @@ pub fn EditController.redo(self: &mut EditController): bool {
 }
 
 /// IME Composition lifecycle (F17 + F12).
-pub fn EditController.ime_update(self: &mut EditController, preview: StringView, cursor_in_preview: usize) {
+pub fn EditController.ime_update(
+    self: &mut EditController,
+    preview: StringView,
+    cursor_in_preview: usize
+) {
     if (!self.composing) {
         if (self.has_selection()) {
             let s = self.sel_start();
@@ -505,11 +578,17 @@ pub fn EditController.ime_update(self: &mut EditController, preview: StringView,
     self.comp_preview = String.from(preview);
     let plen = preview.bytes().len();
     var cc = cursor_in_preview;
-    if (cc > plen) { cc = plen; }
+    if (cc > plen) {
+        cc = plen;
+    }
     self.comp_cursor = cc;
 }
 
-pub fn EditController.ime_commit(self: &mut EditController, committed: StringView, now_ms: u64): bool {
+pub fn EditController.ime_commit(
+    self: &mut EditController,
+    committed: StringView,
+    now_ms: u64
+): bool {
     if (!self.composing) {
         return self.insert_text(committed, now_ms);
     }
@@ -517,7 +596,9 @@ pub fn EditController.ime_commit(self: &mut EditController, committed: StringVie
     self.comp_preview.clear();
     self.comp_cursor = 0;
     var pos = self.comp_start;
-    if (pos > self.text.len()) { pos = self.text.len(); }
+    if (pos > self.text.len()) {
+        pos = self.text.len();
+    }
     self.anchor = pos;
     self.head = pos;
     return self.insert_text(committed, now_ms);
@@ -550,8 +631,12 @@ pub fn EditController.host_set_value(self: &mut EditController, new_value: Strin
         return .unchanged;
     }
     self.text = String.from(new_value);
-    if (self.anchor > self.text.len()) { self.anchor = self.text.len(); }
-    if (self.head > self.text.len()) { self.head = self.text.len(); }
+    if (self.anchor > self.text.len()) {
+        self.anchor = self.text.len();
+    }
+    if (self.head > self.text.len()) {
+        self.head = self.text.len();
+    }
     self.revision += 1;
     self.last_origin = .host;
     return .applied;
@@ -600,8 +685,14 @@ test "edit_utf8_cursor_word_nav_and_undo_grouping" {
 test "edit_ime_composition_and_f12_bind_rules" {
     var ed = EditController.new();
     let o1 = ed.host_set_value("abc");
-    let is_applied = match o1 { .applied => true, _ => false, };
-    let is_host = match ed.last_origin { .host => true, _ => false, };
+    let is_applied = match o1 {
+        .applied => true,
+        _ => false,
+    };
+    let is_host = match ed.last_origin {
+        .host => true,
+        _ => false,
+    };
     assert(is_applied && is_host && ed.revision == 1, "initial host set");
 
     ed.move_right(false);
@@ -609,8 +700,14 @@ test "edit_ime_composition_and_f12_bind_rules" {
     let caret_before = ed.caret();
     assert(caret_before == 2, "caret at byte 2");
     let o2 = ed.host_set_value("abc");
-    let is_unch = match o2 { .unchanged => true, _ => false, };
-    assert(is_unch && ed.caret() == caret_before && ed.revision == 1, "equal write preserves caret & rev");
+    let is_unch = match o2 {
+        .unchanged => true,
+        _ => false,
+    };
+    assert(
+        is_unch && ed.caret() == caret_before && ed.revision == 1,
+        "equal write preserves caret & rev"
+    );
 
     ed.ime_update("にほん", 9);
     assert(ed.is_composing(), "composing active");
@@ -620,21 +717,42 @@ test "edit_ime_composition_and_f12_bind_rules" {
 
     let q1 = ed.host_set_value("stale-host");
     let q2 = ed.host_set_value("latest-host");
-    let both_q = match q1 { .queued => true, _ => false, } && match q2 { .queued => true, _ => false, };
+    let both_q = match q1 {
+        .queued => true,
+        _ => false,
+    } && match q2 {
+        .queued => true,
+        _ => false,
+    };
     assert(both_q && ed.equals_str("abc"), "host writes queued during IME");
 
     assert(ed.ime_commit("日本", 1000), "IME commit");
-    let is_user = match ed.last_origin { .user => true, _ => false, };
-    assert(ed.equals_str("ab日本c") && is_user && ed.revision == 2, "user commit lands first");
+    let is_user = match ed.last_origin {
+        .user => true,
+        _ => false,
+    };
+    assert(
+        ed.equals_str("ab日本c") && is_user && ed.revision == 2,
+        "user commit lands first"
+    );
 
     assert(ed.end_edit_and_flush(), "queued host write flushed");
-    let is_host2 = match ed.last_origin { .host => true, _ => false, };
-    assert(ed.equals_str("latest-host") && is_host2 && ed.revision == 3, "user-then-host revision order");
+    let is_host2 = match ed.last_origin {
+        .host => true,
+        _ => false,
+    };
+    assert(
+        ed.equals_str("latest-host") && is_host2 && ed.revision == 3,
+        "user-then-host revision order"
+    );
 
     ed.bind_policy = .reject;
     ed.begin_edit();
     let rej = ed.host_set_value("blocked");
-    let is_rej = match rej { .rejected_edit_active => true, _ => false, };
+    let is_rej = match rej {
+        .rejected_edit_active => true,
+        _ => false,
+    };
     assert(is_rej && ed.equals_str("latest-host"), "reject policy returns EDIT_ACTIVE");
 }
 
@@ -644,7 +762,10 @@ test "edit_clipboard_and_word_line_selection" {
     ed.select_word_at(2);
     assert(ed.selected_text() == "hello", "double-click selects whole word");
     let cut_s = ed.cut(20);
-    assert(cut_s == "hello" && ed.equals_str(" world\nsecond line"), "cut removes selection and returns text");
+    assert(
+        cut_s == "hello" && ed.equals_str(" world\nsecond line"),
+        "cut removes selection and returns text"
+    );
     assert(ed.undo(), "undo restores cut text");
     assert(ed.equals_str("hello world\nsecond line"), "undo after cut");
     ed.select_line_at(14);

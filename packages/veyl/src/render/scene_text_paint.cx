@@ -21,6 +21,7 @@ import render::path::compile_svg_icon_mesh;
 import render::rhift_renderer::RhiftRenderer;
 import rhift::Backend;
 import rhift::GpuError;
+import std::collection::ArrayList;
 import std::string::String;
 import std::string::StringView;
 import text::atlas::GlyphAtlas;
@@ -39,6 +40,7 @@ import tree::node_store::FLAG_VISIBLE;
 import tree::node_store::NONE_SLOT;
 import tree::node_store::NodeId;
 import tree::node_store::NodeStore;
+import tree::node_store::TEXT_OVERFLOW_ELLIPSIS;
 import tree::node_store::TEXT_TRANSFORM_NONE;
 import tree::node_store::TextExt;
 
@@ -51,19 +53,40 @@ fn clear_dirty_recursive(store: &mut NodeStore, slot: u32) {
     }
 }
 
-fn intersect_clip4(ax: f32, ay: f32, aw: f32, ah: f32, bx: f32, by: f32, bw: f32, bh: f32): f32[4] {
+fn intersect_clip4(
+    ax: f32,
+    ay: f32,
+    aw: f32,
+    ah: f32,
+    bx: f32,
+    by: f32,
+    bw: f32,
+    bh: f32
+): f32[4] {
     var x0 = ax;
-    if (bx > x0) { x0 = bx; }
+    if (bx > x0) {
+        x0 = bx;
+    }
     var y0 = ay;
-    if (by > y0) { y0 = by; }
+    if (by > y0) {
+        y0 = by;
+    }
     var x1 = ax + aw;
-    if (bx + bw < x1) { x1 = bx + bw; }
+    if (bx + bw < x1) {
+        x1 = bx + bw;
+    }
     var y1 = ay + ah;
-    if (by + bh < y1) { y1 = by + bh; }
+    if (by + bh < y1) {
+        y1 = by + bh;
+    }
     var w = x1 - x0;
-    if (w < 0.0) { w = 0.0; }
+    if (w < 0.0) {
+        w = 0.0;
+    }
     var h = y1 - y0;
-    if (h < 0.0) { h = 0.0; }
+    if (h < 0.0) {
+        h = 0.0;
+    }
     return [x0, y0, w, h];
 }
 
@@ -149,10 +172,19 @@ pub fn measure_text_with_backend_dpi<T: TextBackend>(
             };
             backend.shape_paragraph(&req, &mut para);
             var w = para.width + 1.0;
+            if (te.text_overflow == TEXT_OVERFLOW_ELLIPSIS && known_w == null && avail.w_kind == AVAIL_DEFINITE && w > avail.w_val) {
+                w = avail.w_val;
+            }
             var h = para.height;
-            if (h < te.font_size * 1.2) { h = te.font_size * 1.2; }
-            if let kw = known_w { w = kw; }
-            if let kh = known_h { h = kh; }
+            if (h < te.font_size * 1.2) {
+                h = te.font_size * 1.2;
+            }
+            if let kw = known_w {
+                w = kw;
+            }
+            if let kh = known_h {
+                h = kh;
+            }
             return MeasuredSize { width: w, height: h, baseline: para.first_baseline };
         }
     }
@@ -167,16 +199,28 @@ pub fn measure_text_with_backend<T: TextBackend>(
     known_h: f32?,
     avail: AvailableSpace,
 ): MeasuredSize {
-    return measure_text_with_backend_dpi<T>(backend, store, node, known_w, known_h, avail, 1.0);
+    return measure_text_with_backend_dpi<T>(
+        backend,
+        store,
+        node,
+        known_w,
+        known_h,
+        avail,
+        1.0
+    );
 }
 
 fn text_offset_x_in_para(para: &ShapedParagraph, byte_off: usize): f32 {
-    if (byte_off == 0 || para.glyphs.is_empty()) { return 0.0; }
+    if (byte_off == 0 || para.glyphs.is_empty()) {
+        return 0.0;
+    }
     var pen_x: f32 = 0.0;
     var g1 = para.glyphs.len();
     if (!para.lines.is_empty()) {
         g1 = (para.lines[0].glyph_start + para.lines[0].glyph_count) as usize;
-        if (g1 > para.glyphs.len()) { g1 = para.glyphs.len(); }
+        if (g1 > para.glyphs.len()) {
+            g1 = para.glyphs.len();
+        }
     }
     for (var gi: usize = 0; gi < g1; gi += 1) {
         let sg = &para.glyphs[gi];
@@ -190,19 +234,25 @@ fn text_offset_x_in_para(para: &ShapedParagraph, byte_off: usize): f32 {
 
 fn hit_test_para_x(para: &ShapedParagraph, text: StringView, local_x: f32): usize {
     let blen = text.bytes().len();
-    if (local_x <= 0.0 || para.glyphs.is_empty() || blen == 0) { return 0; }
+    if (local_x <= 0.0 || para.glyphs.is_empty() || blen == 0) {
+        return 0;
+    }
     var pen_x: f32 = 0.0;
     var g1 = para.glyphs.len();
     if (!para.lines.is_empty()) {
         g1 = (para.lines[0].glyph_start + para.lines[0].glyph_count) as usize;
-        if (g1 > para.glyphs.len()) { g1 = para.glyphs.len(); }
+        if (g1 > para.glyphs.len()) {
+            g1 = para.glyphs.len();
+        }
     }
     for (var gi: usize = 0; gi < g1; gi += 1) {
         let sg = &para.glyphs[gi];
         let mid = pen_x + sg.x_advance * 0.5;
         if (local_x < mid) {
             let cl = sg.cluster as usize;
-            if (cl <= blen) { return cl; }
+            if (cl <= blen) {
+                return cl;
+            }
             return blen;
         }
         pen_x += sg.x_advance;
@@ -219,7 +269,9 @@ fn caret_xy_in_para(para: &ShapedParagraph, text: StringView, byte_off: usize, d
     for (var li: usize = 0; li < nlines; li += 1) {
         let ln = &para.lines[li];
         var lh = def_lh;
-        if (ln.line_height > 0.0) { lh = ln.line_height; }
+        if (ln.line_height > 0.0) {
+            lh = ln.line_height;
+        }
         let b0 = ln.byte_start as usize;
         let b1 = ln.byte_end as usize;
         let is_last = (li + 1) == nlines;
@@ -227,17 +279,23 @@ fn caret_xy_in_para(para: &ShapedParagraph, text: StringView, byte_off: usize, d
             var pen_x: f32 = 0.0;
             let gs = ln.glyph_start as usize;
             var ge = gs + (ln.glyph_count as usize);
-            if (ge > para.glyphs.len()) { ge = para.glyphs.len(); }
+            if (ge > para.glyphs.len()) {
+                ge = para.glyphs.len();
+            }
             for (var gi: usize = gs; gi < ge; gi += 1) {
                 let sg = &para.glyphs[gi];
-                if ((sg.cluster as usize) >= byte_off) { break; }
+                if ((sg.cluster as usize) >= byte_off) {
+                    break;
+                }
                 pen_x += sg.x_advance;
             }
             if (is_last && byte_off >= b1 && !text.bytes().is_empty()) {
                 let tb = text.bytes();
                 if (byte_off == tb.len() && tb[tb.len() - 1] == 10 && b1 <= tb.len()) {
                     // DirectWrite may place trailing newline without an extra ShapedLine
-                    if (b0 < b1) { return [0.0, cur_y + lh, lh]; }
+                    if (b0 < b1) {
+                        return [0.0, cur_y + lh, lh];
+                    }
                 }
             }
             return [pen_x, cur_y, lh];
@@ -247,9 +305,17 @@ fn caret_xy_in_para(para: &ShapedParagraph, text: StringView, byte_off: usize, d
     return [0.0, 0.0, def_lh];
 }
 
-fn hit_test_para_xy(para: &ShapedParagraph, text: StringView, local_x: f32, local_y: f32, def_lh: f32): usize {
+fn hit_test_para_xy(
+    para: &ShapedParagraph,
+    text: StringView,
+    local_x: f32,
+    local_y: f32,
+    def_lh: f32
+): usize {
     let blen = text.bytes().len();
-    if (blen == 0) { return 0; }
+    if (blen == 0) {
+        return 0;
+    }
     if (para.lines.is_empty()) {
         return hit_test_para_x(para, text, local_x);
     }
@@ -257,7 +323,9 @@ fn hit_test_para_xy(para: &ShapedParagraph, text: StringView, local_x: f32, loca
     var target_li: usize = para.lines.len() - 1;
     for (var li: usize = 0; li < para.lines.len(); li += 1) {
         var lh = def_lh;
-        if (para.lines[li].line_height > 0.0) { lh = para.lines[li].line_height; }
+        if (para.lines[li].line_height > 0.0) {
+            lh = para.lines[li].line_height;
+        }
         if (local_y < cur_y + lh) {
             target_li = li;
             break;
@@ -268,19 +336,25 @@ fn hit_test_para_xy(para: &ShapedParagraph, text: StringView, local_x: f32, loca
     var pen_x: f32 = 0.0;
     let gs = ln.glyph_start as usize;
     var ge = gs + (ln.glyph_count as usize);
-    if (ge > para.glyphs.len()) { ge = para.glyphs.len(); }
+    if (ge > para.glyphs.len()) {
+        ge = para.glyphs.len();
+    }
     for (var gi: usize = gs; gi < ge; gi += 1) {
         let sg = &para.glyphs[gi];
         let mid = pen_x + sg.x_advance * 0.5;
         if (local_x < mid) {
             let cl = sg.cluster as usize;
-            if (cl <= blen) { return cl; }
+            if (cl <= blen) {
+                return cl;
+            }
             return blen;
         }
         pen_x += sg.x_advance;
     }
     var b_end = ln.byte_end as usize;
-    if (b_end > blen) { b_end = blen; }
+    if (b_end > blen) {
+        b_end = blen;
+    }
     if (b_end > (ln.byte_start as usize) && text.bytes()[b_end - 1] == 10) {
         b_end -= 1;
     }
@@ -334,15 +408,33 @@ fn SceneTextPainter.emit_paragraph_with_shadow(
         let sy = ty + te.text_shadow_dy;
         if (te.text_shadow_blur <= 0.5) {
             unsafe {
-                (*self.sink).pack_glyphs_at(para, te.font_size, self.dpi_scale, sx, &mut *self.atlas);
+                (*self.sink).pack_glyphs_at(
+                    para,
+                    te.font_size,
+                    self.dpi_scale,
+                    sx,
+                    &mut *self.atlas
+                );
                 paint.push_shaped_paragraph_scaled(
-                    para, sx, sy, clip_x, clip_y, clip_w, clip_h,
-                    te.font_size, te.text_shadow_rgba, eff_op, self.dpi_scale, &*self.atlas,
+                    para,
+                    sx,
+                    sy,
+                    clip_x,
+                    clip_y,
+                    clip_w,
+                    clip_h,
+                    te.font_size,
+                    te.text_shadow_rgba,
+                    eff_op,
+                    self.dpi_scale,
+                    &*self.atlas,
                 );
             }
         } else {
             var r = te.text_shadow_blur * 0.45;
-            if (r > 3.0) { r = 3.0; }
+            if (r > 3.0) {
+                r = 3.0;
+            }
             let tap_dx: f32[5] = [0.0, -r, r, -r, r];
             let tap_dy: f32[5] = [0.0, -r, -r, r, r];
             let tap_op: f32[5] = [0.25, 0.22, 0.22, 0.22, 0.22];
@@ -350,20 +442,130 @@ fn SceneTextPainter.emit_paragraph_with_shadow(
                 let ox = sx + tap_dx[ti];
                 let oy = sy + tap_dy[ti];
                 unsafe {
-                    (*self.sink).pack_glyphs_at(para, te.font_size, self.dpi_scale, ox, &mut *self.atlas);
+                    (*self.sink).pack_glyphs_at(
+                        para,
+                        te.font_size,
+                        self.dpi_scale,
+                        ox,
+                        &mut *self.atlas
+                    );
                     paint.push_shaped_paragraph_scaled(
-                        para, ox, oy, clip_x, clip_y, clip_w, clip_h,
-                        te.font_size, te.text_shadow_rgba, eff_op * tap_op[ti], self.dpi_scale, &*self.atlas,
+                        para,
+                        ox,
+                        oy,
+                        clip_x,
+                        clip_y,
+                        clip_w,
+                        clip_h,
+                        te.font_size,
+                        te.text_shadow_rgba,
+                        eff_op * tap_op[ti],
+                        self.dpi_scale,
+                        &*self.atlas,
                     );
                 }
             }
         }
     }
     unsafe {
-        (*self.sink).pack_glyphs_at(para, te.font_size, self.dpi_scale, tx, &mut *self.atlas);
+        (*self.sink).pack_glyphs_at(
+            para,
+            te.font_size,
+            self.dpi_scale,
+            tx,
+            &mut *self.atlas
+        );
         paint.push_shaped_paragraph_scaled(
-            para, tx, ty, clip_x, clip_y, clip_w, clip_h,
-            te.font_size, te.fg_rgba, eff_op, self.dpi_scale, &*self.atlas,
+            para,
+            tx,
+            ty,
+            clip_x,
+            clip_y,
+            clip_w,
+            clip_h,
+            te.font_size,
+            te.fg_rgba,
+            eff_op,
+            self.dpi_scale,
+            &*self.atlas,
+        );
+    }
+}
+
+fn SceneTextPainter.truncate_with_ellipsis(
+    self: &mut SceneTextPainter<S>,
+    text: StringView,
+    te: &TextExt,
+    fam: StringView,
+    pw: f32,
+    out_para: &mut ShapedParagraph,
+) {
+    let bytes = text.bytes();
+    var bounds = ArrayList<usize>.new();
+    bounds.push(0);
+    for (var i: usize = 1; i < bytes.len(); i += 1) {
+        if ((bytes[i] & 0xC0) != 0x80) {
+            bounds.push(i);
+        }
+    }
+    bounds.push(bytes.len());
+
+    var best_end: usize = 0;
+    if (bounds.len() >= 2) {
+        var lo: usize = 0;
+        var hi: usize = bounds.len() - 2;
+        while (lo <= hi) {
+            let mid = lo + (hi - lo) / 2;
+            var cand = String.from(text[0..bounds[mid]]);
+            cand.push_str("...");
+            var probe = ShapedParagraph.new();
+            unsafe {
+                (*self.sink).shape_text(
+                    cand.view(),
+                    FontId.from_repr(te.font_id),
+                    fam,
+                    te.font_size,
+                    te.font_weight,
+                    null,
+                    true,
+                    te.tabular_nums,
+                    te.lining_nums,
+                    te.font_italic,
+                    te.letter_spacing,
+                    self.dpi_scale,
+                    &mut probe,
+                );
+            }
+            if (probe.width <= pw + 0.5) {
+                best_end = bounds[mid];
+                lo = mid + 1;
+            } else {
+                if (mid == 0) {
+                    break;
+                }
+                hi = mid - 1;
+            }
+        }
+    }
+
+    var final_text = String.from(text[0..best_end]);
+    final_text.push_str("...");
+    *out_para = ShapedParagraph.new();
+    unsafe {
+        (*self.sink).shape_text(
+            final_text.view(),
+            FontId.from_repr(te.font_id),
+            fam,
+            te.font_size,
+            te.font_weight,
+            null,
+            true,
+            te.tabular_nums,
+            te.lining_nums,
+            te.font_italic,
+            te.letter_spacing,
+            self.dpi_scale,
+            out_para,
         );
     }
 }
@@ -402,9 +604,13 @@ pub fn SceneTextPainter.emit_node_text(
         let px = ax + st.pad[3];
         let py = ay + st.pad[0];
         var pw = bw - st.pad[3] - st.pad[1];
-        if (pw < 0.0) { pw = 0.0; }
+        if (pw < 0.0) {
+            pw = 0.0;
+        }
         var ph = bh - st.pad[0] - st.pad[2];
-        if (ph < 0.0) { ph = 0.0; }
+        if (ph < 0.0) {
+            ph = 0.0;
+        }
 
         let fam = resolve_inherited_font_family(store, slot);
         let iclip = intersect_clip4(cx, cy, cw, ch, px, py, pw, ph);
@@ -430,16 +636,38 @@ pub fn SceneTextPainter.emit_node_text(
                         &mut ppara,
                     );
                 }
-                if (ppara.height > 0.0) { caret_h = ppara.height; }
+                if (ppara.height > 0.0) {
+                    caret_h = ppara.height;
+                }
                 var pty = py;
-                if (!self.is_multiline && ph > ppara.height) { pty = py + (ph - ppara.height) * 0.5; }
+                if (!self.is_multiline && ph > ppara.height) {
+                    pty = py + (ph - ppara.height) * 0.5;
+                }
                 var ph_rgba = te.placeholder_rgba;
-                if (ph_rgba == 0) { ph_rgba = (te.fg_rgba & 0xFFFF_FF00) | 0x80; }
+                if (ph_rgba == 0) {
+                    ph_rgba = (te.fg_rgba & 0xFFFF_FF00) | 0x80;
+                }
                 unsafe {
-                    (*self.sink).pack_glyphs_at(&ppara, te.font_size, self.dpi_scale, px, &mut *self.atlas);
+                    (*self.sink).pack_glyphs_at(
+                        &ppara,
+                        te.font_size,
+                        self.dpi_scale,
+                        px,
+                        &mut *self.atlas
+                    );
                     paint.push_shaped_paragraph_scaled(
-                        &ppara, px, pty, iclip[0], iclip[1], iclip[2], iclip[3],
-                        te.font_size, ph_rgba, eff_op, self.dpi_scale, &*self.atlas,
+                        &ppara,
+                        px,
+                        pty,
+                        iclip[0],
+                        iclip[1],
+                        iclip[2],
+                        iclip[3],
+                        te.font_size,
+                        ph_rgba,
+                        eff_op,
+                        self.dpi_scale,
+                        &*self.atlas,
                     );
                 }
             }
@@ -457,11 +685,25 @@ pub fn SceneTextPainter.emit_node_text(
                     self.pending_drag_y = null;
                 }
                 var caret_y = py;
-                if (!self.is_multiline && ph > caret_h) { caret_y = py + (ph - caret_h) * 0.5; }
+                if (!self.is_multiline && ph > caret_h) {
+                    caret_y = py + (ph - caret_h) * 0.5;
+                }
                 self.has_ime_caret = true;
                 self.ime_caret_rect = [px, caret_y, 2.0, caret_h];
                 if (self.caret_visible && caret_h > 0.0) {
-                    paint.push_solid_rect(px, caret_y, 2.0, caret_h, iclip[0], iclip[1], iclip[2], iclip[3], 0, 0x00A8_96FF, eff_op);
+                    paint.push_solid_rect(
+                        px,
+                        caret_y,
+                        2.0,
+                        caret_h,
+                        iclip[0],
+                        iclip[1],
+                        iclip[2],
+                        iclip[3],
+                        0,
+                        0x00A8_96FF,
+                        eff_op
+                    );
                 }
             }
             return;
@@ -469,7 +711,9 @@ pub fn SceneTextPainter.emit_node_text(
 
         let focused_wrap = is_focused && self.is_multiline;
         var max_w: f32? = null;
-        if ((!te.nowrap && !is_focused && pw > 1.0) || (focused_wrap && pw > 1.0)) { max_w = pw; }
+        if ((!te.nowrap && !is_focused && pw > 1.0) || (focused_wrap && pw > 1.0)) {
+            max_w = pw;
+        }
         let use_nowrap = te.nowrap || (is_focused && !self.is_multiline);
         var para = ShapedParagraph.new();
         unsafe {
@@ -488,6 +732,19 @@ pub fn SceneTextPainter.emit_node_text(
                 self.dpi_scale,
                 &mut para,
             );
+        }
+        var eff_cx = cx;
+        var eff_cy = cy;
+        var eff_cw = cw;
+        var eff_ch = ch;
+        if (!is_focused && te.text_overflow == TEXT_OVERFLOW_ELLIPSIS && pw > 0.5) {
+            if (para.width > pw + 0.5 || (!use_nowrap && ph > 0.5 && para.height > ph + 0.5)) {
+                self.truncate_with_ellipsis(display_sv, te, fam, pw, &mut para);
+                eff_cx = iclip[0];
+                eff_cy = iclip[1];
+                eff_cw = iclip[2];
+                eff_ch = iclip[3];
+            }
         }
         var tx = px;
         if (!is_focused) {
@@ -508,8 +765,12 @@ pub fn SceneTextPainter.emit_node_text(
             if (l0.ascent > 0.0 && l0.line_height > 0.0) {
                 let cap_center = l0.ascent - te.font_size * 0.35;
                 var v_adj = para.height * 0.5 - cap_center;
-                if (v_adj > 1.5) { v_adj = 1.5; }
-                if (v_adj < -1.5) { v_adj = -1.5; }
+                if (v_adj > 1.5) {
+                    v_adj = 1.5;
+                }
+                if (v_adj < -1.5) {
+                    v_adj = -1.5;
+                }
                 ty = py + (ph - para.height) * 0.5 + v_adj;
             }
         }
@@ -524,9 +785,13 @@ pub fn SceneTextPainter.emit_node_text(
                 } else {
                     cur_caret = hit_test_para_x(&para, display_sv, click_x);
                 }
-                if (self.click_streak == 2) { self.word_sel_byte = cur_caret; }
-                else if (self.click_streak == 3) { self.line_sel_byte = cur_caret; }
-                else { self.clicked_caret_byte = cur_caret; }
+                if (self.click_streak == 2) {
+                    self.word_sel_byte = cur_caret;
+                } else if (self.click_streak == 3) {
+                    self.line_sel_byte = cur_caret;
+                } else {
+                    self.clicked_caret_byte = cur_caret;
+                }
                 self.pending_click_x = null;
                 self.pending_click_y = null;
             }
@@ -547,10 +812,18 @@ pub fn SceneTextPainter.emit_node_text(
                 let cxy = caret_xy_in_para(&para, display_sv, cur_caret, def_lh);
                 var sy = self.text_scroll_y;
                 if (ph > 4.0) {
-                    if (cxy[1] + cxy[2] - sy > ph) { sy = cxy[1] + cxy[2] - ph; }
-                    if (cxy[1] - sy < 0.0) { sy = cxy[1]; }
-                    if (para.height <= ph) { sy = 0.0; }
-                    if (sy < 0.0) { sy = 0.0; }
+                    if (cxy[1] + cxy[2] - sy > ph) {
+                        sy = cxy[1] + cxy[2] - ph;
+                    }
+                    if (cxy[1] - sy < 0.0) {
+                        sy = cxy[1];
+                    }
+                    if (para.height <= ph) {
+                        sy = 0.0;
+                    }
+                    if (sy < 0.0) {
+                        sy = 0.0;
+                    }
                 } else {
                     sy = 0.0;
                 }
@@ -561,25 +834,55 @@ pub fn SceneTextPainter.emit_node_text(
                         let s0x = text_offset_x_in_para(&para, self.sel_start_byte);
                         let s1x = text_offset_x_in_para(&para, self.sel_end_byte);
                         if (s1x > s0x) {
-                            paint.push_solid_rect(tx + s0x, draw_ty, s1x - s0x, def_lh, iclip[0], iclip[1], iclip[2], iclip[3], 0, 0x00A8_9640, eff_op);
+                            paint.push_solid_rect(
+                                tx + s0x,
+                                draw_ty,
+                                s1x - s0x,
+                                def_lh,
+                                iclip[0],
+                                iclip[1],
+                                iclip[2],
+                                iclip[3],
+                                0,
+                                0x00A8_9640,
+                                eff_op
+                            );
                         }
                     } else {
                         var ly: f32 = 0.0;
                         for (var li: usize = 0; li < para.lines.len(); li += 1) {
                             let ln = &para.lines[li];
                             var lh = def_lh;
-                            if (ln.line_height > 0.0) { lh = ln.line_height; }
+                            if (ln.line_height > 0.0) {
+                                lh = ln.line_height;
+                            }
                             let b0 = ln.byte_start as usize;
                             let b1 = ln.byte_end as usize;
                             var a0 = b0;
-                            if (self.sel_start_byte > b0) { a0 = self.sel_start_byte; }
+                            if (self.sel_start_byte > b0) {
+                                a0 = self.sel_start_byte;
+                            }
                             var a1 = b1;
-                            if (self.sel_end_byte < b1) { a1 = self.sel_end_byte; }
+                            if (self.sel_end_byte < b1) {
+                                a1 = self.sel_end_byte;
+                            }
                             if (a1 > a0) {
                                 let x0 = caret_xy_in_para(&para, display_sv, a0, def_lh)[0];
                                 let x1 = caret_xy_in_para(&para, display_sv, a1, def_lh)[0];
                                 if (x1 > x0) {
-                                    paint.push_solid_rect(tx + x0, draw_ty + ly, x1 - x0, lh, iclip[0], iclip[1], iclip[2], iclip[3], 0, 0x00A8_9640, eff_op);
+                                    paint.push_solid_rect(
+                                        tx + x0,
+                                        draw_ty + ly,
+                                        x1 - x0,
+                                        lh,
+                                        iclip[0],
+                                        iclip[1],
+                                        iclip[2],
+                                        iclip[3],
+                                        0,
+                                        0x00A8_9640,
+                                        eff_op
+                                    );
                                 }
                             }
                             ly += lh;
@@ -587,25 +890,61 @@ pub fn SceneTextPainter.emit_node_text(
                     }
                 }
                 if (self.is_composing && self.comp_len_byte > 0) {
-                    let im0 = caret_xy_in_para(&para, display_sv, self.comp_start_byte, def_lh);
-                    let im1 = caret_xy_in_para(&para, display_sv, self.comp_start_byte + self.comp_len_byte, def_lh);
+                    let im0 = caret_xy_in_para(
+                        &para,
+                        display_sv,
+                        self.comp_start_byte,
+                        def_lh
+                    );
+                    let im1 = caret_xy_in_para(
+                        &para,
+                        display_sv,
+                        self.comp_start_byte + self.comp_len_byte,
+                        def_lh
+                    );
                     if (im1[0] > im0[0]) {
                         paint.push_solid_rect(
-                            tx + im0[0], draw_ty + im0[1] + im0[2] - 1.5, im1[0] - im0[0], 1.5,
-                            iclip[0], iclip[1], iclip[2], iclip[3], 0, 0x00A8_96FF, eff_op,
+                            tx + im0[0],
+                            draw_ty + im0[1] + im0[2] - 1.5,
+                            im1[0] - im0[0],
+                            1.5,
+                            iclip[0],
+                            iclip[1],
+                            iclip[2],
+                            iclip[3],
+                            0,
+                            0x00A8_96FF,
+                            eff_op,
                         );
                     }
                 }
                 self.emit_paragraph_with_shadow(
-                    &para, te, tx, draw_ty, iclip[0], iclip[1], iclip[2], iclip[3], eff_op, paint,
+                    &para,
+                    te,
+                    tx,
+                    draw_ty,
+                    iclip[0],
+                    iclip[1],
+                    iclip[2],
+                    iclip[3],
+                    eff_op,
+                    paint,
                 );
                 self.has_ime_caret = true;
                 self.ime_caret_rect = [tx + cxy[0], draw_ty + cxy[1], 2.0, cxy[2]];
                 if (self.caret_visible) {
                     paint.push_solid_rect(
-                        tx + cxy[0], draw_ty + cxy[1], 2.0, cxy[2],
-                        iclip[0], iclip[1], iclip[2], iclip[3],
-                        0, 0x00A8_96FF, eff_op,
+                        tx + cxy[0],
+                        draw_ty + cxy[1],
+                        2.0,
+                        cxy[2],
+                        iclip[0],
+                        iclip[1],
+                        iclip[2],
+                        iclip[3],
+                        0,
+                        0x00A8_96FF,
+                        eff_op,
                     );
                 }
                 return;
@@ -613,10 +952,18 @@ pub fn SceneTextPainter.emit_node_text(
             let caret_x = text_offset_x_in_para(&para, cur_caret);
             var sx = self.text_scroll_x;
             if (pw > 4.0) {
-                if (caret_x - sx > pw - 2.0) { sx = caret_x - (pw - 2.0); }
-                if (caret_x - sx < 0.0) { sx = caret_x; }
-                if (para.width <= pw - 2.0) { sx = 0.0; }
-                if (sx < 0.0) { sx = 0.0; }
+                if (caret_x - sx > pw - 2.0) {
+                    sx = caret_x - (pw - 2.0);
+                }
+                if (caret_x - sx < 0.0) {
+                    sx = caret_x;
+                }
+                if (para.width <= pw - 2.0) {
+                    sx = 0.0;
+                }
+                if (sx < 0.0) {
+                    sx = 0.0;
+                }
             } else {
                 sx = 0.0;
             }
@@ -632,40 +979,85 @@ pub fn SceneTextPainter.emit_node_text(
                 let s1x = text_offset_x_in_para(&para, self.sel_end_byte);
                 if (s1x > s0x) {
                     paint.push_solid_rect(
-                        tx + s0x, ty, s1x - s0x, line_h,
-                        iclip[0], iclip[1], iclip[2], iclip[3],
-                        0, 0x00A8_9640, eff_op,
+                        tx + s0x,
+                        ty,
+                        s1x - s0x,
+                        line_h,
+                        iclip[0],
+                        iclip[1],
+                        iclip[2],
+                        iclip[3],
+                        0,
+                        0x00A8_9640,
+                        eff_op,
                     );
                 }
             }
             if (self.is_composing && self.comp_len_byte > 0) {
                 let u0x = text_offset_x_in_para(&para, self.comp_start_byte);
-                let u1x = text_offset_x_in_para(&para, self.comp_start_byte + self.comp_len_byte);
+                let u1x = text_offset_x_in_para(
+                    &para,
+                    self.comp_start_byte + self.comp_len_byte
+                );
                 if (u1x > u0x) {
                     paint.push_solid_rect(
-                        tx + u0x, ty + line_h - 1.5, u1x - u0x, 1.5,
-                        iclip[0], iclip[1], iclip[2], iclip[3],
-                        0, 0x00A8_96FF, eff_op,
+                        tx + u0x,
+                        ty + line_h - 1.5,
+                        u1x - u0x,
+                        1.5,
+                        iclip[0],
+                        iclip[1],
+                        iclip[2],
+                        iclip[3],
+                        0,
+                        0x00A8_96FF,
+                        eff_op,
                     );
                 }
             }
             self.emit_paragraph_with_shadow(
-                &para, te, tx, ty, iclip[0], iclip[1], iclip[2], iclip[3], eff_op, paint,
+                &para,
+                te,
+                tx,
+                ty,
+                iclip[0],
+                iclip[1],
+                iclip[2],
+                iclip[3],
+                eff_op,
+                paint,
             );
             self.has_ime_caret = true;
             self.ime_caret_rect = [tx + caret_x, ty, 2.0, line_h];
             if (self.caret_visible) {
                 paint.push_solid_rect(
-                    tx + caret_x, ty, 2.0, line_h,
-                    iclip[0], iclip[1], iclip[2], iclip[3],
-                    0, 0x00A8_96FF, eff_op,
+                    tx + caret_x,
+                    ty,
+                    2.0,
+                    line_h,
+                    iclip[0],
+                    iclip[1],
+                    iclip[2],
+                    iclip[3],
+                    0,
+                    0x00A8_96FF,
+                    eff_op,
                 );
             }
             return;
         }
 
         self.emit_paragraph_with_shadow(
-            &para, te, tx, ty, cx, cy, cw, ch, eff_op, paint,
+            &para,
+            te,
+            tx,
+            ty,
+            eff_cx,
+            eff_cy,
+            eff_cw,
+            eff_ch,
+            eff_op,
+            paint,
         );
     }
 }
@@ -686,7 +1078,9 @@ fn resolve_inherited_fg_rgba(store: &NodeStore, slot: u32): u32 {
 }
 
 fn abs_f32_host(v: f32): f32 {
-    if (v < 0.0) { return -v; }
+    if (v < 0.0) {
+        return -v;
+    }
     return v;
 }
 
@@ -747,11 +1141,13 @@ pub fn resolve_scene_media_and_svgs(scene: &mut SceneHost, slot: u32, anc_visibl
                     if (iar > bar) {
                         let s = bar / iar;
                         let d = (1.0 - s) * 0.5;
-                        u0 = d; u1 = 1.0 - d;
+                        u0 = d;
+                        u1 = 1.0 - d;
                     } else {
                         let s = iar / bar;
                         let d = (1.0 - s) * 0.5;
-                        v0 = d; v1 = 1.0 - d;
+                        v0 = d;
+                        v1 = 1.0 - d;
                     }
                 }
                 match scene.store.ensure_paint_ext_mut(nid) {
@@ -770,8 +1166,12 @@ pub fn resolve_scene_media_and_svgs(scene: &mut SceneHost, slot: u32, anc_visibl
         if (!svg_d.is_empty()) {
             var tw = bw;
             var th = bh;
-            if (tw <= 0.0) { tw = svg_vb; }
-            if (th <= 0.0) { th = svg_vb; }
+            if (tw <= 0.0) {
+                tw = svg_vb;
+            }
+            if (th <= 0.0) {
+                th = svg_vb;
+            }
 
             var cache_pos: usize? = null;
             var cache_hit = false;
@@ -781,14 +1181,11 @@ pub fn resolve_scene_media_and_svgs(scene: &mut SceneHost, slot: u32, anc_visibl
                 if (ce.slot == slot) {
                     cache_pos = ci;
                     cached_pid = ce.path_id;
-                    if (abs_f32_host(ce.w - tw) < 0.1
-                        && abs_f32_host(ce.h - th) < 0.1
-                        && abs_f32_host(ce.rot - rot_deg) < 0.1
-                        && abs_f32_host(ce.stroke_w - svg_sw) < 0.01
-                        && abs_f32_host(ce.viewbox - svg_vb) < 0.1
-                        && ce.fill_mode == svg_fm
-                        && ce.d == svg_d.view())
-                    {
+                    if (abs_f32_host(ce.w - tw) < 0.1 && abs_f32_host(ce.h - th) < 0.1 && abs_f32_host(
+                        ce.rot - rot_deg
+                    ) < 0.1 && abs_f32_host(ce.stroke_w - svg_sw) < 0.01 && abs_f32_host(
+                        ce.viewbox - svg_vb
+                    ) < 0.1 && ce.fill_mode == svg_fm && ce.d == svg_d.view()) {
                         cache_hit = true;
                     }
                     break;
@@ -797,7 +1194,15 @@ pub fn resolve_scene_media_and_svgs(scene: &mut SceneHost, slot: u32, anc_visibl
 
             var final_pid = cached_pid;
             if (!cache_hit) {
-                match compile_svg_icon_mesh(svg_d.view(), svg_vb, tw, th, svg_sw, svg_fm != 0, rot_deg) {
+                match compile_svg_icon_mesh(
+                    svg_d.view(),
+                    svg_vb,
+                    tw,
+                    th,
+                    svg_sw,
+                    svg_fm != 0,
+                    rot_deg
+                ) {
                     ok(mesh) => {
                         if let cp = cache_pos {
                             scene.paths.replace(cached_pid, move mesh);
@@ -810,17 +1215,19 @@ pub fn resolve_scene_media_and_svgs(scene: &mut SceneHost, slot: u32, anc_visibl
                             scene.svg_cache[cp].d = String.from(svg_d.view());
                         } else {
                             final_pid = scene.paths.add(move mesh);
-                            scene.svg_cache.push(SvgCacheEntry {
-                                slot: slot,
-                                path_id: final_pid,
-                                w: tw,
-                                h: th,
-                                rot: rot_deg,
-                                stroke_w: svg_sw,
-                                viewbox: svg_vb,
-                                fill_mode: svg_fm,
-                                d: move svg_d,
-                            });
+                            scene.svg_cache.push(
+                                SvgCacheEntry {
+                                    slot: slot,
+                                    path_id: final_pid,
+                                    w: tw,
+                                    h: th,
+                                    rot: rot_deg,
+                                    stroke_w: svg_sw,
+                                    viewbox: svg_vb,
+                                    fill_mode: svg_fm,
+                                    d: move svg_d,
+                                }
+                            );
                         }
                     },
                     err(_) => {},
@@ -843,23 +1250,44 @@ pub fn resolve_scene_media_and_svgs(scene: &mut SceneHost, slot: u32, anc_visibl
 }
 
 fn placement_from_u8(p: u8): Placement {
-    if (p == 1) { return .bottom_end; }
-    if (p == 2) { return .top_start; }
-    if (p == 3) { return .top_end; }
-    if (p == 4) { return .right_start; }
-    if (p == 5) { return .left_start; }
+    if (p == 1) {
+        return .bottom_end;
+    }
+    if (p == 2) {
+        return .top_start;
+    }
+    if (p == 3) {
+        return .top_end;
+    }
+    if (p == 4) {
+        return .right_start;
+    }
+    if (p == 5) {
+        return .left_start;
+    }
     return .bottom_start;
 }
 
 fn node_screen_xy(store: &NodeStore, id: NodeId): f32[2] {
-    if (!store.is_alive(id)) { return [0.0, 0.0]; }
+    if (!store.is_alive(id)) {
+        return [0.0, 0.0];
+    }
     var ax = store.box_at(id.index()).x;
     var ay = store.box_at(id.index()).y;
     var cur = id;
     while (cur.is_valid()) {
         var p_nid = NodeId.invalid();
-        match store.parent(cur) { ok(p) => { p_nid = p; }, err(_) => { break; }, };
-        if (!p_nid.is_valid() || !store.is_alive(p_nid)) { break; }
+        match store.parent(cur) {
+            ok(p) => {
+                p_nid = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
+        if (!p_nid.is_valid() || !store.is_alive(p_nid)) {
+            break;
+        }
         let pb = store.box_at(p_nid.index());
         ax += pb.x - pb.scroll_x;
         ay += pb.y - pb.scroll_y;
@@ -868,7 +1296,13 @@ fn node_screen_xy(store: &NodeStore, id: NodeId): f32[2] {
     return [ax, ay];
 }
 
-pub fn position_anchored_overlays_rec(store: &mut NodeStore, root_slot: u32, cur_slot: u32, vw: f32, vh: f32) {
+pub fn position_anchored_overlays_rec(
+    store: &mut NodeStore,
+    root_slot: u32,
+    cur_slot: u32,
+    vw: f32,
+    vh: f32
+) {
     let lf = store.link_at(cur_slot).flags;
     let st = store.style_at(cur_slot);
     if (st.display == DISPLAY_NONE || (lf & FLAG_VISIBLE) == 0 || (lf & FLAG_HIDDEN) != 0) {
@@ -925,17 +1359,37 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
     sink: &mut S,
     meas: &mut M,
 ) fails GpuError {
-    if (scene.width == 0 || scene.height == 0) { return ok(); }
+    if (scene.width == 0 || scene.height == 0) {
+        return ok();
+    }
     if (!scene.needs_layout && !scene.needs_paint) {
         return ok();
     }
     var layout_ran = false;
     if (scene.needs_layout && scene.store.is_alive(scene.root)) {
-        scene.layout.compute(&mut scene.store, scene.root, scene.width as f32, scene.height as f32, meas);
+        scene.layout.compute(
+            &mut scene.store,
+            scene.root,
+            scene.width as f32,
+            scene.height as f32,
+            meas
+        );
         if (scene.has_comp && scene.comp.update_container_queries(&mut scene.store)) {
-            scene.layout.compute(&mut scene.store, scene.root, scene.width as f32, scene.height as f32, meas);
+            scene.layout.compute(
+                &mut scene.store,
+                scene.root,
+                scene.width as f32,
+                scene.height as f32,
+                meas
+            );
         }
-        position_anchored_overlays_rec(&mut scene.store, scene.root.index(), scene.root.index(), scene.width as f32, scene.height as f32);
+        position_anchored_overlays_rec(
+            &mut scene.store,
+            scene.root.index(),
+            scene.root.index(),
+            scene.width as f32,
+            scene.height as f32
+        );
         scene.needs_layout = false;
         layout_ran = true;
     }
@@ -957,9 +1411,19 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
         if (m.needs_upload && m.decoded) {
             if (!m.anim.frames.is_empty()) {
                 let fi = m.frame_idx % m.anim.frames.len();
-                try renderer.upload_image_rgba(m.gpu_id, m.width, m.height, m.anim.frames[fi].rgba.as_slice());
+                try renderer.upload_image_rgba(
+                    m.gpu_id,
+                    m.width,
+                    m.height,
+                    m.anim.frames[fi].rgba.as_slice()
+                );
             } else if (!m.static_rgba.is_empty()) {
-                try renderer.upload_image_rgba(m.gpu_id, m.width, m.height, m.static_rgba.as_slice());
+                try renderer.upload_image_rgba(
+                    m.gpu_id,
+                    m.width,
+                    m.height,
+                    m.static_rgba.as_slice()
+                );
             }
             m.needs_upload = false;
         }
@@ -978,7 +1442,7 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
             fslot = scene.focus.focused.index();
             is_ml = scene.focused_is_multiline();
             if (scene.uses_comp_edit()) {
-                caret_b = scene.comp.edit_ctrl.caret();
+                caret_b = scene.comp.edit_ctrl.displayed_caret();
                 sel_s = scene.comp.edit_ctrl.sel_start();
                 sel_e = scene.comp.edit_ctrl.sel_end();
                 is_comp = scene.comp.edit_ctrl.is_composing();
@@ -989,7 +1453,7 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
                 }
             } else {
                 scene.ensure_edit_bound();
-                caret_b = scene.edit.caret();
+                caret_b = scene.edit.displayed_caret();
                 sel_s = scene.edit.sel_start();
                 sel_e = scene.edit.sel_end();
                 is_comp = scene.edit.is_composing();
@@ -1055,7 +1519,19 @@ pub fn prepare_scene_with_text<S: TextSyncSink, M: LeafMeasurer, B: Backend>(
             if (scene.dnd_drop_hover.is_valid() && scene.store.is_alive(scene.dnd_drop_hover)) {
                 let hp = scene.node_screen_pos(scene.dnd_drop_hover);
                 let hb = *scene.store.box_at(scene.dnd_drop_hover.index());
-                scene.paint.push_solid_rect(hp[0], hp[1], hb.w, hb.h, 0.0, 0.0, scene.width as f32, scene.height as f32, 0x0606_0606, 0x0EA5_E944, 1.0);
+                scene.paint.push_solid_rect(
+                    hp[0],
+                    hp[1],
+                    hb.w,
+                    hb.h,
+                    0.0,
+                    0.0,
+                    scene.width as f32,
+                    scene.height as f32,
+                    0x0606_0606,
+                    0x0EA5_E944,
+                    1.0
+                );
             }
             scene.paint.push_solid_rect(
                 scene.dnd.pointer_x + 8.0,

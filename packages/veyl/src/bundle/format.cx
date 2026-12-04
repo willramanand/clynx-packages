@@ -249,6 +249,8 @@ pub const PROP_TEXT_SHADOW_X: u16 = 112;
 pub const PROP_TEXT_SHADOW_Y: u16 = 113;
 pub const PROP_TEXT_SHADOW_BLUR: u16 = 114;
 pub const PROP_TEXT_SHADOW_COLOR: u16 = 115;
+pub const PROP_TEXT_OVERFLOW: u16 = 116;
+pub const PROP_WHITE_SPACE: u16 = 117;
 
 pub const STYLE_UNIT_PX: u8 = 0;
 pub const STYLE_UNIT_PCT: u8 = 1;
@@ -273,38 +275,11 @@ pub const CURSOR_EW_RESIZE: u8 = 6;
 pub const CURSOR_NS_RESIZE: u8 = 7;
 
 pub fn prop_is_color(prop: u16): bool {
-    return prop == PROP_BG_COLOR
-        || prop == PROP_FG_COLOR
-        || prop == PROP_BORDER_COLOR
-        || prop == PROP_BORDER_TOP_COLOR
-        || prop == PROP_BORDER_RIGHT_COLOR
-        || prop == PROP_BORDER_BOTTOM_COLOR
-        || prop == PROP_BORDER_LEFT_COLOR
-        || prop == PROP_SHADOW_COLOR
-        || prop == PROP_GRADIENT_END_COLOR
-        || prop == PROP_OUTLINE_COLOR
-        || prop == PROP_SHADOW2_COLOR
-        || prop == PROP_TEXT_SHADOW_COLOR;
+    return prop == PROP_BG_COLOR || prop == PROP_FG_COLOR || prop == PROP_BORDER_COLOR || prop == PROP_BORDER_TOP_COLOR || prop == PROP_BORDER_RIGHT_COLOR || prop == PROP_BORDER_BOTTOM_COLOR || prop == PROP_BORDER_LEFT_COLOR || prop == PROP_SHADOW_COLOR || prop == PROP_GRADIENT_END_COLOR || prop == PROP_OUTLINE_COLOR || prop == PROP_SHADOW2_COLOR || prop == PROP_TEXT_SHADOW_COLOR;
 }
 
 pub fn prop_is_string(prop: u16): bool {
-    return prop == PROP_FONT_FAMILY
-        || prop == PROP_SVG_PATH
-        || prop == PROP_IMAGE_SRC
-        || prop == PROP_ANIM_NAME
-        || prop == PROP_PLACEHOLDER
-        || prop == PROP_ELEMENT_ID
-        || prop == PROP_ANCHOR_TARGET
-        || prop == PROP_CLIP_PATH
-        || prop == PROP_GRADIENT_EXTRA
-        || prop == PROP_CALC_W
-        || prop == PROP_CALC_H
-        || prop == PROP_CALC_MIN_W
-        || prop == PROP_CALC_MAX_W
-        || prop == PROP_GRID_TEMPLATE_COLS
-        || prop == PROP_DRAG_MIME
-        || prop == PROP_DROP_ACCEPT
-        || prop == PROP_KEY_CONTEXT;
+    return prop == PROP_FONT_FAMILY || prop == PROP_SVG_PATH || prop == PROP_IMAGE_SRC || prop == PROP_ANIM_NAME || prop == PROP_PLACEHOLDER || prop == PROP_ELEMENT_ID || prop == PROP_ANCHOR_TARGET || prop == PROP_CLIP_PATH || prop == PROP_GRADIENT_EXTRA || prop == PROP_CALC_W || prop == PROP_CALC_H || prop == PROP_CALC_MIN_W || prop == PROP_CALC_MAX_W || prop == PROP_GRID_TEMPLATE_COLS || prop == PROP_DRAG_MIME || prop == PROP_DROP_ACCEPT || prop == PROP_KEY_CONTEXT;
 }
 
 pub const VKIND_LIT: u8 = 0;
@@ -416,7 +391,15 @@ pub struct LoadDiag {
     pub message: String;
 }
 
-fn fail_diag(status: LoadStatus, code: u32, sec: u32, sub: u32, rec: u32, fld: u32, msg: StringView): LoadDiag {
+fn fail_diag(
+    status: LoadStatus,
+    code: u32,
+    sec: u32,
+    sub: u32,
+    rec: u32,
+    fld: u32,
+    msg: StringView
+): LoadDiag {
     return {
         status: status,
         code: code,
@@ -478,10 +461,7 @@ pub fn read_i16_le(bytes: Slice<u8>, off: usize): i16 {
 }
 
 pub fn read_u32_le(bytes: Slice<u8>, off: usize): u32 {
-    return (bytes[off] as u32)
-        | ((bytes[off + 1] as u32) << 8)
-        | ((bytes[off + 2] as u32) << 16)
-        | ((bytes[off + 3] as u32) << 24);
+    return (bytes[off] as u32) | ((bytes[off + 1] as u32) << 8) | ((bytes[off + 2] as u32) << 16) | ((bytes[off + 3] as u32) << 24);
 }
 
 pub fn read_u64_le(bytes: Slice<u8>, off: usize): u64 {
@@ -552,9 +532,15 @@ pub fn parse_fmt_spec(spec: StringView): FmtSpec? {
         return null;
     }
     if (b.len() == 1) {
-        if (b[0] == 100) { return FmtSpec { kind: FMT_KIND_DEC, param: 0, takes_float: false }; }
-        if (b[0] == 120) { return FmtSpec { kind: FMT_KIND_HEX_LOWER, param: 0, takes_float: false }; }
-        if (b[0] == 88) { return FmtSpec { kind: FMT_KIND_HEX_UPPER, param: 0, takes_float: false }; }
+        if (b[0] == 100) {
+            return FmtSpec { kind: FMT_KIND_DEC, param: 0, takes_float: false };
+        }
+        if (b[0] == 120) {
+            return FmtSpec { kind: FMT_KIND_HEX_LOWER, param: 0, takes_float: false };
+        }
+        if (b[0] == 88) {
+            return FmtSpec { kind: FMT_KIND_HEX_UPPER, param: 0, takes_float: false };
+        }
         return null;
     }
     if (b.len() == 2 && b[0] == 44 && b[1] == 100) {
@@ -562,28 +548,44 @@ pub fn parse_fmt_spec(spec: StringView): FmtSpec? {
     }
     // 0Nd (1..64)
     if (b[0] == 48 && b.len() >= 3 && b[b.len() - 1] == 100) {
-        if (b[1] == 48) { return null; } // leading zero rejected
+        if (b[1] == 48) {
+            return null;
+        } // leading zero rejected
         var n: u32 = 0;
         for (var i: usize = 1; i < b.len() - 1; i += 1) {
-            if (b[i] < 48 || b[i] > 57) { return null; }
+            if (b[i] < 48 || b[i] > 57) {
+                return null;
+            }
             n = n * 10 + ((b[i] - 48) as u32);
         }
-        if (n < 1 || n > 64) { return null; }
+        if (n < 1 || n > 64) {
+            return null;
+        }
         return FmtSpec { kind: FMT_KIND_ZERO_PAD, param: n as u8, takes_float: false };
     }
     // .Nf or .N% (0..64)
     if (b[0] == 46 && b.len() >= 3) {
         let last = b[b.len() - 1];
-        if (last != 102 && last != 37) { return null; }
-        if (b.len() > 3 && b[1] == 48) { return null; } // e.g. .00f rejected
+        if (last != 102 && last != 37) {
+            return null;
+        }
+        if (b.len() > 3 && b[1] == 48) {
+            return null;
+        } // e.g. .00f rejected
         var n: u32 = 0;
         for (var i: usize = 1; i < b.len() - 1; i += 1) {
-            if (b[i] < 48 || b[i] > 57) { return null; }
+            if (b[i] < 48 || b[i] > 57) {
+                return null;
+            }
             n = n * 10 + ((b[i] - 48) as u32);
         }
-        if (n > 64) { return null; }
+        if (n > 64) {
+            return null;
+        }
         var kind = FMT_KIND_FIXED;
-        if (last == 37) { kind = FMT_KIND_PERCENT; }
+        if (last == 37) {
+            kind = FMT_KIND_PERCENT;
+        }
         return FmtSpec { kind: kind, param: n as u8, takes_float: true };
     }
     return null;
@@ -910,12 +912,7 @@ fn check_zero_range(buf: Slice<u8>, start: usize, end: usize): bool {
     return true;
 }
 
-fn parse_subtables(
-    buf: Slice<u8>,
-    sec_id: u32,
-    sec: SecSlice,
-    max_subs: usize,
-): ArrayList<SubSlice> fails LoadDiag {
+fn parse_subtables(buf: Slice<u8>, sec_id: u32, sec: SecSlice, max_subs: usize,): ArrayList<SubSlice> fails LoadDiag {
     var out = ArrayList<SubSlice>.new();
     for (var i: usize = 0; i < max_subs; i += 1) {
         out.push(SubSlice { present: false, offset: 0, count: 0, rec_size: 0 });
@@ -924,19 +921,35 @@ fn parse_subtables(
         return ok(move out);
     }
     if (sec.length < 8) {
-        return err(fail_diag(.bundle_invalid, 5114, sec_id, 0, 0, 0, "section shorter than 8 B"));
+        return err(
+            fail_diag(.bundle_invalid, 5114, sec_id, 0, 0, 0, "section shorter than 8 B")
+        );
     }
     let sub_count = read_u32_le(buf, sec.offset);
     let sub_res = read_u32_le(buf, sec.offset + 4);
     if (sub_count > CAP_SUBTABLES) {
-        return err(fail_diag(.bundle_invalid, 5130, sec_id, 0, 0, 0, "subtable count exceeds 16"));
+        return err(
+            fail_diag(.bundle_invalid, 5130, sec_id, 0, 0, 0, "subtable count exceeds 16")
+        );
     }
     if (sub_res != 0) {
-        return err(fail_diag(.unsupported, 5114, sec_id, 0, 0, 4, "nonzero section reserved field"));
+        return err(
+            fail_diag(.unsupported, 5114, sec_id, 0, 0, 4, "nonzero section reserved field")
+        );
     }
     let dir_end_rel = 8 + (sub_count as usize) * 16;
     if (dir_end_rel > sec.length) {
-        return err(fail_diag(.bundle_invalid, 5114, sec_id, 0, 0, 0, "subtable directory past section end"));
+        return err(
+            fail_diag(
+                .bundle_invalid,
+                5114,
+                sec_id,
+                0,
+                0,
+                0,
+                "subtable directory past section end"
+            )
+        );
     }
 
     var cursor_rel = dir_end_rel;
@@ -949,32 +962,132 @@ fn parse_subtables(
         let rel_off = read_u32_le(buf, e + 8) as u64;
         let res = read_u32_le(buf, e + 12);
         if (res != 0) {
-            return err(fail_diag(.unsupported, 5114, sec_id, sub_id, 0, 12, "nonzero subtable reserved word"));
+            return err(
+                fail_diag(
+                    .unsupported,
+                    5114,
+                    sec_id,
+                    sub_id,
+                    0,
+                    12,
+                    "nonzero subtable reserved word"
+                )
+            );
         }
         if (sub_id == 0 || (sub_id as usize) >= max_subs) {
-            return err(fail_diag(.bundle_invalid, 5114, sec_id, sub_id, i, 0, "invalid subtable id"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5114,
+                    sec_id,
+                    sub_id,
+                    i,
+                    0,
+                    "invalid subtable id"
+                )
+            );
         }
         if (sub_id <= prev_sub_id) {
-            return err(fail_diag(.bundle_invalid, 5114, sec_id, sub_id, i, 0, "subtables not ascending/unique"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5114,
+                    sec_id,
+                    sub_id,
+                    i,
+                    0,
+                    "subtables not ascending/unique"
+                )
+            );
         }
         prev_sub_id = sub_id;
         if (rec_size == 0) {
-            return err(fail_diag(.bundle_invalid, 5117, sec_id, sub_id, i, 2, "subtable rec_size is zero"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5117,
+                    sec_id,
+                    sub_id,
+                    i,
+                    2,
+                    "subtable rec_size is zero"
+                )
+            );
         }
         if ((rel_off % 8) != 0 || rel_off < (cursor_rel as u64)) {
-            return err(fail_diag(.bundle_invalid, 5115, sec_id, sub_id, i, 8, "subtable offset misaligned or overlaps"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5115,
+                    sec_id,
+                    sub_id,
+                    i,
+                    8,
+                    "subtable offset misaligned or overlaps"
+                )
+            );
         }
         var span: u64 = 0;
-        if let v = checked_mul_u64(count, rec_size) { span = v; }
-        else { return err(fail_diag(.bundle_invalid, 5115, sec_id, sub_id, i, 4, "count * rec_size overflow")); }
-        var rel_end: u64 = 0;
-        if let v = checked_add_u64(rel_off, span) { rel_end = v; }
-        else { return err(fail_diag(.bundle_invalid, 5115, sec_id, sub_id, i, 8, "subtable end overflow")); }
-        if (rel_end > (sec.length as u64)) {
-            return err(fail_diag(.bundle_invalid, 5115, sec_id, sub_id, i, 8, "subtable span past section"));
+        if let v = checked_mul_u64(count, rec_size) {
+            span = v;
+        } else {
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5115,
+                    sec_id,
+                    sub_id,
+                    i,
+                    4,
+                    "count * rec_size overflow"
+                )
+            );
         }
-        if (!check_zero_range(buf, sec.offset + cursor_rel, sec.offset + (rel_off as usize))) {
-            return err(fail_diag(.bundle_invalid, 5112, sec_id, sub_id, i, 0, "nonzero alignment gap before subtable"));
+        var rel_end: u64 = 0;
+        if let v = checked_add_u64(rel_off, span) {
+            rel_end = v;
+        } else {
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5115,
+                    sec_id,
+                    sub_id,
+                    i,
+                    8,
+                    "subtable end overflow"
+                )
+            );
+        }
+        if (rel_end > (sec.length as u64)) {
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5115,
+                    sec_id,
+                    sub_id,
+                    i,
+                    8,
+                    "subtable span past section"
+                )
+            );
+        }
+        if (!check_zero_range(
+            buf,
+            sec.offset + cursor_rel,
+            sec.offset + (rel_off as usize)
+        )) {
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5112,
+                    sec_id,
+                    sub_id,
+                    i,
+                    0,
+                    "nonzero alignment gap before subtable"
+                )
+            );
         }
         out[sub_id as usize] = SubSlice {
             present: true,
@@ -985,23 +1098,59 @@ fn parse_subtables(
         cursor_rel = rel_end as usize;
     }
     if (!check_zero_range(buf, sec.offset + cursor_rel, sec.offset + sec.length)) {
-        return err(fail_diag(.bundle_invalid, 5112, sec_id, 0, 0, 0, "nonzero trailing gap in section"));
+        return err(
+            fail_diag(
+                .bundle_invalid,
+                5112,
+                sec_id,
+                0,
+                0,
+                0,
+                "nonzero trailing gap in section"
+            )
+        );
     }
     return ok(move out);
 }
 
-fn check_sub_rec_size(buf: Slice<u8>, sec_id: u32, sub_id: u32, s: &SubSlice, known_size: usize) fails LoadDiag {
+fn check_sub_rec_size(
+    buf: Slice<u8>,
+    sec_id: u32,
+    sub_id: u32,
+    s: &SubSlice,
+    known_size: usize
+) fails LoadDiag {
     if (!s.present) {
         return ok();
     }
     if (s.rec_size < known_size) {
-        return err(fail_diag(.bundle_invalid, 5117, sec_id, sub_id, 0, 2, "subtable rec_size smaller than schema"));
+        return err(
+            fail_diag(
+                .bundle_invalid,
+                5117,
+                sec_id,
+                sub_id,
+                0,
+                2,
+                "subtable rec_size smaller than schema"
+            )
+        );
     }
     if (s.rec_size > known_size) {
         for (var i: usize = 0; i < s.count; i += 1) {
             let rec_off = s.offset + i * s.rec_size;
             if (!check_zero_range(buf, rec_off + known_size, rec_off + s.rec_size)) {
-                return err(fail_diag(.unsupported, 5116, sec_id, sub_id, i as u32, known_size as u32, "nonzero unknown record tail"));
+                return err(
+                    fail_diag(
+                        .unsupported,
+                        5116,
+                        sec_id,
+                        sub_id,
+                        i as u32,
+                        known_size as u32,
+                        "nonzero unknown record tail"
+                    )
+                );
             }
         }
     }
@@ -1017,27 +1166,38 @@ fn validate_type_word_in_bundle(w: u32, type_count: u32, str_count: u32): LoadSt
     let opt = (w & TYPE_OPT_BIT) != 0;
     let ref_idx = (w >> 8) & 0x00FF_FFFF;
     if (b == TYPE_RECORD) {
-        if (ref_idx >= type_count) { return .bundle_invalid; }
+        if (ref_idx >= type_count) {
+            return .bundle_invalid;
+        }
     } else if (b == TYPE_LIST || b == TYPE_MODEL) {
-        if (opt || ref_idx >= type_count) { return .bundle_invalid; }
+        if (opt || ref_idx >= type_count) {
+            return .bundle_invalid;
+        }
     } else if (b == TYPE_HANDLE) {
-        if (ref_idx == 0 || ref_idx >= str_count) { return .bundle_invalid; }
+        if (ref_idx == 0 || ref_idx >= str_count) {
+            return .bundle_invalid;
+        }
     } else {
-        if (ref_idx != 0) { return .bundle_invalid; }
+        if (ref_idx != 0) {
+            return .bundle_invalid;
+        }
     }
     return .ok;
 }
 
 fn instr_operand_bytes(op: u8): usize {
-    if (op == OP_PUSH_B || op == OP_ROW || op == OP_ARG || op == OP_CALL) { return 1; }
-    if (op == OP_PUSH_I || op == OP_PUSH_F || op == OP_SLOT || op == OP_FIELD || op == OP_OFIELD
-        || op == OP_JMP || op == OP_JF || op == OP_AND || op == OP_OR || op == OP_COAL || op == OP_STORE) {
+    if (op == OP_PUSH_B || op == OP_ROW || op == OP_ARG || op == OP_CALL) {
+        return 1;
+    }
+    if (op == OP_PUSH_I || op == OP_PUSH_F || op == OP_SLOT || op == OP_FIELD || op == OP_OFIELD || op == OP_JMP || op == OP_JF || op == OP_AND || op == OP_OR || op == OP_COAL || op == OP_STORE) {
         return 2;
     }
     if (op == OP_PUSH_S || op == OP_PUSH_NONE || op == OP_EQ_O || op == OP_FMT_I || op == OP_FMT_F) {
         return 4;
     }
-    if (op == OP_EMIT) { return 3; }
+    if (op == OP_EMIT) {
+        return 3;
+    }
     return 0;
 }
 
@@ -1047,15 +1207,21 @@ fn is_jump_op(op: u8): bool {
 
 fn push_unique_u16(list: &mut ArrayList<u16>, v: u16) {
     for (var i: usize = 0; i < list.len(); i += 1) {
-        if ((*list)[i] == v) { return; }
+        if ((*list)[i] == v) {
+            return;
+        }
     }
     list.push(v);
 }
 
 fn check_stacks_equal(a: &ArrayList<u32>, b: &ArrayList<u32>): bool {
-    if (a.len() != b.len()) { return false; }
+    if (a.len() != b.len()) {
+        return false;
+    }
     for (var i: usize = 0; i < a.len(); i += 1) {
-        if ((*a)[i] != (*b)[i]) { return false; }
+        if ((*a)[i] != (*b)[i]) {
+            return false;
+        }
     }
     return true;
 }
@@ -1068,20 +1234,49 @@ fn clone_stack(src: &ArrayList<u32>): ArrayList<u32> {
     return move out;
 }
 
-fn check_type_word_diag(tw: u32, type_count: u32, str_count: u32, sec: u32, sub: u32, rec: u32, fld: u32) fails LoadDiag {
+fn check_type_word_diag(
+    tw: u32,
+    type_count: u32,
+    str_count: u32,
+    sec: u32,
+    sub: u32,
+    rec: u32,
+    fld: u32
+) fails LoadDiag {
     let st = validate_type_word_in_bundle(tw, type_count, str_count);
-    if (match st { .ok => true, _ => false, }) { return ok(); }
-    if (match st { .unsupported => true, _ => false, }) {
-        return err(fail_diag(.unsupported, 5153, sec, sub, rec, fld, "unsupported type word"));
+    if (
+        match st {
+            .ok => true,
+            _ => false,
+        }
+    ) {
+        return ok();
+    }
+    if (
+        match st {
+            .unsupported => true,
+            _ => false,
+        }
+    ) {
+        return err(
+            fail_diag(.unsupported, 5153, sec, sub, rec, fld, "unsupported type word")
+        );
     }
     return err(fail_diag(.bundle_invalid, 5153, sec, sub, rec, fld, "invalid type word"));
 }
 
-fn pop_u32(stack: &mut ArrayList<u32>, desc_idx: usize, byte_off: usize, msg: StringView): u32 fails LoadDiag {
+fn pop_u32(
+    stack: &mut ArrayList<u32>,
+    desc_idx: usize,
+    byte_off: usize,
+    msg: StringView
+): u32 fails LoadDiag {
     if let v = stack.pop() {
         return ok(v);
     }
-    return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, byte_off as u32, msg));
+    return err(
+        fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, byte_off as u32, msg)
+    );
 }
 
 fn verify_one_code(
@@ -1096,40 +1291,130 @@ fn verify_one_code(
     out_reads: &mut ArrayList<u16>,
 ) fails LoadDiag {
     if (desc.kind > 1 || desc.flags != 0) {
-        return err(fail_diag(.unsupported, 5140, SEC_CODE, 1, desc_idx as u32, 8, "unsupported code kind/flags"));
+        return err(
+            fail_diag(
+                .unsupported,
+                5140,
+                SEC_CODE,
+                1,
+                desc_idx as u32,
+                8,
+                "unsupported code kind/flags"
+            )
+        );
     }
     if (desc.kind != want_kind) {
-        return err(fail_diag(.bundle_invalid, 5140, SEC_CODE, 1, desc_idx as u32, 8, "code kind differs from user"));
+        return err(
+            fail_diag(
+                .bundle_invalid,
+                5140,
+                SEC_CODE,
+                1,
+                desc_idx as u32,
+                8,
+                "code kind differs from user"
+            )
+        );
     }
     if ((desc.max_stack as usize) > CAP_STACK) {
-        return err(fail_diag(.bundle_invalid, 5145, SEC_CODE, 1, desc_idx as u32, 9, "max_stack > 64"));
+        return err(
+            fail_diag(
+                .bundle_invalid,
+                5145,
+                SEC_CODE,
+                1,
+                desc_idx as u32,
+                9,
+                "max_stack > 64"
+            )
+        );
     }
     if ((desc.scope_depth as usize) > CAP_EACH_DEPTH || desc.scope_depth > want_scope) {
-        return err(fail_diag(.bundle_invalid, 5148, SEC_CODE, 1, desc_idx as u32, 10, "scope_depth exceeds user rows"));
+        return err(
+            fail_diag(
+                .bundle_invalid,
+                5148,
+                SEC_CODE,
+                1,
+                desc_idx as u32,
+                10,
+                "scope_depth exceeds user rows"
+            )
+        );
     }
     if ((desc.bytes as usize) > CAP_CODE_BYTES || (desc.instrs as usize) > CAP_CODE_INSTRS) {
-        return err(fail_diag(.bundle_invalid, 5150, SEC_CODE, 1, desc_idx as u32, 4, "code size cap exceeded"));
+        return err(
+            fail_diag(
+                .bundle_invalid,
+                5150,
+                SEC_CODE,
+                1,
+                desc_idx as u32,
+                4,
+                "code size cap exceeded"
+            )
+        );
     }
     if (desc.kind == CODE_EXPR) {
         if (desc.result_type != want_result) {
-            return err(fail_diag(.bundle_invalid, 5149, SEC_CODE, 1, desc_idx as u32, 12, "expr result_type mismatch"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5149,
+                    SEC_CODE,
+                    1,
+                    desc_idx as u32,
+                    12,
+                    "expr result_type mismatch"
+                )
+            );
         }
         if (desc.arg_schema != NONE_U32) {
-            return err(fail_diag(.bundle_invalid, 5154, SEC_CODE, 1, desc_idx as u32, 20, "expr must have NONE arg_schema"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5154,
+                    SEC_CODE,
+                    1,
+                    desc_idx as u32,
+                    20,
+                    "expr must have NONE arg_schema"
+                )
+            );
         }
     } else {
         if (desc.result_type != 0) {
-            return err(fail_diag(.bundle_invalid, 5149, SEC_CODE, 1, desc_idx as u32, 12, "handler result_type must be 0"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5149,
+                    SEC_CODE,
+                    1,
+                    desc_idx as u32,
+                    12,
+                    "handler result_type must be 0"
+                )
+            );
         }
         if (desc.arg_schema != want_arg_schema) {
-            return err(fail_diag(.bundle_invalid, 5154, SEC_CODE, 1, desc_idx as u32, 20, "handler arg_schema mismatch"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5154,
+                    SEC_CODE,
+                    1,
+                    desc_idx as u32,
+                    20,
+                    "handler arg_schema mismatch"
+                )
+            );
         }
     }
 
     let comp = &b.comps[desc.comp as usize];
     let start = desc.off as usize;
     let len = desc.bytes as usize;
-    let stream = b.code_bytes.as_slice()[start .. start + len];
+    let stream = b.code_bytes.as_slice()[start..start + len];
 
     // Pass 1: decode instruction starts and check opcode + operand bounds.
     var starts = ArrayList<usize>.new();
@@ -1137,18 +1422,58 @@ fn verify_one_code(
     var pc: usize = 0;
     while (pc < len) {
         if (starts.len() >= CAP_CODE_INSTRS) {
-            return err(fail_diag(.bundle_invalid, 5150, SEC_CODE, 2, desc_idx as u32, (start + pc) as u32, "too many instructions"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5150,
+                    SEC_CODE,
+                    2,
+                    desc_idx as u32,
+                    (start + pc) as u32,
+                    "too many instructions"
+                )
+            );
         }
         let op = stream[pc];
         if (op == 0) {
-            return err(fail_diag(.bundle_invalid, 5141, SEC_CODE, 2, desc_idx as u32, (start + pc) as u32, "opcode 0 invalid"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5141,
+                    SEC_CODE,
+                    2,
+                    desc_idx as u32,
+                    (start + pc) as u32,
+                    "opcode 0 invalid"
+                )
+            );
         }
         if (op >= OP_COUNT) {
-            return err(fail_diag(.unsupported, 5141, SEC_CODE, 2, desc_idx as u32, (start + pc) as u32, "unknown opcode"));
+            return err(
+                fail_diag(
+                    .unsupported,
+                    5141,
+                    SEC_CODE,
+                    2,
+                    desc_idx as u32,
+                    (start + pc) as u32,
+                    "unknown opcode"
+                )
+            );
         }
         let obytes = instr_operand_bytes(op);
         if (pc + 1 + obytes > len) {
-            return err(fail_diag(.bundle_invalid, 5142, SEC_CODE, 2, desc_idx as u32, (start + pc) as u32, "truncated operand"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5142,
+                    SEC_CODE,
+                    2,
+                    desc_idx as u32,
+                    (start + pc) as u32,
+                    "truncated operand"
+                )
+            );
         }
         starts.push(pc);
         ops.push(op);
@@ -1156,7 +1481,17 @@ fn verify_one_code(
     }
 
     if (starts.len() != (desc.instrs as usize) || starts.len() == 0) {
-        return err(fail_diag(.bundle_invalid, 5150, SEC_CODE, 1, desc_idx as u32, 6, "declared instrs mismatch"));
+        return err(
+            fail_diag(
+                .bundle_invalid,
+                5150,
+                SEC_CODE,
+                1,
+                desc_idx as u32,
+                6,
+                "declared instrs mismatch"
+            )
+        );
     }
 
     // Build byte-offset -> instr index lookup.
@@ -1182,12 +1517,32 @@ fn verify_one_code(
 
     for (var idx: usize = 0; idx < starts.len(); idx += 1) {
         if (!reachable[idx]) {
-            return err(fail_diag(.bundle_invalid, 5151, SEC_CODE, 2, desc_idx as u32, (start + starts[idx]) as u32, "unreachable instr"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5151,
+                    SEC_CODE,
+                    2,
+                    desc_idx as u32,
+                    (start + starts[idx]) as u32,
+                    "unreachable instr"
+                )
+            );
         }
         if (has_join[idx]) {
             if (idx > 0 && !ended_last) {
                 if (!check_stacks_equal(&stack, &join_stacks[idx])) {
-                    return err(fail_diag(.bundle_invalid, 5146, SEC_CODE, 2, desc_idx as u32, (start + starts[idx]) as u32, "stack mismatch at join"));
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5146,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + starts[idx]) as u32,
+                            "stack mismatch at join"
+                        )
+                    );
                 }
             } else {
                 stack = clone_stack(&join_stacks[idx]);
@@ -1197,37 +1552,115 @@ fn verify_one_code(
         let ipc = starts[idx];
         let op = ops[idx];
         var next_pc = len;
-        if (idx + 1 < starts.len()) { next_pc = starts[idx + 1]; }
+        if (idx + 1 < starts.len()) {
+            next_pc = starts[idx + 1];
+        }
         var falls_through = true;
 
         // Check operands & abstract stack effect
         if (op == OP_PUSH_B) {
             let v = stream[ipc + 1];
-            if (v > 1) { return err(fail_diag(.bundle_invalid, 5142, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "bad bool")); }
+            if (v > 1) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5142,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "bad bool"
+                    )
+                );
+            }
             stack.push(type_word(TYPE_BOOL, 0, false));
         } else if (op == OP_PUSH_I) {
             let k = read_u16_le(stream, ipc + 1) as usize;
-            if (k >= b.i64_consts.len()) { return err(fail_diag(.bundle_invalid, 5142, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "i64 const oob")); }
+            if (k >= b.i64_consts.len()) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5142,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "i64 const oob"
+                    )
+                );
+            }
             stack.push(type_word(TYPE_I64, 0, false));
         } else if (op == OP_PUSH_F) {
             let k = read_u16_le(stream, ipc + 1) as usize;
-            if (k >= b.f64_consts.len()) { return err(fail_diag(.bundle_invalid, 5142, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "f64 const oob")); }
+            if (k >= b.f64_consts.len()) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5142,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "f64 const oob"
+                    )
+                );
+            }
             stack.push(type_word(TYPE_F64, 0, false));
         } else if (op == OP_PUSH_S) {
             let s = read_u32_le(stream, ipc + 1) as usize;
-            if (s >= b.strings.len()) { return err(fail_diag(.bundle_invalid, 5142, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "string oob")); }
+            if (s >= b.strings.len()) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5142,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "string oob"
+                    )
+                );
+            }
             stack.push(type_word(TYPE_STRING, 0, false));
         } else if (op == OP_PUSH_NONE) {
             let tw = read_u32_le(stream, ipc + 1);
-            try check_type_word_diag(tw, b.type_recs.len() as u32, b.strings.len() as u32, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32);
+            try check_type_word_diag(
+                tw,
+                b.type_recs.len() as u32,
+                b.strings.len() as u32,
+                SEC_CODE,
+                2,
+                desc_idx as u32,
+                (start + ipc) as u32
+            );
             if (!type_is_opt(tw)) {
-                return err(fail_diag(.bundle_invalid, 5153, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "PUSH_NONE requires optional type"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5153,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "PUSH_NONE requires optional type"
+                    )
+                );
             }
             stack.push(tw);
         } else if (op == OP_SLOT) {
             let sl = read_u16_le(stream, ipc + 1);
             if ((sl as u32) >= comp.slot_count) {
-                return err(fail_diag(.bundle_invalid, 5142, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "SLOT oob"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5142,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "SLOT oob"
+                    )
+                );
             }
             let srec = &b.slots[(comp.slot_first + (sl as u32)) as usize];
             push_unique_u16(out_reads, sl);
@@ -1235,7 +1668,17 @@ fn verify_one_code(
         } else if (op == OP_ROW) {
             let d = stream[ipc + 1];
             if (d >= desc.scope_depth || (d as usize) >= row_rec_by_scope.len()) {
-                return err(fail_diag(.bundle_invalid, 5148, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "ROW scope oob"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5148,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "ROW scope oob"
+                    )
+                );
             }
             stack.push(type_word(TYPE_RECORD, (*row_rec_by_scope)[d as usize], false));
         } else if (op == OP_FIELD || op == OP_OFIELD) {
@@ -1243,93 +1686,286 @@ fn verify_one_code(
             let top = try pop_u32(&mut stack, desc_idx, start + ipc, "stack underflow");
             let want_opt = op == OP_OFIELD;
             if (type_base(top) != TYPE_RECORD || type_is_opt(top) != want_opt) {
-                return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "FIELD requires record"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "FIELD requires record"
+                    )
+                );
             }
             let rec = &b.type_recs[type_ref(top) as usize];
             if ((f as u32) >= rec.fld_count) {
-                return err(fail_diag(.bundle_invalid, 5142, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "field index oob"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5142,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "field index oob"
+                    )
+                );
             }
             var ft = b.type_fields[(rec.fld_first + (f as u32)) as usize].type_word;
-            if (want_opt) { ft = ft | TYPE_OPT_BIT; } // flatten T? (I5)
+            if (want_opt) {
+                ft = ft | TYPE_OPT_BIT;
+            } // flatten T? (I5)
             stack.push(ft);
         } else if (op == OP_ARG) {
             if (desc.kind != CODE_HANDLER || desc.arg_schema == NONE_U32) {
-                return err(fail_diag(.bundle_invalid, 5147, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "ARG illegal outside handler"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5147,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "ARG illegal outside handler"
+                    )
+                );
             }
             let ai = stream[ipc + 1];
             if (desc.arg_schema >= comp.event_count) {
-                return err(fail_diag(.bundle_invalid, 5154, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "invalid arg_schema"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5154,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "invalid arg_schema"
+                    )
+                );
             }
             let ev = &b.events[(comp.event_first + desc.arg_schema) as usize];
             if ((ai as u32) >= ev.arg_count) {
-                return err(fail_diag(.bundle_invalid, 5142, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "ARG index oob"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5142,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "ARG index oob"
+                    )
+                );
             }
             stack.push(b.event_args[(ev.arg_first + (ai as u32)) as usize].type_word);
         } else if (op >= OP_ADD_I && op <= OP_MOD_I) {
             let rhs = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
             let lhs = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
             let ti = type_word(TYPE_I64, 0, false);
-            if (lhs != ti || rhs != ti) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "expected i64")); }
+            if (lhs != ti || rhs != ti) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "expected i64"
+                    )
+                );
+            }
             stack.push(ti);
         } else if (op == OP_NEG_I) {
             let v = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
             let ti = type_word(TYPE_I64, 0, false);
-            if (v != ti) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "expected i64")); }
+            if (v != ti) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "expected i64"
+                    )
+                );
+            }
             stack.push(ti);
         } else if (op >= OP_ADD_F && op <= OP_MOD_F) {
             let rhs = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
             let lhs = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
             let tf = type_word(TYPE_F64, 0, false);
-            if (lhs != tf || rhs != tf) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "expected f64")); }
+            if (lhs != tf || rhs != tf) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "expected f64"
+                    )
+                );
+            }
             stack.push(tf);
         } else if (op == OP_NEG_F) {
             let v = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
             let tf = type_word(TYPE_F64, 0, false);
-            if (v != tf) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "expected f64")); }
+            if (v != tf) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "expected f64"
+                    )
+                );
+            }
             stack.push(tf);
         } else if (op == OP_CAT) {
             let rhs = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
             let lhs = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
             let ts = type_word(TYPE_STRING, 0, false);
-            if (lhs != ts || rhs != ts) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "expected string")); }
+            if (lhs != ts || rhs != ts) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "expected string"
+                    )
+                );
+            }
             stack.push(ts);
         } else if (op >= OP_EQ_B && op <= OP_EQ_H) {
             let rhs = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
             let lhs = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
             let want_b = op - OP_EQ_B;
             if (lhs != rhs || type_is_opt(lhs) || type_base(lhs) != (want_b as u32)) {
-                return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "EQ type mismatch"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "EQ type mismatch"
+                    )
+                );
             }
             stack.push(type_word(TYPE_BOOL, 0, false));
         } else if (op == OP_EQ_O) {
             let tw = read_u32_le(stream, ipc + 1);
             if (!type_is_opt(tw) || type_base(tw) >= TYPE_RECORD) {
-                return err(fail_diag(.bundle_invalid, 5153, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "invalid EQ_O type"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5153,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "invalid EQ_O type"
+                    )
+                );
             }
             let rhs = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
             let lhs = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-            if (lhs != tw || rhs != tw) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "EQ_O operand type mismatch")); }
+            if (lhs != tw || rhs != tw) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "EQ_O operand type mismatch"
+                    )
+                );
+            }
             stack.push(type_word(TYPE_BOOL, 0, false));
         } else if (op == OP_LT_I || op == OP_LE_I || op == OP_LT_F || op == OP_LE_F) {
             let rhs = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
             let lhs = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
             var want = type_word(TYPE_I64, 0, false);
-            if (op == OP_LT_F || op == OP_LE_F) { want = type_word(TYPE_F64, 0, false); }
-            if (lhs != want || rhs != want) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "cmp type mismatch")); }
+            if (op == OP_LT_F || op == OP_LE_F) {
+                want = type_word(TYPE_F64, 0, false);
+            }
+            if (lhs != want || rhs != want) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "cmp type mismatch"
+                    )
+                );
+            }
             stack.push(type_word(TYPE_BOOL, 0, false));
         } else if (op == OP_NOT) {
             let v = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-            if (v != type_word(TYPE_BOOL, 0, false)) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "NOT expects bool")); }
+            if (v != type_word(TYPE_BOOL, 0, false)) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "NOT expects bool"
+                    )
+                );
+            }
             stack.push(type_word(TYPE_BOOL, 0, false));
         } else if (is_jump_op(op)) {
             let joff = read_u16_le(stream, ipc + 1) as usize;
             let tgt_pc = next_pc + joff;
             if (tgt_pc >= len) {
-                return err(fail_diag(.bundle_invalid, 5143, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "jump past code end"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5143,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "jump past code end"
+                    )
+                );
             }
             var tgt_idx: usize = 0;
-            if let ti = off_to_idx.get(&tgt_pc) { tgt_idx = *ti; }
-            else { return err(fail_diag(.bundle_invalid, 5143, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "jump mid-instruction")); }
+            if let ti = off_to_idx.get(&tgt_pc) {
+                tgt_idx = *ti;
+            } else {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5143,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "jump mid-instruction"
+                    )
+                );
+            }
 
             if (op == OP_JMP) {
                 falls_through = false;
@@ -1338,21 +1974,65 @@ fn verify_one_code(
                     reachable[tgt_idx] = true;
                     join_stacks[tgt_idx] = clone_stack(&stack);
                 } else if (!check_stacks_equal(&stack, &join_stacks[tgt_idx])) {
-                    return err(fail_diag(.bundle_invalid, 5146, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "JMP join mismatch"));
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5146,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "JMP join mismatch"
+                        )
+                    );
                 }
             } else if (op == OP_JF) {
                 let c = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-                if (c != type_word(TYPE_BOOL, 0, false)) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "JF expects bool")); }
+                if (c != type_word(TYPE_BOOL, 0, false)) {
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5144,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "JF expects bool"
+                        )
+                    );
+                }
                 if (!has_join[tgt_idx]) {
                     has_join[tgt_idx] = true;
                     reachable[tgt_idx] = true;
                     join_stacks[tgt_idx] = clone_stack(&stack);
                 } else if (!check_stacks_equal(&stack, &join_stacks[tgt_idx])) {
-                    return err(fail_diag(.bundle_invalid, 5146, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "JF join mismatch"));
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5146,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "JF join mismatch"
+                        )
+                    );
                 }
             } else if (op == OP_AND || op == OP_OR) {
                 let c = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-                if (c != type_word(TYPE_BOOL, 0, false)) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "AND/OR expects bool")); }
+                if (c != type_word(TYPE_BOOL, 0, false)) {
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5144,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "AND/OR expects bool"
+                        )
+                    );
+                }
                 // On short-circuit jump: deciding bool stays on stack.
                 var jst = clone_stack(&stack);
                 jst.push(type_word(TYPE_BOOL, 0, false));
@@ -1361,12 +2041,34 @@ fn verify_one_code(
                     reachable[tgt_idx] = true;
                     join_stacks[tgt_idx] = move jst;
                 } else if (!check_stacks_equal(&jst, &join_stacks[tgt_idx])) {
-                    return err(fail_diag(.bundle_invalid, 5146, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "AND/OR join mismatch"));
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5146,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "AND/OR join mismatch"
+                        )
+                    );
                 }
             } else {
                 // COAL: T? -> T (present: unwrap + jump) or fall through popped
                 let v = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-                if (!type_is_opt(v)) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "COAL expects optional")); }
+                if (!type_is_opt(v)) {
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5144,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "COAL expects optional"
+                        )
+                    );
+                }
                 var jst = clone_stack(&stack);
                 jst.push(v & ~TYPE_OPT_BIT);
                 if (!has_join[tgt_idx]) {
@@ -1374,51 +2076,172 @@ fn verify_one_code(
                     reachable[tgt_idx] = true;
                     join_stacks[tgt_idx] = move jst;
                 } else if (!check_stacks_equal(&jst, &join_stacks[tgt_idx])) {
-                    return err(fail_diag(.bundle_invalid, 5146, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "COAL join mismatch"));
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5146,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "COAL join mismatch"
+                        )
+                    );
                 }
             }
         } else if (op == OP_HAS) {
             let v = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-            if (!type_is_opt(v)) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "HAS expects optional")); }
+            if (!type_is_opt(v)) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "HAS expects optional"
+                    )
+                );
+            }
             stack.push(type_word(TYPE_BOOL, 0, false));
         } else if (op == OP_WRAP) {
             let v = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
             let tb = type_base(v);
             if (type_is_opt(v) || tb == TYPE_LIST || tb == TYPE_MODEL) {
-                return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "cannot WRAP optional or list"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "cannot WRAP optional or list"
+                    )
+                );
             }
             stack.push(v | TYPE_OPT_BIT);
         } else if (op == OP_I2F) {
             let v = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-            if (v != type_word(TYPE_I64, 0, false)) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "I2F expects i64")); }
+            if (v != type_word(TYPE_I64, 0, false)) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "I2F expects i64"
+                    )
+                );
+            }
             stack.push(type_word(TYPE_F64, 0, false));
         } else if (op == OP_F2I) {
             let v = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-            if (v != type_word(TYPE_F64, 0, false)) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "F2I expects f64")); }
+            if (v != type_word(TYPE_F64, 0, false)) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "F2I expects f64"
+                    )
+                );
+            }
             stack.push(type_word(TYPE_I64, 0, false));
         } else if (op == OP_STR_B || op == OP_STR_I || op == OP_STR_F) {
             let v = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
             var want = TYPE_BOOL;
-            if (op == OP_STR_I) { want = TYPE_I64; }
-            if (op == OP_STR_F) { want = TYPE_F64; }
-            if (v != type_word(want, 0, false)) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "STR type mismatch")); }
+            if (op == OP_STR_I) {
+                want = TYPE_I64;
+            }
+            if (op == OP_STR_F) {
+                want = TYPE_F64;
+            }
+            if (v != type_word(want, 0, false)) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "STR type mismatch"
+                    )
+                );
+            }
             stack.push(type_word(TYPE_STRING, 0, false));
         } else if (op == OP_FMT_I || op == OP_FMT_F) {
             let spec_id = read_u32_le(stream, ipc + 1) as usize;
-            if (spec_id >= b.strings.len()) { return err(fail_diag(.bundle_invalid, 5142, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "FMT string oob")); }
+            if (spec_id >= b.strings.len()) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5142,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "FMT string oob"
+                    )
+                );
+            }
             var spec = bundle::format::FmtSpec { kind: 0, param: 0, takes_float: false };
-            if let sp = parse_fmt_spec(b.strings[spec_id].view()) { spec = sp; }
-            else { return err(fail_diag(.bundle_invalid, 5152, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "invalid fmt spec")); }
+            if let sp = parse_fmt_spec(b.strings[spec_id].view()) {
+                spec = sp;
+            } else {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5152,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "invalid fmt spec"
+                    )
+                );
+            }
             let v = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
             var want_op = type_word(TYPE_I64, 0, false);
-            if (op == OP_FMT_F) { want_op = type_word(TYPE_F64, 0, false); }
+            if (op == OP_FMT_F) {
+                want_op = type_word(TYPE_F64, 0, false);
+            }
             if (v != want_op || (spec.takes_float != (op == OP_FMT_F))) {
-                return err(fail_diag(.bundle_invalid, 5152, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "fmt spec/operand mismatch"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5152,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "fmt spec/operand mismatch"
+                    )
+                );
             }
             stack.push(type_word(TYPE_STRING, 0, false));
         } else if (op == OP_CALL) {
             let bid = stream[ipc + 1];
-            if (bid >= BUILTIN_COUNT) { return err(fail_diag(.unsupported, 5142, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "unknown builtin")); }
+            if (bid >= BUILTIN_COUNT) {
+                return err(
+                    fail_diag(
+                        .unsupported,
+                        5142,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "unknown builtin"
+                    )
+                );
+            }
             let ti = type_word(TYPE_I64, 0, false);
             let tf = type_word(TYPE_F64, 0, false);
             let ts = type_word(TYPE_STRING, 0, false);
@@ -1426,116 +2249,470 @@ fn verify_one_code(
             if (bid == BUILTIN_MIN_I || bid == BUILTIN_MAX_I) {
                 let a = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
                 let c = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-                if (a != ti || c != ti) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "builtin type")); }
+                if (a != ti || c != ti) {
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5144,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "builtin type"
+                        )
+                    );
+                }
                 stack.push(ti);
             } else if (bid == BUILTIN_CLAMP_I) {
                 let hi = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
                 let lo = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
                 let x = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-                if (x != ti || lo != ti || hi != ti) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "builtin type")); }
+                if (x != ti || lo != ti || hi != ti) {
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5144,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "builtin type"
+                        )
+                    );
+                }
                 stack.push(ti);
             } else if (bid == BUILTIN_ABS_I) {
                 let x = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-                if (x != ti) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "builtin type")); }
+                if (x != ti) {
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5144,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "builtin type"
+                        )
+                    );
+                }
                 stack.push(ti);
             } else if (bid == BUILTIN_MIN_F || bid == BUILTIN_MAX_F) {
                 let a = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
                 let c = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-                if (a != tf || c != tf) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "builtin type")); }
+                if (a != tf || c != tf) {
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5144,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "builtin type"
+                        )
+                    );
+                }
                 stack.push(tf);
             } else if (bid == BUILTIN_CLAMP_F) {
                 let hi = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
                 let lo = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
                 let x = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-                if (x != tf || lo != tf || hi != tf) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "builtin type")); }
+                if (x != tf || lo != tf || hi != tf) {
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5144,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "builtin type"
+                        )
+                    );
+                }
                 stack.push(tf);
             } else if (bid == BUILTIN_ABS_F || bid == BUILTIN_ROUND_F || bid == BUILTIN_FLOOR_F || bid == BUILTIN_CEIL_F) {
                 let x = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-                if (x != tf) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "builtin type")); }
+                if (x != tf) {
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5144,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "builtin type"
+                        )
+                    );
+                }
                 stack.push(tf);
             } else if (bid == BUILTIN_LEN_S) {
                 let x = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-                if (x != ts) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "builtin type")); }
+                if (x != ts) {
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5144,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "builtin type"
+                        )
+                    );
+                }
                 stack.push(ti);
             } else if (bid == BUILTIN_EMPTY_S) {
                 let x = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-                if (x != ts) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "builtin type")); }
+                if (x != ts) {
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5144,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "builtin type"
+                        )
+                    );
+                }
                 stack.push(tb);
             } else if (bid == BUILTIN_TRIM_S) {
                 let x = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-                if (x != ts) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "builtin type")); }
+                if (x != ts) {
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5144,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "builtin type"
+                        )
+                    );
+                }
                 stack.push(ts);
             } else if (bid == BUILTIN_CONTAINS_S || bid == BUILTIN_STARTS_WITH_S || bid == BUILTIN_ENDS_WITH_S) {
                 let sub = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
                 let s = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-                if (s != ts || sub != ts) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "builtin type")); }
+                if (s != ts || sub != ts) {
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5144,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "builtin type"
+                        )
+                    );
+                }
                 stack.push(tb);
             } else if (bid == BUILTIN_LEN_L || bid == BUILTIN_EMPTY_L) {
                 let x = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
                 let xb = type_base(x);
                 if (type_is_opt(x) || (xb != TYPE_LIST && xb != TYPE_MODEL)) {
-                    return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "expected list/model"));
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5144,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "expected list/model"
+                        )
+                    );
                 }
-                if (bid == BUILTIN_LEN_L) { stack.push(ti); } else { stack.push(tb); }
+                if (bid == BUILTIN_LEN_L) {
+                    stack.push(ti);
+                } else {
+                    stack.push(tb);
+                }
             } else {
                 // BUILTIN_PLURAL(n: i64, one: string, other: string) -> string
                 let other = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
                 let one = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
                 let n = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-                if (n != ti || one != ts || other != ts) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "plural types")); }
+                if (n != ti || one != ts || other != ts) {
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5144,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "plural types"
+                        )
+                    );
+                }
                 stack.push(ts);
             }
         } else if (op == OP_RET) {
-            if (desc.kind != CODE_EXPR) { return err(fail_diag(.bundle_invalid, 5147, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "RET illegal in handler")); }
+            if (desc.kind != CODE_EXPR) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5147,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "RET illegal in handler"
+                    )
+                );
+            }
             if (stack.len() != 1 || stack[0] != want_result) {
-                return err(fail_diag(.bundle_invalid, 5149, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "RET stack != [result_type]"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5149,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "RET stack != [result_type]"
+                    )
+                );
             }
             let rbase = type_base(want_result);
             if (rbase == TYPE_LIST || rbase == TYPE_MODEL) {
-                return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "cannot return list/model"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "cannot return list/model"
+                    )
+                );
             }
             falls_through = false;
         } else if (op == OP_STORE) {
-            if (desc.kind != CODE_HANDLER) { return err(fail_diag(.bundle_invalid, 5147, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "STORE illegal in expr")); }
+            if (desc.kind != CODE_HANDLER) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5147,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "STORE illegal in expr"
+                    )
+                );
+            }
             effects += 1;
-            if (effects > CAP_HANDLER_EFFECTS) { return err(fail_diag(.bundle_invalid, 5154, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "too many effects")); }
+            if (effects > CAP_HANDLER_EFFECTS) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5154,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "too many effects"
+                    )
+                );
+            }
             let sl = read_u16_le(stream, ipc + 1);
-            if ((sl as u32) >= comp.slot_count) { return err(fail_diag(.bundle_invalid, 5142, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "STORE slot oob")); }
+            if ((sl as u32) >= comp.slot_count) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5142,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "STORE slot oob"
+                    )
+                );
+            }
             let srec = &b.slots[(comp.slot_first + (sl as u32)) as usize];
-            if (srec.kind != SLOT_STATE) { return err(fail_diag(.bundle_invalid, 5142, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "STORE target not @state")); }
+            if (srec.kind != SLOT_STATE) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5142,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "STORE target not @state"
+                    )
+                );
+            }
             let sb = type_base(srec.type_word);
-            if (sb == TYPE_LIST || sb == TYPE_MODEL) { return err(fail_diag(.bundle_invalid, 5142, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "cannot STORE list/model")); }
+            if (sb == TYPE_LIST || sb == TYPE_MODEL) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5142,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "cannot STORE list/model"
+                    )
+                );
+            }
             let v = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
-            if (v != srec.type_word) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "STORE value type mismatch")); }
+            if (v != srec.type_word) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "STORE value type mismatch"
+                    )
+                );
+            }
         } else if (op == OP_EMIT) {
-            if (desc.kind != CODE_HANDLER) { return err(fail_diag(.bundle_invalid, 5147, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "EMIT illegal in expr")); }
+            if (desc.kind != CODE_HANDLER) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5147,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "EMIT illegal in expr"
+                    )
+                );
+            }
             effects += 1;
-            if (effects > CAP_HANDLER_EFFECTS) { return err(fail_diag(.bundle_invalid, 5154, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "too many effects")); }
+            if (effects > CAP_HANDLER_EFFECTS) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5154,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "too many effects"
+                    )
+                );
+            }
             let ev_id = read_u16_le(stream, ipc + 1);
             let n_args = stream[ipc + 3] as u32;
-            if ((ev_id as u32) >= comp.event_count) { return err(fail_diag(.bundle_invalid, 5142, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "EMIT event oob")); }
+            if ((ev_id as u32) >= comp.event_count) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5142,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "EMIT event oob"
+                    )
+                );
+            }
             let ev = &b.events[(comp.event_first + (ev_id as u32)) as usize];
-            if (n_args != ev.arg_count) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "EMIT arg count mismatch")); }
+            if (n_args != ev.arg_count) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "EMIT arg count mismatch"
+                    )
+                );
+            }
             var ai = n_args;
             while (ai > 0) {
                 ai -= 1;
                 let v = try pop_u32(&mut stack, desc_idx, start + ipc, "underflow");
                 let want_t = b.event_args[(ev.arg_first + ai) as usize].type_word;
-                if (v != want_t) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "EMIT arg type mismatch")); }
+                if (v != want_t) {
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5144,
+                            SEC_CODE,
+                            2,
+                            desc_idx as u32,
+                            (start + ipc) as u32,
+                            "EMIT arg type mismatch"
+                        )
+                    );
+                }
             }
         } else if (op == OP_END) {
-            if (desc.kind != CODE_HANDLER) { return err(fail_diag(.bundle_invalid, 5147, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "END illegal in expr")); }
-            if (!stack.is_empty()) { return err(fail_diag(.bundle_invalid, 5144, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "END requires empty stack")); }
+            if (desc.kind != CODE_HANDLER) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5147,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "END illegal in expr"
+                    )
+                );
+            }
+            if (!stack.is_empty()) {
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5144,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "END requires empty stack"
+                    )
+                );
+            }
             falls_through = false;
         }
 
         if (stack.len() > (desc.max_stack as usize)) {
-            return err(fail_diag(.bundle_invalid, 5145, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "stack exceeded max_stack"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5145,
+                    SEC_CODE,
+                    2,
+                    desc_idx as u32,
+                    (start + ipc) as u32,
+                    "stack exceeded max_stack"
+                )
+            );
         }
 
         if (falls_through) {
             if (idx + 1 >= starts.len()) {
-                return err(fail_diag(.bundle_invalid, 5151, SEC_CODE, 2, desc_idx as u32, (start + ipc) as u32, "code falls off end without RET/END"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5151,
+                        SEC_CODE,
+                        2,
+                        desc_idx as u32,
+                        (start + ipc) as u32,
+                        "code falls off end without RET/END"
+                    )
+                );
             }
             reachable[idx + 1] = true;
             ended_last = false;
@@ -1546,27 +2723,84 @@ fn verify_one_code(
 
     let last_op = ops[starts.len() - 1];
     if (desc.kind == CODE_EXPR && last_op != OP_RET) {
-        return err(fail_diag(.bundle_invalid, 5151, SEC_CODE, 2, desc_idx as u32, (start + starts[starts.len() - 1]) as u32, "expr must end on RET"));
+        return err(
+            fail_diag(
+                .bundle_invalid,
+                5151,
+                SEC_CODE,
+                2,
+                desc_idx as u32,
+                (start + starts[starts.len() - 1]) as u32,
+                "expr must end on RET"
+            )
+        );
     }
     if (desc.kind == CODE_HANDLER && last_op != OP_END) {
-        return err(fail_diag(.bundle_invalid, 5151, SEC_CODE, 2, desc_idx as u32, (start + starts[starts.len() - 1]) as u32, "handler must end on END"));
+        return err(
+            fail_diag(
+                .bundle_invalid,
+                5151,
+                SEC_CODE,
+                2,
+                desc_idx as u32,
+                (start + starts[starts.len() - 1]) as u32,
+                "handler must end on END"
+            )
+        );
     }
     return ok();
+}
+
+fn collect_enclosing_each_rows(out: &Bundle, comp_idx: u32, start_abs_site: u32): ArrayList<u32> {
+    var row_recs = ArrayList<u32>.new();
+    let comp = &out.comps[comp_idx as usize];
+    var cur = start_abs_site;
+    var rev = ArrayList<u32>.new();
+    while (cur != NONE_U32 && (cur as usize) < out.sites.len()) {
+        let sr = &out.sites[cur as usize];
+        if (sr.kind == SITE_EACH) {
+            let lslot = &out.slots[(comp.slot_first + sr.ref_idx) as usize];
+            rev.push(type_ref(lslot.type_word));
+        }
+        if (sr.parent == NONE_U32) {
+            break;
+        }
+        let next_abs = comp.site_first + sr.parent;
+        if (next_abs == cur) {
+            break;
+        }
+        cur = next_abs;
+    }
+    var k = rev.len();
+    while (k > 0) {
+        k -= 1;
+        row_recs.push(rev[k]);
+    }
+    return move row_recs;
 }
 
 /// Zero-trust iterative loader for `.uib` bundles (`framework-bundle.md`).
 /// Rejects sizes `< 64` or `> 64 MiB` before allocating. Never trusts derived data from bytes.
 pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
     if (src.len() < 64) {
-        return err(fail_diag(.bundle_invalid, 5100, 0, 0, 0, 0, "bundle smaller than 64 B header"));
+        return err(
+            fail_diag(.bundle_invalid, 5100, 0, 0, 0, 0, "bundle smaller than 64 B header")
+        );
     }
     if (src.len() > CAP_BUNDLE_BYTES) {
-        return err(fail_diag(.bundle_invalid, 5100, 0, 0, 0, 0, "bundle exceeds 64 MiB cap"));
+        return err(
+            fail_diag(.bundle_invalid, 5100, 0, 0, 0, 0, "bundle exceeds 64 MiB cap")
+        );
     }
 
     // Copy untrusted buffer before decoding anything.
     var copy_buf = ArrayList<u8>.new();
-    if (match copy_buf.try_reserve(src.len()) { ok() => false, err(_) => true, }) {
+    if (
+        match copy_buf.try_reserve(src.len()) {
+            ok() => false,
+            err(_) => true,
+        }
+    ) {
         return err(fail_diag(.out_of_memory, 5199, 0, 0, 0, 0, "oom copying bundle"));
     }
     copy_buf.extend_from_slice(src);
@@ -1576,7 +2810,9 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
     let magic: u8[8] = [0x89, 0x50, 0x54, 0x42, 0x0D, 0x0A, 0x1A, 0x0A];
     for (var i: usize = 0; i < 8; i += 1) {
         if (buf[i] != magic[i]) {
-            return err(fail_diag(.bundle_invalid, 5101, 0, 0, 0, i as u32, "invalid magic bytes"));
+            return err(
+                fail_diag(.bundle_invalid, 5101, 0, 0, 0, i as u32, "invalid magic bytes")
+            );
         }
     }
 
@@ -1589,7 +2825,9 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
     // 3. total_length & CRC32
     let total_len = read_u64_le(buf, 24);
     if (total_len != (buf.len() as u64)) {
-        return err(fail_diag(.bundle_invalid, 5105, 0, 0, 0, 24, "total_length mismatch"));
+        return err(
+            fail_diag(.bundle_invalid, 5105, 0, 0, 0, 24, "total_length mismatch")
+        );
     }
     let want_crc = read_u32_le(buf, 52);
     let got_crc = crc32_ieee(buf);
@@ -1602,7 +2840,9 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
     let isa_major = read_u16_le(buf, 12);
     let isa_minor = read_u16_le(buf, 14);
     if (fmt_minor > FORMAT_MINOR) {
-        return err(fail_diag(.unsupported, 5102, 0, 0, 0, 10, "unsupported format minor"));
+        return err(
+            fail_diag(.unsupported, 5102, 0, 0, 0, 10, "unsupported format minor")
+        );
     }
     if (isa_major != ISA_MAJOR || isa_minor > ISA_MINOR) {
         return err(fail_diag(.unsupported, 5103, 0, 0, 0, 12, "unsupported ISA version"));
@@ -1612,15 +2852,21 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         return err(fail_diag(.bundle_invalid, 5104, 0, 0, 0, 16, "invalid header_size"));
     }
     if (!check_zero_range(buf, 64, header_size as usize)) {
-        return err(fail_diag(.unsupported, 5104, 0, 0, 0, 64, "nonzero extended header tail"));
+        return err(
+            fail_diag(.unsupported, 5104, 0, 0, 0, 64, "nonzero extended header tail")
+        );
     }
     let sec_count = read_u32_le(buf, 20);
     if (sec_count == 0 || sec_count > CAP_SECTIONS) {
-        return err(fail_diag(.bundle_invalid, 5110, 0, 0, 0, 20, "invalid section_count"));
+        return err(
+            fail_diag(.bundle_invalid, 5110, 0, 0, 0, 20, "invalid section_count")
+        );
     }
     let req_feat = read_u64_le(buf, 32);
     if (req_feat != 0) {
-        return err(fail_diag(.unsupported, 5106, 0, 0, 0, 32, "unknown required feature bits"));
+        return err(
+            fail_diag(.unsupported, 5106, 0, 0, 0, 32, "unknown required feature bits")
+        );
     }
     let kind = read_u32_le(buf, 48);
     if (kind != KIND_APP) {
@@ -1628,15 +2874,22 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
     }
     let reserved = read_u64_le(buf, 56);
     if (reserved != 0) {
-        return err(fail_diag(.unsupported, 5104, 0, 0, 0, 56, "nonzero header reserved field"));
+        return err(
+            fail_diag(.unsupported, 5104, 0, 0, 0, 56, "nonzero header reserved field")
+        );
     }
 
     // 5. Section directory (checked u64 spans, ascending unique ids, 8-aligned, zero gaps)
     var dir_end: u64 = 0;
-    if let v = checked_add_u64(header_size as u64, (sec_count as u64) * 16) { dir_end = v; }
-    else { return err(fail_diag(.bundle_invalid, 5110, 0, 0, 0, 20, "section dir overflow")); }
+    if let v = checked_add_u64(header_size as u64, (sec_count as u64) * 16) {
+        dir_end = v;
+    } else {
+        return err(fail_diag(.bundle_invalid, 5110, 0, 0, 0, 20, "section dir overflow"));
+    }
     if (dir_end > total_len) {
-        return err(fail_diag(.bundle_invalid, 5110, 0, 0, 0, 20, "section dir past total_length"));
+        return err(
+            fail_diag(.bundle_invalid, 5110, 0, 0, 0, 20, "section dir past total_length")
+        );
     }
 
     var secs = ArrayList<SecSlice>.new();
@@ -1653,39 +2906,112 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         let soff = read_u32_le(buf, e + 8) as u64;
         let slen = read_u32_le(buf, e + 12) as u64;
         if (sid == 0 || sid <= prev_sec_id) {
-            return err(fail_diag(.bundle_invalid, 5110, sid, 0, i, 0, "sections not ascending/unique"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5110,
+                    sid,
+                    0,
+                    i,
+                    0,
+                    "sections not ascending/unique"
+                )
+            );
         }
         prev_sec_id = sid;
         if ((sflags & ~SEC_FLAG_REQUIRED) != 0) {
-            return err(fail_diag(.unsupported, 5110, sid, 0, i, 4, "unknown section flag"));
+            return err(
+                fail_diag(.unsupported, 5110, sid, 0, i, 4, "unknown section flag")
+            );
         }
         if ((soff % 8) != 0 || soff < (cursor as u64)) {
-            return err(fail_diag(.bundle_invalid, 5111, sid, 0, i, 8, "section misaligned or overlaps"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5111,
+                    sid,
+                    0,
+                    i,
+                    8,
+                    "section misaligned or overlaps"
+                )
+            );
         }
         var send: u64 = 0;
-        if let v = checked_add_u64(soff, slen) { send = v; }
-        else { return err(fail_diag(.bundle_invalid, 5111, sid, 0, i, 8, "section offset+len overflow")); }
+        if let v = checked_add_u64(soff, slen) {
+            send = v;
+        } else {
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5111,
+                    sid,
+                    0,
+                    i,
+                    8,
+                    "section offset+len overflow"
+                )
+            );
+        }
         if (send > total_len) {
-            return err(fail_diag(.bundle_invalid, 5111, sid, 0, i, 8, "section past EOF"));
+            return err(
+                fail_diag(.bundle_invalid, 5111, sid, 0, i, 8, "section past EOF")
+            );
         }
         if (!check_zero_range(buf, cursor, soff as usize)) {
-            return err(fail_diag(.bundle_invalid, 5112, sid, 0, i, 0, "nonzero alignment gap before section"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5112,
+                    sid,
+                    0,
+                    i,
+                    0,
+                    "nonzero alignment gap before section"
+                )
+            );
         }
         cursor = send as usize;
 
         if (!is_known_section_id(sid)) {
             if ((sflags & SEC_FLAG_REQUIRED) != 0) {
-                return err(fail_diag(.unsupported, 5113, sid, 0, i, 0, "unknown required section"));
+                return err(
+                    fail_diag(.unsupported, 5113, sid, 0, i, 0, "unknown required section")
+                );
             }
             continue;
         }
         if (is_required_section_id(sid) && (sflags & SEC_FLAG_REQUIRED) == 0) {
-            return err(fail_diag(.bundle_invalid, 5110, sid, 0, i, 4, "required section missing REQUIRED bit"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5110,
+                    sid,
+                    0,
+                    i,
+                    4,
+                    "required section missing REQUIRED bit"
+                )
+            );
         }
-        secs[sid as usize] = SecSlice { present: true, offset: soff as usize, length: slen as usize };
+        secs[sid as usize] = SecSlice {
+            present: true,
+            offset: soff as usize,
+            length: slen as usize
+        };
     }
     if (!check_zero_range(buf, cursor, total_len as usize)) {
-        return err(fail_diag(.bundle_invalid, 5112, 0, 0, 0, 0, "nonzero trailing bytes after sections"));
+        return err(
+            fail_diag(
+                .bundle_invalid,
+                5112,
+                0,
+                0,
+                0,
+                0,
+                "nonzero trailing bytes after sections"
+            )
+        );
     }
 
     var out = empty_bundle();
@@ -1699,41 +3025,121 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         try check_sub_rec_size(buf, SEC_STRS, 2, bytes_sub, 1);
         if (offs_sub.present) {
             if (offs_sub.count < 2 || offs_sub.count - 1 > (CAP_STRINGS as usize)) {
-                return err(fail_diag(.bundle_invalid, 5120, SEC_STRS, 1, 0, 0, "invalid STRS OFFS count"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5120,
+                        SEC_STRS,
+                        1,
+                        0,
+                        0,
+                        "invalid STRS OFFS count"
+                    )
+                );
             }
             if (!bytes_sub.present || bytes_sub.count > (CAP_STRING_BYTES as usize)) {
-                return err(fail_diag(.bundle_invalid, 5120, SEC_STRS, 2, 0, 0, "invalid STRS BYTES"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5120,
+                        SEC_STRS,
+                        2,
+                        0,
+                        0,
+                        "invalid STRS BYTES"
+                    )
+                );
             }
-            let blob = buf[bytes_sub.offset .. bytes_sub.offset + bytes_sub.count];
+            let blob = buf[bytes_sub.offset..bytes_sub.offset + bytes_sub.count];
             let str_n = offs_sub.count - 1;
             var prev_off = read_u32_le(buf, offs_sub.offset) as usize;
             if (prev_off != 0) {
-                return err(fail_diag(.bundle_invalid, 5120, SEC_STRS, 1, 0, 0, "STRS OFFS[0] must be 0"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5120,
+                        SEC_STRS,
+                        1,
+                        0,
+                        0,
+                        "STRS OFFS[0] must be 0"
+                    )
+                );
             }
             for (var si: usize = 0; si < str_n; si += 1) {
                 let next_off = read_u32_le(buf, offs_sub.offset + (si + 1) * 4) as usize;
                 if (next_off < prev_off || next_off > blob.len()) {
-                    return err(fail_diag(.bundle_invalid, 5120, SEC_STRS, 1, si as u32, 0, "non-monotonic or oob STRS OFFS"));
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5120,
+                            SEC_STRS,
+                            1,
+                            si as u32,
+                            0,
+                            "non-monotonic or oob STRS OFFS"
+                        )
+                    );
                 }
                 let slen = next_off - prev_off;
                 if (slen > CAP_ONE_STRING) {
-                    return err(fail_diag(.bundle_invalid, 5130, SEC_STRS, 1, si as u32, 0, "string > 1 MiB"));
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5130,
+                            SEC_STRS,
+                            1,
+                            si as u32,
+                            0,
+                            "string > 1 MiB"
+                        )
+                    );
                 }
-                if (!utf8::validate(blob[prev_off .. next_off])) {
-                    return err(fail_diag(.bundle_invalid, 5121, SEC_STRS, 2, si as u32, prev_off as u32, "invalid UTF-8 in STRS"));
+                if (!utf8::validate(blob[prev_off..next_off])) {
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5121,
+                            SEC_STRS,
+                            2,
+                            si as u32,
+                            prev_off as u32,
+                            "invalid UTF-8 in STRS"
+                        )
+                    );
                 }
-                let sv = match utf8::view(blob[prev_off .. next_off]) {
+                let sv = match utf8::view(blob[prev_off..next_off]) {
                     ok(v) => v,
                     err(_) => "",
                 };
                 if (si == 0 && slen != 0) {
-                    return err(fail_diag(.bundle_invalid, 5120, SEC_STRS, 1, 0, 0, "string 0 must be empty"));
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5120,
+                            SEC_STRS,
+                            1,
+                            0,
+                            0,
+                            "string 0 must be empty"
+                        )
+                    );
                 }
                 out.strings.push(String.from(sv));
                 prev_off = next_off;
             }
             if (prev_off != blob.len()) {
-                return err(fail_diag(.bundle_invalid, 5120, SEC_STRS, 1, str_n as u32, 0, "STRS final offset != BYTES len"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5120,
+                        SEC_STRS,
+                        1,
+                        str_n as u32,
+                        0,
+                        "STRS final offset != BYTES len"
+                    )
+                );
             }
         }
     }
@@ -1749,7 +3155,9 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         try check_sub_rec_size(buf, SEC_CNST, 1, i_sub, 8);
         try check_sub_rec_size(buf, SEC_CNST, 2, f_sub, 8);
         if (i_sub.count + f_sub.count > (CAP_CONSTS as usize)) {
-            return err(fail_diag(.bundle_invalid, 5130, SEC_CNST, 0, 0, 0, "CNST cap exceeded"));
+            return err(
+                fail_diag(.bundle_invalid, 5130, SEC_CNST, 0, 0, 0, "CNST cap exceeded")
+            );
         }
         for (var i: usize = 0; i < i_sub.count; i += 1) {
             out.i64_consts.push(read_i64_le(buf, i_sub.offset + i * i_sub.rec_size));
@@ -1757,7 +3165,17 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         for (var i: usize = 0; i < f_sub.count; i += 1) {
             let fv = read_f64_le(buf, f_sub.offset + i * f_sub.rec_size);
             if (!is_finite_f64(fv)) {
-                return err(fail_diag(.bundle_invalid, 5122, SEC_CNST, 2, i as u32, 0, "non-finite f64 constant"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5122,
+                        SEC_CNST,
+                        2,
+                        i as u32,
+                        0,
+                        "non-finite f64 constant"
+                    )
+                );
             }
             out.f64_consts.push(fv);
         }
@@ -1771,7 +3189,9 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         try check_sub_rec_size(buf, SEC_TYPE, 1, r_sub, 12);
         try check_sub_rec_size(buf, SEC_TYPE, 2, f_sub, 8);
         if (r_sub.count > (CAP_RECORDS as usize)) {
-            return err(fail_diag(.bundle_invalid, 5130, SEC_TYPE, 1, 0, 0, "TYPE REC cap exceeded"));
+            return err(
+                fail_diag(.bundle_invalid, 5130, SEC_TYPE, 1, 0, 0, "TYPE REC cap exceeded")
+            );
         }
         for (var i: usize = 0; i < r_sub.count; i += 1) {
             let o = r_sub.offset + i * r_sub.rec_size;
@@ -1779,10 +3199,30 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
             let ff = read_u32_le(buf, o + 4);
             let fc = read_u32_le(buf, o + 8);
             if ((name as usize) >= out.strings.len() || name == 0) {
-                return err(fail_diag(.bundle_invalid, 5120, SEC_TYPE, 1, i as u32, 0, "TYPE name oob"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5120,
+                        SEC_TYPE,
+                        1,
+                        i as u32,
+                        0,
+                        "TYPE name oob"
+                    )
+                );
             }
             if (fc > CAP_FIELDS_PER_REC || ((ff as u64) + (fc as u64)) > (f_sub.count as u64)) {
-                return err(fail_diag(.bundle_invalid, 5115, SEC_TYPE, 1, i as u32, 4, "TYPE field range oob"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5115,
+                        SEC_TYPE,
+                        1,
+                        i as u32,
+                        4,
+                        "TYPE field range oob"
+                    )
+                );
             }
             out.type_recs.push(TypeRec { name: name, fld_first: ff, fld_count: fc });
         }
@@ -1791,12 +3231,40 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
             let name = read_u32_le(buf, o);
             let tw = read_u32_le(buf, o + 4);
             if ((name as usize) >= out.strings.len() || name == 0) {
-                return err(fail_diag(.bundle_invalid, 5120, SEC_TYPE, 2, i as u32, 0, "TYPE field name oob"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5120,
+                        SEC_TYPE,
+                        2,
+                        i as u32,
+                        0,
+                        "TYPE field name oob"
+                    )
+                );
             }
-            try check_type_word_diag(tw, out.type_recs.len() as u32, out.strings.len() as u32, SEC_TYPE, 2, i as u32, 4);
+            try check_type_word_diag(
+                tw,
+                out.type_recs.len() as u32,
+                out.strings.len() as u32,
+                SEC_TYPE,
+                2,
+                i as u32,
+                4
+            );
             let fb = type_base(tw);
             if (fb >= TYPE_RECORD) {
-                return err(fail_diag(.bundle_invalid, 5153, SEC_TYPE, 2, i as u32, 4, "record field cannot hold record/list"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5153,
+                        SEC_TYPE,
+                        2,
+                        i as u32,
+                        4,
+                        "record field cannot hold record/list"
+                    )
+                );
             }
             out.type_fields.push(TypeField { name: name, type_word: tw });
         }
@@ -1810,17 +3278,19 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         try check_sub_rec_size(buf, SEC_SLOT, 1, s, 24);
         for (var i: usize = 0; i < s.count; i += 1) {
             let o = s.offset + i * s.rec_size;
-            out.slots.push(SlotRec {
-                name: read_u32_le(buf, o),
-                kind: buf[o + 4],
-                bind_policy: buf[o + 5],
-                mode: buf[o + 6],
-                pad: buf[o + 7],
-                type_word: read_u32_le(buf, o + 8),
-                default_ref: read_u32_le(buf, o + 12),
-                key_field: read_u32_le(buf, o + 16),
-                derived_code: read_u32_le(buf, o + 20),
-            });
+            out.slots.push(
+                SlotRec {
+                    name: read_u32_le(buf, o),
+                    kind: buf[o + 4],
+                    bind_policy: buf[o + 5],
+                    mode: buf[o + 6],
+                    pad: buf[o + 7],
+                    type_word: read_u32_le(buf, o + 8),
+                    default_ref: read_u32_le(buf, o + 12),
+                    key_field: read_u32_le(buf, o + 16),
+                    derived_code: read_u32_le(buf, o + 20),
+                }
+            );
         }
     }
     if (secs[SEC_EVNT as usize].present) {
@@ -1831,18 +3301,22 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         try check_sub_rec_size(buf, SEC_EVNT, 2, args, 8);
         for (var i: usize = 0; i < evs.count; i += 1) {
             let o = evs.offset + i * evs.rec_size;
-            out.events.push(EventRec {
-                name: read_u32_le(buf, o),
-                arg_first: read_u32_le(buf, o + 4),
-                arg_count: read_u32_le(buf, o + 8),
-            });
+            out.events.push(
+                EventRec {
+                    name: read_u32_le(buf, o),
+                    arg_first: read_u32_le(buf, o + 4),
+                    arg_count: read_u32_le(buf, o + 8),
+                }
+            );
         }
         for (var i: usize = 0; i < args.count; i += 1) {
             let o = args.offset + i * args.rec_size;
-            out.event_args.push(EventArg {
-                name: read_u32_le(buf, o),
-                type_word: read_u32_le(buf, o + 4),
-            });
+            out.event_args.push(
+                EventArg {
+                    name: read_u32_le(buf, o),
+                    type_word: read_u32_le(buf, o + 4),
+                }
+            );
         }
     }
     if (secs[SEC_TMPL as usize].present) {
@@ -1853,28 +3327,32 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         try check_sub_rec_size(buf, SEC_TMPL, 2, attrs, 12);
         for (var i: usize = 0; i < ss.count; i += 1) {
             let o = ss.offset + i * ss.rec_size;
-            out.sites.push(SiteRec {
-                kind: buf[o],
-                flags: buf[o + 1],
-                elem: read_u16_le(buf, o + 2),
-                parent: read_u32_le(buf, o + 4),
-                end: read_u32_le(buf, o + 8),
-                ref_idx: read_u32_le(buf, o + 12),
-                aux: read_u32_le(buf, o + 16),
-                style: read_u32_le(buf, o + 20),
-                a11y: read_u32_le(buf, o + 24),
-                text: read_u32_le(buf, o + 28),
-                site_key: read_u64_le(buf, o + 32),
-            });
+            out.sites.push(
+                SiteRec {
+                    kind: buf[o],
+                    flags: buf[o + 1],
+                    elem: read_u16_le(buf, o + 2),
+                    parent: read_u32_le(buf, o + 4),
+                    end: read_u32_le(buf, o + 8),
+                    ref_idx: read_u32_le(buf, o + 12),
+                    aux: read_u32_le(buf, o + 16),
+                    style: read_u32_le(buf, o + 20),
+                    a11y: read_u32_le(buf, o + 24),
+                    text: read_u32_le(buf, o + 28),
+                    site_key: read_u64_le(buf, o + 32),
+                }
+            );
         }
         for (var i: usize = 0; i < attrs.count; i += 1) {
             let o = attrs.offset + i * attrs.rec_size;
-            out.attrs.push(AttrRec {
-                site: read_u32_le(buf, o),
-                prop: read_u16_le(buf, o + 4),
-                kind: read_u16_le(buf, o + 6),
-                value: read_u32_le(buf, o + 8),
-            });
+            out.attrs.push(
+                AttrRec {
+                    site: read_u32_le(buf, o),
+                    prop: read_u16_le(buf, o + 4),
+                    kind: read_u16_le(buf, o + 6),
+                    value: read_u32_le(buf, o + 8),
+                }
+            );
         }
     }
     if (secs[SEC_BIND as usize].present) {
@@ -1883,14 +3361,16 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         try check_sub_rec_size(buf, SEC_BIND, 1, bs, 16);
         for (var i: usize = 0; i < bs.count; i += 1) {
             let o = bs.offset + i * bs.rec_size;
-            out.binds.push(BindRec {
-                target_kind: buf[o],
-                scope: buf[o + 1],
-                prop: read_u16_le(buf, o + 2),
-                site: read_u32_le(buf, o + 4),
-                code: read_u32_le(buf, o + 8),
-                extra: read_u32_le(buf, o + 12),
-            });
+            out.binds.push(
+                BindRec {
+                    target_kind: buf[o],
+                    scope: buf[o + 1],
+                    prop: read_u16_le(buf, o + 2),
+                    site: read_u32_le(buf, o + 4),
+                    code: read_u32_le(buf, o + 8),
+                    extra: read_u32_le(buf, o + 12),
+                }
+            );
         }
     }
     if (secs[SEC_CODE as usize].present) {
@@ -1900,25 +3380,29 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         try check_sub_rec_size(buf, SEC_CODE, 1, ds, 24);
         try check_sub_rec_size(buf, SEC_CODE, 2, cs, 1);
         if (ds.count > (CAP_CODE_DESCS as usize) || cs.count > (CAP_CODE_BYTES_TOTAL as usize)) {
-            return err(fail_diag(.bundle_invalid, 5130, SEC_CODE, 1, 0, 0, "CODE cap exceeded"));
+            return err(
+                fail_diag(.bundle_invalid, 5130, SEC_CODE, 1, 0, 0, "CODE cap exceeded")
+            );
         }
         for (var i: usize = 0; i < ds.count; i += 1) {
             let o = ds.offset + i * ds.rec_size;
-            out.code_descs.push(CodeDesc {
-                off: read_u32_le(buf, o),
-                bytes: read_u16_le(buf, o + 4),
-                instrs: read_u16_le(buf, o + 6),
-                kind: buf[o + 8],
-                max_stack: buf[o + 9],
-                scope_depth: buf[o + 10],
-                flags: buf[o + 11],
-                result_type: read_u32_le(buf, o + 12),
-                comp: read_u32_le(buf, o + 16),
-                arg_schema: read_u32_le(buf, o + 20),
-            });
+            out.code_descs.push(
+                CodeDesc {
+                    off: read_u32_le(buf, o),
+                    bytes: read_u16_le(buf, o + 4),
+                    instrs: read_u16_le(buf, o + 6),
+                    kind: buf[o + 8],
+                    max_stack: buf[o + 9],
+                    scope_depth: buf[o + 10],
+                    flags: buf[o + 11],
+                    result_type: read_u32_le(buf, o + 12),
+                    comp: read_u32_le(buf, o + 16),
+                    arg_schema: read_u32_le(buf, o + 20),
+                }
+            );
         }
         if (cs.present && cs.count > 0) {
-            out.code_bytes.extend_from_slice(buf[cs.offset .. cs.offset + cs.count]);
+            out.code_bytes.extend_from_slice(buf[cs.offset..cs.offset + cs.count]);
         }
     }
     if (secs[SEC_ONEV as usize].present) {
@@ -1927,11 +3411,13 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         try check_sub_rec_size(buf, SEC_ONEV, 1, os, 12);
         for (var i: usize = 0; i < os.count; i += 1) {
             let o = os.offset + i * os.rec_size;
-            out.onevs.push(OnevRec {
-                site: read_u32_le(buf, o),
-                event: read_u32_le(buf, o + 4),
-                code: read_u32_le(buf, o + 8),
-            });
+            out.onevs.push(
+                OnevRec {
+                    site: read_u32_le(buf, o),
+                    event: read_u32_le(buf, o + 4),
+                    code: read_u32_le(buf, o + 8),
+                }
+            );
         }
     }
     if (secs[SEC_STYL as usize].present) {
@@ -1950,47 +3436,55 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         try check_sub_rec_size(buf, SEC_STYL, 4, ops_s, 8);
         for (var i: usize = 0; i < ps.count; i += 1) {
             let o = ps.offset + i * ps.rec_size;
-            out.style_progs.push(StyleProg {
-                base_op_first: read_u32_le(buf, o),
-                base_op_count: read_u16_le(buf, o + 4),
-                entry_count: read_u16_le(buf, o + 6),
-                entry_first: read_u32_le(buf, o + 8),
-                cond_first: read_u32_le(buf, o + 12),
-                cond_count: read_u16_le(buf, o + 16),
-                trans_count: read_u16_le(buf, o + 18),
-                trans_first: read_u32_le(buf, o + 20),
-            });
+            out.style_progs.push(
+                StyleProg {
+                    base_op_first: read_u32_le(buf, o),
+                    base_op_count: read_u16_le(buf, o + 4),
+                    entry_count: read_u16_le(buf, o + 6),
+                    entry_first: read_u32_le(buf, o + 8),
+                    cond_first: read_u32_le(buf, o + 12),
+                    cond_count: read_u16_le(buf, o + 16),
+                    trans_count: read_u16_le(buf, o + 18),
+                    trans_first: read_u32_le(buf, o + 20),
+                }
+            );
         }
         if (cs.present) {
             for (var i: usize = 0; i < cs.count; i += 1) {
                 let o = cs.offset + i * cs.rec_size;
-                out.style_conds.push(StyleCond {
-                    state_mask: read_u16_le(buf, o),
-                    op_count: read_u16_le(buf, o + 2),
-                    op_first: read_u32_le(buf, o + 4),
-                });
+                out.style_conds.push(
+                    StyleCond {
+                        state_mask: read_u16_le(buf, o),
+                        op_count: read_u16_le(buf, o + 2),
+                        op_first: read_u32_le(buf, o + 4),
+                    }
+                );
             }
         }
         if (ts.present) {
             for (var i: usize = 0; i < ts.count; i += 1) {
                 let o = ts.offset + i * ts.rec_size;
-                out.style_trans.push(StyleTrans {
-                    prop: read_u16_le(buf, o),
-                    duration_ms: read_u16_le(buf, o + 2),
-                    delay_ms: read_u16_le(buf, o + 4),
-                    easing: buf[o + 6],
-                    flags: buf[o + 7],
-                });
+                out.style_trans.push(
+                    StyleTrans {
+                        prop: read_u16_le(buf, o),
+                        duration_ms: read_u16_le(buf, o + 2),
+                        delay_ms: read_u16_le(buf, o + 4),
+                        easing: buf[o + 6],
+                        flags: buf[o + 7],
+                    }
+                );
             }
         }
         for (var i: usize = 0; i < ops_s.count; i += 1) {
             let o = ops_s.offset + i * ops_s.rec_size;
-            out.style_ops.push(StyleOp {
-                prop: read_u16_le(buf, o),
-                vkind: buf[o + 2],
-                unit: buf[o + 3],
-                value: read_u32_le(buf, o + 4),
-            });
+            out.style_ops.push(
+                StyleOp {
+                    prop: read_u16_le(buf, o),
+                    vkind: buf[o + 2],
+                    unit: buf[o + 3],
+                    value: read_u32_le(buf, o + 4),
+                }
+            );
         }
     }
     if (secs[SEC_TOKN as usize].present) {
@@ -1998,15 +3492,19 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         let ts = &subs[1];
         try check_sub_rec_size(buf, SEC_TOKN, 1, ts, 12);
         if (ts.count > (CAP_TOKENS as usize)) {
-            return err(fail_diag(.bundle_invalid, 5130, SEC_TOKN, 1, 0, 0, "token cap exceeded"));
+            return err(
+                fail_diag(.bundle_invalid, 5130, SEC_TOKN, 1, 0, 0, "token cap exceeded")
+            );
         }
         for (var i: usize = 0; i < ts.count; i += 1) {
             let o = ts.offset + i * ts.rec_size;
-            out.tokens.push(TokenDecl {
-                name: read_u32_le(buf, o),
-                type_word: read_u32_le(buf, o + 4),
-                flags: read_u32_le(buf, o + 8),
-            });
+            out.tokens.push(
+                TokenDecl {
+                    name: read_u32_le(buf, o),
+                    type_word: read_u32_le(buf, o + 4),
+                    flags: read_u32_le(buf, o + 8),
+                }
+            );
         }
     }
     if (secs[SEC_THEM as usize].present) {
@@ -2016,15 +3514,19 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         try check_sub_rec_size(buf, SEC_THEM, 1, ths, 12);
         try check_sub_rec_size(buf, SEC_THEM, 2, tvs, 16);
         if (ths.count > (CAP_THEMES as usize)) {
-            return err(fail_diag(.bundle_invalid, 5130, SEC_THEM, 1, 0, 0, "theme cap exceeded"));
+            return err(
+                fail_diag(.bundle_invalid, 5130, SEC_THEM, 1, 0, 0, "theme cap exceeded")
+            );
         }
         for (var i: usize = 0; i < ths.count; i += 1) {
             let o = ths.offset + i * ths.rec_size;
-            out.themes.push(ThemeDef {
-                name: read_u32_le(buf, o),
-                value_first: read_u32_le(buf, o + 4),
-                flags: read_u32_le(buf, o + 8),
-            });
+            out.themes.push(
+                ThemeDef {
+                    name: read_u32_le(buf, o),
+                    value_first: read_u32_le(buf, o + 4),
+                    flags: read_u32_le(buf, o + 8),
+                }
+            );
         }
         for (var i: usize = 0; i < tvs.count; i += 1) {
             let o = tvs.offset + i * tvs.rec_size;
@@ -2037,10 +3539,30 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
                 c: read_u32_le(buf, o + 12),
             };
             if (tv.vtype == TVAL_F32 && !is_finite_f32(memory::bitcast<f32>(tv.a))) {
-                return err(fail_diag(.bundle_invalid, 5122, SEC_THEM, 2, i as u32, 4, "non-finite theme f32"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5122,
+                        SEC_THEM,
+                        2,
+                        i as u32,
+                        4,
+                        "non-finite theme f32"
+                    )
+                );
             }
             if (tv.vtype == TVAL_STRING && (tv.a as usize) >= out.strings.len()) {
-                return err(fail_diag(.bundle_invalid, 5120, SEC_THEM, 2, i as u32, 4, "theme string oob"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5120,
+                        SEC_THEM,
+                        2,
+                        i as u32,
+                        4,
+                        "theme string oob"
+                    )
+                );
             }
             out.tvals.push(tv);
         }
@@ -2051,17 +3573,19 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         try check_sub_rec_size(buf, SEC_A11Y, 1, as_, 24);
         for (var i: usize = 0; i < as_.count; i += 1) {
             let o = as_.offset + i * as_.rec_size;
-            out.a11y_sites.push(A11ySiteRec {
-                site: read_u32_le(buf, o),
-                role: read_u16_le(buf, o + 4),
-                name_src: buf[o + 6],
-                live: buf[o + 7],
-                labelledby_site: read_u32_le(buf, o + 8),
-                author_id_str: read_u32_le(buf, o + 12),
-                tabindex: read_i16_le(buf, o + 16),
-                flags: read_u16_le(buf, o + 18),
-                reserved: read_u32_le(buf, o + 20),
-            });
+            out.a11y_sites.push(
+                A11ySiteRec {
+                    site: read_u32_le(buf, o),
+                    role: read_u16_le(buf, o + 4),
+                    name_src: buf[o + 6],
+                    live: buf[o + 7],
+                    labelledby_site: read_u32_le(buf, o + 8),
+                    author_id_str: read_u32_le(buf, o + 12),
+                    tabindex: read_i16_le(buf, o + 16),
+                    flags: read_u16_le(buf, o + 18),
+                    reserved: read_u32_le(buf, o + 20),
+                }
+            );
         }
     }
     if (secs[SEC_COMP as usize].present) {
@@ -2069,28 +3593,32 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         let cs = &subs[1];
         try check_sub_rec_size(buf, SEC_COMP, 1, cs, 64);
         if (cs.count > (CAP_COMPONENTS as usize)) {
-            return err(fail_diag(.bundle_invalid, 5130, SEC_COMP, 1, 0, 0, "COMP cap exceeded"));
+            return err(
+                fail_diag(.bundle_invalid, 5130, SEC_COMP, 1, 0, 0, "COMP cap exceeded")
+            );
         }
         for (var i: usize = 0; i < cs.count; i += 1) {
             let o = cs.offset + i * cs.rec_size;
-            out.comps.push(CompRec {
-                qname: read_u32_le(buf, o),
-                lang_major: read_u16_le(buf, o + 4),
-                lang_minor: read_u16_le(buf, o + 6),
-                interface_hash: read_u64_le(buf, o + 8),
-                slot_first: read_u32_le(buf, o + 16),
-                slot_count: read_u32_le(buf, o + 20),
-                event_first: read_u32_le(buf, o + 24),
-                event_count: read_u32_le(buf, o + 28),
-                cslt_first: read_u32_le(buf, o + 32),
-                cslt_count: read_u32_le(buf, o + 36),
-                site_first: read_u32_le(buf, o + 40),
-                site_count: read_u32_le(buf, o + 44),
-                code_first: read_u32_le(buf, o + 48),
-                code_count: read_u32_le(buf, o + 52),
-                toggle_n: read_u32_le(buf, o + 56),
-                flags: read_u32_le(buf, o + 60),
-            });
+            out.comps.push(
+                CompRec {
+                    qname: read_u32_le(buf, o),
+                    lang_major: read_u16_le(buf, o + 4),
+                    lang_minor: read_u16_le(buf, o + 6),
+                    interface_hash: read_u64_le(buf, o + 8),
+                    slot_first: read_u32_le(buf, o + 16),
+                    slot_count: read_u32_le(buf, o + 20),
+                    event_first: read_u32_le(buf, o + 24),
+                    event_count: read_u32_le(buf, o + 28),
+                    cslt_first: read_u32_le(buf, o + 32),
+                    cslt_count: read_u32_le(buf, o + 36),
+                    site_first: read_u32_le(buf, o + 40),
+                    site_count: read_u32_le(buf, o + 44),
+                    code_first: read_u32_le(buf, o + 48),
+                    code_count: read_u32_le(buf, o + 52),
+                    toggle_n: read_u32_le(buf, o + 56),
+                    flags: read_u32_le(buf, o + 60),
+                }
+            );
         }
     }
 
@@ -2099,37 +3627,107 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
     for (var di: usize = 0; di < out.code_descs.len(); di += 1) {
         let d = &out.code_descs[di];
         if ((d.off as u64) != code_cursor) {
-            return err(fail_diag(.bundle_invalid, 5150, SEC_CODE, 1, di as u32, 0, "CODE DESC range gap/non-ascending"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5150,
+                    SEC_CODE,
+                    1,
+                    di as u32,
+                    0,
+                    "CODE DESC range gap/non-ascending"
+                )
+            );
         }
         let next_end = (d.off as u64) + (d.bytes as u64);
         if (next_end > (out.code_bytes.len() as u64)) {
-            return err(fail_diag(.bundle_invalid, 5150, SEC_CODE, 1, di as u32, 4, "CODE DESC past BYTES"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5150,
+                    SEC_CODE,
+                    1,
+                    di as u32,
+                    4,
+                    "CODE DESC past BYTES"
+                )
+            );
         }
         if ((d.comp as usize) >= out.comps.len()) {
-            return err(fail_diag(.bundle_invalid, 5140, SEC_CODE, 1, di as u32, 16, "CODE DESC comp oob"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5140,
+                    SEC_CODE,
+                    1,
+                    di as u32,
+                    16,
+                    "CODE DESC comp oob"
+                )
+            );
         }
         code_cursor = next_end;
         out.code_read_slots.push(ArrayList<u16>.new());
     }
     if (code_cursor != (out.code_bytes.len() as u64)) {
-        return err(fail_diag(.bundle_invalid, 5150, SEC_CODE, 2, 0, 0, "CODE BYTES trailing unreferenced bytes"));
+        return err(
+            fail_diag(
+                .bundle_invalid,
+                5150,
+                SEC_CODE,
+                2,
+                0,
+                0,
+                "CODE BYTES trailing unreferenced bytes"
+            )
+        );
     }
 
     // 11. Validate TOKN & THEM dimensions
     for (var ti: usize = 0; ti < out.tokens.len(); ti += 1) {
         let tk = &out.tokens[ti];
         if ((tk.name as usize) >= out.strings.len() || tk.name == 0) {
-            return err(fail_diag(.bundle_invalid, 5120, SEC_TOKN, 1, ti as u32, 0, "token name oob"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5120,
+                    SEC_TOKN,
+                    1,
+                    ti as u32,
+                    0,
+                    "token name oob"
+                )
+            );
         }
     }
     for (var thi: usize = 0; thi < out.themes.len(); thi += 1) {
         let th = &out.themes[thi];
         if ((th.name as usize) >= out.strings.len() || th.name == 0) {
-            return err(fail_diag(.bundle_invalid, 5120, SEC_THEM, 1, thi as u32, 0, "theme name oob"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5120,
+                    SEC_THEM,
+                    1,
+                    thi as u32,
+                    0,
+                    "theme name oob"
+                )
+            );
         }
         let need = (th.value_first as u64) + (out.tokens.len() as u64) * (CAP_THEM_MODES as u64);
         if (need > (out.tvals.len() as u64)) {
-            return err(fail_diag(.bundle_invalid, 5115, SEC_THEM, 1, thi as u32, 4, "theme TVAL table incomplete"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5115,
+                    SEC_THEM,
+                    1,
+                    thi as u32,
+                    4,
+                    "theme TVAL table incomplete"
+                )
+            );
         }
     }
 
@@ -2137,68 +3735,205 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
     for (var pi: usize = 0; pi < out.style_progs.len(); pi += 1) {
         let sp = &out.style_progs[pi];
         if (((sp.base_op_first as u64) + (sp.base_op_count as u64)) > (out.style_ops.len() as u64)) {
-            return err(fail_diag(.bundle_invalid, 5115, SEC_STYL, 1, pi as u32, 0, "style op range oob"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5115,
+                    SEC_STYL,
+                    1,
+                    pi as u32,
+                    0,
+                    "style op range oob"
+                )
+            );
         }
         if (((sp.cond_first as u64) + (sp.cond_count as u64)) > (out.style_conds.len() as u64)) {
-            return err(fail_diag(.bundle_invalid, 5115, SEC_STYL, 1, pi as u32, 12, "style cond range oob"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5115,
+                    SEC_STYL,
+                    1,
+                    pi as u32,
+                    12,
+                    "style cond range oob"
+                )
+            );
         }
         if (((sp.trans_first as u64) + (sp.trans_count as u64)) > (out.style_trans.len() as u64)) {
-            return err(fail_diag(.bundle_invalid, 5115, SEC_STYL, 1, pi as u32, 20, "style trans range oob"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5115,
+                    SEC_STYL,
+                    1,
+                    pi as u32,
+                    20,
+                    "style trans range oob"
+                )
+            );
         }
     }
     for (var ci: usize = 0; ci < out.style_conds.len(); ci += 1) {
         let sc = &out.style_conds[ci];
         if (((sc.op_first as u64) + (sc.op_count as u64)) > (out.style_ops.len() as u64)) {
-            return err(fail_diag(.bundle_invalid, 5115, SEC_STYL, 2, ci as u32, 4, "style cond op range oob"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5115,
+                    SEC_STYL,
+                    2,
+                    ci as u32,
+                    4,
+                    "style cond op range oob"
+                )
+            );
         }
     }
     for (var oi: usize = 0; oi < out.style_ops.len(); oi += 1) {
         let op = &out.style_ops[oi];
         if (op.vkind == VKIND_TOKEN && (op.value as usize) >= out.tokens.len()) {
-            return err(fail_diag(.bundle_invalid, 5115, SEC_STYL, 4, oi as u32, 4, "style token ref oob"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5115,
+                    SEC_STYL,
+                    4,
+                    oi as u32,
+                    4,
+                    "style token ref oob"
+                )
+            );
         }
     }
 
     // 13. Per-component cross-validation (SLOT, EVNT, TMPL, BIND, ONEV, CODE, Kahn DAG, interface_hash).
     var claimed_codes = ArrayList<bool>.new();
-    for (var i: usize = 0; i < out.code_descs.len(); i += 1) { claimed_codes.push(false); }
+    for (var i: usize = 0; i < out.code_descs.len(); i += 1) {
+        claimed_codes.push(false);
+    }
 
     for (var ci: usize = 0; ci < out.comps.len(); ci += 1) {
         let c = &out.comps[ci];
         if ((c.qname as usize) >= out.strings.len() || c.qname == 0) {
-            return err(fail_diag(.bundle_invalid, 5120, SEC_COMP, 1, ci as u32, 0, "comp qname oob"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5120,
+                    SEC_COMP,
+                    1,
+                    ci as u32,
+                    0,
+                    "comp qname oob"
+                )
+            );
         }
-        if (c.slot_count > CAP_SLOTS_PER_COMP
-            || ((c.slot_first as u64) + (c.slot_count as u64)) > (out.slots.len() as u64)) {
-            return err(fail_diag(.bundle_invalid, 5115, SEC_COMP, 1, ci as u32, 16, "comp slot range oob"));
+        if (c.slot_count > CAP_SLOTS_PER_COMP || ((c.slot_first as u64) + (c.slot_count as u64)) > (out.slots.len() as u64)) {
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5115,
+                    SEC_COMP,
+                    1,
+                    ci as u32,
+                    16,
+                    "comp slot range oob"
+                )
+            );
         }
-        if (c.event_count > CAP_EVENTS_PER_COMP
-            || ((c.event_first as u64) + (c.event_count as u64)) > (out.events.len() as u64)) {
-            return err(fail_diag(.bundle_invalid, 5115, SEC_COMP, 1, ci as u32, 24, "comp event range oob"));
+        if (c.event_count > CAP_EVENTS_PER_COMP || ((c.event_first as u64) + (c.event_count as u64)) > (out.events.len() as u64)) {
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5115,
+                    SEC_COMP,
+                    1,
+                    ci as u32,
+                    24,
+                    "comp event range oob"
+                )
+            );
         }
-        if (c.site_count > CAP_SITES_PER_COMP
-            || ((c.site_first as u64) + (c.site_count as u64)) > (out.sites.len() as u64)) {
-            return err(fail_diag(.bundle_invalid, 5115, SEC_COMP, 1, ci as u32, 40, "comp site range oob"));
+        if (c.site_count > CAP_SITES_PER_COMP || ((c.site_first as u64) + (c.site_count as u64)) > (out.sites.len() as u64)) {
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5115,
+                    SEC_COMP,
+                    1,
+                    ci as u32,
+                    40,
+                    "comp site range oob"
+                )
+            );
         }
         if (((c.code_first as u64) + (c.code_count as u64)) > (out.code_descs.len() as u64)) {
-            return err(fail_diag(.bundle_invalid, 5115, SEC_COMP, 1, ci as u32, 48, "comp code range oob"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5115,
+                    SEC_COMP,
+                    1,
+                    ci as u32,
+                    48,
+                    "comp code range oob"
+                )
+            );
         }
 
         // Validate events + args
         for (var ei: u32 = 0; ei < c.event_count; ei += 1) {
             let ev = &out.events[(c.event_first + ei) as usize];
             if ((ev.name as usize) >= out.strings.len() || ev.name == 0) {
-                return err(fail_diag(.bundle_invalid, 5120, SEC_EVNT, 1, c.event_first + ei, 0, "event name oob"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5120,
+                        SEC_EVNT,
+                        1,
+                        c.event_first + ei,
+                        0,
+                        "event name oob"
+                    )
+                );
             }
             if (ev.arg_count > CAP_ARGS_PER_EVENT || ((ev.arg_first as u64) + (ev.arg_count as u64)) > (out.event_args.len() as u64)) {
-                return err(fail_diag(.bundle_invalid, 5115, SEC_EVNT, 1, c.event_first + ei, 4, "event args oob"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5115,
+                        SEC_EVNT,
+                        1,
+                        c.event_first + ei,
+                        4,
+                        "event args oob"
+                    )
+                );
             }
             for (var ai: u32 = 0; ai < ev.arg_count; ai += 1) {
                 let a = &out.event_args[(ev.arg_first + ai) as usize];
                 if ((a.name as usize) >= out.strings.len() || a.name == 0) {
-                    return err(fail_diag(.bundle_invalid, 5120, SEC_EVNT, 2, ev.arg_first + ai, 0, "event arg name oob"));
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5120,
+                            SEC_EVNT,
+                            2,
+                            ev.arg_first + ai,
+                            0,
+                            "event arg name oob"
+                        )
+                    );
                 }
-                try check_type_word_diag(a.type_word, out.type_recs.len() as u32, out.strings.len() as u32, SEC_EVNT, 2, ev.arg_first + ai, 4);
+                try check_type_word_diag(
+                    a.type_word,
+                    out.type_recs.len() as u32,
+                    out.strings.len() as u32,
+                    SEC_EVNT,
+                    2,
+                    ev.arg_first + ai,
+                    4
+                );
             }
         }
 
@@ -2206,9 +3941,27 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         for (var si: u32 = 0; si < c.slot_count; si += 1) {
             let sr = &out.slots[(c.slot_first + si) as usize];
             if ((sr.name as usize) >= out.strings.len() || sr.name == 0 || sr.kind > SLOT_PROP || sr.pad != 0) {
-                return err(fail_diag(.bundle_invalid, 5115, SEC_SLOT, 1, c.slot_first + si, 0, "invalid slot record"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5115,
+                        SEC_SLOT,
+                        1,
+                        c.slot_first + si,
+                        0,
+                        "invalid slot record"
+                    )
+                );
             }
-            try check_type_word_diag(sr.type_word, out.type_recs.len() as u32, out.strings.len() as u32, SEC_SLOT, 1, c.slot_first + si, 8);
+            try check_type_word_diag(
+                sr.type_word,
+                out.type_recs.len() as u32,
+                out.strings.len() as u32,
+                SEC_SLOT,
+                1,
+                c.slot_first + si,
+                8
+            );
         }
 
         // Validate sites iteratively (depth <= 64, EACH <= 8, pre-order end, unique site_key)
@@ -2222,49 +3975,151 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
             while (!end_stack.is_empty() && end_stack[end_stack.len() - 1] <= local_s) {
                 discard end_stack.pop();
                 if let pk = kind_stack.pop() {
-                    if (pk == SITE_EACH && each_depth_cur > 0) { each_depth_cur -= 1; }
+                    if (pk == SITE_EACH && each_depth_cur > 0) {
+                        each_depth_cur -= 1;
+                    }
                 }
             }
             let srec = &out.sites[(c.site_first + local_s) as usize];
             if (srec.kind < SITE_ELEM || srec.kind > SITE_PLUGIN) {
-                return err(fail_diag(.unsupported, 5115, SEC_TMPL, 1, c.site_first + local_s, 0, "unknown site kind"));
+                return err(
+                    fail_diag(
+                        .unsupported,
+                        5115,
+                        SEC_TMPL,
+                        1,
+                        c.site_first + local_s,
+                        0,
+                        "unknown site kind"
+                    )
+                );
             }
             if (srec.end <= local_s || srec.end > c.site_count) {
-                return err(fail_diag(.bundle_invalid, 5115, SEC_TMPL, 1, c.site_first + local_s, 8, "invalid site pre-order end"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5115,
+                        SEC_TMPL,
+                        1,
+                        c.site_first + local_s,
+                        8,
+                        "invalid site pre-order end"
+                    )
+                );
             }
             if (site_keys.contains_key(&srec.site_key)) {
-                return err(fail_diag(.bundle_invalid, 5115, SEC_TMPL, 1, c.site_first + local_s, 32, "duplicate site_key in component"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5115,
+                        SEC_TMPL,
+                        1,
+                        c.site_first + local_s,
+                        32,
+                        "duplicate site_key in component"
+                    )
+                );
             }
             discard site_keys.insert(srec.site_key, local_s);
             if (srec.style != NONE_U32 && (srec.style as usize) >= out.style_progs.len()) {
-                return err(fail_diag(.bundle_invalid, 5115, SEC_TMPL, 1, c.site_first + local_s, 20, "site style oob"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5115,
+                        SEC_TMPL,
+                        1,
+                        c.site_first + local_s,
+                        20,
+                        "site style oob"
+                    )
+                );
             }
             if (srec.text != NONE_U32 && (srec.text as usize) >= out.strings.len()) {
-                return err(fail_diag(.bundle_invalid, 5120, SEC_TMPL, 1, c.site_first + local_s, 28, "site text oob"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5120,
+                        SEC_TMPL,
+                        1,
+                        c.site_first + local_s,
+                        28,
+                        "site text oob"
+                    )
+                );
             }
             if (srec.kind == SITE_EACH) {
                 if ((srec.ref_idx) >= c.slot_count) {
-                    return err(fail_diag(.bundle_invalid, 5115, SEC_TMPL, 1, c.site_first + local_s, 12, "EACH list slot oob"));
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5115,
+                            SEC_TMPL,
+                            1,
+                            c.site_first + local_s,
+                            12,
+                            "EACH list slot oob"
+                        )
+                    );
                 }
                 let lslot = &out.slots[(c.slot_first + srec.ref_idx) as usize];
                 let lb = type_base(lslot.type_word);
                 if (lb != TYPE_LIST && lb != TYPE_MODEL) {
-                    return err(fail_diag(.bundle_invalid, 5115, SEC_TMPL, 1, c.site_first + local_s, 12, "EACH slot must be list/model"));
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5115,
+                            SEC_TMPL,
+                            1,
+                            c.site_first + local_s,
+                            12,
+                            "EACH slot must be list/model"
+                        )
+                    );
                 }
                 each_depth_cur += 1;
                 if (each_depth_cur > CAP_EACH_DEPTH) {
-                    return err(fail_diag(.bundle_invalid, 5130, SEC_TMPL, 1, c.site_first + local_s, 0, "EACH nesting > 8"));
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5130,
+                            SEC_TMPL,
+                            1,
+                            c.site_first + local_s,
+                            0,
+                            "EACH nesting > 8"
+                        )
+                    );
                 }
             }
             site_scope.push(each_depth_cur as u8);
             end_stack.push(srec.end);
             kind_stack.push(srec.kind);
             if (end_stack.len() > CAP_DEPTH) {
-                return err(fail_diag(.bundle_invalid, 5130, SEC_TMPL, 1, c.site_first + local_s, 0, "template depth > 64"));
+                return err(
+                    fail_diag(
+                        .bundle_invalid,
+                        5130,
+                        SEC_TMPL,
+                        1,
+                        c.site_first + local_s,
+                        0,
+                        "template depth > 64"
+                    )
+                );
             }
         }
         if ((c.site_count as u64) > CAP_STATIC_MOUNT_NODES) {
-            return err(fail_diag(.bundle_invalid, 5130, SEC_COMP, 1, ci as u32, 44, "static mount exceeds 100k nodes"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5130,
+                    SEC_COMP,
+                    1,
+                    ci as u32,
+                    44,
+                    "static mount exceeds 100k nodes"
+                )
+            );
         }
 
         // Verify derived slot expressions (claimed S-b)
@@ -2273,19 +4128,59 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
             if (sr.kind == SLOT_DERIVED) {
                 let code_i = sr.derived_code as usize;
                 if (code_i >= out.code_descs.len()) {
-                    return err(fail_diag(.bundle_invalid, 5140, SEC_SLOT, 1, c.slot_first + si, 20, "derived code oob"));
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5140,
+                            SEC_SLOT,
+                            1,
+                            c.slot_first + si,
+                            20,
+                            "derived code oob"
+                        )
+                    );
                 }
                 if (claimed_codes[code_i]) {
-                    return err(fail_diag(.bundle_invalid, 5140, SEC_CODE, 1, code_i as u32, 0, "CODE DESC claimed twice"));
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5140,
+                            SEC_CODE,
+                            1,
+                            code_i as u32,
+                            0,
+                            "CODE DESC claimed twice"
+                        )
+                    );
                 }
                 claimed_codes[code_i] = true;
                 let desc = out.code_descs[code_i];
                 if (desc.comp != (ci as u32)) {
-                    return err(fail_diag(.bundle_invalid, 5140, SEC_CODE, 1, code_i as u32, 16, "derived DESC comp mismatch"));
+                    return err(
+                        fail_diag(
+                            .bundle_invalid,
+                            5140,
+                            SEC_CODE,
+                            1,
+                            code_i as u32,
+                            16,
+                            "derived DESC comp mismatch"
+                        )
+                    );
                 }
                 var empty_rows = ArrayList<u32>.new();
                 var reads = ArrayList<u16>.new();
-                try verify_one_code(&out, code_i, &desc, CODE_EXPR, sr.type_word, 0, NONE_U32, &empty_rows, &mut reads);
+                try verify_one_code(
+                    &out,
+                    code_i,
+                    &desc,
+                    CODE_EXPR,
+                    sr.type_word,
+                    0,
+                    NONE_U32,
+                    &empty_rows,
+                    &mut reads
+                );
                 out.code_read_slots[code_i] = move reads;
             }
         }
@@ -2319,7 +4214,9 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         for (var di: usize = 0; di < derived_list.len(); di += 1) {
             let ds = derived_list[di];
             if let d = in_deg.get(&ds) {
-                if (*d == 0) { queue.push(ds); }
+                if (*d == 0) {
+                    queue.push(ds);
+                }
             }
         }
         var topo = ArrayList<u16>.new();
@@ -2334,12 +4231,24 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
                 if let d = in_deg.get(&nxt) {
                     let nd = *d - 1;
                     discard in_deg.insert(nxt, nd);
-                    if (nd == 0) { queue.push(nxt); }
+                    if (nd == 0) {
+                        queue.push(nxt);
+                    }
                 }
             }
         }
         if (topo.len() != derived_list.len()) {
-            return err(fail_diag(.bundle_invalid, 5130, SEC_SLOT, 1, c.slot_first, 0, "cycle detected in derived slot DAG"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5130,
+                    SEC_SLOT,
+                    1,
+                    c.slot_first,
+                    0,
+                    "cycle detected in derived slot DAG"
+                )
+            );
         }
         out.comp_derived_order.push(move topo);
 
@@ -2354,7 +4263,17 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
             &out.type_fields,
         );
         if (computed_ih != c.interface_hash) {
-            return err(fail_diag(.bundle_invalid, 5104, SEC_COMP, 1, ci as u32, 8, "component interface_hash mismatch"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5104,
+                    SEC_COMP,
+                    1,
+                    ci as u32,
+                    8,
+                    "component interface_hash mismatch"
+                )
+            );
         }
     }
 
@@ -2362,13 +4281,27 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
     for (var bi: usize = 0; bi < out.binds.len(); bi += 1) {
         let br = &out.binds[bi];
         if ((br.site as usize) >= out.sites.len()) {
-            return err(fail_diag(.bundle_invalid, 5115, SEC_BIND, 1, bi as u32, 4, "BIND site oob"));
+            return err(
+                fail_diag(.bundle_invalid, 5115, SEC_BIND, 1, bi as u32, 4, "BIND site oob")
+            );
         }
         if ((br.code as usize) >= out.code_descs.len()) {
-            return err(fail_diag(.bundle_invalid, 5140, SEC_BIND, 1, bi as u32, 8, "BIND code oob"));
+            return err(
+                fail_diag(.bundle_invalid, 5140, SEC_BIND, 1, bi as u32, 8, "BIND code oob")
+            );
         }
         if (claimed_codes[br.code as usize]) {
-            return err(fail_diag(.bundle_invalid, 5140, SEC_CODE, 1, br.code, 0, "BIND CODE claimed twice"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5140,
+                    SEC_CODE,
+                    1,
+                    br.code,
+                    0,
+                    "BIND CODE claimed twice"
+                )
+            );
         }
         claimed_codes[br.code as usize] = true;
         let desc = out.code_descs[br.code as usize];
@@ -2394,26 +4327,20 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
         var row_recs = ArrayList<u32>.new();
         // Collect enclosing EACH row record types if scope > 0.
         if (br.scope > 0) {
-            let comp = &out.comps[desc.comp as usize];
-            var cur = br.site;
-            var rev = ArrayList<u32>.new();
-            while (cur != NONE_U32 && (cur as usize) < out.sites.len()) {
-                let sr = &out.sites[cur as usize];
-                if (sr.kind == SITE_EACH) {
-                    let lslot = &out.slots[(comp.slot_first + sr.ref_idx) as usize];
-                    rev.push(type_ref(lslot.type_word));
-                }
-                if (sr.parent == NONE_U32 || sr.parent == cur) { break; }
-                cur = sr.parent;
-            }
-            var k = rev.len();
-            while (k > 0) {
-                k -= 1;
-                row_recs.push(rev[k]);
-            }
+            row_recs = collect_enclosing_each_rows(&out, desc.comp, br.site);
         }
         var reads = ArrayList<u16>.new();
-        try verify_one_code(&out, br.code as usize, &desc, CODE_EXPR, want_res, br.scope, NONE_U32, &row_recs, &mut reads);
+        try verify_one_code(
+            &out,
+            br.code as usize,
+            &desc,
+            CODE_EXPR,
+            want_res,
+            br.scope,
+            NONE_U32,
+            &row_recs,
+            &mut reads
+        );
         out.code_read_slots[br.code as usize] = move reads;
     }
 
@@ -2421,16 +4348,38 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
     for (var oi: usize = 0; oi < out.onevs.len(); oi += 1) {
         let ov = &out.onevs[oi];
         if ((ov.site as usize) >= out.sites.len() || (ov.code as usize) >= out.code_descs.len()) {
-            return err(fail_diag(.bundle_invalid, 5115, SEC_ONEV, 1, oi as u32, 0, "ONEV ref oob"));
+            return err(
+                fail_diag(.bundle_invalid, 5115, SEC_ONEV, 1, oi as u32, 0, "ONEV ref oob")
+            );
         }
         if (claimed_codes[ov.code as usize]) {
-            return err(fail_diag(.bundle_invalid, 5140, SEC_CODE, 1, ov.code, 0, "ONEV CODE claimed twice"));
+            return err(
+                fail_diag(
+                    .bundle_invalid,
+                    5140,
+                    SEC_CODE,
+                    1,
+                    ov.code,
+                    0,
+                    "ONEV CODE claimed twice"
+                )
+            );
         }
         claimed_codes[ov.code as usize] = true;
         let desc = out.code_descs[ov.code as usize];
-        var empty_rows = ArrayList<u32>.new();
+        let row_recs = collect_enclosing_each_rows(&out, desc.comp, ov.site);
         var reads = ArrayList<u16>.new();
-        try verify_one_code(&out, ov.code as usize, &desc, CODE_HANDLER, 0, CAP_EACH_DEPTH as u8, desc.arg_schema, &empty_rows, &mut reads);
+        try verify_one_code(
+            &out,
+            ov.code as usize,
+            &desc,
+            CODE_HANDLER,
+            0,
+            row_recs.len() as u8,
+            desc.arg_schema,
+            &row_recs,
+            &mut reads
+        );
         out.code_read_slots[ov.code as usize] = move reads;
     }
 
@@ -2438,7 +4387,9 @@ pub fn Bundle.load(src: Slice<u8>): Bundle fails LoadDiag {
     for (var ai: usize = 0; ai < out.a11y_sites.len(); ai += 1) {
         let a = &out.a11y_sites[ai];
         if ((a.site as usize) >= out.sites.len()) {
-            return err(fail_diag(.bundle_invalid, 5115, SEC_A11Y, 1, ai as u32, 0, "A11Y site oob"));
+            return err(
+                fail_diag(.bundle_invalid, 5115, SEC_A11Y, 1, ai as u32, 0, "A11Y site oob")
+            );
         }
     }
 
@@ -2460,7 +4411,10 @@ test "bundle_container_caps_fmt_spec_and_load_checks" {
     let tiny: u8[4] = [0x89, 0x50, 0x54, 0x42];
     let r_tiny = match Bundle.load(&tiny) {
         ok(_) => false,
-        err(d) => match d.status { .bundle_invalid => d.code == 5100, _ => false, },
+        err(d) => match d.status {
+            .bundle_invalid => d.code == 5100,
+            _ => false,
+        },
     };
     assert(r_tiny, "tiny bundle rejected with 5100");
 }

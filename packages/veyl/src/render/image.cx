@@ -42,10 +42,7 @@ pub struct DecodedImage {
 }
 
 fn read_be_u32(data: Slice<u8>, off: usize): u32 {
-    return ((data[off] as u32) << 24)
-        | ((data[off + 1] as u32) << 16)
-        | ((data[off + 2] as u32) << 8)
-        | (data[off + 3] as u32);
+    return ((data[off] as u32) << 24) | ((data[off + 1] as u32) << 16) | ((data[off + 2] as u32) << 8) | (data[off + 3] as u32);
 }
 
 fn write_be_u32(out: &mut ArrayList<u8>, v: u32) {
@@ -72,7 +69,9 @@ fn validate_dims(w: u32, h: u32) fails ImageError {
 
 /// Decodes a QOI image buffer into RGBA8 with strict dimension & bounds guards.
 pub fn decode_qoi(data: Slice<u8>): DecodedImage fails ImageError {
-    if (data.len() < 22) { return err(.invalid_header); }
+    if (data.len() < 22) {
+        return err(.invalid_header);
+    }
     if (data[0] != 113 || data[1] != 111 || data[2] != 105 || data[3] != 102) { // "qoif"
         return err(.invalid_header);
     }
@@ -106,12 +105,21 @@ pub fn decode_qoi(data: Slice<u8>): DecodedImage fails ImageError {
             let b1 = data[pos];
             pos += 1;
             if (b1 == 0xFE) {
-                if (pos + 3 > end_limit) { return err(.corrupt_data); }
-                pr = data[pos]; pg = data[pos + 1]; pb = data[pos + 2];
+                if (pos + 3 > end_limit) {
+                    return err(.corrupt_data);
+                }
+                pr = data[pos];
+                pg = data[pos + 1];
+                pb = data[pos + 2];
                 pos += 3;
             } else if (b1 == 0xFF) {
-                if (pos + 4 > end_limit) { return err(.corrupt_data); }
-                pr = data[pos]; pg = data[pos + 1]; pb = data[pos + 2]; pa = data[pos + 3];
+                if (pos + 4 > end_limit) {
+                    return err(.corrupt_data);
+                }
+                pr = data[pos];
+                pg = data[pos + 1];
+                pb = data[pos + 2];
+                pa = data[pos + 3];
                 pos += 4;
             } else {
                 let tag = b1 & 0xC0;
@@ -129,7 +137,9 @@ pub fn decode_qoi(data: Slice<u8>): DecodedImage fails ImageError {
                     pg = (((pg as i32) + dg) & 0xFF) as u8;
                     pb = (((pb as i32) + db) & 0xFF) as u8;
                 } else if (tag == 0x80) {
-                    if (pos >= end_limit) { return err(.corrupt_data); }
+                    if (pos >= end_limit) {
+                        return err(.corrupt_data);
+                    }
                     let b2 = data[pos];
                     pos += 1;
                     let vg = ((b1 & 0x3F) as i32) - 32;
@@ -168,8 +178,12 @@ fn gif_skip_subblocks(data: Slice<u8>, pos: &mut usize) fails ImageError {
     while (*pos < data.len()) {
         let blen = data[*pos] as usize;
         *pos += 1;
-        if (blen == 0) { return ok(); }
-        if (*pos + blen > data.len()) { return err(.corrupt_data); }
+        if (blen == 0) {
+            return ok();
+        }
+        if (*pos + blen > data.len()) {
+            return err(.corrupt_data);
+        }
         *pos += blen;
     }
     return err(.corrupt_data);
@@ -182,7 +196,9 @@ fn gif_decode_lzw(
     pixel_count: usize,
     out_indices: &mut ArrayList<u8>,
 ) fails ImageError {
-    if (min_code_size < 2 || min_code_size > 8) { return err(.unsupported_format); }
+    if (min_code_size < 2 || min_code_size > 8) {
+        return err(.unsupported_format);
+    }
     let clear_code: u32 = 1 << (min_code_size as u32);
     let eoi_code: u32 = clear_code + 1;
     var code_size: u32 = (min_code_size as u32) + 1;
@@ -207,18 +223,26 @@ fn gif_decode_lzw(
         let mask: u32 = (1 << code_size) - 1;
         while (bit_count < code_size) {
             if (sub_rem == 0) {
-                if (*pos >= data.len()) { return err(.corrupt_data); }
+                if (*pos >= data.len()) {
+                    return err(.corrupt_data);
+                }
                 sub_rem = data[*pos] as usize;
                 *pos += 1;
-                if (sub_rem == 0) { break; }
+                if (sub_rem == 0) {
+                    break;
+                }
             }
-            if (*pos >= data.len()) { return err(.corrupt_data); }
+            if (*pos >= data.len()) {
+                return err(.corrupt_data);
+            }
             bit_buf |= (data[*pos] as u32) << bit_count;
             bit_count += 8;
             *pos += 1;
             sub_rem -= 1;
         }
-        if (bit_count < code_size) { break; }
+        if (bit_count < code_size) {
+            break;
+        }
         let code = bit_buf & mask;
         bit_buf = bit_buf >> code_size;
         bit_count -= code_size;
@@ -233,7 +257,9 @@ fn gif_decode_lzw(
             break;
         }
         if (old_code == 0xFFFF_FFFF) {
-            if (code >= clear_code) { return err(.corrupt_data); }
+            if (code >= clear_code) {
+                return err(.corrupt_data);
+            }
             let ch = code as u8;
             out_indices.push(ch);
             old_code = code;
@@ -255,7 +281,9 @@ fn gif_decode_lzw(
             sp += 1;
             cur = prefix[cur as usize] as u32;
         }
-        if (sp >= 4096) { return err(.corrupt_data); }
+        if (sp >= 4096) {
+            return err(.corrupt_data);
+        }
         let fc = suffix[cur as usize];
         stack[sp] = fc;
         sp += 1;
@@ -277,15 +305,21 @@ fn gif_decode_lzw(
 
     // Drain any remaining sub-blocks up to the 0-length terminator.
     if (sub_rem > 0) {
-        if (*pos + sub_rem > data.len()) { return err(.corrupt_data); }
+        if (*pos + sub_rem > data.len()) {
+            return err(.corrupt_data);
+        }
         *pos += sub_rem;
         try gif_skip_subblocks(data, pos);
     } else {
         while (*pos < data.len()) {
             let blen = data[*pos] as usize;
             *pos += 1;
-            if (blen == 0) { break; }
-            if (*pos + blen > data.len()) { return err(.corrupt_data); }
+            if (blen == 0) {
+                break;
+            }
+            if (*pos + blen > data.len()) {
+                return err(.corrupt_data);
+            }
             *pos += blen;
         }
     }
@@ -294,10 +328,14 @@ fn gif_decode_lzw(
 
 /// Bounded pure-Crux GIF87a / GIF89a animated image decoder into RGBA8 frames.
 pub fn decode_gif(data: Slice<u8>): AnimatedImage fails ImageError {
-    if (data.len() < 14) { return err(.invalid_header); }
+    if (data.len() < 14) {
+        return err(.invalid_header);
+    }
     let is_87 = data[0] == 71 && data[1] == 73 && data[2] == 70 && data[3] == 56 && data[4] == 55 && data[5] == 97;
     let is_89 = data[0] == 71 && data[1] == 73 && data[2] == 70 && data[3] == 56 && data[4] == 57 && data[5] == 97;
-    if (!is_87 && !is_89) { return err(.invalid_header); }
+    if (!is_87 && !is_89) {
+        return err(.invalid_header);
+    }
 
     let w = read_le_u16(data, 6) as u32;
     let h = read_le_u16(data, 8) as u32;
@@ -309,14 +347,20 @@ pub fn decode_gif(data: Slice<u8>): AnimatedImage fails ImageError {
     if ((packed & 0x80) != 0) {
         let gct_count: usize = 1 << (((packed & 7) + 1) as usize);
         let gct_bytes = gct_count * 3;
-        if (pos + gct_bytes > data.len()) { return err(.corrupt_data); }
-        for (var i: usize = 0; i < gct_bytes; i += 1) { gct.push(data[pos + i]); }
+        if (pos + gct_bytes > data.len()) {
+            return err(.corrupt_data);
+        }
+        for (var i: usize = 0; i < gct_bytes; i += 1) {
+            gct.push(data[pos + i]);
+        }
         pos += gct_bytes;
     }
 
     let canvas_bytes = (w as usize) * (h as usize) * 4;
     var canvas = ArrayList<u8>.new();
-    for (var i: usize = 0; i < canvas_bytes; i += 1) { canvas.push(0); }
+    for (var i: usize = 0; i < canvas_bytes; i += 1) {
+        canvas.push(0);
+    }
 
     var frames = ArrayList<GifFrame>.new();
     var loop_count: u16 = 0;
@@ -333,11 +377,15 @@ pub fn decode_gif(data: Slice<u8>): AnimatedImage fails ImageError {
         if (b == 0x3B) {
             break;
         } else if (b == 0x21) {
-            if (pos >= data.len()) { return err(.corrupt_data); }
+            if (pos >= data.len()) {
+                return err(.corrupt_data);
+            }
             let label = data[pos];
             pos += 1;
             if (label == 0xF9) {
-                if (pos + 6 > data.len()) { return err(.corrupt_data); }
+                if (pos + 6 > data.len()) {
+                    return err(.corrupt_data);
+                }
                 let bsz = data[pos];
                 pos += 1;
                 if (bsz >= 4 && pos + (bsz as usize) < data.len()) {
@@ -346,20 +394,29 @@ pub fn decode_gif(data: Slice<u8>): AnimatedImage fails ImageError {
                     gce_has_trans = (gp & 1) != 0;
                     let dc = read_le_u16(data, pos + 1) as u32;
                     gce_delay_ms = dc * 10;
-                    if (gce_delay_ms < 20) { gce_delay_ms = 100; }
+                    if (gce_delay_ms < 20) {
+                        gce_delay_ms = 100;
+                    }
                     gce_trans_idx = data[pos + 3];
                     pos += bsz as usize;
-                    if (pos < data.len() && data[pos] == 0) { pos += 1; }
-                    else { try gif_skip_subblocks(data, &mut pos); }
+                    if (pos < data.len() && data[pos] == 0) {
+                        pos += 1;
+                    } else {
+                        try gif_skip_subblocks(data, &mut pos);
+                    }
                 } else {
                     pos += bsz as usize;
                     try gif_skip_subblocks(data, &mut pos);
                 }
             } else if (label == 0xFF) {
-                if (pos >= data.len()) { return err(.corrupt_data); }
+                if (pos >= data.len()) {
+                    return err(.corrupt_data);
+                }
                 let asz = data[pos] as usize;
                 pos += 1;
-                if (pos + asz > data.len()) { return err(.corrupt_data); }
+                if (pos + asz > data.len()) {
+                    return err(.corrupt_data);
+                }
                 let is_netscape = asz == 11 && data[pos] == 78 && data[pos + 1] == 69 && data[pos + 2] == 84;
                 pos += asz;
                 if (is_netscape && pos + 4 <= data.len() && data[pos] == 3 && data[pos + 1] == 1) {
@@ -373,8 +430,12 @@ pub fn decode_gif(data: Slice<u8>): AnimatedImage fails ImageError {
                 try gif_skip_subblocks(data, &mut pos);
             }
         } else if (b == 0x2C) {
-            if (frames.len() >= MAX_GIF_FRAMES) { return err(.dimensions_exceeded); }
-            if (pos + 10 > data.len()) { return err(.corrupt_data); }
+            if (frames.len() >= MAX_GIF_FRAMES) {
+                return err(.dimensions_exceeded);
+            }
+            if (pos + 10 > data.len()) {
+                return err(.corrupt_data);
+            }
             let fx = read_le_u16(data, pos) as u32;
             let fy = read_le_u16(data, pos + 2) as u32;
             let fw = read_le_u16(data, pos + 4) as u32;
@@ -389,23 +450,39 @@ pub fn decode_gif(data: Slice<u8>): AnimatedImage fails ImageError {
             if (has_lct) {
                 let lcount: usize = 1 << (((ip & 7) + 1) as usize);
                 let lbytes = lcount * 3;
-                if (pos + lbytes > data.len()) { return err(.corrupt_data); }
-                for (var i: usize = 0; i < lbytes; i += 1) { lct.push(data[pos + i]); }
+                if (pos + lbytes > data.len()) {
+                    return err(.corrupt_data);
+                }
+                for (var i: usize = 0; i < lbytes; i += 1) {
+                    lct.push(data[pos + i]);
+                }
                 pos += lbytes;
             }
-            if (pos >= data.len()) { return err(.corrupt_data); }
+            if (pos >= data.len()) {
+                return err(.corrupt_data);
+            }
             let min_lzw = data[pos];
             pos += 1;
-            try gif_decode_lzw(data, &mut pos, min_lzw, (fw as usize) * (fh as usize), &mut indices);
+            try gif_decode_lzw(
+                data,
+                &mut pos,
+                min_lzw,
+                (fw as usize) * (fh as usize),
+                &mut indices
+            );
 
             var prev_canvas = ArrayList<u8>.new();
             if (gce_disposal == 3) {
                 prev_canvas.reserve(canvas_bytes);
-                for (var i: usize = 0; i < canvas_bytes; i += 1) { prev_canvas.push(canvas[i]); }
+                for (var i: usize = 0; i < canvas_bytes; i += 1) {
+                    prev_canvas.push(canvas[i]);
+                }
             }
 
             var pal = gct.as_slice();
-            if (has_lct) { pal = lct.as_slice(); }
+            if (has_lct) {
+                pal = lct.as_slice();
+            }
             let pal_cols = pal.len() / 3;
             let interlaced = (ip & 0x40) != 0;
             let starts: u32[4] = [0, 4, 2, 1];
@@ -417,9 +494,13 @@ pub fn decode_gif(data: Slice<u8>): AnimatedImage fails ImageError {
                     let cy = fy + ly;
                     for (var lx: u32 = 0; lx < fw; lx += 1) {
                         let pidx = (ly as usize) * (fw as usize) + (lx as usize);
-                        if (pidx >= indices.len()) { break; }
+                        if (pidx >= indices.len()) {
+                            break;
+                        }
                         let cidx = indices[pidx];
-                        if (gce_has_trans && cidx == gce_trans_idx) { continue; }
+                        if (gce_has_trans && cidx == gce_trans_idx) {
+                            continue;
+                        }
                         if ((cidx as usize) < pal_cols) {
                             let ci = (cidx as usize) * 3;
                             let dst = ((cy as usize) * (w as usize) + ((fx + lx) as usize)) * 4;
@@ -437,9 +518,13 @@ pub fn decode_gif(data: Slice<u8>): AnimatedImage fails ImageError {
                         let cy = fy + ly;
                         for (var lx: u32 = 0; lx < fw; lx += 1) {
                             let pidx = (src_row as usize) * (fw as usize) + (lx as usize);
-                            if (pidx >= indices.len()) { break; }
+                            if (pidx >= indices.len()) {
+                                break;
+                            }
                             let cidx = indices[pidx];
-                            if (gce_has_trans && cidx == gce_trans_idx) { continue; }
+                            if (gce_has_trans && cidx == gce_trans_idx) {
+                                continue;
+                            }
                             if ((cidx as usize) < pal_cols) {
                                 let ci = (cidx as usize) * 3;
                                 let dst = ((cy as usize) * (w as usize) + ((fx + lx) as usize)) * 4;
@@ -457,7 +542,9 @@ pub fn decode_gif(data: Slice<u8>): AnimatedImage fails ImageError {
 
             var snap = ArrayList<u8>.new();
             snap.reserve(canvas_bytes);
-            for (var i: usize = 0; i < canvas_bytes; i += 1) { snap.push(canvas[i]); }
+            for (var i: usize = 0; i < canvas_bytes; i += 1) {
+                snap.push(canvas[i]);
+            }
             frames.push(GifFrame { delay_ms: gce_delay_ms, rgba: move snap });
 
             if (gce_disposal == 2) {
@@ -480,18 +567,27 @@ pub fn decode_gif(data: Slice<u8>): AnimatedImage fails ImageError {
         }
     }
 
-    if (frames.is_empty()) { return err(.corrupt_data); }
-    return ok(AnimatedImage { width: w, height: h, loop_count: loop_count, frames: move frames });
+    if (frames.is_empty()) {
+        return err(.corrupt_data);
+    }
+    return ok(
+        AnimatedImage { width: w, height: h, loop_count: loop_count, frames: move frames }
+    );
 }
 
 /// Encodes an RGBA8 image into QOI format.
 pub fn encode_qoi(width: u32, height: u32, rgba: Slice<u8>): ArrayList<u8> fails ImageError {
     try validate_dims(width, height);
     let expected = (width as usize) * (height as usize) * 4;
-    if (rgba.len() != expected) { return err(.corrupt_data); }
+    if (rgba.len() != expected) {
+        return err(.corrupt_data);
+    }
 
     var out = ArrayList<u8>.new();
-    out.push(113); out.push(111); out.push(105); out.push(102); // "qoif"
+    out.push(113);
+    out.push(111);
+    out.push(105);
+    out.push(102); // "qoif"
     write_be_u32(&mut out, width);
     write_be_u32(&mut out, height);
     out.push(4); // RGBA
@@ -528,7 +624,10 @@ pub fn encode_qoi(width: u32, height: u32, rgba: Slice<u8>): ArrayList<u8> fails
             if (index[slot] == r && index[slot + 1] == g && index[slot + 2] == b && index[slot + 3] == a) {
                 out.push(h as u8);
             } else {
-                index[slot] = r; index[slot + 1] = g; index[slot + 2] = b; index[slot + 3] = a;
+                index[slot] = r;
+                index[slot + 1] = g;
+                index[slot + 2] = b;
+                index[slot + 3] = a;
                 if (a == pa) {
                     let vr = ((r as i32) - (pr as i32));
                     let vg = ((g as i32) - (pg as i32));
@@ -536,23 +635,35 @@ pub fn encode_qoi(width: u32, height: u32, rgba: Slice<u8>): ArrayList<u8> fails
                     let vrg = vr - vg;
                     let vbg = vb - vg;
                     if (vr >= -2 && vr <= 1 && vg >= -2 && vg <= 1 && vb >= -2 && vb <= 1) {
-                        out.push((0x40 | ((vr + 2) << 4) | ((vg + 2) << 2) | (vb + 2)) as u8);
+                        out.push(
+                            (0x40 | ((vr + 2) << 4) | ((vg + 2) << 2) | (vb + 2)) as u8
+                        );
                     } else if (vrg >= -8 && vrg <= 7 && vg >= -32 && vg <= 31 && vbg >= -8 && vbg <= 7) {
                         out.push((0x80 | (vg + 32)) as u8);
                         out.push((((vrg + 8) << 4) | (vbg + 8)) as u8);
                     } else {
                         out.push(0xFE);
-                        out.push(r); out.push(g); out.push(b);
+                        out.push(r);
+                        out.push(g);
+                        out.push(b);
                     }
                 } else {
                     out.push(0xFF);
-                    out.push(r); out.push(g); out.push(b); out.push(a);
+                    out.push(r);
+                    out.push(g);
+                    out.push(b);
+                    out.push(a);
                 }
             }
-            pr = r; pg = g; pb = b; pa = a;
+            pr = r;
+            pg = g;
+            pb = b;
+            pa = a;
         }
     }
-    for (var z: usize = 0; z < 7; z += 1) { out.push(0); }
+    for (var z: usize = 0; z < 7; z += 1) {
+        out.push(0);
+    }
     out.push(1);
     return ok(move out);
 }
@@ -569,7 +680,9 @@ struct BitReader {
 
 fn BitReader.read_bits(self: &mut BitReader, data: Slice<u8>, n: u32): u32 fails ImageError {
     while (self.bit_cnt < n) {
-        if (self.byte_pos >= data.len()) { return err(.corrupt_data); }
+        if (self.byte_pos >= data.len()) {
+            return err(.corrupt_data);
+        }
         self.bit_buf = self.bit_buf | ((data[self.byte_pos] as u32) << self.bit_cnt);
         self.byte_pos += 1;
         self.bit_cnt += 8;
@@ -595,8 +708,12 @@ fn build_huff(lengths: Slice<u8>, num_syms: usize): HuffTable fails ImageError {
     var counts: u16[16] = [0; 16];
     for (var i: usize = 0; i < num_syms; i += 1) {
         let l = lengths[i] as usize;
-        if (l > 15) { return err(.corrupt_data); }
-        if (l > 0) { counts[l] += 1; }
+        if (l > 15) {
+            return err(.corrupt_data);
+        }
+        if (l > 0) {
+            counts[l] += 1;
+        }
     }
     var offs: u16[16] = [0; 16];
     var total: u16 = 0;
@@ -604,7 +721,9 @@ fn build_huff(lengths: Slice<u8>, num_syms: usize): HuffTable fails ImageError {
         offs[bits] = total;
         total += counts[bits];
     }
-    if ((total as usize) > 320) { return err(.corrupt_data); }
+    if ((total as usize) > 320) {
+        return err(.corrupt_data);
+    }
 
     var symbols: u16[320] = [0; 320];
     for (var i: usize = 0; i < num_syms; i += 1) {
@@ -637,10 +756,18 @@ fn decode_huff(br: &mut BitReader, data: Slice<u8>, tbl: &HuffTable): u32 fails 
 
 fn build_fixed_lit_table(): HuffTable fails ImageError {
     var lens: u8[288] = [0; 288];
-    for (var i: usize = 0; i <= 143; i += 1) { lens[i] = 8; }
-    for (var i: usize = 144; i <= 255; i += 1) { lens[i] = 9; }
-    for (var i: usize = 256; i <= 279; i += 1) { lens[i] = 7; }
-    for (var i: usize = 280; i <= 287; i += 1) { lens[i] = 8; }
+    for (var i: usize = 0; i <= 143; i += 1) {
+        lens[i] = 8;
+    }
+    for (var i: usize = 144; i <= 255; i += 1) {
+        lens[i] = 9;
+    }
+    for (var i: usize = 256; i <= 279; i += 1) {
+        lens[i] = 7;
+    }
+    for (var i: usize = 280; i <= 287; i += 1) {
+        lens[i] = 8;
+    }
     return build_huff(&lens, 288);
 }
 
@@ -650,30 +777,166 @@ fn build_fixed_dist_table(): HuffTable fails ImageError {
 }
 
 fn inflate_zlib(data: Slice<u8>, expected_out: usize): ArrayList<u8> fails ImageError {
-    if (data.len() < 6 || data.len() > MAX_ZLIB_INPUT) { return err(.corrupt_data); }
+    if (data.len() < 6 || data.len() > MAX_ZLIB_INPUT) {
+        return err(.corrupt_data);
+    }
     let cmf = data[0];
     let flg = data[1];
-    if ((cmf & 0x0F) != 8 || ((cmf >> 4) & 0x0F) > 7) { return err(.unsupported_format); }
+    if ((cmf & 0x0F) != 8 || ((cmf >> 4) & 0x0F) > 7) {
+        return err(.unsupported_format);
+    }
     let check = ((cmf as u32) << 8) | (flg as u32);
-    if ((check % 31) != 0 || (flg & 0x20) != 0) { return err(.unsupported_format); }
+    if ((check % 31) != 0 || (flg & 0x20) != 0) {
+        return err(.unsupported_format);
+    }
 
     let len_base: u16[29] = [
-        3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
-        35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        13,
+        15,
+        17,
+        19,
+        23,
+        27,
+        31,
+        35,
+        43,
+        51,
+        59,
+        67,
+        83,
+        99,
+        115,
+        131,
+        163,
+        195,
+        227,
+        258
     ];
     let len_extra: u8[29] = [
-        0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2,
-        3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        3,
+        3,
+        3,
+        3,
+        4,
+        4,
+        4,
+        4,
+        5,
+        5,
+        5,
+        5,
+        0
     ];
     let dist_base: u16[30] = [
-        1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
-        257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577
+        1,
+        2,
+        3,
+        4,
+        5,
+        7,
+        9,
+        13,
+        17,
+        25,
+        33,
+        49,
+        65,
+        97,
+        129,
+        193,
+        257,
+        385,
+        513,
+        769,
+        1025,
+        1537,
+        2049,
+        3073,
+        4097,
+        6145,
+        8193,
+        12289,
+        16385,
+        24577
     ];
     let dist_extra: u8[30] = [
-        0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6,
-        7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        2,
+        2,
+        3,
+        3,
+        4,
+        4,
+        5,
+        5,
+        6,
+        6,
+        7,
+        7,
+        8,
+        8,
+        9,
+        9,
+        10,
+        10,
+        11,
+        11,
+        12,
+        12,
+        13,
+        13
     ];
-    let cl_order: u8[19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+    let cl_order: u8[19] = [
+        16,
+        17,
+        18,
+        0,
+        8,
+        7,
+        9,
+        6,
+        10,
+        5,
+        11,
+        4,
+        12,
+        3,
+        13,
+        2,
+        14,
+        1,
+        15
+    ];
 
     var out = ArrayList<u8>.new();
     out.reserve(expected_out);
@@ -690,7 +953,9 @@ fn inflate_zlib(data: Slice<u8>, expected_out: usize): ArrayList<u8> fails Image
             let nhi = try br.read_bits(data, 8);
             let blk_len = lo | (hi << 8);
             let nblk = nlo | (nhi << 8);
-            if (((blk_len ^ nblk) & 0xFFFF) != 0xFFFF) { return err(.corrupt_data); }
+            if (((blk_len ^ nblk) & 0xFFFF) != 0xFFFF) {
+                return err(.corrupt_data);
+            }
             let n = blk_len as usize;
             if (out.len() + n > expected_out || br.byte_pos + n > data.len()) {
                 return err(.corrupt_data);
@@ -706,7 +971,9 @@ fn inflate_zlib(data: Slice<u8>, expected_out: usize): ArrayList<u8> fails Image
                 let hlit = (try br.read_bits(data, 5)) as usize + 257;
                 let hdist = (try br.read_bits(data, 5)) as usize + 1;
                 let hclen = (try br.read_bits(data, 4)) as usize + 4;
-                if (hlit > 286 || hdist > 30) { return err(.corrupt_data); }
+                if (hlit > 286 || hdist > 30) {
+                    return err(.corrupt_data);
+                }
                 var cl_lens: u8[19] = [0; 19];
                 for (var i: usize = 0; i < hclen; i += 1) {
                     cl_lens[cl_order[i] as usize] = (try br.read_bits(data, 3)) as u8;
@@ -721,27 +988,48 @@ fn inflate_zlib(data: Slice<u8>, expected_out: usize): ArrayList<u8> fails Image
                         all_lens[idx] = sym as u8;
                         idx += 1;
                     } else if (sym == 16) {
-                        if (idx == 0) { return err(.corrupt_data); }
+                        if (idx == 0) {
+                            return err(.corrupt_data);
+                        }
                         let rep = (try br.read_bits(data, 2)) as usize + 3;
                         let prev = all_lens[idx - 1];
-                        if (idx + rep > total_codes) { return err(.corrupt_data); }
-                        for (var r: usize = 0; r < rep; r += 1) { all_lens[idx] = prev; idx += 1; }
+                        if (idx + rep > total_codes) {
+                            return err(.corrupt_data);
+                        }
+                        for (var r: usize = 0; r < rep; r += 1) {
+                            all_lens[idx] = prev;
+                            idx += 1;
+                        }
                     } else if (sym == 17) {
                         let rep = (try br.read_bits(data, 3)) as usize + 3;
-                        if (idx + rep > total_codes) { return err(.corrupt_data); }
-                        for (var r: usize = 0; r < rep; r += 1) { all_lens[idx] = 0; idx += 1; }
+                        if (idx + rep > total_codes) {
+                            return err(.corrupt_data);
+                        }
+                        for (var r: usize = 0; r < rep; r += 1) {
+                            all_lens[idx] = 0;
+                            idx += 1;
+                        }
                     } else if (sym == 18) {
                         let rep = (try br.read_bits(data, 7)) as usize + 11;
-                        if (idx + rep > total_codes) { return err(.corrupt_data); }
-                        for (var r: usize = 0; r < rep; r += 1) { all_lens[idx] = 0; idx += 1; }
+                        if (idx + rep > total_codes) {
+                            return err(.corrupt_data);
+                        }
+                        for (var r: usize = 0; r < rep; r += 1) {
+                            all_lens[idx] = 0;
+                            idx += 1;
+                        }
                     } else {
                         return err(.corrupt_data);
                     }
                 }
                 var lit_arr: u8[288] = [0; 288];
-                for (var i: usize = 0; i < hlit; i += 1) { lit_arr[i] = all_lens[i]; }
+                for (var i: usize = 0; i < hlit; i += 1) {
+                    lit_arr[i] = all_lens[i];
+                }
                 var dist_arr: u8[32] = [0; 32];
-                for (var i: usize = 0; i < hdist; i += 1) { dist_arr[i] = all_lens[hlit + i]; }
+                for (var i: usize = 0; i < hdist; i += 1) {
+                    dist_arr[i] = all_lens[hlit + i];
+                }
                 lit_tbl = try build_huff(&lit_arr, hlit);
                 dist_tbl = try build_huff(&dist_arr, hdist);
             }
@@ -749,17 +1037,29 @@ fn inflate_zlib(data: Slice<u8>, expected_out: usize): ArrayList<u8> fails Image
             while (true) {
                 let sym = try decode_huff(&mut br, data, &lit_tbl);
                 if (sym < 256) {
-                    if (out.len() >= expected_out) { return err(.corrupt_data); }
+                    if (out.len() >= expected_out) {
+                        return err(.corrupt_data);
+                    }
                     out.push(sym as u8);
                 } else if (sym == 256) {
                     break;
                 } else {
-                    if (sym > 285) { return err(.corrupt_data); }
+                    if (sym > 285) {
+                        return err(.corrupt_data);
+                    }
                     let lidx = (sym - 257) as usize;
-                    let copy_len = (len_base[lidx] as usize) + (try br.read_bits(data, len_extra[lidx] as u32)) as usize;
+                    let copy_len = (len_base[lidx] as usize) + (try br.read_bits(
+                        data,
+                        len_extra[lidx] as u32
+                    )) as usize;
                     let dsym = try decode_huff(&mut br, data, &dist_tbl);
-                    if (dsym >= 30) { return err(.corrupt_data); }
-                    let dist = (dist_base[dsym as usize] as usize) + (try br.read_bits(data, dist_extra[dsym as usize] as u32)) as usize;
+                    if (dsym >= 30) {
+                        return err(.corrupt_data);
+                    }
+                    let dist = (dist_base[dsym as usize] as usize) + (try br.read_bits(
+                        data,
+                        dist_extra[dsym as usize] as u32
+                    )) as usize;
                     if (dist == 0 || dist > out.len() || out.len() + copy_len > expected_out) {
                         return err(.corrupt_data);
                     }
@@ -773,7 +1073,9 @@ fn inflate_zlib(data: Slice<u8>, expected_out: usize): ArrayList<u8> fails Image
             return err(.corrupt_data);
         }
 
-        if (bfinal != 0) { break; }
+        if (bfinal != 0) {
+            break;
+        }
     }
     return ok(move out);
 }
@@ -783,20 +1085,37 @@ fn paeth_pred(a: u8, b: u8, c: u8): u8 {
     let bi = b as i32;
     let ci = c as i32;
     let p = ai + bi - ci;
-    var pa = p - ai; if (pa < 0) { pa = -pa; }
-    var pb = p - bi; if (pb < 0) { pb = -pb; }
-    var pc = p - ci; if (pc < 0) { pc = -pc; }
-    if (pa <= pb && pa <= pc) { return a; }
-    if (pb <= pc) { return b; }
+    var pa = p - ai;
+    if (pa < 0) {
+        pa = -pa;
+    }
+    var pb = p - bi;
+    if (pb < 0) {
+        pb = -pb;
+    }
+    var pc = p - ci;
+    if (pc < 0) {
+        pc = -pc;
+    }
+    if (pa <= pb && pa <= pc) {
+        return a;
+    }
+    if (pb <= pc) {
+        return b;
+    }
     return c;
 }
 
 /// Decodes a non-interlaced 8-bit PNG (Gray, GrayAlpha, RGB, or RGBA) into RGBA8.
 pub fn decode_png(data: Slice<u8>): DecodedImage fails ImageError {
-    if (data.len() < 33) { return err(.invalid_header); }
+    if (data.len() < 33) {
+        return err(.invalid_header);
+    }
     let sig: u8[8] = [137, 80, 78, 71, 13, 10, 26, 10];
     for (var i: usize = 0; i < 8; i += 1) {
-        if (data[i] != sig[i]) { return err(.invalid_header); }
+        if (data[i] != sig[i]) {
+            return err(.invalid_header);
+        }
     }
 
     var pos: usize = 8;
@@ -810,10 +1129,14 @@ pub fn decode_png(data: Slice<u8>): DecodedImage fails ImageError {
         let clen = read_be_u32(data, pos) as usize;
         let ctype = read_be_u32(data, pos + 4);
         pos += 8;
-        if (pos + clen + 4 > data.len()) { return err(.corrupt_data); }
+        if (pos + clen + 4 > data.len()) {
+            return err(.corrupt_data);
+        }
 
         if (ctype == 0x49484452) { // IHDR
-            if (saw_ihdr || clen != 13) { return err(.invalid_header); }
+            if (saw_ihdr || clen != 13) {
+                return err(.invalid_header);
+            }
             saw_ihdr = true;
             w = read_be_u32(data, pos);
             h = read_be_u32(data, pos + 4);
@@ -830,8 +1153,12 @@ pub fn decode_png(data: Slice<u8>): DecodedImage fails ImageError {
                 return err(.unsupported_format);
             }
         } else if (ctype == 0x49444154) { // IDAT
-            if (!saw_ihdr) { return err(.invalid_header); }
-            if (idat.len() + clen > MAX_ZLIB_INPUT) { return err(.budget_exceeded); }
+            if (!saw_ihdr) {
+                return err(.invalid_header);
+            }
+            if (idat.len() + clen > MAX_ZLIB_INPUT) {
+                return err(.budget_exceeded);
+            }
             for (var k: usize = 0; k < clen; k += 1) {
                 idat.push(data[pos + k]);
             }
@@ -841,22 +1168,32 @@ pub fn decode_png(data: Slice<u8>): DecodedImage fails ImageError {
         pos += clen + 4;
     }
 
-    if (!saw_ihdr || idat.is_empty()) { return err(.corrupt_data); }
+    if (!saw_ihdr || idat.is_empty()) {
+        return err(.corrupt_data);
+    }
 
     var bpp: usize = 4;
-    if (color_type == 0) { bpp = 1; }
-    else if (color_type == 2) { bpp = 3; }
-    else if (color_type == 4) { bpp = 2; }
+    if (color_type == 0) {
+        bpp = 1;
+    } else if (color_type == 2) {
+        bpp = 3;
+    } else if (color_type == 4) {
+        bpp = 2;
+    }
 
     let stride = (w as usize) * bpp;
     let raw_expected = (h as usize) * (stride + 1);
     let raw = try inflate_zlib(idat.as_slice(), raw_expected);
-    if (raw.len() != raw_expected) { return err(.corrupt_data); }
+    if (raw.len() != raw_expected) {
+        return err(.corrupt_data);
+    }
 
     var recon = ArrayList<u8>.new();
     let recon_len = stride * (h as usize);
     recon.reserve(recon_len);
-    for (var ri: usize = 0; ri < recon_len; ri += 1) { recon.push(0); }
+    for (var ri: usize = 0; ri < recon_len; ri += 1) {
+        recon.push(0);
+    }
 
     for (var row: usize = 0; row < (h as usize); row += 1) {
         let ftype = raw[row * (stride + 1)];
@@ -865,11 +1202,17 @@ pub fn decode_png(data: Slice<u8>): DecodedImage fails ImageError {
         for (var x: usize = 0; x < stride; x += 1) {
             let x_val = raw[src_off + x];
             var a: u8 = 0;
-            if (x >= bpp) { a = recon[dst_off + x - bpp]; }
+            if (x >= bpp) {
+                a = recon[dst_off + x - bpp];
+            }
             var b: u8 = 0;
-            if (row > 0) { b = recon[(row - 1) * stride + x]; }
+            if (row > 0) {
+                b = recon[(row - 1) * stride + x];
+            }
             var c: u8 = 0;
-            if (row > 0 && x >= bpp) { c = recon[(row - 1) * stride + x - bpp]; }
+            if (row > 0 && x >= bpp) {
+                c = recon[(row - 1) * stride + x - bpp];
+            }
             var res: u32 = x_val as u32;
             if (ftype == 0) {
                 res = x_val as u32;
@@ -897,14 +1240,23 @@ pub fn decode_png(data: Slice<u8>): DecodedImage fails ImageError {
         for (var i: usize = 0; i < px_total; i += 1) {
             if (color_type == 0) {
                 let g = recon[i];
-                rgba.push(g); rgba.push(g); rgba.push(g); rgba.push(255);
+                rgba.push(g);
+                rgba.push(g);
+                rgba.push(g);
+                rgba.push(255);
             } else if (color_type == 4) {
                 let g = recon[i * 2];
                 let a = recon[i * 2 + 1];
-                rgba.push(g); rgba.push(g); rgba.push(g); rgba.push(a);
+                rgba.push(g);
+                rgba.push(g);
+                rgba.push(g);
+                rgba.push(a);
             } else {
                 let base = i * 3;
-                rgba.push(recon[base]); rgba.push(recon[base + 1]); rgba.push(recon[base + 2]); rgba.push(255);
+                rgba.push(recon[base]);
+                rgba.push(recon[base + 1]);
+                rgba.push(recon[base + 2]);
+                rgba.push(255);
             }
         }
     }
@@ -962,7 +1314,9 @@ pub fn ImageCache.used(self: &ImageCache): usize => self.used_bytes;
 pub fn ImageCache.count(self: &ImageCache): usize => self.entries.len();
 
 fn ImageCache.evict_one_lru(self: &mut ImageCache): bool {
-    if (self.entries.is_empty()) { return false; }
+    if (self.entries.is_empty()) {
+        return false;
+    }
     var best_idx: usize = 0;
     var best_t = self.entries[0].last_touch;
     for (var i: usize = 1; i < self.entries.len(); i += 1) {
@@ -987,14 +1341,25 @@ fn ImageCache.evict_one_lru(self: &mut ImageCache): bool {
     return true;
 }
 
-pub fn ImageCache.insert_rgba(self: &mut ImageCache, width: u32, height: u32, rgba: ArrayList<u8>): ImageId fails ImageError {
+pub fn ImageCache.insert_rgba(
+    self: &mut ImageCache,
+    width: u32,
+    height: u32,
+    rgba: ArrayList<u8>
+): ImageId fails ImageError {
     try validate_dims(width, height);
     let sz = (width as usize) * (height as usize) * 4;
-    if (rgba.len() != sz) { return err(.corrupt_data); }
-    if (sz > self.max_bytes) { return err(.budget_exceeded); }
+    if (rgba.len() != sz) {
+        return err(.corrupt_data);
+    }
+    if (sz > self.max_bytes) {
+        return err(.budget_exceeded);
+    }
 
     while (self.used_bytes + sz > self.max_bytes) {
-        if (!self.evict_one_lru()) { return err(.budget_exceeded); }
+        if (!self.evict_one_lru()) {
+            return err(.budget_exceeded);
+        }
     }
 
     let id = ImageId.from_u32(self.next_id);
@@ -1002,14 +1367,64 @@ pub fn ImageCache.insert_rgba(self: &mut ImageCache, width: u32, height: u32, rg
     let tick = self.clock;
     self.clock += 1;
     self.used_bytes += sz;
-    self.entries.push(CacheEntry {
-        id: id,
-        width: width,
-        height: height,
-        rgba: move rgba,
-        last_touch: tick,
-    });
+    self.entries.push(
+        CacheEntry {
+            id: id,
+            width: width,
+            height: height,
+            rgba: move rgba,
+            last_touch: tick,
+        }
+    );
     return ok(id);
+}
+
+/// Directly registers raw RGBA8 pixel data into the cache under an explicit `ImageId`,
+/// replacing any prior entry with the same ID and bypassing QOI/PNG decode.
+pub fn ImageCache.register_image_rgba(
+    self: &mut ImageCache,
+    id: ImageId,
+    width: u32,
+    height: u32,
+    rgba_bytes: Slice<u8>,
+) fails ImageError {
+    if (id.raw() == 0) {
+        return err(.invalid_header);
+    }
+    try validate_dims(width, height);
+    let sz = (width as usize) * (height as usize) * 4;
+    if (rgba_bytes.len() != sz) {
+        return err(.corrupt_data);
+    }
+    if (sz > self.max_bytes) {
+        return err(.budget_exceeded);
+    }
+
+    discard self.remove(id);
+    while (self.used_bytes + sz > self.max_bytes) {
+        if (!self.evict_one_lru()) {
+            return err(.budget_exceeded);
+        }
+    }
+
+    var rgba = ArrayList<u8>.with_capacity(sz);
+    rgba.extend_from_slice(rgba_bytes);
+    if (id.raw() >= self.next_id) {
+        self.next_id = id.raw() + 1;
+    }
+    let tick = self.clock;
+    self.clock += 1;
+    self.used_bytes += sz;
+    self.entries.push(
+        CacheEntry {
+            id: id,
+            width: width,
+            height: height,
+            rgba: move rgba,
+            last_touch: tick,
+        }
+    );
+    return ok();
 }
 
 pub fn ImageCache.decode_and_insert(self: &mut ImageCache, encoded: Slice<u8>): ImageId fails ImageError {
@@ -1053,17 +1468,55 @@ test "image_qoi_roundtrip_all_ops" {
     // 4x2 image exercising DIFF, LUMA, RUN, INDEX, RGB, RGBA.
     var raw = ArrayList<u8>.new();
     let px: u8[32] = [
-        10, 20, 30, 255,   11, 21, 31, 255,   11, 21, 31, 255,   30, 50, 70, 255,
-        200, 10, 250, 128, 10, 20, 30, 255,   10, 20, 30, 255,   10, 20, 30, 255
+        10,
+        20,
+        30,
+        255,
+        11,
+        21,
+        31,
+        255,
+        11,
+        21,
+        31,
+        255,
+        30,
+        50,
+        70,
+        255,
+        200,
+        10,
+        250,
+        128,
+        10,
+        20,
+        30,
+        255,
+        10,
+        20,
+        30,
+        255,
+        10,
+        20,
+        30,
+        255
     ];
-    for (var i: usize = 0; i < 32; i += 1) { raw.push(px[i]); }
-    let qoi = match encode_qoi(4, 2, raw.as_slice()) { ok(v) => move v, err(_) => ArrayList<u8>.new(), };
+    for (var i: usize = 0; i < 32; i += 1) {
+        raw.push(px[i]);
+    }
+    let qoi = match encode_qoi(4, 2, raw.as_slice()) {
+        ok(v) => move v,
+        err(_) => ArrayList<u8>.new(),
+    };
     assert(qoi.len() > 14, "qoi encoded");
     let dec = match decode_qoi(qoi.as_slice()) {
         ok(d) => move d,
         err(_) => DecodedImage { width: 0, height: 0, rgba: ArrayList<u8>.new() },
     };
-    assert(dec.width == 4 && dec.height == 2 && dec.rgba.len() == 32, "qoi decoded dimensions");
+    assert(
+        dec.width == 4 && dec.height == 2 && dec.rgba.len() == 32,
+        "qoi decoded dimensions"
+    );
     for (var i: usize = 0; i < 32; i += 1) {
         assert(dec.rgba[i] == raw[i], "qoi lossless pixel match");
     }
@@ -1073,36 +1526,130 @@ test "image_png_stored_paeth_and_bomb_rejection" {
     // Minimal valid 2x1 RGBA8 PNG using stored deflate + Sub filter on second pixel.
     // Row bytes: [filter=1, 255, 0, 0, 255, 1, 255, 0, 0] -> pixel0=(255,0,0,255), pixel1=(0,255,0,255)
     let png_bytes: u8[77] = [
-        137, 80, 78, 71, 13, 10, 26, 10,
-        0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
-        0, 0, 0, 2,  0, 0, 0, 1,  8, 6, 0, 0, 0,
-        0, 0, 0, 0,
-        0, 0, 0, 20, 0x49, 0x44, 0x41, 0x54,
-        0x78, 0x01,
-        0x01, 0x09, 0x00, 0xF6, 0xFF,
-        1, 255, 0, 0, 255, 1, 255, 0, 0,
-        0, 0, 0, 0,
-        0, 0, 0, 0,
-        0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44,
-        0, 0, 0, 0,
+        137,
+        80,
+        78,
+        71,
+        13,
+        10,
+        26,
+        10,
+        0,
+        0,
+        0,
+        13,
+        0x49,
+        0x48,
+        0x44,
+        0x52,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0,
+        1,
+        8,
+        6,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        20,
+        0x49,
+        0x44,
+        0x41,
+        0x54,
+        0x78,
+        0x01,
+        0x01,
+        0x09,
+        0x00,
+        0xF6,
+        0xFF,
+        1,
+        255,
+        0,
+        0,
+        255,
+        1,
+        255,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0x49,
+        0x45,
+        0x4E,
+        0x44,
+        0,
+        0,
+        0,
+        0,
     ];
     let png = match decode_image_auto(&png_bytes) {
         ok(d) => move d,
         err(_) => DecodedImage { width: 0, height: 0, rgba: ArrayList<u8>.new() },
     };
-    assert(png.width == 2 && png.height == 1 && png.rgba.len() == 8, "png decoded 2x1 RGBA");
-    assert(png.rgba[0] == 255 && png.rgba[1] == 0 && png.rgba[3] == 255, "png pixel 0");
-    assert(png.rgba[4] == 0 && png.rgba[5] == 255 && png.rgba[7] == 255, "png pixel 1 unfilter Sub");
+    assert(
+        png.width == 2 && png.height == 1 && png.rgba.len() == 8,
+        "png decoded 2x1 RGBA"
+    );
+    assert(
+        png.rgba[0] == 255 && png.rgba[1] == 0 && png.rgba[3] == 255,
+        "png pixel 0"
+    );
+    assert(
+        png.rgba[4] == 0 && png.rgba[5] == 255 && png.rgba[7] == 255,
+        "png pixel 1 unfilter Sub"
+    );
 
     // Forged huge-dimension QOI decompression bomb rejected before allocating.
     let bomb: u8[22] = [
-        113, 111, 105, 102,
-        0x00, 0x01, 0x00, 0x00, // 65536
-        0x00, 0x01, 0x00, 0x00, // 65536 -> > 8192 limit
-        4, 0,
-        0, 0, 0, 0, 0, 0, 0, 1
+        113,
+        111,
+        105,
+        102,
+        0x00,
+        0x01,
+        0x00,
+        0x00, // 65536
+        0x00,
+        0x01,
+        0x00,
+        0x00, // 65536 -> > 8192 limit
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
     ];
-    let rejected = match decode_qoi(&bomb) { ok(_) => false, err(_) => true, };
+    let rejected = match decode_qoi(&bomb) {
+        ok(_) => false,
+        err(_) => true,
+    };
     assert(rejected, "oversized QOI bomb rejected");
 }
 
@@ -1112,16 +1659,27 @@ test "image_cache_lru_eviction_and_budget" {
     var p2 = ArrayList<u8>.new();
     var p3 = ArrayList<u8>.new();
     for (var zi: usize = 0; zi < 32; zi += 1) {
-        p1.push(1); p2.push(2); p3.push(3);
+        p1.push(1);
+        p2.push(2);
+        p3.push(3);
     }
 
-    let id1 = match cache.insert_rgba(4, 2, move p1) { ok(id) => id, err(_) => ImageId.from_u32(0), };
-    let id2 = match cache.insert_rgba(4, 2, move p2) { ok(id) => id, err(_) => ImageId.from_u32(0), };
+    let id1 = match cache.insert_rgba(4, 2, move p1) {
+        ok(id) => id,
+        err(_) => ImageId.from_u32(0),
+    };
+    let id2 = match cache.insert_rgba(4, 2, move p2) {
+        ok(id) => id,
+        err(_) => ImageId.from_u32(0),
+    };
     assert(cache.used() == 64 && cache.count() == 2, "2 images fill 64B budget");
 
     // Touch id1 so id2 becomes LRU.
     assert(cache.get(id1) != null, "hit id1");
-    let id3 = match cache.insert_rgba(4, 2, move p3) { ok(id) => id, err(_) => ImageId.from_u32(0), };
+    let id3 = match cache.insert_rgba(4, 2, move p3) {
+        ok(id) => id,
+        err(_) => ImageId.from_u32(0),
+    };
     assert(cache.evictions == 1 && cache.used() == 64, "id2 evicted for id3");
     assert(cache.get(id1) != null && cache.get(id3) != null, "id1 and id3 resident");
     assert(cache.get(id2) == null, "id2 missing after LRU eviction");
@@ -1130,27 +1688,214 @@ test "image_cache_lru_eviction_and_budget" {
 test "image_gif89a_animated_disposal_and_delay" {
     // Valid 2x1 2-frame GIF89a: frame 0 solid red (0), frame 1 index 1 green with 120ms delay after disposal=2.
     let gif2: u8[85] = [
-        71, 73, 70, 56, 57, 97,
-        2, 0, 1, 0,
-        0x80, 0, 0,             // GCT 2 entries (6 bytes)
-        255, 0, 0,
-        0, 255, 0,
-        0x21, 0xFF, 11, 78, 69, 84, 83, 67, 65, 80, 69, 50, 46, 48, 3, 1, 0, 0, 0,
-        0x21, 0xF9, 4, 0x08, 6, 0, 0, 0, // frame 0 disposal=2, delay=60ms
-        0x2C, 0, 0, 0, 0, 2, 0, 1, 0, 0,
-        2, 2, 0x04, 0x0A, 0,             // codes: 4, 0, 0, 5 -> red, red
-        0x21, 0xF9, 4, 0x04, 12, 0, 0, 0,// frame 1 disposal=1, delay=120ms
-        0x2C, 1, 0, 0, 0, 1, 0, 1, 0, 0, // sub-rect (1,0) 1x1
-        2, 2, 0x4C, 0x01, 0,             // codes: 4(100), 1(001), 5(101)
+        71,
+        73,
+        70,
+        56,
+        57,
+        97,
+        2,
+        0,
+        1,
+        0,
+        0x80,
+        0,
+        0, // GCT 2 entries (6 bytes)
+        255,
+        0,
+        0,
+        0,
+        255,
+        0,
+        0x21,
+        0xFF,
+        11,
+        78,
+        69,
+        84,
+        83,
+        67,
+        65,
+        80,
+        69,
+        50,
+        46,
+        48,
+        3,
+        1,
+        0,
+        0,
+        0,
+        0x21,
+        0xF9,
+        4,
+        0x08,
+        6,
+        0,
+        0,
+        0, // frame 0 disposal=2, delay=60ms
+        0x2C,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        1,
+        0,
+        0,
+        2,
+        2,
+        0x04,
+        0x0A,
+        0, // codes: 4, 0, 0, 5 -> red, red
+        0x21,
+        0xF9,
+        4,
+        0x04,
+        12,
+        0,
+        0,
+        0, // frame 1 disposal=1, delay=120ms
+        0x2C,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0, // sub-rect (1,0) 1x1
+        2,
+        2,
+        0x4C,
+        0x01,
+        0, // codes: 4(100), 1(001), 5(101)
         0x3B,
     ];
     let anim = match decode_gif(&gif2) {
         ok(a) => move a,
-        err(_) => AnimatedImage { width: 0, height: 0, loop_count: 0, frames: ArrayList<GifFrame>.new() },
+        err(_) => AnimatedImage {
+            width: 0,
+            height: 0,
+            loop_count: 0,
+            frames: ArrayList<GifFrame>.new()
+        },
     };
-    assert(anim.width == 2 && anim.height == 1 && anim.frames.len() == 2, "2-frame GIF decoded");
-    assert(anim.frames[0].delay_ms == 60 && anim.frames[1].delay_ms == 120, "GIF frame delays preserved");
-    assert(anim.frames[0].rgba[0] == 255 && anim.frames[0].rgba[4] == 255, "frame 0 red");
-    assert(anim.frames[1].rgba[0] == 0 && anim.frames[1].rgba[3] == 0, "disposal=2 cleared pixel 0 to transparent");
-    assert(anim.frames[1].rgba[5] == 255 && anim.frames[1].rgba[7] == 255, "frame 1 pixel 1 green");
+    assert(
+        anim.width == 2 && anim.height == 1 && anim.frames.len() == 2,
+        "2-frame GIF decoded"
+    );
+    assert(
+        anim.frames[0].delay_ms == 60 && anim.frames[1].delay_ms == 120,
+        "GIF frame delays preserved"
+    );
+    assert(
+        anim.frames[0].rgba[0] == 255 && anim.frames[0].rgba[4] == 255,
+        "frame 0 red"
+    );
+    assert(
+        anim.frames[1].rgba[0] == 0 && anim.frames[1].rgba[3] == 0,
+        "disposal=2 cleared pixel 0 to transparent"
+    );
+    assert(
+        anim.frames[1].rgba[5] == 255 && anim.frames[1].rgba[7] == 255,
+        "frame 1 pixel 1 green"
+    );
+}
+
+test "image_cache_register_image_rgba_and_validation" {
+    var cache = ImageCache.new(64);
+    var px_a = ArrayList<u8>.new();
+    for (var i: usize = 0; i < 16; i += 1) {
+        px_a.push((i * 10) as u8);
+    }
+    let id_custom = ImageId.from_u32(42);
+    assert(
+        match cache.register_image_rgba(id_custom, 2, 2, px_a.as_slice()) {
+            ok() => true,
+            err(_) => false,
+        },
+        "register_image_rgba stores raw 2x2 RGBA texture"
+    );
+    assert(cache.count() == 1 && cache.used() == 16, "cache tracks 16 bytes for 2x2 RGBA");
+    if let entry = cache.get(id_custom) {
+        assert(
+            entry.width == 2 && entry.height == 2 && entry.rgba[0] == 0 && entry.rgba[15] == 150,
+            "cached RGBA bytes match"
+        );
+    } else {
+        assert(false, "registered RGBA image present in cache");
+    }
+
+    // Re-registering same ID replaces entry cleanly without leaking byte budget
+    var px_b = ArrayList<u8>.new();
+    for (var i: usize = 0; i < 16; i += 1) {
+        px_b.push(255);
+    }
+    assert(
+        match cache.register_image_rgba(id_custom, 2, 2, px_b.as_slice()) {
+            ok() => true,
+            err(_) => false,
+        },
+        "re-registering same ImageId succeeds"
+    );
+    assert(
+        cache.count() == 1 && cache.used() == 16,
+        "replacement does not double-count used_bytes"
+    );
+    if let entry2 = cache.get(id_custom) {
+        assert(
+            entry2.rgba[0] == 255 && entry2.rgba[15] == 255,
+            "replacement RGBA bytes updated"
+        );
+    } else {
+        assert(false, "replaced RGBA image missing");
+    }
+
+    // Reject invalid inputs (zero ID, zero dims, mismatched byte len, budget overflow)
+    assert(
+        match cache.register_image_rgba(ImageId.from_u32(0), 2, 2, px_b.as_slice()) {
+            ok() => false,
+            err(_) => true,
+        },
+        "zero ImageId rejected"
+    );
+    var empty_bytes = ArrayList<u8>.new();
+    assert(
+        match cache.register_image_rgba(
+            ImageId.from_u32(7),
+            0,
+            2,
+            empty_bytes.as_slice()
+        ) {
+            ok() => false,
+            err(_) => true,
+        },
+        "zero width rejected"
+    );
+    assert(
+        match cache.register_image_rgba(
+            ImageId.from_u32(7),
+            2,
+            2,
+            &px_b.as_slice()[0..12]
+        ) {
+            ok() => false,
+            err(_) => true,
+        },
+        "mismatched RGBA byte length rejected"
+    );
+    var big = ArrayList<u8>.new();
+    for (var i: usize = 0; i < 80; i += 1) {
+        big.push(1);
+    }
+    assert(
+        match cache.register_image_rgba(ImageId.from_u32(8), 5, 4, big.as_slice()) {
+            ok() => false,
+            err(_) => true,
+        },
+        "oversized RGBA exceeds 64B cache budget"
+    );
 }

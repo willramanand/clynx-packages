@@ -19,6 +19,9 @@ import bundle::format::TYPE_BOOL;
 import bundle::format::TYPE_F64;
 import bundle::format::TYPE_HANDLE;
 import bundle::format::TYPE_I64;
+import bundle::format::TYPE_LIST;
+import bundle::format::TYPE_MODEL;
+import bundle::format::TYPE_RECORD;
 import bundle::format::TYPE_STRING;
 import bundle::format::empty_bundle;
 import bundle::format::type_base;
@@ -31,6 +34,9 @@ import framework::store::ComponentInstance;
 import framework::store::INTERACTIVE_CHANGE_LAYOUT;
 import framework::store::INTERACTIVE_CHANGE_PAINT;
 import framework::vm::HandlerEffect;
+import framework::vm::RecordRow;
+import framework::vm::UiList;
+import framework::vm::UiListPatch;
 import framework::vm::Value;
 import input::router::ContextStack;
 import input::router::FocusManager;
@@ -48,6 +54,9 @@ import render::backend::PaintList;
 import render::image::AnimatedImage;
 import render::image::GifFrame;
 import render::image::ImageCache;
+import render::image::ImageId;
+import render::image::MAX_IMAGE_BYTES;
+import render::image::MAX_IMAGE_DIM;
 import render::image::decode_gif;
 import render::image::decode_image_auto;
 import render::motion::MotionEngine;
@@ -72,6 +81,10 @@ import tree::node_store::OVERFLOW_CLIP;
 import tree::node_store::OVERFLOW_HIDDEN;
 import tree::node_store::OVERFLOW_SCROLL;
 import uix::compiler::compile_uix;
+import uix::diag::DiagBag;
+import uix::diag::UiCompileDiag;
+import uix::diag::UiCompileResult;
+import uix::diag::UiDiagSeverity;
 import uix::diag::sv_eq;
 
 pub enum DesktopHostError {
@@ -197,6 +210,7 @@ pub struct SceneHost {
     pending_events: ArrayList<UiEmittedEvent>;
     pub a11y_dirty: bool;
     pub uia_dirty: bool;
+    last_compile_result: UiCompileResult;
 }
 
 pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
@@ -284,6 +298,7 @@ pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
         pending_events: ArrayList<UiEmittedEvent>.new(),
         a11y_dirty: true,
         uia_dirty: true,
+        last_compile_result: UiCompileResult.succeeded(),
     };
 }
 
@@ -438,6 +453,98 @@ pub fn SceneHost.register_image_bytes(
     return true;
 }
 
+/// Directly registers raw RGBA8 pixel bytes under `id` (usable in `<img src="..." />` and `ImageCache`)
+/// without QOI/PNG encoding or decoding.
+pub fn SceneHost.register_image_rgba(
+    self: &mut SceneHost,
+    id: StringView,
+    width: u32,
+    height: u32,
+    rgba_bytes: Slice<u8>,
+): bool {
+    if (id.bytes().is_empty() || width == 0 || height == 0 || width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM) {
+        return false;
+    }
+    let total_px = (width as u64) * (height as u64);
+    if (total_px * 4 > (MAX_IMAGE_BYTES as u64)) {
+        return false;
+    }
+    let expected = (total_px * 4) as usize;
+    if (rgba_bytes.len() != expected) {
+        return false;
+    }
+
+    var existing_idx: usize? = null;
+    for (var i: usize = 0; i < self.media_items.len(); i += 1) {
+        if (self.media_items[i].name == id) {
+            existing_idx = i;
+            break;
+        }
+    }
+
+    var rgba_copy = ArrayList<u8>.with_capacity(expected);
+    rgba_copy.extend_from_slice(rgba_bytes);
+
+    var gid: u32 = 0;
+    var dims_changed = false;
+    if let ei = existing_idx {
+        gid = self.media_items[ei].gpu_id;
+        dims_changed = self.media_items[ei].width != width || self.media_items[ei].height != height;
+        self.media_items[ei].width = width;
+        self.media_items[ei].height = height;
+        self.media_items[ei].is_anim = false;
+        self.media_items[ei].decoded = true;
+        self.media_items[ei].raw_bytes.clear();
+        self.media_items[ei].static_rgba = move rgba_copy;
+        self.media_items[ei].anim = AnimatedImage {
+            width: 0,
+            height: 0,
+            loop_count: 0,
+            frames: ArrayList<GifFrame>.new(),
+        };
+        self.media_items[ei].frame_idx = 0;
+        self.media_items[ei].next_frame_ms = 0;
+        self.media_items[ei].needs_upload = true;
+    } else {
+        gid = 1000 + (self.media_items.len() as u32);
+        dims_changed = true;
+        self.media_items.push(
+            RegisteredMedia {
+                name: String.from(id),
+                gpu_id: gid,
+                width: width,
+                height: height,
+                is_anim: false,
+                used_in_scene: false,
+                decoded: true,
+                raw_bytes: ArrayList<u8>.new(),
+                static_rgba: move rgba_copy,
+                anim: AnimatedImage {
+                    width: 0,
+                    height: 0,
+                    loop_count: 0,
+                    frames: ArrayList<GifFrame>.new(),
+                },
+                frame_idx: 0,
+                next_frame_ms: 0,
+                needs_upload: true,
+            }
+        );
+    }
+
+    discard self.images.register_image_rgba(
+        ImageId.from_u32(gid),
+        width,
+        height,
+        rgba_bytes
+    );
+    if (dims_changed) {
+        self.needs_layout = true;
+    }
+    self.needs_paint = true;
+    return true;
+}
+
 pub fn SceneHost.has_animated_media(self: &SceneHost): bool {
     for (var i: usize = 0; i < self.media_items.len(); i += 1) {
         if (self.media_items[i].is_anim && self.media_items[i].used_in_scene) {
@@ -557,18 +664,65 @@ pub fn SceneHost.mount_bundle_component(
     return false;
 }
 
-pub fn SceneHost.compile_and_mount_uix(self: &mut SceneHost, src: StringView): bool {
+fn make_compile_failure_result(bag: &DiagBag, fallback_msg: StringView): UiCompileResult {
+    var msg = String.from(fallback_msg);
+    for (var i: usize = 0; i < bag.items.len(); i += 1) {
+        let is_err = match bag.items[i].severity {
+            .error => true,
+            .warning => false,
+        };
+        if (is_err) {
+            msg = String.from(bag.items[i].message.view());
+            break;
+        }
+    }
+    return UiCompileResult.from_diag_bag(false, bag, msg.view());
+}
+
+fn push_synthetic_compile_error(
+    res: &mut UiCompileResult,
+    code: StringView,
+    message: StringView
+) {
+    res.ok = false;
+    res.error = String.from(message);
+    res.diagnostics.push(
+        UiCompileDiag {
+            code: String.from(code),
+            severity: UiDiagSeverity.error,
+            line: 1,
+            col: 1,
+            start: 0,
+            end: 0,
+            message: String.from(message),
+        }
+    );
+}
+
+pub fn SceneHost.last_compile_diagnostics(self: &SceneHost): ArrayList<UiCompileDiag> {
+    var out = ArrayList<UiCompileDiag>.with_capacity(
+        self.last_compile_result.diagnostics.len()
+    );
+    for (var i: usize = 0; i < self.last_compile_result.diagnostics.len(); i += 1) {
+        out.push(self.last_compile_result.diagnostics[i].clone());
+    }
+    return move out;
+}
+
+pub fn SceneHost.compile_and_mount_uix_checked(self: &mut SceneHost, src: StringView): UiCompileResult {
     let co = compile_uix(src);
     if (!co.ok || co.diags.has_errors) {
-        return false;
+        self.last_compile_result = make_compile_failure_result(&co.diags, "UIX compile failed");
+        return self.last_compile_result.clone();
     }
     var bun_opt: Bundle? = null;
+    var load_err_msg = String.from("Invalid UIB bytecode");
     match Bundle.load(co.uib.as_slice()) {
         ok(b) => {
             bun_opt = move b;
         },
-        err(_) => {
-            return false;
+        err(d) => {
+            load_err_msg = String.from(d.message.view());
         },
     };
     if let bun = move bun_opt {
@@ -577,16 +731,26 @@ pub fn SceneHost.compile_and_mount_uix(self: &mut SceneHost, src: StringView): b
             ok(inst) => {
                 inst_opt = move inst;
             },
-            err(_) => {
-                return false;
-            },
+            err(_) => {},
         };
         if let inst = move inst_opt {
             self.mount_component(move inst);
-            return true;
+            self.last_compile_result = UiCompileResult.from_diag_bag(true, &co.diags, "");
+            return self.last_compile_result.clone();
         }
+        var res = UiCompileResult.from_diag_bag(false, &co.diags, "Component mount failed");
+        push_synthetic_compile_error(&mut res, "UI5002", "Component mount failed");
+        self.last_compile_result = move res;
+        return self.last_compile_result.clone();
     }
-    return false;
+    var res = UiCompileResult.from_diag_bag(false, &co.diags, load_err_msg.view());
+    push_synthetic_compile_error(&mut res, "UI5001", load_err_msg.view());
+    self.last_compile_result = move res;
+    return self.last_compile_result.clone();
+}
+
+pub fn SceneHost.compile_and_mount_uix(self: &mut SceneHost, src: StringView): bool {
+    return self.compile_and_mount_uix_checked(src).ok;
 }
 
 pub struct HotReloadReport {
@@ -608,28 +772,38 @@ struct SavedSlotState {
 pub fn SceneHost.hot_reload_uix(self: &mut SceneHost, src: StringView): HotReloadReport {
     let co = compile_uix(src);
     if (!co.ok || co.diags.has_errors) {
+        self.last_compile_result = make_compile_failure_result(
+            &co.diags,
+            "UIX compile failed during hot reload"
+        );
         return {
             ok: false,
             preserved_states: 0,
             reset_states: 0,
             restored_focus: false,
-            error: String.from("UIX compile failed during hot reload"),
+            error: String.from(self.last_compile_result.error.view()),
         };
     }
     var bun_opt: Bundle? = null;
+    var load_err = String.from("Invalid UIB bytecode during hot reload");
     match Bundle.load(co.uib.as_slice()) {
         ok(b) => {
             bun_opt = move b;
         },
-        err(_) => {},
+        err(d) => {
+            load_err = String.from(d.message.view());
+        },
     };
     if (bun_opt == null) {
+        var res = UiCompileResult.from_diag_bag(false, &co.diags, load_err.view());
+        push_synthetic_compile_error(&mut res, "UI5001", load_err.view());
+        self.last_compile_result = move res;
         return {
             ok: false,
             preserved_states: 0,
             reset_states: 0,
             restored_focus: false,
-            error: String.from("Invalid UIB bytecode during hot reload"),
+            error: String.from(load_err.view()),
         };
     }
 
@@ -660,6 +834,17 @@ pub fn SceneHost.hot_reload_uix(self: &mut SceneHost, src: StringView): HotReloa
 
     if let bun = move bun_opt {
         if (!self.mount_bundle_component(move bun, "")) {
+            var res = UiCompileResult.from_diag_bag(
+                false,
+                &co.diags,
+                "Component mount failed during hot reload"
+            );
+            push_synthetic_compile_error(
+                &mut res,
+                "UI5002",
+                "Component mount failed during hot reload"
+            );
+            self.last_compile_result = move res;
             return {
                 ok: false,
                 preserved_states: 0,
@@ -720,6 +905,7 @@ pub fn SceneHost.hot_reload_uix(self: &mut SceneHost, src: StringView): HotReloa
             restored_focus = true;
         }
     }
+    self.last_compile_result = UiCompileResult.from_diag_bag(true, &co.diags, "");
     self.needs_layout = true;
     self.needs_paint = true;
     return {
@@ -729,6 +915,11 @@ pub fn SceneHost.hot_reload_uix(self: &mut SceneHost, src: StringView): HotReloa
         restored_focus: restored_focus,
         error: String.new(),
     };
+}
+
+pub fn SceneHost.hot_reload_uix_checked(self: &mut SceneHost, src: StringView): UiCompileResult {
+    discard self.hot_reload_uix(src);
+    return self.last_compile_result.clone();
 }
 
 fn SceneHost.find_state_slot(self: &SceneHost, name: StringView): u16? {
@@ -753,7 +944,9 @@ fn value_matches_slot_type(val: &Value, srec: &SlotRec): bool {
         .i64_val { v: _ } => tb == TYPE_I64,
         .f64_val { v: _ } => tb == TYPE_F64,
         .str_val { v: _ } => tb == TYPE_STRING,
-        .handle_val { v: _ } => tb == TYPE_HANDLE,
+        .handle_val { v: _ } => tb == TYPE_HANDLE || tb == TYPE_LIST || tb == TYPE_MODEL,
+        .record_val { v: _ } => tb == TYPE_RECORD,
+        .list_val { v: _ } => tb == TYPE_LIST || tb == TYPE_MODEL,
     };
 }
 
@@ -928,6 +1121,70 @@ pub fn SceneHost.set_state(self: &mut SceneHost, name: StringView, val: Value): 
     var patches = ArrayList<UiStatePatch>.new();
     patches.push(UiStatePatch { name: String.from(name), value: move val });
     return self.apply_state_batch(patches.as_slice());
+}
+
+pub fn SceneHost.set_state_bool(self: &mut SceneHost, name: StringView, v: bool): bool {
+    return self.set_state(name, .bool_val { v: v });
+}
+
+pub fn SceneHost.set_state_i64(self: &mut SceneHost, name: StringView, v: i64): bool {
+    return self.set_state(name, .i64_val { v: v });
+}
+
+pub fn SceneHost.set_state_f64(self: &mut SceneHost, name: StringView, v: f64): bool {
+    return self.set_state(name, .f64_val { v: v });
+}
+
+pub fn SceneHost.set_state_str(self: &mut SceneHost, name: StringView, v: StringView): bool {
+    return self.set_state(name, .str_val { v: String.from(v) });
+}
+
+pub fn SceneHost.set_list_state(self: &mut SceneHost, name: StringView, list: UiList): bool {
+    return self.set_state(name, .list_val { v: move list });
+}
+
+pub fn SceneHost.apply_list_patch(
+    self: &mut SceneHost,
+    name: StringView,
+    patch: &UiListPatch
+): bool {
+    if (!self.has_comp) {
+        return false;
+    }
+    if let si = self.find_state_slot(name) {
+        self.timestamp_ms += 4;
+        let res = self.comp.apply_list_patch(
+            si,
+            patch,
+            &mut self.store,
+            &mut self.a11y,
+            self.timestamp_ms
+        );
+        if (
+            match &res {
+                ok() => false,
+                err(_) => true,
+            }
+        ) {
+            return false;
+        }
+        self.sync_interactive_states();
+        self.drain_comp_transitions();
+        self.needs_layout = true;
+        self.needs_paint = true;
+        return true;
+    }
+    return false;
+}
+
+pub fn SceneHost.get_list_state(self: &SceneHost, name: StringView): UiList? {
+    if (!self.has_comp) {
+        return null;
+    }
+    if let si = self.find_state_slot(name) {
+        return self.comp.get_list_state(si);
+    }
+    return null;
 }
 
 pub fn SceneHost.resize(self: &mut SceneHost, width: u32, height: u32) {
@@ -1407,6 +1664,7 @@ struct ClickTarget {
     child_idx: i32;
     local_site: u32;
     event_id: u32;
+    each_rows: ArrayList<RecordRow>;
 }
 
 fn sv_starts_with_host(sv: StringView, pref: StringView): bool {
@@ -1465,7 +1723,8 @@ fn SceneHost.find_event_target(self: &SceneHost, start: NodeId, want_event: Stri
                             return ClickTarget {
                                 child_idx: ci as i32,
                                 local_site: local_s,
-                                event_id: ov.event
+                                event_id: ov.event,
+                                each_rows: ArrayList<RecordRow>.new(),
                             };
                         }
                     }
@@ -1482,8 +1741,27 @@ fn SceneHost.find_event_target(self: &SceneHost, start: NodeId, want_event: Stri
                         return ClickTarget {
                             child_idx: -1,
                             local_site: local_s,
-                            event_id: ov.event
+                            event_id: ov.event,
+                            each_rows: ArrayList<RecordRow>.new(),
                         };
+                    }
+                }
+            }
+        }
+        if let ctx = self.comp.find_each_row_context_for_node(cur) {
+            if (ctx.owner < 0) {
+                for (var oi: usize = 0; oi < self.comp.bundle.onevs.len(); oi += 1) {
+                    let ov = &self.comp.bundle.onevs[oi];
+                    if (ov.site == root_sf + ctx.local_site) {
+                        let ev_sv = self.comp.bundle.str_at(ov.event);
+                        if (is_matching_target_event(ev_sv, want_event)) {
+                            return ClickTarget {
+                                child_idx: -1,
+                                local_site: ctx.local_site,
+                                event_id: ov.event,
+                                each_rows: move ctx.rows,
+                            };
+                        }
                     }
                 }
             }
@@ -1534,9 +1812,10 @@ fn SceneHost.dispatch_target_event(self: &mut SceneHost, target: ClickTarget) {
     let empty_args = ArrayList<Value>.new();
     self.timestamp_ms += 16;
     if (target.child_idx < 0) {
-        match self.comp.dispatch_event(
+        match self.comp.dispatch_event_with_rows(
             target.local_site,
             target.event_id,
+            &target.each_rows,
             &empty_args,
             &mut self.store,
             &mut self.a11y,
@@ -1648,7 +1927,7 @@ pub fn SceneHost.dispatch_os_files_dropped(
         return;
     }
     if let target = self.find_event_target(hit, "drop") {
-        self.dispatch_target_event(target);
+        self.dispatch_target_event(move target);
         self.drain_comp_transitions();
         self.needs_layout = true;
         self.needs_paint = true;
@@ -2199,7 +2478,7 @@ pub fn SceneHost.dispatch_pointer_down_at(
 
         if (button == 1 && self.has_comp) {
             if let target = self.find_clickable_target(post_hit) {
-                self.dispatch_target_event(target);
+                self.dispatch_target_event(move target);
                 self.drain_comp_transitions();
                 self.last_click_clicks += 1;
                 self.needs_layout = true;
@@ -2224,7 +2503,7 @@ pub fn SceneHost.dispatch_pointer_up(self: &mut SceneHost, x: f32, y: f32, butto
         };
         if (target_nid.is_valid() && self.has_comp) {
             if let target = self.find_event_target(target_nid, "drop") {
-                self.dispatch_target_event(target);
+                self.dispatch_target_event(move target);
                 self.drain_comp_transitions();
                 self.needs_layout = true;
                 self.needs_paint = true;
@@ -2574,6 +2853,28 @@ pub fn SceneHost.ime_caret_screen_rect(self: &SceneHost): f32[4]? {
         return null;
     }
     return self.ime_caret_rect;
+}
+
+pub fn SceneHost.set_ime_preedit(self: &mut SceneHost, text: StringView, cursor: usize) {
+    self.dispatch_ime_preedit(text, cursor);
+}
+
+pub fn SceneHost.clear_ime_preedit(self: &mut SceneHost) {
+    self.dispatch_ime_end();
+}
+
+pub fn SceneHost.commit_ime_text(self: &mut SceneHost, text: StringView) {
+    self.dispatch_ime_commit(text);
+}
+
+pub fn SceneHost.is_ime_composing(self: &SceneHost): bool {
+    if (!self.focused_is_text_input()) {
+        return false;
+    }
+    if (self.uses_comp_edit()) {
+        return self.comp.edit_ctrl.is_composing();
+    }
+    return self.edit.is_composing();
 }
 
 pub fn SceneHost.dispatch_char(self: &mut SceneHost, ch: u32) {
@@ -2965,7 +3266,7 @@ pub fn SceneHost.dispatch_key_down(self: &mut SceneHost, key: u32, mods: u8) {
             start = self.root;
         }
         if let target = self.find_event_target(start, ev_name.view()) {
-            self.dispatch_target_event(target);
+            self.dispatch_target_event(move target);
             self.drain_comp_transitions();
             self.needs_layout = true;
             self.needs_paint = true;

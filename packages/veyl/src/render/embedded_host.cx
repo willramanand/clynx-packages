@@ -4,6 +4,9 @@
 module render::embedded_host;
 
 import input::router::surface_hit;
+import framework::vm::UiList;
+import framework::vm::UiListPatch;
+import framework::vm::UiRecord;
 import framework::vm::Value;
 import layout::engine::NoopMeasurer;
 import layout::engine::LeafMeasurer;
@@ -50,6 +53,8 @@ import std::string::StringView;
 import text::atlas::GlyphAtlas;
 import text::backend::FontId;
 import text::backend::ShapedParagraph;
+import uix::diag::UiCompileDiag;
+import uix::diag::UiCompileResult;
 import uix::diag::sv_eq;
 
 @target::os("windows")
@@ -215,12 +220,71 @@ pub fn EmbeddedHost.text_input(self: &mut EmbeddedHost<B>, text: StringView) {
     self.scene.dispatch_text_str(text);
 }
 
+pub fn EmbeddedHost.compile_and_mount_uix(self: &mut EmbeddedHost<B>, src: StringView): bool {
+    return self.scene.compile_and_mount_uix(src);
+}
+
+pub fn EmbeddedHost.compile_and_mount_uix_checked(
+    self: &mut EmbeddedHost<B>,
+    src: StringView
+): UiCompileResult {
+    return self.scene.compile_and_mount_uix_checked(src);
+}
+
 pub fn EmbeddedHost.hot_reload_uix(self: &mut EmbeddedHost<B>, src: StringView): HotReloadReport {
     return self.scene.hot_reload_uix(src);
 }
 
+pub fn EmbeddedHost.hot_reload_uix_checked(self: &mut EmbeddedHost<B>, src: StringView): UiCompileResult {
+    return self.scene.hot_reload_uix_checked(src);
+}
+
+pub fn EmbeddedHost.last_compile_diagnostics(self: &EmbeddedHost<B>): ArrayList<UiCompileDiag> {
+    return self.scene.last_compile_diagnostics();
+}
+
 pub fn EmbeddedHost.set_state(self: &mut EmbeddedHost<B>, name: StringView, val: Value): bool {
     return self.scene.set_state(name, move val);
+}
+
+pub fn EmbeddedHost.set_state_bool(self: &mut EmbeddedHost<B>, name: StringView, v: bool): bool {
+    return self.scene.set_state_bool(name, v);
+}
+
+pub fn EmbeddedHost.set_state_i64(self: &mut EmbeddedHost<B>, name: StringView, v: i64): bool {
+    return self.scene.set_state_i64(name, v);
+}
+
+pub fn EmbeddedHost.set_state_f64(self: &mut EmbeddedHost<B>, name: StringView, v: f64): bool {
+    return self.scene.set_state_f64(name, v);
+}
+
+pub fn EmbeddedHost.set_state_str(
+    self: &mut EmbeddedHost<B>,
+    name: StringView,
+    v: StringView
+): bool {
+    return self.scene.set_state_str(name, v);
+}
+
+pub fn EmbeddedHost.set_list_state(
+    self: &mut EmbeddedHost<B>,
+    name: StringView,
+    list: UiList
+): bool {
+    return self.scene.set_list_state(name, move list);
+}
+
+pub fn EmbeddedHost.apply_list_patch(
+    self: &mut EmbeddedHost<B>,
+    name: StringView,
+    patch: &UiListPatch
+): bool {
+    return self.scene.apply_list_patch(name, patch);
+}
+
+pub fn EmbeddedHost.get_list_state(self: &EmbeddedHost<B>, name: StringView): UiList? {
+    return self.scene.get_list_state(name);
 }
 
 pub fn EmbeddedHost.apply_state_batch(
@@ -240,6 +304,48 @@ pub fn EmbeddedHost.snapshot_state(self: &EmbeddedHost<B>): ArrayList<(String, V
 
 pub fn EmbeddedHost.drain_events(self: &mut EmbeddedHost<B>): ArrayList<UiEmittedEvent> {
     return self.scene.drain_events();
+}
+
+pub fn EmbeddedHost.register_image_bytes(
+    self: &mut EmbeddedHost<B>,
+    name: StringView,
+    data: Slice<u8>
+): bool {
+    return self.scene.register_image_bytes(name, data);
+}
+
+pub fn EmbeddedHost.register_image_rgba(
+    self: &mut EmbeddedHost<B>,
+    id: StringView,
+    width: u32,
+    height: u32,
+    rgba_bytes: Slice<u8>,
+): bool {
+    return self.scene.register_image_rgba(id, width, height, rgba_bytes);
+}
+
+pub fn EmbeddedHost.set_ime_preedit(
+    self: &mut EmbeddedHost<B>,
+    text: StringView,
+    cursor: usize
+) {
+    self.scene.set_ime_preedit(text, cursor);
+}
+
+pub fn EmbeddedHost.clear_ime_preedit(self: &mut EmbeddedHost<B>) {
+    self.scene.clear_ime_preedit();
+}
+
+pub fn EmbeddedHost.commit_ime_text(self: &mut EmbeddedHost<B>, text: StringView) {
+    self.scene.commit_ime_text(text);
+}
+
+pub fn EmbeddedHost.ime_caret_screen_rect(self: &EmbeddedHost<B>): f32[4]? {
+    return self.scene.ime_caret_screen_rect();
+}
+
+pub fn EmbeddedHost.is_ime_composing(self: &EmbeddedHost<B>): bool {
+    return self.scene.is_ime_composing();
 }
 
 pub fn EmbeddedHost.paste_text(self: &mut EmbeddedHost<B>, text: StringView): bool {
@@ -809,4 +915,79 @@ test "embedded_host_win32_d3d12_load_op_overlay" {
             assert(false, "D3d12 overlay inst");
         },
     }
+}
+
+test "embedded_host_checked_compile_list_rgba_and_ime_api" {
+    match Instance<Validated<Null>>.create(InstanceDesc { .. }) {
+        ok(inst) => {
+            match EmbeddedHost<Validated<Null>>.new(
+                &inst,
+                0,
+                256,
+                128,
+                256,
+                RendererConfig.defaults()
+            ) {
+                ok(eh0) => {
+                    var eh = move eh0;
+                    let src = "@ui 1\n" + "@component veyl.EmbParity\n" + "@record Entry { id: i64; label: string; }\n" + "@state list<Entry> items\n" + "@state i64 sel = 0\n" + "<column class=\"root\">\n" + "  @foreach (it in items key it.id) { <text>@it.label</text> }\n" + "</column>\n" + "<style>.root { width: 256px; height: 128px; }</style>\n";
+                    let res_ok = eh.compile_and_mount_uix_checked(src);
+                    assert(
+                        res_ok.ok && eh.last_compile_diagnostics().is_empty(),
+                        "EmbeddedHost compile_and_mount_uix_checked succeeded"
+                    );
+                    assert(
+                        eh.set_state_i64("sel", 9),
+                        "EmbeddedHost set_state_i64 succeeded"
+                    );
+
+                    var list = UiList.new().with_item(
+                        UiRecord.new().with_field("id", .i64_val { v: 1 }).with_field(
+                            "label",
+                            .str_val { v: String.from("One") }
+                        )
+                    );
+                    assert(
+                        eh.set_list_state("items", move list),
+                        "EmbeddedHost set_list_state succeeded"
+                    );
+                    if let cur_l = eh.get_list_state("items") {
+                        assert(cur_l.len() == 1, "EmbeddedHost get_list_state returns 1 item");
+                    } else {
+                        assert(false, "EmbeddedHost get_list_state missing");
+                    }
+
+                    let bad_res = eh.hot_reload_uix_checked(
+                        "@ui 1\n@component veyl.Bad\n<text>@nope</text>\n"
+                    );
+                    assert(
+                        !bad_res.ok && !bad_res.diagnostics.is_empty(),
+                        "EmbeddedHost hot_reload_uix_checked reports diagnostics"
+                    );
+                    if let sv = eh.get_state("sel") {
+                        assert(sv.as_i64() == 9, "failed hot_reload preserves state");
+                    } else {
+                        assert(false, "sel missing");
+                    }
+
+                    var px = ArrayList<u8>.new();
+                    for (var i: usize = 0; i < 16; i += 1) {
+                        px.push(255);
+                    }
+                    assert(
+                        eh.register_image_rgba("tex", 2, 2, px.as_slice()),
+                        "EmbeddedHost register_image_rgba succeeded"
+                    );
+                    assert(!eh.is_ime_composing(), "initially not composing");
+                    (move eh).close();
+                },
+                err(_) => {
+                    assert(false, "EmbeddedHost.new failed");
+                },
+            };
+        },
+        err(_) => {
+            assert(false, "Validated<Null> inst");
+        },
+    };
 }

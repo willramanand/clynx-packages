@@ -150,6 +150,7 @@ import bundle::format::PROP_SVG_VIEWBOX;
 import bundle::format::PROP_TABULAR_NUMS;
 import bundle::format::PROP_FONT_STYLE;
 import bundle::format::PROP_TEXT_ALIGN;
+import bundle::format::PROP_TEXT_OVERFLOW;
 import bundle::format::PROP_TEXT_SHADOW_BLUR;
 import bundle::format::PROP_TEXT_SHADOW_COLOR;
 import bundle::format::PROP_TEXT_SHADOW_X;
@@ -160,6 +161,7 @@ import bundle::format::PROP_TRANSFORM_ROTATE;
 import bundle::format::PROP_TRANSFORM_SCALE;
 import bundle::format::PROP_TRANSFORM_TX;
 import bundle::format::PROP_TRANSFORM_TY;
+import bundle::format::PROP_WHITE_SPACE;
 import bundle::format::PROP_WIDTH;
 import bundle::format::PROP_Z_INDEX;
 import bundle::format::STATE_ACTIVE;
@@ -198,6 +200,7 @@ import bundle::format::TYPE_HANDLE;
 import bundle::format::TYPE_I64;
 import bundle::format::TYPE_LIST;
 import bundle::format::TYPE_MODEL;
+import bundle::format::TYPE_RECORD;
 import bundle::format::TYPE_STRING;
 import bundle::format::VKIND_LIT;
 import bundle::format::VKIND_TOKEN;
@@ -206,15 +209,20 @@ import bundle::format::empty_bundle;
 import bundle::format::fnv1a_64_step;
 import bundle::format::type_base;
 import bundle::format::type_is_opt;
+import bundle::format::type_ref;
 import bundle::format::type_word;
 import bundle::writer::BundleWriter;
 import bundle::writer::CodeBuilder;
 import framework::vm::EvalBudget;
 import framework::vm::HandlerEffect;
 import framework::vm::RecordRow;
+import framework::vm::UiList;
+import framework::vm::UiListPatch;
+import framework::vm::UiRecord;
 import framework::vm::Value;
 import framework::vm::eval_expr;
 import framework::vm::exec_handler;
+import framework::vm::exec_handler_with_rows;
 import render::motion::PendingTransition;
 import std::collection::ArrayList;
 import std::collection::Map;
@@ -593,7 +601,9 @@ pub fn BatchTxn.set_value(self: &mut BatchTxn, bundle: &Bundle, slot: u16, val: 
         .i64_val { v: _ } => tb == TYPE_I64,
         .f64_val { v: _ } => tb == TYPE_F64,
         .str_val { v: _ } => tb == TYPE_STRING,
-        .handle_val { v: _ } => tb == TYPE_HANDLE,
+        .handle_val { v: _ } => tb == TYPE_HANDLE || tb == TYPE_LIST || tb == TYPE_MODEL,
+        .record_val { v: _ } => tb == TYPE_RECORD,
+        .list_val { v: _ } => tb == TYPE_LIST || tb == TYPE_MODEL,
     };
     if (!ok_type) {
         self.poisoned = true;
@@ -626,7 +636,7 @@ fn slot_default_value(bundle: &Bundle, srec: &SlotRec): Value {
         return .str_val { v: String.from(bundle.str_at(srec.default_ref)) };
     }
     if (tb == TYPE_LIST || tb == TYPE_MODEL) {
-        return .i64_val { v: 0 };
+        return .list_val { v: UiList.new() };
     }
     return .none_val;
 }
@@ -1536,6 +1546,10 @@ fn apply_style_op(
         discard store.set_node_lining_nums(node, op.value != 0);
     } else if (op.prop == PROP_TEXT_TRANSFORM) {
         discard store.set_node_text_transform(node, (op.value & 0xFF) as u8);
+    } else if (op.prop == PROP_TEXT_OVERFLOW) {
+        discard store.set_node_text_overflow(node, (op.value & 0xFF) as u8);
+    } else if (op.prop == PROP_WHITE_SPACE) {
+        discard store.set_node_nowrap(node, op.value != 0);
     } else if (op.prop == PROP_TEXT_SHADOW_X && has_f32) {
         discard store.set_node_text_shadow_dx(node, f32_val);
     } else if (op.prop == PROP_TEXT_SHADOW_Y && has_f32) {
@@ -1910,7 +1924,26 @@ pub fn ComponentInstance.empty(): ComponentInstance {
         two_way_binds: ArrayList<TwoWayBind>.new(),
         pending_transitions: ArrayList<PendingTransition>.new(),
         transitions_armed: false,
+        each_rows: ArrayList<EachRowInstance>.new(),
+        next_each_row_id: 1,
     };
+}
+
+pub struct EachRowInstance {
+    pub owner: i32;
+    pub each_local_site: u32;
+    pub parent_row_id: u32;
+    pub row_id: u32;
+    pub depth: u8;
+    pub key_val: Value;
+    pub key_hash: u64;
+    pub row_data: RecordRow;
+    pub body_start: u32;
+    pub body_end: u32;
+    pub site_nodes: ArrayList<NodeId>;
+    pub site_texts: ArrayList<String>;
+    pub site_states: ArrayList<u16>;
+    pub if_shown: ArrayList<bool>;
 }
 
 /// Mounted child component instance owned by a parent `ComponentInstance`.
@@ -1973,6 +2006,8 @@ pub struct ComponentInstance {
     pub two_way_binds: ArrayList<TwoWayBind>;
     pub pending_transitions: ArrayList<PendingTransition>;
     pub transitions_armed: bool;
+    pub each_rows: ArrayList<EachRowInstance>;
+    pub next_each_row_id: u32;
 }
 
 fn ComponentInstance.owner_comp_idx(self: &ComponentInstance, owner: i32): usize {
@@ -2151,6 +2186,71 @@ fn ComponentInstance.find_site_parent_node_ex(
     return self.owner_root(owner);
 }
 
+fn ComponentInstance.init_site_node_common(
+    self: &ComponentInstance,
+    owner: i32,
+    local_s: u32,
+    nid: NodeId,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+): String {
+    let comp_i = self.owner_comp_idx(owner);
+    let comp = self.bundle.comps[comp_i];
+    let srec = self.bundle.sites[(comp.site_first + local_s) as usize];
+
+    if (srec.elem == ELEM_TEXT_INPUT || srec.elem == ELEM_TEXTAREA || srec.elem == ELEM_BUTTON || srec.elem == ELEM_SLIDER) {
+        discard store.set_flags(nid, FLAG_VISIBLE | FLAG_FOCUSABLE);
+        if (srec.elem == ELEM_TEXTAREA) {
+            discard store.set_node_text(nid, "");
+        }
+    } else if (srec.elem == ELEM_VIRTUAL_LIST) {
+        discard store.set_flags(nid, FLAG_VISIBLE | FLAG_CLIP | FLAG_LAYOUT_BOUNDARY);
+        store.style_mut_at(nid.index()).overflow_y = OVERFLOW_SCROLL;
+    }
+
+    if (srec.style != NONE_U32 && (srec.style as usize) < self.bundle.style_progs.len()) {
+        let prog = &self.bundle.style_progs[srec.style as usize];
+        for (var k: u16 = 0; k < prog.base_op_count; k += 1) {
+            let op = &self.bundle.style_ops[(prog.base_op_first + (k as u32)) as usize];
+            apply_style_op(
+                &self.bundle,
+                op,
+                self.theme_idx,
+                self.mode_bits,
+                nid,
+                store
+            );
+        }
+    }
+
+    var role = role_for_elem(srec.elem);
+    if (owner < 0 && local_s == 0 && role == ROLE_GENERIC_CONTAINER) {
+        role = ROLE_WINDOW;
+    }
+    var spec = A11ySpec.new(role);
+    if (srec.elem == ELEM_TEXT_INPUT || srec.elem == ELEM_TEXTAREA || srec.elem == ELEM_BUTTON || srec.elem == ELEM_SLIDER) {
+        spec.states = A11Y_FOCUSABLE;
+    }
+    var txt = String.new();
+    if (srec.text != 0 && srec.text != NONE_U32 && (srec.text as usize) < self.bundle.strings.len()) {
+        let tv = String.from(self.bundle.str_at(srec.text));
+        spec.name = String.from(tv.view());
+        discard store.set_node_text(nid, tv.view());
+        txt = move tv;
+    }
+    for (var ai: usize = 0; ai < self.bundle.a11y_sites.len(); ai += 1) {
+        let ar = &self.bundle.a11y_sites[ai];
+        if (ar.site == comp.site_first + local_s) {
+            spec.role = ar.role;
+            if (ar.author_id_str != 0) {
+                spec.author_id = String.from(self.bundle.str_at(ar.author_id_str));
+            }
+        }
+    }
+    a11y.set_spec(nid, move spec);
+    return move txt;
+}
+
 fn ComponentInstance.mount_single_site(
     self: &mut ComponentInstance,
     owner: i32,
@@ -2214,58 +2314,10 @@ fn ComponentInstance.mount_single_site(
         }
     }
 
-    if (srec.elem == ELEM_TEXT_INPUT || srec.elem == ELEM_TEXTAREA || srec.elem == ELEM_BUTTON || srec.elem == ELEM_SLIDER) {
-        discard store.set_flags(nid, FLAG_VISIBLE | FLAG_FOCUSABLE);
-        if (srec.elem == ELEM_TEXTAREA) {
-            discard store.set_node_text(nid, "");
-        }
-    } else if (srec.elem == ELEM_VIRTUAL_LIST) {
-        discard store.set_flags(nid, FLAG_VISIBLE | FLAG_CLIP | FLAG_LAYOUT_BOUNDARY);
-        store.style_mut_at(nid.index()).overflow_y = OVERFLOW_SCROLL;
-    }
-
-    // Apply static style ops
-    if (srec.style != NONE_U32 && (srec.style as usize) < self.bundle.style_progs.len()) {
-        let prog = &self.bundle.style_progs[srec.style as usize];
-        for (var k: u16 = 0; k < prog.base_op_count; k += 1) {
-            let op = &self.bundle.style_ops[(prog.base_op_first + (k as u32)) as usize];
-            apply_style_op(
-                &self.bundle,
-                op,
-                self.theme_idx,
-                self.mode_bits,
-                nid,
-                store
-            );
-        }
-    }
-
-    // Apply initial A11ySpec from role/text
-    var role = role_for_elem(srec.elem);
-    if (owner < 0 && local_s == 0 && role == ROLE_GENERIC_CONTAINER) {
-        role = ROLE_WINDOW;
-    }
-    var spec = A11ySpec.new(role);
-    if (srec.elem == ELEM_TEXT_INPUT || srec.elem == ELEM_TEXTAREA || srec.elem == ELEM_BUTTON || srec.elem == ELEM_SLIDER) {
-        spec.states = A11Y_FOCUSABLE;
-    }
-    if (srec.text != 0 && srec.text != NONE_U32 && (srec.text as usize) < self.bundle.strings.len()) {
-        let tv = String.from(self.bundle.str_at(srec.text));
-        spec.name = String.from(tv.view());
-        discard store.set_node_text(nid, tv.view());
+    var tv = self.init_site_node_common(owner, local_s, nid, store, a11y);
+    if (!tv.is_empty()) {
         self.set_owner_site_text(owner, local_s, move tv);
     }
-    // Override from explicit A11Y table if present
-    for (var ai: usize = 0; ai < self.bundle.a11y_sites.len(); ai += 1) {
-        let ar = &self.bundle.a11y_sites[ai];
-        if (ar.site == comp.site_first + local_s) {
-            spec.role = ar.role;
-            if (ar.author_id_str != 0) {
-                spec.author_id = String.from(self.bundle.str_at(ar.author_id_str));
-            }
-        }
-    }
-    a11y.set_spec(nid, move spec);
     return nid;
 }
 
@@ -2655,6 +2707,8 @@ pub fn ComponentInstance.mount(
         two_way_binds: move two_way_binds,
         pending_transitions: ArrayList<PendingTransition>.new(),
         transitions_armed: false,
+        each_rows: ArrayList<EachRowInstance>.new(),
+        next_each_row_id: 1,
     };
 
     let site_count = inst.bundle.comps[comp_idx].site_count;
@@ -2829,8 +2883,17 @@ fn ComponentInstance.apply_binding_value_for(
                             a11y,
                             now_ms
                         );
+                        try self.sync_each_sites_in_range(
+                            owner,
+                            b_start,
+                            b_end,
+                            store,
+                            a11y,
+                            now_ms
+                        );
                     }
                 } else {
+                    self.destroy_each_rows_in_site_range(owner, b_start, b_end, store, a11y);
                     self.set_owner_site_state(owner, local_s, 0);
                     for (var k = b_start; k < b_end; k += 1) {
                         let ksr = self.bundle.sites[(c.site_first + k) as usize];
@@ -2988,6 +3051,876 @@ fn ComponentInstance.apply_binding_value_for(
         self.children[owner as usize].last_bind_values[bi] = move val;
     }
     return ok();
+}
+
+fn hash_value_fnv1a(seed: u64, val: &Value): u64 {
+    var h = seed;
+    match val {
+        .none_val => {
+            var b: u8[1] = [0];
+            h = fnv1a_64_step(h, &b);
+        },
+        .bool_val { v } => {
+            var b: u8[2] = [1, 0];
+            if (*v) {
+                b[1] = 1;
+            }
+            h = fnv1a_64_step(h, &b);
+        },
+        .i64_val { v } => {
+            var b: u8[9] = [2; 9];
+            let u = *v as u64;
+            for (var i: usize = 0; i < 8; i += 1) {
+                b[i + 1] = ((u >> ((i * 8) as u64)) & 0xFF) as u8;
+            }
+            h = fnv1a_64_step(h, &b);
+        },
+        .f64_val { v } => {
+            var b: u8[9] = [3; 9];
+            let u = memory::bitcast<u64>(*v);
+            for (var i: usize = 0; i < 8; i += 1) {
+                b[i + 1] = ((u >> ((i * 8) as u64)) & 0xFF) as u8;
+            }
+            h = fnv1a_64_step(h, &b);
+        },
+        .str_val { v } => {
+            var tag: u8[1] = [4];
+            h = fnv1a_64_step(h, &tag);
+            h = fnv1a_64_step(h, v.view().bytes());
+        },
+        .handle_val { v } => {
+            var b: u8[9] = [5; 9];
+            let u = *v;
+            for (var i: usize = 0; i < 8; i += 1) {
+                b[i + 1] = ((u >> ((i * 8) as u64)) & 0xFF) as u8;
+            }
+            h = fnv1a_64_step(h, &b);
+        },
+        .record_val { v } => {
+            var tag: u8[1] = [6];
+            h = fnv1a_64_step(h, &tag);
+            for (var fi: usize = 0; fi < v.fields.len(); fi += 1) {
+                h = fnv1a_64_step(h, v.fields[fi].name.view().bytes());
+                h = hash_value_fnv1a(h, &v.fields[fi].value);
+            }
+        },
+        .list_val { v } => {
+            var tag: u8[1] = [7];
+            h = fnv1a_64_step(h, &tag);
+            for (var ii: usize = 0; ii < v.items.len(); ii += 1) {
+                for (var fi: usize = 0; fi < v.items[ii].fields.len(); fi += 1) {
+                    h = hash_value_fnv1a(h, &v.items[ii].fields[fi].value);
+                }
+            }
+        },
+    };
+    return h;
+}
+
+struct BuiltEachRow {
+    key_val: Value;
+    key_hash: u64;
+    row: RecordRow;
+}
+
+pub struct EachNodeContext {
+    pub owner: i32;
+    pub local_site: u32;
+    pub rows: ArrayList<RecordRow>;
+}
+
+fn default_scalar_for_type_word(tw: u32): Value {
+    if (type_is_opt(tw)) {
+        return .none_val;
+    }
+    let tb = type_base(tw);
+    if (tb == TYPE_BOOL) {
+        return .bool_val { v: false };
+    }
+    if (tb == TYPE_I64) {
+        return .i64_val { v: 0 };
+    }
+    if (tb == TYPE_F64) {
+        return .f64_val { v: 0.0 };
+    }
+    if (tb == TYPE_STRING) {
+        return .str_val { v: String.new() };
+    }
+    return .none_val;
+}
+
+fn build_each_row_data(
+    bundle: &Bundle,
+    rec_idx: u32,
+    key_field: StringView,
+    site_key: u64,
+    ui_rec: &UiRecord,
+    fallback_idx: usize,
+): BuiltEachRow {
+    var key_val: Value = .i64_val { v: fallback_idx as i64 };
+    if (!key_field.bytes().is_empty()) {
+        if let kv = ui_rec.get_field(key_field) {
+            key_val = kv.clone();
+        }
+    }
+    let key_hash = hash_value_fnv1a(site_key, &key_val);
+    var key_i64: i64 = fallback_idx as i64;
+    var key_str = "";
+    match &key_val {
+        .i64_val { v } => {
+            key_i64 = *v;
+        },
+        .str_val { v } => {
+            key_str = v.view();
+        },
+        _ => {},
+    };
+    var row = RecordRow.new(key_i64, key_str);
+    if ((rec_idx as usize) < bundle.type_recs.len()) {
+        let tr = bundle.type_recs[rec_idx as usize];
+        for (var fi: u32 = 0; fi < tr.fld_count; fi += 1) {
+            let tf = bundle.type_fields[(tr.fld_first + fi) as usize];
+            let fname = bundle.str_at(tf.name);
+            if let fv = ui_rec.get_field(fname) {
+                row.fields.push(fv.clone());
+            } else {
+                row.fields.push(default_scalar_for_type_word(tf.type_word));
+            }
+        }
+    }
+    return { key_val: move key_val, key_hash: key_hash, row: move row };
+}
+
+fn ComponentInstance.find_each_row_index_by_id(self: &ComponentInstance, row_id: u32): usize? {
+    for (var i: usize = 0; i < self.each_rows.len(); i += 1) {
+        if (self.each_rows[i].row_id == row_id) {
+            return i;
+        }
+    }
+    return null;
+}
+
+fn ComponentInstance.build_each_rows_stack(self: &ComponentInstance, row_idx: usize): ArrayList<RecordRow> {
+    var rev = ArrayList<RecordRow>.new();
+    var cur_idx: usize? = row_idx;
+    var guard: usize = 0;
+    while (cur_idx != null && guard < 16) {
+        if let idx = cur_idx {
+            rev.push(self.each_rows[idx].row_data.clone());
+            let pid = self.each_rows[idx].parent_row_id;
+            if (pid == NONE_U32) {
+                cur_idx = null;
+            } else {
+                cur_idx = self.find_each_row_index_by_id(pid);
+            }
+        }
+        guard += 1;
+    }
+    var out = ArrayList<RecordRow>.with_capacity(rev.len());
+    while (!rev.is_empty()) {
+        if let r = rev.pop() {
+            out.push(move r);
+        }
+    }
+    return move out;
+}
+
+fn ComponentInstance.destroy_each_row_tree(
+    self: &mut ComponentInstance,
+    row_id: u32,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+) {
+    var child_ids = ArrayList<u32>.new();
+    for (var i: usize = 0; i < self.each_rows.len(); i += 1) {
+        if (self.each_rows[i].parent_row_id == row_id) {
+            child_ids.push(self.each_rows[i].row_id);
+        }
+    }
+    for (var ci: usize = 0; ci < child_ids.len(); ci += 1) {
+        self.destroy_each_row_tree(child_ids[ci], store, a11y);
+    }
+    if let ridx = self.find_each_row_index_by_id(row_id) {
+        let b_start = self.each_rows[ridx].body_start;
+        for (var k: usize = 0; k < self.each_rows[ridx].site_nodes.len(); k += 1) {
+            let nid = self.each_rows[ridx].site_nodes[k];
+            if (nid.is_valid()) {
+                a11y.remove_node(nid);
+                if (store.is_alive(nid)) {
+                    let comp_i = self.owner_comp_idx(self.each_rows[ridx].owner);
+                    let comp = self.bundle.comps[comp_i];
+                    let sr = self.bundle.sites[(comp.site_first + b_start + (k as u32)) as usize];
+                    if (sr.parent == self.each_rows[ridx].each_local_site) {
+                        discard store.destroy_subtree(nid);
+                    }
+                }
+            }
+        }
+        discard self.each_rows.remove(ridx);
+    }
+}
+
+fn ComponentInstance.destroy_each_rows_in_site_range(
+    self: &mut ComponentInstance,
+    owner: i32,
+    start_s: u32,
+    end_s: u32,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+) {
+    var victim_ids = ArrayList<u32>.new();
+    for (var i: usize = 0; i < self.each_rows.len(); i += 1) {
+        let er = &self.each_rows[i];
+        if (er.owner == owner && er.each_local_site >= start_s && er.each_local_site < end_s) {
+            victim_ids.push(er.row_id);
+        }
+    }
+    for (var i: usize = 0; i < victim_ids.len(); i += 1) {
+        self.destroy_each_row_tree(victim_ids[i], store, a11y);
+    }
+}
+
+fn ComponentInstance.each_row_parent_dom(
+    self: &ComponentInstance,
+    row_idx: usize,
+    local_s: u32,
+    each_dom_parent: NodeId,
+    store: &NodeStore,
+): NodeId {
+    let comp_i = self.owner_comp_idx(self.each_rows[row_idx].owner);
+    let comp = self.bundle.comps[comp_i];
+    let b_start = self.each_rows[row_idx].body_start;
+    let b_end = self.each_rows[row_idx].body_end;
+    let each_site = self.each_rows[row_idx].each_local_site;
+    var p = self.bundle.sites[(comp.site_first + local_s) as usize].parent;
+    while (p != NONE_U32) {
+        if (p == each_site) {
+            return each_dom_parent;
+        }
+        if (p >= b_start && p < b_end) {
+            let pnode = self.each_rows[row_idx].site_nodes[(p - b_start) as usize];
+            if (pnode.is_valid()) {
+                return pnode;
+            }
+        } else {
+            break;
+        }
+        p = self.bundle.sites[(comp.site_first + p) as usize].parent;
+    }
+    discard store;
+    return each_dom_parent;
+}
+
+fn ComponentInstance.find_each_site_dom_parent(
+    self: &ComponentInstance,
+    owner: i32,
+    each_local_site: u32,
+    parent_row_id: u32,
+    store: &NodeStore,
+): NodeId {
+    let comp_i = self.owner_comp_idx(owner);
+    let comp = self.bundle.comps[comp_i];
+    if (parent_row_id != NONE_U32) {
+        if let pr_idx = self.find_each_row_index_by_id(parent_row_id) {
+            let b_start = self.each_rows[pr_idx].body_start;
+            let b_end = self.each_rows[pr_idx].body_end;
+            let pe = self.each_rows[pr_idx].each_local_site;
+            var p = self.bundle.sites[(comp.site_first + each_local_site) as usize].parent;
+            while (p != NONE_U32) {
+                if (p >= b_start && p < b_end) {
+                    let pn = self.each_rows[pr_idx].site_nodes[(p - b_start) as usize];
+                    if (pn.is_valid()) {
+                        return pn;
+                    }
+                    if (p == pe) {
+                        break;
+                    }
+                } else {
+                    break;
+                }
+                p = self.bundle.sites[(comp.site_first + p) as usize].parent;
+            }
+            return self.find_each_site_dom_parent(
+                owner,
+                pe,
+                self.each_rows[pr_idx].parent_row_id,
+                store
+            );
+        }
+    }
+    return self.find_site_parent_node_ex(
+        owner,
+        comp.site_first,
+        each_local_site,
+        NodeId.invalid(),
+        NONE_U32
+    );
+}
+
+fn ComponentInstance.mount_each_row_range(
+    self: &mut ComponentInstance,
+    row_idx: usize,
+    start_s: u32,
+    end_s: u32,
+    each_dom_parent: NodeId,
+    insert_into_dom: bool,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+) {
+    let owner = self.each_rows[row_idx].owner;
+    let comp_i = self.owner_comp_idx(owner);
+    let comp = self.bundle.comps[comp_i];
+    let b_start = self.each_rows[row_idx].body_start;
+    let key_hash = self.each_rows[row_idx].key_hash;
+    var skip_until: u32 = 0;
+    for (var s = start_s; s < end_s; s += 1) {
+        if (s < skip_until) {
+            continue;
+        }
+        let sr = self.bundle.sites[(comp.site_first + s) as usize];
+        if (sr.kind == SITE_BRANCH) {
+            skip_until = sr.end;
+            continue;
+        }
+        if (sr.kind == SITE_IF) {
+            continue;
+        }
+        if (sr.kind == SITE_EACH) {
+            skip_until = sr.end;
+            continue;
+        }
+        let rel = (s - b_start) as usize;
+        if (self.each_rows[row_idx].site_nodes[rel].is_valid()) {
+            continue;
+        }
+        var s_bytes: u8[2] = [(s & 0xFF) as u8, ((s >> 8) & 0xFF) as u8];
+        let mixed_hash = fnv1a_64_step(key_hash, &s_bytes);
+        let nid = match store.create_with_key(
+            NodeKey {
+                instance_id: ((owner + 2) as u32),
+                site: s,
+                row_key_hash: mixed_hash,
+            }
+        ) {
+            ok(id) => id,
+            err(_) => NodeId.invalid(),
+        };
+        if (!nid.is_valid()) {
+            continue;
+        }
+        self.each_rows[row_idx].site_nodes[rel] = nid;
+
+        let pnode = self.each_row_parent_dom(row_idx, s, each_dom_parent, &*store);
+        if (pnode.is_valid() && !pnode.eq(nid)) {
+            if (sr.parent != self.each_rows[row_idx].each_local_site || insert_into_dom) {
+                discard store.append_child(pnode, nid);
+            }
+        }
+        var tv = self.init_site_node_common(owner, s, nid, store, a11y);
+        if (!tv.is_empty()) {
+            self.each_rows[row_idx].site_texts[rel] = move tv;
+        }
+    }
+}
+
+fn ComponentInstance.eval_and_apply_each_row_bindings(
+    self: &mut ComponentInstance,
+    row_id: u32,
+    each_dom_parent: NodeId,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+    now_ms: u64,
+) fails StoreError {
+    var row_idx_opt = self.find_each_row_index_by_id(row_id);
+    if (row_idx_opt == null) {
+        return ok();
+    }
+    let ridx = row_idx_opt ?? 0;
+    let owner = self.each_rows[ridx].owner;
+    let depth = self.each_rows[ridx].depth;
+    let b_start = self.each_rows[ridx].body_start;
+    let b_end = self.each_rows[ridx].body_end;
+    let comp_i = self.owner_comp_idx(owner);
+    let comp = self.bundle.comps[comp_i];
+    let rows_stack = self.build_each_rows_stack(ridx);
+    var budget = EvalBudget.default();
+
+    let n_binds = self.bundle.binds.len();
+    for (var bi: usize = 0; bi < n_binds; bi += 1) {
+        let br = self.bundle.binds[bi];
+        if (br.target_kind == BIND_DERIVED || br.scope > depth) {
+            continue;
+        }
+        if (br.site < comp.site_first + b_start || br.site >= comp.site_first + b_end) {
+            continue;
+        }
+        let local_s = br.site - comp.site_first;
+        // Skip sites inside nested SITE_EACH blocks; nested sync handles them.
+        var in_nested_each = false;
+        var check_p = self.bundle.sites[br.site as usize].parent;
+        while (check_p != NONE_U32 && check_p >= b_start) {
+            if (self.bundle.sites[(comp.site_first + check_p) as usize].kind == SITE_EACH) {
+                in_nested_each = true;
+                break;
+            }
+            check_p = self.bundle.sites[(comp.site_first + check_p) as usize].parent;
+        }
+        if (in_nested_each) {
+            continue;
+        }
+
+        var next_val: Value = .none_val;
+        if (owner < 0) {
+            let eres = eval_expr(
+                &self.bundle,
+                br.code,
+                &self.slot_values,
+                &self.list_lens,
+                &rows_stack,
+                &mut budget
+            );
+            if (
+                match &eres {
+                    ok(_) => false,
+                    err(_) => true,
+                }
+            ) {
+                return err(.vm_failed);
+            }
+            next_val = match move eres {
+                ok(v) => move v,
+                err(_) => .none_val,
+            };
+        } else {
+            let ci = owner as usize;
+            let eres = eval_expr(
+                &self.bundle,
+                br.code,
+                &self.children[ci].slot_values,
+                &self.children[ci].list_lens,
+                &rows_stack,
+                &mut budget
+            );
+            if (
+                match &eres {
+                    ok(_) => false,
+                    err(_) => true,
+                }
+            ) {
+                return err(.vm_failed);
+            }
+            next_val = match move eres {
+                ok(v) => move v,
+                err(_) => .none_val,
+            };
+        }
+
+        row_idx_opt = self.find_each_row_index_by_id(row_id);
+        if (row_idx_opt == null) {
+            return ok();
+        }
+        let cur_ridx = row_idx_opt ?? 0;
+        let rel = (local_s - b_start) as usize;
+
+        if (br.target_kind == BIND_IF_COND) {
+            let show = next_val.as_bool();
+            if (local_s + 1 < comp.site_count) {
+                let br_site = self.bundle.sites[(comp.site_first + local_s + 1) as usize];
+                if (br_site.kind == SITE_BRANCH) {
+                    let if_start = local_s + 2;
+                    let if_end = br_site.end;
+                    if (show) {
+                        var anc_ok = true;
+                        var ap = self.bundle.sites[(comp.site_first + local_s) as usize].parent;
+                        while (ap != NONE_U32 && ap >= b_start) {
+                            let aps = &self.bundle.sites[(comp.site_first + ap) as usize];
+                            if (aps.kind == SITE_IF && !self.each_rows[cur_ridx].if_shown[(ap - b_start) as usize]) {
+                                anc_ok = false;
+                                break;
+                            }
+                            ap = aps.parent;
+                        }
+                        if (anc_ok && !self.each_rows[cur_ridx].if_shown[rel]) {
+                            self.each_rows[cur_ridx].if_shown[rel] = true;
+                            self.mount_each_row_range(
+                                cur_ridx,
+                                if_start,
+                                if_end,
+                                each_dom_parent,
+                                true,
+                                store,
+                                a11y
+                            );
+                        }
+                    } else if (self.each_rows[cur_ridx].if_shown[rel]) {
+                        self.each_rows[cur_ridx].if_shown[rel] = false;
+                        for (var ks = if_start; ks < if_end; ks += 1) {
+                            let krel = (ks - b_start) as usize;
+                            let knid = self.each_rows[cur_ridx].site_nodes[krel];
+                            if (knid.is_valid()) {
+                                a11y.remove_node(knid);
+                                discard store.destroy_subtree(knid);
+                                self.each_rows[cur_ridx].site_nodes[krel] = NodeId.invalid();
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (br.target_kind == BIND_TEXT || br.target_kind == BIND_A11Y) {
+            let nid = self.each_rows[cur_ridx].site_nodes[rel];
+            if (nid.is_valid()) {
+                let sv = next_val.as_str_view();
+                let elem_kind = self.bundle.sites[(comp.site_first + local_s) as usize].elem;
+                if (br.target_kind == BIND_TEXT) {
+                    if (self.each_rows[cur_ridx].site_texts[rel] != sv) {
+                        discard store.set_node_text(nid, sv);
+                        self.each_rows[cur_ridx].site_texts[rel] = String.from(sv);
+                    } else {
+                        discard store.set_node_text(nid, sv);
+                    }
+                }
+                var spec = A11ySpec.new(role_for_elem(elem_kind));
+                if (elem_kind == ELEM_TEXT_INPUT || elem_kind == ELEM_BUTTON) {
+                    spec.states = A11Y_FOCUSABLE;
+                }
+                spec.name = String.from(sv);
+                spec.value = String.from(sv);
+                a11y.set_spec(nid, move spec);
+                discard store.mark_dirty(nid, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT | DIRTY_OWN_A11Y);
+            }
+        } else if (br.target_kind == BIND_STYLE_NUM) {
+            let nid = self.each_rows[cur_ridx].site_nodes[rel];
+            if (nid.is_valid()) {
+                let op = StyleOp {
+                    prop: br.prop,
+                    vkind: VKIND_LIT,
+                    unit: 0,
+                    value: memory::bitcast<u32>(next_val.as_f32()),
+                };
+                apply_style_op(
+                    &self.bundle,
+                    &op,
+                    self.theme_idx,
+                    self.mode_bits,
+                    nid,
+                    store
+                );
+            }
+        } else if (br.target_kind == BIND_CLASS_TOGGLE) {
+            let nid = self.each_rows[cur_ridx].site_nodes[rel];
+            if (nid.is_valid()) {
+                self.reset_and_reapply_each_row_site_style(
+                    cur_ridx,
+                    local_s,
+                    nid,
+                    bi,
+                    next_val.as_bool(),
+                    &rows_stack,
+                    store
+                );
+            }
+        }
+    }
+
+    // Sync any nested SITE_EACH inside this row
+    var skip_nested: u32 = 0;
+    for (var s = b_start; s < b_end; s += 1) {
+        if (s < skip_nested) {
+            continue;
+        }
+        let sr = self.bundle.sites[(comp.site_first + s) as usize];
+        if (sr.kind == SITE_EACH) {
+            // Check enclosing SITE_IF within this row
+            var anc_ok = true;
+            var ap = sr.parent;
+            while (ap != NONE_U32 && ap >= b_start) {
+                let aps = &self.bundle.sites[(comp.site_first + ap) as usize];
+                if (aps.kind == SITE_IF) {
+                    if let cr = self.find_each_row_index_by_id(row_id) {
+                        if (!self.each_rows[cr].if_shown[(ap - b_start) as usize]) {
+                            anc_ok = false;
+                            break;
+                        }
+                    }
+                }
+                ap = aps.parent;
+            }
+            if (anc_ok) {
+                try self.sync_each_site(
+                    owner,
+                    s,
+                    row_id,
+                    depth + 1,
+                    &rows_stack,
+                    store,
+                    a11y,
+                    now_ms
+                );
+            } else {
+                self.destroy_each_rows_in_site_range(owner, s, s + 1, store, a11y);
+            }
+            skip_nested = sr.end;
+        }
+    }
+    return ok();
+}
+
+fn ComponentInstance.sync_each_site(
+    self: &mut ComponentInstance,
+    owner: i32,
+    each_local_site: u32,
+    parent_row_id: u32,
+    depth: u8,
+    parent_rows: &ArrayList<RecordRow>,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+    now_ms: u64,
+) fails StoreError {
+    discard parent_rows;
+    let comp_i = self.owner_comp_idx(owner);
+    let comp = self.bundle.comps[comp_i];
+    let sr = self.bundle.sites[(comp.site_first + each_local_site) as usize];
+    if (sr.kind != SITE_EACH) {
+        return ok();
+    }
+    let coll_slot = sr.ref_idx as usize;
+    let slot_rec = &self.bundle.slots[(comp.slot_first + sr.ref_idx) as usize];
+    let rec_idx = type_ref(slot_rec.type_word);
+    let key_field = String.from(self.bundle.str_at(sr.aux));
+
+    var items_copy = UiList.new();
+    if (owner < 0) {
+        if (coll_slot < self.slot_values.len()) {
+            if let ul = self.slot_values[coll_slot].as_list() {
+                items_copy = ul.clone();
+            }
+        }
+    } else {
+        let ci = owner as usize;
+        if (coll_slot < self.children[ci].slot_values.len()) {
+            if let ul = self.children[ci].slot_values[coll_slot].as_list() {
+                items_copy = ul.clone();
+            }
+        }
+    }
+
+    let b_start = each_local_site + 1;
+    let b_end = sr.end;
+    let b_len = (b_end - b_start) as usize;
+    let pnode = self.find_each_site_dom_parent(owner, each_local_site, parent_row_id, &*store);
+
+    var built = ArrayList<BuiltEachRow>.with_capacity(items_copy.items.len());
+    for (var i: usize = 0; i < items_copy.items.len(); i += 1) {
+        built.push(
+            build_each_row_data(
+                &self.bundle,
+                rec_idx,
+                key_field.view(),
+                sr.site_key,
+                &items_copy.items[i],
+                i
+            )
+        );
+    }
+
+    // Collect existing row IDs belonging to (owner, each_local_site, parent_row_id)
+    var old_ids = ArrayList<u32>.new();
+    var old_used = ArrayList<bool>.new();
+    for (var i: usize = 0; i < self.each_rows.len(); i += 1) {
+        let er = &self.each_rows[i];
+        if (er.owner == owner && er.each_local_site == each_local_site && er.parent_row_id == parent_row_id) {
+            old_ids.push(er.row_id);
+            old_used.push(false);
+        }
+    }
+
+    var ordered_row_ids = ArrayList<u32>.with_capacity(built.len());
+    var is_new_row = ArrayList<bool>.with_capacity(built.len());
+    for (var i: usize = 0; i < built.len(); i += 1) {
+        var matched_rid: u32 = 0;
+        var found = false;
+        for (var oi: usize = 0; oi < old_ids.len(); oi += 1) {
+            if (old_used[oi]) {
+                continue;
+            }
+            if let ridx = self.find_each_row_index_by_id(old_ids[oi]) {
+                if (self.each_rows[ridx].key_val.eq(&built[i].key_val)) {
+                    old_used[oi] = true;
+                    matched_rid = old_ids[oi];
+                    self.each_rows[ridx].key_hash = built[i].key_hash;
+                    self.each_rows[ridx].row_data = built[i].row.clone();
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (found) {
+            ordered_row_ids.push(matched_rid);
+            is_new_row.push(false);
+        } else {
+            let new_rid = self.next_each_row_id;
+            self.next_each_row_id += 1;
+            var snodes = ArrayList<NodeId>.with_capacity(b_len);
+            var stexts = ArrayList<String>.with_capacity(b_len);
+            var sstates = ArrayList<u16>.with_capacity(b_len);
+            var ishown = ArrayList<bool>.with_capacity(b_len);
+            for (var k: usize = 0; k < b_len; k += 1) {
+                snodes.push(NodeId.invalid());
+                stexts.push(String.new());
+                sstates.push(0);
+                ishown.push(false);
+            }
+            let ridx = self.each_rows.len();
+            self.each_rows.push(
+                EachRowInstance {
+                    owner: owner,
+                    each_local_site: each_local_site,
+                    parent_row_id: parent_row_id,
+                    row_id: new_rid,
+                    depth: depth,
+                    key_val: built[i].key_val.clone(),
+                    key_hash: built[i].key_hash,
+                    row_data: built[i].row.clone(),
+                    body_start: b_start,
+                    body_end: b_end,
+                    site_nodes: move snodes,
+                    site_texts: move stexts,
+                    site_states: move sstates,
+                    if_shown: move ishown,
+                }
+            );
+            self.mount_each_row_range(ridx, b_start, b_end, pnode, false, store, a11y);
+            ordered_row_ids.push(new_rid);
+            is_new_row.push(true);
+        }
+    }
+
+    // Remove unmatched old rows
+    for (var oi: usize = 0; oi < old_ids.len(); oi += 1) {
+        if (!old_used[oi]) {
+            self.destroy_each_row_tree(old_ids[oi], store, a11y);
+        }
+    }
+
+    // Reconcile sibling order in `pnode` WITHOUT moving already-aligned surviving nodes!
+    if (pnode.is_valid() && store.is_alive(pnode)) {
+        var next_sib = NodeId.invalid();
+        if (parent_row_id == NONE_U32) {
+            next_sib = self.find_next_mounted_sibling(owner, sr.end - 1, pnode, &*store);
+        }
+        var ri = ordered_row_ids.len();
+        while (ri > 0) {
+            ri -= 1;
+            if let ridx = self.find_each_row_index_by_id(ordered_row_ids[ri]) {
+                var k = b_end;
+                while (k > b_start) {
+                    k -= 1;
+                    let ksr = self.bundle.sites[(comp.site_first + k) as usize];
+                    if (ksr.parent != each_local_site) {
+                        continue;
+                    }
+                    let nid = self.each_rows[ridx].site_nodes[(k - b_start) as usize];
+                    if (!nid.is_valid() || !store.is_alive(nid)) {
+                        continue;
+                    }
+                    let sl = nid.index();
+                    let cur_parent = store.link_at(sl).parent;
+                    let cur_next = store.link_at(sl).next_sibling;
+                    var want_next_slot: u32 = NONE_U32;
+                    if (next_sib.is_valid()) {
+                        want_next_slot = next_sib.index();
+                    }
+                    if (cur_parent != pnode.index() || cur_next != want_next_slot) {
+                        discard store.insert_before(pnode, nid, next_sib);
+                    }
+                    next_sib = nid;
+                }
+            }
+        }
+    }
+
+    // Evaluate and apply bindings + nested loops for every row in order
+    for (var i: usize = 0; i < ordered_row_ids.len(); i += 1) {
+        try self.eval_and_apply_each_row_bindings(
+            ordered_row_ids[i],
+            pnode,
+            store,
+            a11y,
+            now_ms
+        );
+    }
+    return ok();
+}
+
+fn ComponentInstance.sync_each_sites_in_range(
+    self: &mut ComponentInstance,
+    owner: i32,
+    start_s: u32,
+    end_s: u32,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+    now_ms: u64,
+) fails StoreError {
+    let comp_i = self.owner_comp_idx(owner);
+    let comp = self.bundle.comps[comp_i];
+    var empty_rows = ArrayList<RecordRow>.new();
+    var skip_until: u32 = 0;
+    for (var s = start_s; s < end_s; s += 1) {
+        if (s < skip_until) {
+            continue;
+        }
+        let sr = self.bundle.sites[(comp.site_first + s) as usize];
+        if (sr.kind == SITE_EACH) {
+            var anc_ok = true;
+            var ap = sr.parent;
+            while (ap != NONE_U32) {
+                let aps = &self.bundle.sites[(comp.site_first + ap) as usize];
+                if (aps.kind == SITE_IF && self.owner_site_state(owner, ap) == 0) {
+                    anc_ok = false;
+                    break;
+                }
+                ap = aps.parent;
+            }
+            if (anc_ok) {
+                try self.sync_each_site(
+                    owner,
+                    s,
+                    NONE_U32,
+                    1,
+                    &empty_rows,
+                    store,
+                    a11y,
+                    now_ms
+                );
+            } else {
+                self.destroy_each_rows_in_site_range(owner, s, s + 1, store, a11y);
+            }
+            skip_until = sr.end;
+        }
+    }
+    return ok();
+}
+
+pub fn ComponentInstance.find_each_row_context_for_node(
+    self: &ComponentInstance,
+    target: NodeId,
+): EachNodeContext? {
+    if (!target.is_valid()) {
+        return null;
+    }
+    for (var i: usize = 0; i < self.each_rows.len(); i += 1) {
+        let er = &self.each_rows[i];
+        for (var k: usize = 0; k < er.site_nodes.len(); k += 1) {
+            if (er.site_nodes[k].eq(target)) {
+                return EachNodeContext {
+                    owner: er.owner,
+                    local_site: er.body_start + (k as u32),
+                    rows: self.build_each_rows_stack(i),
+                };
+            }
+        }
+    }
+    return null;
 }
 
 fn ComponentInstance.propagate_owner_dirty(
@@ -3153,6 +4086,55 @@ fn ComponentInstance.propagate_owner_dirty(
             }
         }
     }
+
+    // 3. Sync any top-level @foreach sites whose collection or body bindings depend on dirty slots.
+    var skip_each_until: u32 = 0;
+    let comp_site_cnt = self.bundle.comps[comp_i].site_count;
+    for (var s: u32 = 0; s < comp_site_cnt; s += 1) {
+        if (s < skip_each_until) {
+            continue;
+        }
+        let sr = self.bundle.sites[(comp_site_first + s) as usize];
+        if (sr.kind == SITE_EACH) {
+            var need_sync = (sr.ref_idx as usize) < dirty_slots.len() && (*dirty_slots)[sr.ref_idx as usize];
+            if (!need_sync) {
+                for (var bi: usize = 0; bi < n_binds; bi += 1) {
+                    let br = &self.bundle.binds[bi];
+                    if (br.site >= comp_site_first + s && br.site < comp_site_first + sr.end) {
+                        if (reads_any_dirty_slot(&self.bundle, br.code, &*dirty_slots)) {
+                            need_sync = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (need_sync) {
+                var anc_ok = true;
+                var ap = sr.parent;
+                while (ap != NONE_U32) {
+                    let aps = &self.bundle.sites[(comp_site_first + ap) as usize];
+                    if (aps.kind == SITE_IF && self.owner_site_state(owner, ap) == 0) {
+                        anc_ok = false;
+                        break;
+                    }
+                    ap = aps.parent;
+                }
+                if (anc_ok) {
+                    try self.sync_each_site(
+                        owner,
+                        s,
+                        NONE_U32,
+                        1,
+                        &empty_rows,
+                        store,
+                        a11y,
+                        now_ms
+                    );
+                }
+            }
+            skip_each_until = sr.end;
+        }
+    }
     return ok();
 }
 
@@ -3210,6 +4192,14 @@ pub fn ComponentInstance.commit_txn(
         let sl = writes[wi].slot as usize;
         if (!writes[wi].value.eq(&self.slot_values[sl])) {
             self.slot_values[sl] = writes[wi].value.clone();
+            match &self.slot_values[sl] {
+                .list_val { v } => {
+                    if (sl < self.list_lens.len()) {
+                        self.list_lens[sl] = v.items.len() as u64;
+                    }
+                },
+                _ => {},
+            };
             dirty[sl] = true;
         }
     }
@@ -3225,6 +4215,59 @@ pub fn ComponentInstance.commit_txn(
         return prop_res;
     }
     return ok();
+}
+
+pub fn ComponentInstance.set_list_state(
+    self: &mut ComponentInstance,
+    slot: u16,
+    list: UiList,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+    now_ms: u64,
+) fails StoreError {
+    var txn = self.begin_txn();
+    txn.set_value(&self.bundle, slot, .list_val { v: move list });
+    return self.commit_txn(move txn, store, a11y, now_ms);
+}
+
+pub fn ComponentInstance.apply_list_patch(
+    self: &mut ComponentInstance,
+    slot: u16,
+    patch: &UiListPatch,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+    now_ms: u64,
+) fails StoreError {
+    let comp = &self.bundle.comps[self.comp_idx];
+    if ((slot as u32) >= comp.slot_count) {
+        return err(.invalid_slot);
+    }
+    let srec = &self.bundle.slots[(comp.slot_first + (slot as u32)) as usize];
+    if (srec.kind != SLOT_STATE) {
+        return err(.invalid_slot);
+    }
+    let tb = type_base(srec.type_word);
+    if (tb != TYPE_LIST && tb != TYPE_MODEL) {
+        return err(.type_mismatch);
+    }
+    var cur = UiList.new();
+    if let existing = self.slot_values[slot as usize].as_list() {
+        cur = existing.clone();
+    }
+    if (!cur.apply_patch(patch)) {
+        return ok();
+    }
+    return self.set_list_state(slot, move cur, store, a11y, now_ms);
+}
+
+pub fn ComponentInstance.get_list_state(self: &ComponentInstance, slot: u16): UiList? {
+    if ((slot as usize) >= self.slot_values.len()) {
+        return null;
+    }
+    if let ul = self.slot_values[slot as usize].as_list() {
+        return ul.clone();
+    }
+    return null;
 }
 
 fn ComponentInstance.reset_and_reapply_site_style(
@@ -3663,6 +4706,175 @@ fn ComponentInstance.reset_and_reapply_site_style(
     discard store.mark_dirty(nid, DIRTY_OWN_STYLE | DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
 }
 
+fn ComponentInstance.reset_and_reapply_each_row_site_style(
+    self: &mut ComponentInstance,
+    row_idx: usize,
+    local_s: u32,
+    nid: NodeId,
+    override_bi: usize,
+    override_bool: bool,
+    rows_stack: &ArrayList<RecordRow>,
+    store: &mut NodeStore,
+) {
+    let owner = self.each_rows[row_idx].owner;
+    let comp_i = self.owner_comp_idx(owner);
+    let c = &self.bundle.comps[comp_i];
+    let abs_site = c.site_first + local_s;
+    let sr = &self.bundle.sites[abs_site as usize];
+    let slot = nid.index();
+
+    let st = store.style_mut_at(slot);
+    st.bg_rgba = 0;
+    st.border_rgba = 0;
+    st.border_w = [0.0; 4];
+    st.radii = [0.0; 4];
+    st.opacity = 1.0;
+    if (store.paint_ext_at(slot) != null) {
+        match store.ensure_paint_ext_mut(nid) {
+            ok(pe) => {
+                pe.dashed_border = false;
+                pe.border_side_mask = 0;
+                pe.border_side_rgba = [0; 4];
+                pe.has_shadow = false;
+                pe.shadow_blur = 0.0;
+                pe.shadow_spread = 0.0;
+                pe.shadow_rgba = 0;
+                pe.has_shadow2 = false;
+                pe.shadow2_blur = 0.0;
+                pe.shadow2_spread = 0.0;
+                pe.shadow2_rgba = 0;
+                pe.outline_width = 0.0;
+                pe.outline_offset = 0.0;
+                pe.outline_rgba = 0;
+                pe.transform_tx = 0.0;
+                pe.transform_ty = 0.0;
+                pe.transform_scale = 1.0;
+                pe.transform_rotate_deg = 0.0;
+                pe.z_index = 0;
+                pe.top_layer = false;
+                pe.shadow_inset = false;
+                pe.clip_path_kind = CLIP_PATH_NONE;
+                pe.clip_path_insets = [0.0; 4];
+                pe.clip_path_radius = 0.0;
+                pe.has_gradient = false;
+                pe.gradient_stop_count = 0;
+            },
+            err(_) => {},
+        };
+    }
+    store.reset_node_text_style(nid);
+
+    if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
+        let prog = &self.bundle.style_progs[sr.style as usize];
+        for (var k: u16 = 0; k < prog.base_op_count; k += 1) {
+            let op = &self.bundle.style_ops[(prog.base_op_first + (k as u32)) as usize];
+            apply_style_op(
+                &self.bundle,
+                op,
+                self.theme_idx,
+                self.mode_bits,
+                nid,
+                store
+            );
+        }
+    }
+
+    var budget = EvalBudget.default();
+    for (var bi: usize = 0; bi < self.bundle.binds.len(); bi += 1) {
+        let br = &self.bundle.binds[bi];
+        if (br.site != abs_site) {
+            continue;
+        }
+        if (br.target_kind == BIND_CLASS_TOGGLE) {
+            var active = false;
+            if (bi == override_bi) {
+                active = override_bool;
+            } else {
+                var v = Value.bool_val { v: false };
+                if (owner < 0) {
+                    match eval_expr(
+                        &self.bundle,
+                        br.code,
+                        &self.slot_values,
+                        &self.list_lens,
+                        rows_stack,
+                        &mut budget
+                    ) {
+                        ok(x) => {
+                            v = move x;
+                        },
+                        err(_) => {},
+                    };
+                } else {
+                    match eval_expr(
+                        &self.bundle,
+                        br.code,
+                        &self.children[owner as usize].slot_values,
+                        &self.children[owner as usize].list_lens,
+                        rows_stack,
+                        &mut budget
+                    ) {
+                        ok(x) => {
+                            v = move x;
+                        },
+                        err(_) => {},
+                    };
+                }
+                active = v.as_bool();
+            }
+            if (active && (br.prop as usize) < self.bundle.style_progs.len()) {
+                let prog = &self.bundle.style_progs[br.prop as usize];
+                for (var k: u16 = 0; k < prog.base_op_count; k += 1) {
+                    let op = &self.bundle.style_ops[(prog.base_op_first + (k as u32)) as usize];
+                    apply_style_op(
+                        &self.bundle,
+                        op,
+                        self.theme_idx,
+                        self.mode_bits,
+                        nid,
+                        store
+                    );
+                }
+            }
+        }
+    }
+
+    let rel = (local_s - self.each_rows[row_idx].body_start) as usize;
+    let state_mask = self.each_rows[row_idx].site_states[rel];
+    if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
+        let prog = &self.bundle.style_progs[sr.style as usize];
+        var anc_w_cached: f32 = -1.0;
+        for (var ci: u16 = 0; ci < prog.cond_count; ci += 1) {
+            let cond = &self.bundle.style_conds[(prog.cond_first + (ci as u32)) as usize];
+            var matched = false;
+            if ((cond.state_mask & STATE_CONTAINER_QUERY) != 0) {
+                if (anc_w_cached < 0.0) {
+                    anc_w_cached = container_ancestor_width(&*store, slot);
+                }
+                let min_w = (((cond.state_mask >> 7) & 0x1FF) as f32) * 8.0;
+                let pseudo_req = cond.state_mask & 0x3F;
+                matched = anc_w_cached >= min_w && (state_mask & pseudo_req) == pseudo_req;
+            } else {
+                matched = cond.state_mask != 0 && (state_mask & cond.state_mask) == cond.state_mask;
+            }
+            if (matched) {
+                for (var oi: u16 = 0; oi < cond.op_count; oi += 1) {
+                    let op = &self.bundle.style_ops[(cond.op_first + (oi as u32)) as usize];
+                    apply_style_op(
+                        &self.bundle,
+                        op,
+                        self.theme_idx,
+                        self.mode_bits,
+                        nid,
+                        store
+                    );
+                }
+            }
+        }
+    }
+    discard store.mark_dirty(nid, DIRTY_OWN_STYLE | DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+}
+
 fn node_in_chain(nid: NodeId, chain: &ArrayList<NodeId>): bool {
     for (var i: usize = 0; i < chain.len(); i += 1) {
         if (nid.eq((*chain)[i])) {
@@ -3885,6 +5097,69 @@ pub fn ComponentInstance.update_interactive_states_ex(
             best = ck;
         }
     }
+    for (var ri: usize = 0; ri < self.each_rows.len(); ri += 1) {
+        let comp_i = self.owner_comp_idx(self.each_rows[ri].owner);
+        let c_site_first = self.bundle.comps[comp_i].site_first;
+        let b_start = self.each_rows[ri].body_start;
+        for (var k: usize = 0; k < self.each_rows[ri].site_nodes.len(); k += 1) {
+            let nid = self.each_rows[ri].site_nodes[k];
+            if (!nid.is_valid() || !store.is_alive(nid)) {
+                continue;
+            }
+            let local_s = b_start + (k as u32);
+            let sr = &self.bundle.sites[(c_site_first + local_s) as usize];
+            if (sr.style == NONE_U32 || (sr.style as usize) >= self.bundle.style_progs.len()) {
+                continue;
+            }
+            let sr_cond_cnt = self.bundle.style_progs[sr.style as usize].cond_count;
+            let sr_elem = sr.elem;
+            let sr_style = sr.style;
+            var want: u16 = 0;
+            if (node_in_chain(nid, &hov_chain)) {
+                want = want | STATE_HOVER;
+            }
+            if (node_in_chain(nid, &act_chain)) {
+                want = want | STATE_ACTIVE;
+            }
+            if (node_in_chain(nid, &foc_chain)) {
+                want = want | STATE_FOCUS_WITHIN;
+            }
+            if (nid.eq(focused)) {
+                want = want | STATE_FOCUS;
+                if (focus_visible || sr_elem == ELEM_TEXT_INPUT || sr_elem == ELEM_TEXTAREA) {
+                    want = want | STATE_FOCUS_VISIBLE;
+                }
+            }
+            let prev_st = self.each_rows[ri].site_states[k];
+            let next_st = want | (prev_st & 0xFFC0);
+            if (prev_st == next_st) {
+                continue;
+            }
+            self.each_rows[ri].site_states[k] = next_st;
+            if (sr_cond_cnt > 0) {
+                let rows_stack = self.build_each_rows_stack(ri);
+                self.reset_and_reapply_each_row_site_style(
+                    ri,
+                    local_s,
+                    nid,
+                    0xFFFF_FFFF,
+                    false,
+                    &rows_stack,
+                    store
+                );
+                if (style_prog_cond_diff_needs_layout(
+                    &self.bundle,
+                    sr_style,
+                    prev_st,
+                    next_st
+                )) {
+                    best = INTERACTIVE_CHANGE_LAYOUT;
+                } else if (best < INTERACTIVE_CHANGE_PAINT) {
+                    best = INTERACTIVE_CHANGE_PAINT;
+                }
+            }
+        }
+    }
     return best;
 }
 
@@ -4098,6 +5373,28 @@ pub fn ComponentInstance.set_theme(
             }
         }
     }
+    for (var ri: usize = 0; ri < self.each_rows.len(); ri += 1) {
+        let comp_i = self.owner_comp_idx(self.each_rows[ri].owner);
+        let c_site_first = self.bundle.comps[comp_i].site_first;
+        let b_start = self.each_rows[ri].body_start;
+        for (var k: usize = 0; k < self.each_rows[ri].site_nodes.len(); k += 1) {
+            let nid = self.each_rows[ri].site_nodes[k];
+            if (!nid.is_valid() || !store.is_alive(nid)) {
+                continue;
+            }
+            let local_s = b_start + (k as u32);
+            let rows_stack = self.build_each_rows_stack(ri);
+            self.reset_and_reapply_each_row_site_style(
+                ri,
+                local_s,
+                nid,
+                0xFFFF_FFFF,
+                false,
+                &rows_stack,
+                store
+            );
+        }
+    }
 }
 
 /// Switches theme by declared theme name (e.g. "default", "dark", "lite", "ember") in O(1).
@@ -4117,11 +5414,12 @@ pub fn ComponentInstance.set_theme_by_name(
     return false;
 }
 
-/// Executes matching ONEV event handler(s), atomically committing resulting STORE effects.
-pub fn ComponentInstance.dispatch_event(
+/// Executes matching ONEV event handler(s) with enclosing `@foreach` row data, atomically committing resulting STORE effects.
+pub fn ComponentInstance.dispatch_event_with_rows(
     self: &mut ComponentInstance,
     local_site: u32,
     event_id: u32,
+    rows: &ArrayList<RecordRow>,
     args: &ArrayList<Value>,
     store: &mut NodeStore,
     a11y: &mut A11yRegistry,
@@ -4134,11 +5432,12 @@ pub fn ComponentInstance.dispatch_event(
     for (var oi: usize = 0; oi < self.bundle.onevs.len(); oi += 1) {
         let ov = &self.bundle.onevs[oi];
         if (ov.site == abs_site && ov.event == event_id) {
-            let hres = exec_handler(
+            let hres = exec_handler_with_rows(
                 &self.bundle,
                 ov.code,
                 &self.slot_values,
                 &self.list_lens,
+                rows,
                 args,
                 &mut budget
             );
@@ -4173,6 +5472,28 @@ pub fn ComponentInstance.dispatch_event(
         }
     }
     return ok(move emitted);
+}
+
+/// Executes matching ONEV event handler(s), atomically committing resulting STORE effects.
+pub fn ComponentInstance.dispatch_event(
+    self: &mut ComponentInstance,
+    local_site: u32,
+    event_id: u32,
+    args: &ArrayList<Value>,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+    now_ms: u64,
+): ArrayList<HandlerEffect> fails StoreError {
+    var empty_rows = ArrayList<RecordRow>.new();
+    return self.dispatch_event_with_rows(
+        local_site,
+        event_id,
+        &empty_rows,
+        args,
+        store,
+        a11y,
+        now_ms
+    );
 }
 
 /// Dispatches an event inside a mounted `ChildInstance`, mutating child state & bubbling emitted events to parent handlers.
@@ -4320,6 +5641,11 @@ pub fn ComponentInstance.reload_bundle(
         );
     }
 
+    while (!self.each_rows.is_empty()) {
+        let rid = self.each_rows[self.each_rows.len() - 1].row_id;
+        self.destroy_each_row_tree(rid, store, a11y);
+    }
+
     for (var ci: usize = 0; ci < self.children.len(); ci += 1) {
         for (var si: usize = 0; si < self.children[ci].site_nodes.len(); si += 1) {
             let nid = self.children[ci].site_nodes[si];
@@ -4349,16 +5675,25 @@ pub fn ComponentInstance.reload_bundle(
                 }
             }
         }
+        var ll: u64 = 0;
+        match &val {
+            .list_val { v } => {
+                ll = v.items.len() as u64;
+            },
+            _ => {},
+        };
         preserved_slots.push(move val);
-        preserved_lens.push(0);
+        preserved_lens.push(ll);
         derived_eval.push(0);
     }
 
     var new_site_nodes = ArrayList<NodeId>.new();
     var new_site_texts = ArrayList<String>.new();
+    var new_site_states = ArrayList<u16>.new();
     for (var i: u32 = 0; i < new_c.site_count; i += 1) {
         new_site_nodes.push(NodeId.invalid());
         new_site_texts.push(String.new());
+        new_site_states.push(0);
     }
 
     var new_bind_counts = ArrayList<u64>.new();
@@ -4375,6 +5710,7 @@ pub fn ComponentInstance.reload_bundle(
     self.derived_eval_counts = move derived_eval;
     self.site_nodes = move new_site_nodes;
     self.site_texts = move new_site_texts;
+    self.site_states = move new_site_states;
     self.bind_eval_counts = move new_bind_counts;
     self.last_bind_values = move new_bind_vals;
 
@@ -4675,6 +6011,15 @@ pub fn ComponentInstance.unmount(
     store: &mut NodeStore,
     a11y: &mut A11yRegistry
 ) {
+    for (var ri: usize = 0; ri < self.each_rows.len(); ri += 1) {
+        for (var k: usize = 0; k < self.each_rows[ri].site_nodes.len(); k += 1) {
+            let nid = self.each_rows[ri].site_nodes[k];
+            if (nid.is_valid()) {
+                a11y.remove_node(nid);
+            }
+        }
+    }
+    self.each_rows.clear();
     for (var ci: usize = 0; ci < self.children.len(); ci += 1) {
         for (var si: usize = 0; si < self.children[ci].site_nodes.len(); si += 1) {
             let nid = self.children[ci].site_nodes[si];
