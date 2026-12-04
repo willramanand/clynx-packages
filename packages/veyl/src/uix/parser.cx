@@ -156,6 +156,118 @@ fn trim_sv(s: StringView): StringView {
     return sv_slice(s, start, end);
 }
 
+fn trim_trailing_sv(s: StringView): StringView {
+    let b = s.bytes();
+    var end = b.len();
+    while (end > 0 && is_ws(b[end - 1])) { end -= 1; }
+    return sv_slice(s, 0, end);
+}
+
+fn push_utf8_cp(out: &mut String, cp: u32) {
+    var buf: u8[4] = [0; 4];
+    if (cp < 0x80) {
+        buf[0] = cp as u8;
+        out.push_utf8_lossy(buf[0..1]);
+    } else if (cp < 0x800) {
+        buf[0] = (0xC0 | (cp >> 6)) as u8;
+        buf[1] = (0x80 | (cp & 0x3F)) as u8;
+        out.push_utf8_lossy(buf[0..2]);
+    } else if (cp < 0x10000) {
+        buf[0] = (0xE0 | (cp >> 12)) as u8;
+        buf[1] = (0x80 | ((cp >> 6) & 0x3F)) as u8;
+        buf[2] = (0x80 | (cp & 0x3F)) as u8;
+        out.push_utf8_lossy(buf[0..3]);
+    } else if (cp <= 0x10FFFF) {
+        buf[0] = (0xF0 | (cp >> 18)) as u8;
+        buf[1] = (0x80 | ((cp >> 12) & 0x3F)) as u8;
+        buf[2] = (0x80 | ((cp >> 6) & 0x3F)) as u8;
+        buf[3] = (0x80 | (cp & 0x3F)) as u8;
+        out.push_utf8_lossy(buf[0..4]);
+    }
+}
+
+fn parse_entity_codepoint(ent: StringView): u32? {
+    let eb = ent.bytes();
+    if (eb.len() == 3 && eb[0] == 97 && eb[1] == 109 && eb[2] == 112) { return 38; } // amp
+    if (eb.len() == 2 && eb[0] == 108 && eb[1] == 116) { return 60; } // lt
+    if (eb.len() == 2 && eb[0] == 103 && eb[1] == 116) { return 62; } // gt
+    if (eb.len() == 4 && eb[0] == 113 && eb[1] == 117 && eb[2] == 111 && eb[3] == 116) { return 34; } // quot
+    if (eb.len() == 4 && eb[0] == 97 && eb[1] == 112 && eb[2] == 111 && eb[3] == 115) { return 39; } // apos
+    if (eb.len() >= 2 && eb[0] == 35) { // '#'
+        var cp: u32 = 0;
+        if (eb[1] == 120 || eb[1] == 88) { // 'x' or 'X'
+            if (eb.len() < 3) { return null; }
+            for (var j: usize = 2; j < eb.len(); j += 1) {
+                let c = eb[j];
+                var d: u32 = 0;
+                if (c >= 48 && c <= 57) { d = (c - 48) as u32; }
+                else if (c >= 97 && c <= 102) { d = (c - 97 + 10) as u32; }
+                else if (c >= 65 && c <= 70) { d = (c - 65 + 10) as u32; }
+                else { return null; }
+                if (cp > 0x10FFFF) { return null; }
+                cp = (cp << 4) | d;
+            }
+        } else {
+            for (var j: usize = 1; j < eb.len(); j += 1) {
+                let c = eb[j];
+                if (c < 48 || c > 57) { return null; }
+                if (cp > 0x10FFFF) { return null; }
+                cp = cp * 10 + ((c - 48) as u32);
+            }
+        }
+        if (cp >= 1 && cp <= 0x10FFFF && !(cp >= 0xD800 && cp <= 0xDFFF)) {
+            return cp;
+        }
+    }
+    return null;
+}
+
+/// Decodes standard XML/HTML character entities (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`,
+/// `&#NNN;`, `&#xHHH;`), leaving any unrecognized `&...` sequences intact.
+pub fn decode_xml_entities(s: StringView): String {
+    let b = s.bytes();
+    var has_amp = false;
+    for (var i: usize = 0; i < b.len(); i += 1) {
+        if (b[i] == 38) {
+            has_amp = true;
+            break;
+        }
+    }
+    if (!has_amp) { return String.from(s); }
+
+    var out = String.new();
+    var i: usize = 0;
+    var chunk_start: usize = 0;
+    while (i < b.len()) {
+        if (b[i] != 38) {
+            i += 1;
+            continue;
+        }
+        var semi = i + 1;
+        let max_end = i + 16;
+        while (semi < b.len() && semi < max_end && b[semi] != 59 && b[semi] != 38 && !is_ws(b[semi])) {
+            semi += 1;
+        }
+        if (semi < b.len() && b[semi] == 59 && semi > i + 1) {
+            let ent = sv_slice(s, i + 1, semi);
+            if let cp = parse_entity_codepoint(ent) {
+                if (i > chunk_start) {
+                    out.push_str(sv_slice(s, chunk_start, i));
+                }
+                push_utf8_cp(&mut out, cp);
+                i = semi + 1;
+                chunk_start = i;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    if (chunk_start < b.len()) {
+        out.push_str(sv_slice(s, chunk_start, b.len()));
+    }
+    return move out;
+}
+
 struct Parser {
     src: String;
     pos: usize;
@@ -1354,10 +1466,11 @@ fn Parser.parse_element(self: &mut Parser, depth: usize): u32 {
                 span: asp,
             });
         } else {
+            let decoded_val = decode_xml_entities(raw_val.view());
             attr_list.push(AttrNode {
                 kind: ATTR_STATIC,
                 name: move sub_name,
-                str_val: move raw_val,
+                str_val: move decoded_val,
                 expr_id: NONE_U32,
                 stmt_first: 0,
                 stmt_count: 0,
@@ -1415,6 +1528,36 @@ fn Parser.parse_element(self: &mut Parser, depth: usize): u32 {
     return nid;
 }
 
+fn Parser.flush_text_lit(
+    self: &mut Parser,
+    result: &mut ArrayList<u32>,
+    text_buf: &mut String,
+    span: Span,
+    trim_lead: bool,
+    trim_trail: bool,
+) {
+    var sv = text_buf.view();
+    if (trim_lead && trim_trail) { sv = trim_sv(sv); }
+    else if (trim_trail) { sv = trim_trailing_sv(sv); }
+    var decoded = decode_xml_entities(sv);
+    if (!decoded.is_empty()) {
+        let lid = self.file.nodes.len() as u32;
+        self.file.nodes.push(TemplateNode {
+            kind: TPL_TEXT_LIT,
+            tag: String.new(),
+            text: move decoded,
+            expr_id: NONE_U32,
+            item_var: String.new(),
+            coll_slot: String.new(),
+            key_field: String.new(),
+            attr_first: 0, attr_count: 0, child_first: 0, child_count: 0, else_first: 0, else_count: 0,
+            span: span,
+        });
+        result.push(lid);
+    }
+    *text_buf = String.new();
+}
+
 fn Parser.parse_template_list(self: &mut Parser, stop_brace: bool, stop_tag: StringView, depth: usize): ArrayList<u32> {
     var result = ArrayList<u32>.new();
     if (depth > 64) {
@@ -1425,6 +1568,8 @@ fn Parser.parse_template_list(self: &mut Parser, stop_brace: bool, stop_tag: Str
     var text_buf = String.new();
     var text_span = self.span_here();
     var prev_ws = false;
+    var after_interp = false;
+    var preserve_lead_ws = false;
 
     while (!self.eof()) {
         if (stop_brace && self.peek() == 125) {
@@ -1450,24 +1595,10 @@ fn Parser.parse_template_list(self: &mut Parser, stop_brace: bool, stop_tag: Str
 
         // Tag start `<tag...`
         if (self.peek() == 60 && is_alpha(self.peek_at(1))) {
-            let trimmed = String.from(trim_sv(text_buf.view()));
-            if (!trimmed.is_empty()) {
-                let lid = self.file.nodes.len() as u32;
-                self.file.nodes.push(TemplateNode {
-                    kind: TPL_TEXT_LIT,
-                    tag: String.new(),
-                    text: move trimmed,
-                    expr_id: NONE_U32,
-                    item_var: String.new(),
-                    coll_slot: String.new(),
-                    key_field: String.new(),
-                    attr_first: 0, attr_count: 0, child_first: 0, child_count: 0, else_first: 0, else_count: 0,
-                    span: text_span,
-                });
-                result.push(lid);
-            }
-            text_buf = String.new();
+            self.flush_text_lit(&mut result, &mut text_buf, text_span, !preserve_lead_ws, true);
             prev_ws = false;
+            after_interp = false;
+            preserve_lead_ws = false;
             result.push(self.parse_element(depth));
             text_span = self.span_here();
             continue;
@@ -1478,23 +1609,15 @@ fn Parser.parse_template_list(self: &mut Parser, stop_brace: bool, stop_tag: Str
             if (self.peek_at(1) == 64) {
                 text_buf.push('@');
                 prev_ws = false;
+                after_interp = false;
                 self.pos += 2;
                 continue;
             }
             if (self.starts_with("@if") && !is_alnum(self.peek_at(3))) {
-                let trimmed = String.from(trim_sv(text_buf.view()));
-                if (!trimmed.is_empty()) {
-                    let lid = self.file.nodes.len() as u32;
-                    self.file.nodes.push(TemplateNode {
-                        kind: TPL_TEXT_LIT, tag: String.new(), text: move trimmed, expr_id: NONE_U32,
-                        item_var: String.new(), coll_slot: String.new(), key_field: String.new(),
-                        attr_first: 0, attr_count: 0, child_first: 0, child_count: 0, else_first: 0, else_count: 0,
-                        span: text_span,
-                    });
-                    result.push(lid);
-                }
-                text_buf = String.new();
+                self.flush_text_lit(&mut result, &mut text_buf, text_span, !preserve_lead_ws, true);
                 prev_ws = false;
+                after_interp = false;
+                preserve_lead_ws = false;
                 let sp = self.span_here();
                 self.pos += 3;
                 self.skip_ws_comments();
@@ -1538,19 +1661,10 @@ fn Parser.parse_template_list(self: &mut Parser, stop_brace: bool, stop_tag: Str
                 continue;
             }
             if (self.starts_with("@foreach") && !is_alnum(self.peek_at(8))) {
-                let trimmed = String.from(trim_sv(text_buf.view()));
-                if (!trimmed.is_empty()) {
-                    let lid = self.file.nodes.len() as u32;
-                    self.file.nodes.push(TemplateNode {
-                        kind: TPL_TEXT_LIT, tag: String.new(), text: move trimmed, expr_id: NONE_U32,
-                        item_var: String.new(), coll_slot: String.new(), key_field: String.new(),
-                        attr_first: 0, attr_count: 0, child_first: 0, child_count: 0, else_first: 0, else_count: 0,
-                        span: text_span,
-                    });
-                    result.push(lid);
-                }
-                text_buf = String.new();
+                self.flush_text_lit(&mut result, &mut text_buf, text_span, !preserve_lead_ws, true);
                 prev_ws = false;
+                after_interp = false;
+                preserve_lead_ws = false;
                 let sp = self.span_here();
                 self.pos += 8;
                 self.skip_ws_comments();
@@ -1606,19 +1720,12 @@ fn Parser.parse_template_list(self: &mut Parser, stop_brace: bool, stop_tag: Str
                 continue;
             }
             if (self.peek_at(1) == 40 || is_alpha(self.peek_at(1))) {
-                // Flush literal text BEFORE interpolation (do NOT trim trailing space cleanly unless empty!)
+                // Flush literal text BEFORE interpolation (do NOT trim trailing space unless empty!)
                 if (!text_buf.is_empty()) {
-                    let lid = self.file.nodes.len() as u32;
-                    self.file.nodes.push(TemplateNode {
-                        kind: TPL_TEXT_LIT, tag: String.new(), text: move text_buf, expr_id: NONE_U32,
-                        item_var: String.new(), coll_slot: String.new(), key_field: String.new(),
-                        attr_first: 0, attr_count: 0, child_first: 0, child_count: 0, else_first: 0, else_count: 0,
-                        span: text_span,
-                    });
-                    result.push(lid);
-                    text_buf = String.new();
+                    self.flush_text_lit(&mut result, &mut text_buf, text_span, !preserve_lead_ws, false);
                 }
                 prev_ws = false;
+                preserve_lead_ws = false;
                 let sp = self.span_here();
                 self.pos += 1; // '@'
                 var eid = NONE_U32;
@@ -1639,6 +1746,7 @@ fn Parser.parse_template_list(self: &mut Parser, stop_brace: bool, stop_tag: Str
                     span: sp,
                 });
                 result.push(iid);
+                after_interp = true;
                 text_span = self.span_here();
                 continue;
             }
@@ -1646,30 +1754,23 @@ fn Parser.parse_template_list(self: &mut Parser, stop_brace: bool, stop_tag: Str
 
         let ch = self.peek();
         if (is_ws(ch)) {
-            if (!prev_ws && !text_buf.is_empty()) {
+            if (!prev_ws && (!text_buf.is_empty() || after_interp)) {
+                if (after_interp && text_buf.is_empty()) { preserve_lead_ws = true; }
                 text_buf.push(' ');
                 prev_ws = true;
             }
+            after_interp = false;
             self.pos += 1;
         } else {
             prev_ws = false;
+            after_interp = false;
             let blen = utf8_seq_len(ch);
             text_buf.push_str(sv_slice(self.src.view(), self.pos, self.pos + blen));
             self.pos += blen;
         }
     }
 
-    let trimmed = String.from(trim_sv(text_buf.view()));
-    if (!trimmed.is_empty()) {
-        let lid = self.file.nodes.len() as u32;
-        self.file.nodes.push(TemplateNode {
-            kind: TPL_TEXT_LIT, tag: String.new(), text: move trimmed, expr_id: NONE_U32,
-            item_var: String.new(), coll_slot: String.new(), key_field: String.new(),
-            attr_first: 0, attr_count: 0, child_first: 0, child_count: 0, else_first: 0, else_count: 0,
-            span: text_span,
-        });
-        result.push(lid);
-    }
+    self.flush_text_lit(&mut result, &mut text_buf, text_span, !preserve_lead_ws, true);
     return move result;
 }
 

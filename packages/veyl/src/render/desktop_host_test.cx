@@ -11,6 +11,7 @@ import controls::showcase::lumen_showcase_component_name;
 import input::router::MOD_CTRL;
 import input::router::MOD_SHIFT;
 import layout::engine::NoopMeasurer;
+import render::backend::QUAD_KIND_GLYPH_A8;
 import render::desktop_host::SceneHost;
 import render::desktop_host::find_node_by_element_id_rec;
 import render::image::encode_qoi;
@@ -22,13 +23,17 @@ import render::scene_text_paint::resolve_scene_media_and_svgs;
 import std::collection::ArrayList;
 import std::string::String;
 import std::string::StringView;
+import text::atlas::ATLAS_FMT_A8;
 import text::atlas::GlyphAtlas;
+import text::atlas::GlyphKey;
 import text::backend::FontId;
+import text::backend::RasterizedGlyph;
 import text::backend::ShapedGlyph;
 import text::backend::ShapedLine;
 import text::backend::ShapedParagraph;
 import tree::node_store::CLIP_PATH_INSET;
 import tree::node_store::NodeId;
+import uix::compiler::compile_uix;
 import uix::diag::sv_eq;
 
 pub fn desktop_host_test_gate_marker(): u32 => 1;
@@ -82,7 +87,9 @@ fn MockSink.shape_text(
     max_w: f32?,
     nowrap: bool,
     tabular_nums: bool,
+    lining_nums: bool,
     font_italic: bool,
+    letter_spacing: f32,
     dpi_scale: f32,
     out: &mut ShapedParagraph,
 ) {
@@ -92,6 +99,7 @@ fn MockSink.shape_text(
     discard max_w;
     discard nowrap;
     discard tabular_nums;
+    discard lining_nums;
     discard font_italic;
     discard dpi_scale;
     out.clear();
@@ -99,16 +107,21 @@ fn MockSink.shape_text(
     var pen_x: f32 = 0.0;
     let adv = font_size * 0.5;
     for (var i: usize = 0; i < b.len(); i += 1) {
+        var g_adv = adv;
+        if (i + 1 < b.len() && letter_spacing != 0.0) {
+            g_adv += letter_spacing;
+            if (g_adv < 0.0) { g_adv = 0.0; }
+        }
         out.glyphs.push(ShapedGlyph {
             glyph_id: b[i] as u32,
             font_id: font_id,
             cluster: i as u32,
             x_offset: 0.0,
             y_offset: 0.0,
-            x_advance: adv,
+            x_advance: g_adv,
             is_color: false,
         });
-        pen_x += adv;
+        pen_x += g_adv;
     }
     let lh = font_size * 1.25;
     out.lines.push(ShapedLine {
@@ -647,4 +660,119 @@ test "scene_host_uses_single_page_2048_glyph_atlas" {
         sh.atlas.page_width == 2048 && sh.atlas.page_height == 2048 && sh.atlas.max_pages == 1,
         "SceneHost allocates single 2048x2048 atlas page matching page-0 renderer upload",
     );
+}
+
+test "scene_host_text_shadow_transform_and_letter_spacing_paint_passes" {
+    var sh = SceneHost.new(400, 200, 64);
+    let src = "@ui 1\n"
+        + "@component veyl.TextFxTest\n"
+        + "<column class=\"root\">\n"
+        + "  <text class=\"crisp\">ab</text>\n"
+        + "  <text class=\"blur\">cd</text>\n"
+        + "</column>\n"
+        + "<style>\n"
+        + ":root { --sh: rgba(16, 32, 48, 0.8); }\n"
+        + ".root { width: 100%; height: 100%; }\n"
+        + ".crisp { width: 200px; height: 24px; color: #FFFFFFFF; font-size: 16px; text-transform: uppercase; letter-spacing: 3px; text-shadow: 2px 4px #102030FF; }\n"
+        + ".blur { width: 200px; height: 24px; color: #FFFFFFFF; font-size: 16px; text-transform: capitalize; text-shadow: 1px 2px 4px var(--sh); }\n"
+        + "</style>\n";
+    let res = compile_uix(src);
+    assert(res.ok && !res.diags.has_errors, "text-shadow + text-transform UIX compiled");
+    var bun = match Bundle.load(res.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+    assert(sh.mount_bundle_component(move bun, "veyl.TextFxTest"), "text-shadow + text-transform UIX mounted");
+
+    let n_crisp = sh.comp.site_nodes[1];
+    let n_blur = sh.comp.site_nodes[2];
+    if let te = sh.store.text_ext_at(n_crisp.index()) {
+        assert(te.text == "ab", "te.text preserved intact without mutating for text-transform");
+        assert(te.letter_spacing == 3.0, "letter-spacing stored on TextExt");
+        assert(te.text_shadow_dx == 2.0 && te.text_shadow_dy == 4.0 && te.text_shadow_rgba == 0x102030FF, "crisp text-shadow stored");
+    } else {
+        assert(false, "crisp TextExt present");
+    }
+
+    // Seed glyph atlas rects for 'A','B','C','d' so MockSink + push_shaped_paragraph_scaled emit glyph quads
+    let font_raw: u32 = 1;
+    let size_q16 = (16.0 * 65536.0) as u32;
+    let dummy_px: u8[4] = [255, 255, 255, 255];
+    let glyphs: u32[4] = [65, 66, 67, 100]; // 'A','B','C','d'
+    for (var gi: usize = 0; gi < 4; gi += 1) {
+        for (var bin: u8 = 0; bin < 4; bin += 1) {
+            let key = GlyphKey { font_id: font_raw, glyph_id: glyphs[gi], size_q16: size_q16, subpixel_bin: bin, format: ATLAS_FMT_A8 };
+            let rg = RasterizedGlyph {
+                glyph_id: glyphs[gi],
+                width: 2,
+                height: 2,
+                bearing_x: 0,
+                bearing_y: 8,
+                advance_x: 8.0,
+                alpha_a8: ArrayList<u8>.new(),
+            };
+            var rg_mut = move rg;
+            rg_mut.alpha_a8.extend_from_slice(dummy_px[0..4]);
+            discard sh.atlas.insert_a8(key, &rg_mut);
+        }
+    }
+
+    var sink = MockSink { pad: 0 };
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 400.0, 200.0, &mut meas);
+    assert(sh.store.box_at(sh.root.index()).w == 400.0 && sh.store.box_at(sh.root.index()).h == 200.0,
+        "100% root dimensions resolved to 400x200");
+
+    var painter = SceneTextPainter<MockSink> {
+        atlas: &raw mut sh.atlas,
+        sink: &raw mut sink,
+        dpi_scale: 1.0,
+        focused_text_slot: 0xFFFF_FFFF,
+        is_multiline: false,
+        is_composing: false,
+        comp_start_byte: 0,
+        comp_len_byte: 0,
+        focused_override_text: String.new(),
+        caret_byte: 0,
+        sel_start_byte: 0,
+        sel_end_byte: 0,
+        caret_visible: false,
+        text_scroll_x: 0.0,
+        text_scroll_y: 0.0,
+        click_streak: 1,
+        pending_click_x: null,
+        pending_click_y: null,
+        pending_drag_x: null,
+        pending_drag_y: null,
+        clicked_caret_byte: null,
+        drag_caret_byte: null,
+        word_sel_byte: null,
+        line_sel_byte: null,
+        has_ime_caret: false,
+        ime_caret_rect: [0.0; 4],
+    };
+    sh.paint.build_from_tree_with_text<PathMeshTable, SceneTextPainter<MockSink>>(
+        &sh.store, sh.root, 400.0, 200.0, &sh.paths, &mut painter, &mut sh.damage, false,
+    );
+
+    // Count shadow vs foreground glyph quads in sh.paint:
+    // crisp ("AB"): 2 shadow glyphs (0x102030FF) BEFORE 2 fg glyphs (0xFFFFFFFF)
+    // blur ("Cd"): 5 taps * 2 shadow glyphs (0x102030CC) BEFORE 2 fg glyphs (0xFFFFFFFF)
+    var crisp_sh: usize = 0;
+    var blur_sh: usize = 0;
+    var fg_cnt: usize = 0;
+    var first_fg_idx: usize = 9999;
+    var last_crisp_sh_idx: usize = 0;
+    for (var qi: usize = 0; qi < sh.paint.quads.len(); qi += 1) {
+        let q = &sh.paint.quads[qi];
+        if ((q.flags & 0xF) == QUAD_KIND_GLYPH_A8) {
+            if (q.color_rgba == 0x102030FF) { crisp_sh += 1; last_crisp_sh_idx = qi; }
+            else if (q.color_rgba == 0x102030CC) { blur_sh += 1; }
+            else if (q.color_rgba == 0xFFFFFFFF) {
+                fg_cnt += 1;
+                if (first_fg_idx == 9999) { first_fg_idx = qi; }
+            }
+        }
+    }
+    assert(crisp_sh == 2, "crisp text-shadow emits 2 shadow glyph quads for 'AB'");
+    assert(last_crisp_sh_idx < first_fg_idx, "crisp text-shadow emitted before foreground glyph pass");
+    assert(blur_sh == 10, "blurred text-shadow emits 5 multi-tap shadow passes (10 glyph quads for 'Cd')");
+    assert(fg_cnt == 4, "4 foreground glyph quads emitted ('A','B','C','d')");
 }

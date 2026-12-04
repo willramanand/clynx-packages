@@ -302,6 +302,61 @@ test "win32_directwrite_real_shaping_wrapping_unicode_and_hittest" {
         var sub_atlas = GlyphAtlas.new(256, 256, 2);
         dw.rasterize_paragraph_into_atlas_at(&p_zero, 14.0, 1.5, 12.25, &mut sub_atlas);
         assert(sub_atlas.glyph_count() >= 7, "HiDPI subpixel glyphs packed into atlas");
+
+        // letter-spacing + lining-nums shaping & hit-testing consistency
+        var p_tight = ShapedParagraph.new();
+        var p_wide = ShapedParagraph.new();
+        let req_tight = ParagraphReq {
+            text: "ABCD",
+            font_id: FontId.default_ui(),
+            font_family: "\"Geist\", sans-serif",
+            font_size: 14.0,
+            font_weight: 400,
+            max_width: null,
+            nowrap: true,
+            tabular_nums: true,
+            lining_nums: true,
+            letter_spacing: 0.0,
+            dpi_scale: 1.0,
+        };
+        let req_wide = ParagraphReq {
+            text: "ABCD",
+            font_id: FontId.default_ui(),
+            font_family: "\"Geist\", sans-serif",
+            font_size: 14.0,
+            font_weight: 400,
+            max_width: null,
+            nowrap: true,
+            tabular_nums: true,
+            lining_nums: true,
+            letter_spacing: 5.0,
+            dpi_scale: 1.0,
+        };
+        dw.shape_paragraph(&req_tight, &mut p_tight);
+        dw.shape_paragraph(&req_wide, &mut p_wide);
+        assert(p_wide.width > p_tight.width + 10.0, "DirectWrite SetCharacterSpacing widens paragraph");
+        assert(p_wide.glyphs.len() == 4 && p_wide.glyphs[0].x_advance > p_tight.glyphs[0].x_advance + 4.0,
+            "DirectWrite glyph x_advance reflects letter-spacing");
+        let c1_tight = dw.hit_test_text_position(&req_tight, 1);
+        let c1_wide = dw.hit_test_text_position(&req_wide, 1);
+        assert(c1_wide[0] > c1_tight[0] + 4.0, "DirectWrite caret position includes letter-spacing");
+        assert(dw.hit_test_point(&req_wide, c1_wide[0] + 1.0, 4.0) >= 1, "DirectWrite hit-test agrees with caret x");
+
+        // Wrap threshold shifts with letter_spacing
+        var p_wwrap = ShapedParagraph.new();
+        let req_wwrap = ParagraphReq {
+            text: "ABCD EFGH",
+            font_id: FontId.default_ui(),
+            font_family: "\"Geist\", sans-serif",
+            font_size: 14.0,
+            font_weight: 400,
+            max_width: 80.0,
+            nowrap: false,
+            letter_spacing: 6.0,
+            dpi_scale: 1.0,
+        };
+        dw.shape_paragraph(&req_wwrap, &mut p_wwrap);
+        assert(p_wwrap.lines.len() >= 2, "DirectWrite wraps when letter-spacing pushes line past max_width");
     } else {
         assert(false, "DirectWrite backend initialized");
     }

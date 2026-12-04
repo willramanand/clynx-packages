@@ -101,7 +101,9 @@ fn Win32TextSync.shape_text(
     max_w: f32?,
     nowrap: bool,
     tabular_nums: bool,
+    lining_nums: bool,
     font_italic: bool,
+    letter_spacing: f32,
     dpi_scale: f32,
     out: &mut ShapedParagraph,
 ) {
@@ -114,7 +116,9 @@ fn Win32TextSync.shape_text(
         max_width: max_w,
         nowrap: nowrap,
         tabular_nums: tabular_nums,
+        lining_nums: lining_nums,
         font_italic: font_italic,
+        letter_spacing: letter_spacing,
         dpi_scale: dpi_scale,
     };
     self.dw.shape_paragraph(&req, out);

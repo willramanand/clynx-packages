@@ -111,12 +111,16 @@ import bundle::format::PROP_BACKDROP_BLUR;
 import bundle::format::PROP_BACKDROP_SATURATE;
 import bundle::format::PROP_BG_COLOR;
 import bundle::format::PROP_BLEND_MODE;
+import bundle::format::PROP_BORDER_BOTTOM_COLOR;
 import bundle::format::PROP_BORDER_BOTTOM_W;
 import bundle::format::PROP_BORDER_COLOR;
 import bundle::format::PROP_BORDER_DASHED;
+import bundle::format::PROP_BORDER_LEFT_COLOR;
 import bundle::format::PROP_BORDER_LEFT_W;
 import bundle::format::PROP_BORDER_RADIUS;
+import bundle::format::PROP_BORDER_RIGHT_COLOR;
 import bundle::format::PROP_BORDER_RIGHT_W;
+import bundle::format::PROP_BORDER_TOP_COLOR;
 import bundle::format::PROP_BORDER_TOP_W;
 import bundle::format::PROP_BORDER_WIDTH;
 import bundle::format::PROP_CALC_H;
@@ -158,6 +162,7 @@ import bundle::format::PROP_JUSTIFY_CONTENT;
 import bundle::format::PROP_KEY_CONTEXT;
 import bundle::format::PROP_LETTER_SPACING;
 import bundle::format::PROP_LINE_HEIGHT;
+import bundle::format::PROP_LINING_NUMS;
 import bundle::format::PROP_MARGIN_BOTTOM;
 import bundle::format::PROP_MARGIN_LEFT;
 import bundle::format::PROP_MARGIN_RIGHT;
@@ -201,6 +206,11 @@ import bundle::format::PROP_SVG_STROKE_W;
 import bundle::format::PROP_SVG_VIEWBOX;
 import bundle::format::PROP_TABULAR_NUMS;
 import bundle::format::PROP_TEXT_ALIGN;
+import bundle::format::PROP_TEXT_SHADOW_BLUR;
+import bundle::format::PROP_TEXT_SHADOW_COLOR;
+import bundle::format::PROP_TEXT_SHADOW_X;
+import bundle::format::PROP_TEXT_SHADOW_Y;
+import bundle::format::PROP_TEXT_TRANSFORM;
 import bundle::format::PROP_TOP_LAYER;
 import bundle::format::PROP_TRANSFORM_ROTATE;
 import bundle::format::PROP_TRANSFORM_SCALE;
@@ -254,6 +264,10 @@ import bundle::format::SLOT_PROP;
 import bundle::format::SLOT_STATE;
 import bundle::format::SiteRec;
 import bundle::format::SlotRec;
+import bundle::format::STYLE_UNIT_AUTO;
+import bundle::format::STYLE_UNIT_PCT;
+import bundle::format::STYLE_UNIT_PX;
+import bundle::format::STYLE_UNIT_REM;
 import bundle::format::StyleOp;
 import bundle::format::StyleProg;
 import bundle::format::TVAL_COLOR_RGBA;
@@ -948,6 +962,32 @@ fn parse_css_px(raw: StringView): f32? {
     return null;
 }
 
+struct CssDim {
+    val: f32;
+    unit: u8;
+}
+
+fn parse_css_dim(raw: StringView): CssDim? {
+    let s = trim_css(raw);
+    let b = s.bytes();
+    if (b.len() > 1 && b[b.len() - 1] == 37) { // '%'
+        if let v = parse_f64_lit(sv_slice(s, 0, b.len() - 1)) {
+            return CssDim { val: v as f32, unit: STYLE_UNIT_PCT };
+        }
+        return null;
+    }
+    if (b.len() > 3 && sv_eq(sv_slice(s, b.len() - 3, b.len()), "rem")) {
+        if let v = parse_f64_lit(sv_slice(s, 0, b.len() - 3)) {
+            return CssDim { val: v as f32, unit: STYLE_UNIT_REM };
+        }
+        return null;
+    }
+    if let fv = parse_css_px(s) {
+        return CssDim { val: fv, unit: STYLE_UNIT_PX };
+    }
+    return null;
+}
+
 fn parse_hex_color(raw: StringView): u32? {
     let s = trim_css(raw);
     let b = s.bytes();
@@ -1245,8 +1285,8 @@ fn ThemeTable.finalize(self: &mut ThemeTable) {
                 self.vals[ti][ki] = ThemeVal { vtype: TVAL_COLOR_RGBA, unit: 0, n: 0, a: col, b: 0, c: 0 };
                 self.valid[ti][ki] = true;
                 self.token_is_color[ki] = true;
-            } else if let fv = parse_css_px(cur_str.view()) {
-                self.vals[ti][ki] = ThemeVal { vtype: TVAL_F32, unit: 0, n: 0, a: memory::bitcast<u32>(fv), b: 0, c: 0 };
+            } else if let dv = parse_css_dim(cur_str.view()) {
+                self.vals[ti][ki] = ThemeVal { vtype: TVAL_F32, unit: dv.unit, n: 0, a: memory::bitcast<u32>(dv.val), b: 0, c: 0 };
                 self.valid[ti][ki] = true;
             } else if (!cur_str.is_empty()) {
                 self.str_vals[ti][ki] = move cur_str;
@@ -1321,6 +1361,41 @@ fn push_numeric_css_op(
         ops.push(StyleOp { prop: pid, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(fv) });
     } else {
         diags.push_error("UI4101", span, "invalid numeric length/value in style");
+    }
+}
+
+fn push_dim_css_op(
+    theme_tbl: &ThemeTable,
+    pid: u16,
+    pv: StringView,
+    span: Span,
+    diags: &mut DiagBag,
+    ops: &mut ArrayList<StyleOp>,
+) {
+    let trimmed = trim_css(pv);
+    if (sv_eq(trimmed, "auto") || (sv_eq(trimmed, "none") && (pid == PROP_MAX_WIDTH || pid == PROP_MAX_HEIGHT))) {
+        ops.push(StyleOp { prop: pid, vkind: VKIND_LIT, unit: STYLE_UNIT_AUTO, value: 0 });
+        return;
+    }
+    let vc = parse_var_call(trimmed);
+    if (vc.matched) {
+        if let ti = theme_tbl.find_token(vc.name.view()) {
+            ops.push(StyleOp { prop: pid, vkind: VKIND_TOKEN, unit: 0, value: ti });
+            return;
+        }
+        if (!vc.fallback.is_empty()) {
+            if let dv = parse_css_dim(vc.fallback.view()) {
+                ops.push(StyleOp { prop: pid, vkind: VKIND_LIT, unit: dv.unit, value: memory::bitcast<u32>(dv.val) });
+                return;
+            }
+        }
+        diags.push_error("UI4101", span, "unknown dimension design token in var()");
+        return;
+    }
+    if let dv = parse_css_dim(trimmed) {
+        ops.push(StyleOp { prop: pid, vkind: VKIND_LIT, unit: dv.unit, value: memory::bitcast<u32>(dv.val) });
+    } else {
+        diags.push_error("UI4101", span, "invalid dimension length/percentage in style");
     }
 }
 
@@ -1437,9 +1512,86 @@ fn transition_prop_code(nm: StringView): u16? {
     if (sv_eq(nm, "background-color") || sv_eq(nm, "background")) { return PROP_BG_COLOR; }
     if (sv_eq(nm, "color")) { return PROP_FG_COLOR; }
     if (sv_eq(nm, "border-color")) { return PROP_BORDER_COLOR; }
+    if (sv_eq(nm, "border-top-color")) { return PROP_BORDER_TOP_COLOR; }
+    if (sv_eq(nm, "border-right-color")) { return PROP_BORDER_RIGHT_COLOR; }
+    if (sv_eq(nm, "border-bottom-color")) { return PROP_BORDER_BOTTOM_COLOR; }
+    if (sv_eq(nm, "border-left-color")) { return PROP_BORDER_LEFT_COLOR; }
     if (sv_eq(nm, "opacity")) { return PROP_OPACITY; }
     if (sv_eq(nm, "transform")) { return PROP_TRANSFORM_TY; }
     return null;
+}
+
+fn is_css_color_tok(theme_tbl: &ThemeTable, tok: StringView): bool {
+    if (parse_css_color(tok) != null) { return true; }
+    let vc = parse_var_call(tok);
+    if (vc.matched) {
+        if let ti = theme_tbl.find_token(vc.name.view()) {
+            return theme_tbl.token_is_color[ti as usize];
+        }
+        if (!vc.fallback.is_empty()) {
+            return parse_css_color(vc.fallback.view()) != null;
+        }
+    }
+    return false;
+}
+
+fn push_text_shadow(
+    theme_tbl: &ThemeTable,
+    pv: StringView,
+    span: Span,
+    diags: &mut DiagBag,
+    ops: &mut ArrayList<StyleOp>,
+): bool {
+    if (sv_eq(pv, "none")) {
+        ops.push(StyleOp { prop: PROP_TEXT_SHADOW_X, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(0.0 as f32) });
+        ops.push(StyleOp { prop: PROP_TEXT_SHADOW_Y, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(0.0 as f32) });
+        ops.push(StyleOp { prop: PROP_TEXT_SHADOW_BLUR, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(0.0 as f32) });
+        ops.push(StyleOp { prop: PROP_TEXT_SHADOW_COLOR, vkind: VKIND_LIT, unit: 0, value: 0 });
+        return true;
+    }
+    var layers = ArrayList<String>.new();
+    split_top_level_commas(pv, &mut layers);
+    if (layers.is_empty()) {
+        diags.push_error("UI4101", span, "invalid text-shadow value");
+        return false;
+    }
+    var toks = ArrayList<String>.new();
+    split_top_level_ws(layers[0].view(), &mut toks);
+    if (toks.len() < 2 || toks.len() > 4) {
+        diags.push_error("UI4101", span, "invalid text-shadow syntax");
+        return false;
+    }
+    var has_color = false;
+    var color_tok = String.new();
+    var len_start: usize = 0;
+    var len_end: usize = toks.len();
+    if (is_css_color_tok(theme_tbl, toks[0].view())) {
+        has_color = true;
+        color_tok = String.from(toks[0].view());
+        len_start = 1;
+    } else if (is_css_color_tok(theme_tbl, toks[toks.len() - 1].view())) {
+        has_color = true;
+        color_tok = String.from(toks[toks.len() - 1].view());
+        len_end = toks.len() - 1;
+    }
+    let n_len = len_end - len_start;
+    if (n_len < 2 || n_len > 3) {
+        diags.push_error("UI4101", span, "invalid text-shadow lengths");
+        return false;
+    }
+    push_numeric_css_op(theme_tbl, PROP_TEXT_SHADOW_X, toks[len_start].view(), span, diags, ops);
+    push_numeric_css_op(theme_tbl, PROP_TEXT_SHADOW_Y, toks[len_start + 1].view(), span, diags, ops);
+    if (n_len == 3) {
+        push_numeric_css_op(theme_tbl, PROP_TEXT_SHADOW_BLUR, toks[len_start + 2].view(), span, diags, ops);
+    } else {
+        ops.push(StyleOp { prop: PROP_TEXT_SHADOW_BLUR, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(0.0 as f32) });
+    }
+    if (has_color) {
+        push_color_css_op(theme_tbl, PROP_TEXT_SHADOW_COLOR, color_tok.view(), span, diags, ops);
+    } else {
+        ops.push(StyleOp { prop: PROP_TEXT_SHADOW_COLOR, vkind: VKIND_LIT, unit: 0, value: 0x0000_0080 });
+    }
+    return true;
 }
 
 fn parse_css_transitions(pv: StringView, out: &mut ArrayList<StyleTrans>): bool {
@@ -1625,19 +1777,29 @@ fn compile_css_rule_list(
                 || sv_eq(pn, "border-bottom") || sv_eq(pn, "border-left"))
             {
                 var w_prop = PROP_BORDER_WIDTH;
-                if (sv_eq(pn, "border-top")) { w_prop = PROP_BORDER_TOP_W; }
-                else if (sv_eq(pn, "border-right")) { w_prop = PROP_BORDER_RIGHT_W; }
-                else if (sv_eq(pn, "border-bottom")) { w_prop = PROP_BORDER_BOTTOM_W; }
-                else if (sv_eq(pn, "border-left")) { w_prop = PROP_BORDER_LEFT_W; }
+                var c_prop = PROP_BORDER_COLOR;
+                if (sv_eq(pn, "border-top")) {
+                    w_prop = PROP_BORDER_TOP_W;
+                    c_prop = PROP_BORDER_TOP_COLOR;
+                } else if (sv_eq(pn, "border-right")) {
+                    w_prop = PROP_BORDER_RIGHT_W;
+                    c_prop = PROP_BORDER_RIGHT_COLOR;
+                } else if (sv_eq(pn, "border-bottom")) {
+                    w_prop = PROP_BORDER_BOTTOM_W;
+                    c_prop = PROP_BORDER_BOTTOM_COLOR;
+                } else if (sv_eq(pn, "border-left")) {
+                    w_prop = PROP_BORDER_LEFT_W;
+                    c_prop = PROP_BORDER_LEFT_COLOR;
+                }
                 split_top_level_ws(pv, &mut ws_parts);
-                if (ws_parts.len() == 1 && ws_parts[0] == "none") {
+                if (ws_parts.len() == 1 && (ws_parts[0] == "none" || ws_parts[0] == "0" || ws_parts[0] == "0px")) {
                     ops.push(StyleOp { prop: w_prop, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(0.0 as f32) });
                 } else if (ws_parts.len() >= 3) {
                     push_numeric_css_op(theme_tbl, w_prop, ws_parts[0].view(), d.span, diags, &mut ops);
                     if (ws_parts[1] == "dashed") {
                         ops.push(StyleOp { prop: PROP_BORDER_DASHED, vkind: VKIND_LIT, unit: 0, value: 1 });
                     }
-                    push_color_css_op(theme_tbl, PROP_BORDER_COLOR, ws_parts[2].view(), d.span, diags, &mut ops);
+                    push_color_css_op(theme_tbl, c_prop, ws_parts[2].view(), d.span, diags, &mut ops);
                 } else {
                     diags.push_error("UI4101", d.span, "invalid border shorthand");
                     ok_rule = false;
@@ -1645,20 +1807,8 @@ fn compile_css_rule_list(
             } else if (sv_eq(pn, "width") || sv_eq(pn, "height")
                 || sv_eq(pn, "min-width") || sv_eq(pn, "min-height")
                 || sv_eq(pn, "max-width") || sv_eq(pn, "max-height")
-                || sv_eq(pn, "padding-top") || sv_eq(pn, "padding-right")
-                || sv_eq(pn, "padding-bottom") || sv_eq(pn, "padding-left")
-                || sv_eq(pn, "margin-top") || sv_eq(pn, "margin-right")
-                || sv_eq(pn, "margin-bottom") || sv_eq(pn, "margin-left")
                 || sv_eq(pn, "top") || sv_eq(pn, "right")
-                || sv_eq(pn, "bottom") || sv_eq(pn, "left")
-                || sv_eq(pn, "gap") || sv_eq(pn, "border-radius") || sv_eq(pn, "opacity")
-                || sv_eq(pn, "border-width") || sv_eq(pn, "border-top-width")
-                || sv_eq(pn, "border-right-width") || sv_eq(pn, "border-bottom-width") || sv_eq(pn, "border-left-width")
-                || sv_eq(pn, "font-size") || sv_eq(pn, "font-weight") || sv_eq(pn, "line-height") || sv_eq(pn, "letter-spacing")
-                || sv_eq(pn, "shadow-blur") || sv_eq(pn, "shadow-offset-x") || sv_eq(pn, "shadow-offset-y")
-                || sv_eq(pn, "shadow-spread") || sv_eq(pn, "outline-offset") || sv_eq(pn, "outline-width")
-                || sv_eq(pn, "backdrop-blur") || sv_eq(pn, "backdrop-saturate")
-                || sv_eq(pn, "gradient-angle") || sv_eq(pn, "flex-grow") || sv_eq(pn, "flex-shrink"))
+                || sv_eq(pn, "bottom") || sv_eq(pn, "left"))
             {
                 if (sv_eq(pn, "width") || sv_eq(pn, "height") || sv_eq(pn, "min-width") || sv_eq(pn, "max-width")) {
                     let is_calc = contains_substr(pv, "calc(")
@@ -1683,18 +1833,32 @@ fn compile_css_rule_list(
                 else if (sv_eq(pn, "min-height")) { pid = PROP_MIN_HEIGHT; }
                 else if (sv_eq(pn, "max-width")) { pid = PROP_MAX_WIDTH; }
                 else if (sv_eq(pn, "max-height")) { pid = PROP_MAX_HEIGHT; }
-                else if (sv_eq(pn, "padding-top")) { pid = PROP_PAD_TOP; }
-                else if (sv_eq(pn, "padding-right")) { pid = PROP_PAD_RIGHT; }
+                else if (sv_eq(pn, "top")) { pid = PROP_INSET_TOP; }
+                else if (sv_eq(pn, "right")) { pid = PROP_INSET_RIGHT; }
+                else if (sv_eq(pn, "bottom")) { pid = PROP_INSET_BOTTOM; }
+                else if (sv_eq(pn, "left")) { pid = PROP_INSET_LEFT; }
+                push_dim_css_op(theme_tbl, pid, pv, d.span, diags, &mut ops);
+            } else if (sv_eq(pn, "padding-top") || sv_eq(pn, "padding-right")
+                || sv_eq(pn, "padding-bottom") || sv_eq(pn, "padding-left")
+                || sv_eq(pn, "margin-top") || sv_eq(pn, "margin-right")
+                || sv_eq(pn, "margin-bottom") || sv_eq(pn, "margin-left")
+                || sv_eq(pn, "gap") || sv_eq(pn, "border-radius") || sv_eq(pn, "opacity")
+                || sv_eq(pn, "border-width") || sv_eq(pn, "border-top-width")
+                || sv_eq(pn, "border-right-width") || sv_eq(pn, "border-bottom-width") || sv_eq(pn, "border-left-width")
+                || sv_eq(pn, "font-size") || sv_eq(pn, "font-weight") || sv_eq(pn, "line-height") || sv_eq(pn, "letter-spacing")
+                || sv_eq(pn, "shadow-blur") || sv_eq(pn, "shadow-offset-x") || sv_eq(pn, "shadow-offset-y")
+                || sv_eq(pn, "shadow-spread") || sv_eq(pn, "outline-offset") || sv_eq(pn, "outline-width")
+                || sv_eq(pn, "backdrop-blur") || sv_eq(pn, "backdrop-saturate")
+                || sv_eq(pn, "gradient-angle") || sv_eq(pn, "flex-grow") || sv_eq(pn, "flex-shrink"))
+            {
+                var pid = PROP_PAD_TOP;
+                if (sv_eq(pn, "padding-right")) { pid = PROP_PAD_RIGHT; }
                 else if (sv_eq(pn, "padding-bottom")) { pid = PROP_PAD_BOTTOM; }
                 else if (sv_eq(pn, "padding-left")) { pid = PROP_PAD_LEFT; }
                 else if (sv_eq(pn, "margin-top")) { pid = PROP_MARGIN_TOP; }
                 else if (sv_eq(pn, "margin-right")) { pid = PROP_MARGIN_RIGHT; }
                 else if (sv_eq(pn, "margin-bottom")) { pid = PROP_MARGIN_BOTTOM; }
                 else if (sv_eq(pn, "margin-left")) { pid = PROP_MARGIN_LEFT; }
-                else if (sv_eq(pn, "top")) { pid = PROP_INSET_TOP; }
-                else if (sv_eq(pn, "right")) { pid = PROP_INSET_RIGHT; }
-                else if (sv_eq(pn, "bottom")) { pid = PROP_INSET_BOTTOM; }
-                else if (sv_eq(pn, "left")) { pid = PROP_INSET_LEFT; }
                 else if (sv_eq(pn, "gap")) { pid = PROP_GAP; }
                 else if (sv_eq(pn, "border-radius")) { pid = PROP_BORDER_RADIUS; }
                 else if (sv_eq(pn, "opacity")) { pid = PROP_OPACITY; }
@@ -1720,11 +1884,17 @@ fn compile_css_rule_list(
                 else if (sv_eq(pn, "flex-shrink")) { pid = PROP_FLEX_SHRINK; }
                 push_numeric_css_op(theme_tbl, pid, pv, d.span, diags, &mut ops);
             } else if (sv_eq(pn, "background-color") || sv_eq(pn, "color") || sv_eq(pn, "border-color")
+                || sv_eq(pn, "border-top-color") || sv_eq(pn, "border-right-color")
+                || sv_eq(pn, "border-bottom-color") || sv_eq(pn, "border-left-color")
                 || sv_eq(pn, "shadow-color") || sv_eq(pn, "gradient-end-color"))
             {
                 var pid = PROP_BG_COLOR;
                 if (sv_eq(pn, "color")) { pid = PROP_FG_COLOR; }
                 else if (sv_eq(pn, "border-color")) { pid = PROP_BORDER_COLOR; }
+                else if (sv_eq(pn, "border-top-color")) { pid = PROP_BORDER_TOP_COLOR; }
+                else if (sv_eq(pn, "border-right-color")) { pid = PROP_BORDER_RIGHT_COLOR; }
+                else if (sv_eq(pn, "border-bottom-color")) { pid = PROP_BORDER_BOTTOM_COLOR; }
+                else if (sv_eq(pn, "border-left-color")) { pid = PROP_BORDER_LEFT_COLOR; }
                 else if (sv_eq(pn, "shadow-color")) { pid = PROP_SHADOW_COLOR; }
                 else if (sv_eq(pn, "gradient-end-color")) { pid = PROP_GRADIENT_END_COLOR; }
                 push_color_css_op(theme_tbl, pid, pv, d.span, diags, &mut ops);
@@ -1745,9 +1915,36 @@ fn compile_css_rule_list(
                     ops.push(StyleOp { prop: PROP_FONT_FAMILY, vkind: VKIND_LIT, unit: 0, value: sid });
                 }
             } else if (sv_eq(pn, "font-variant-numeric")) {
-                var tnum: u32 = 0;
-                if (contains_substr(pv, "tabular-nums")) { tnum = 1; }
-                ops.push(StyleOp { prop: PROP_TABULAR_NUMS, vkind: VKIND_LIT, unit: 0, value: tnum });
+                let has_tnum = contains_substr(pv, "tabular-nums");
+                let has_lnum = contains_substr(pv, "lining-nums");
+                if (has_tnum) {
+                    ops.push(StyleOp { prop: PROP_TABULAR_NUMS, vkind: VKIND_LIT, unit: 0, value: 1 });
+                }
+                if (has_lnum) {
+                    ops.push(StyleOp { prop: PROP_LINING_NUMS, vkind: VKIND_LIT, unit: 0, value: 1 });
+                }
+                if (!has_tnum && !has_lnum) {
+                    ops.push(StyleOp { prop: PROP_TABULAR_NUMS, vkind: VKIND_LIT, unit: 0, value: 0 });
+                    if (sv_eq(pv, "normal")) {
+                        ops.push(StyleOp { prop: PROP_LINING_NUMS, vkind: VKIND_LIT, unit: 0, value: 0 });
+                    }
+                }
+            } else if (sv_eq(pn, "text-transform")) {
+                var tt: u32 = 0;
+                if (sv_eq(pv, "uppercase")) { tt = 1; }
+                else if (sv_eq(pv, "lowercase")) { tt = 2; }
+                else if (sv_eq(pv, "capitalize")) { tt = 3; }
+                else if (!sv_eq(pv, "none")) {
+                    diags.push_error("UI4101", d.span, "invalid text-transform value");
+                    ok_rule = false;
+                }
+                if (ok_rule) {
+                    ops.push(StyleOp { prop: PROP_TEXT_TRANSFORM, vkind: VKIND_LIT, unit: 0, value: tt });
+                }
+            } else if (sv_eq(pn, "text-shadow")) {
+                if (!push_text_shadow(theme_tbl, pv, d.span, diags, &mut ops)) {
+                    ok_rule = false;
+                }
             } else if (sv_eq(pn, "font-style")) {
                 var ital: u32 = 0;
                 if (sv_eq(pv, "italic") || sv_eq(pv, "oblique")) { ital = 1; }

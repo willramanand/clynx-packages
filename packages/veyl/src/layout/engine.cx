@@ -293,7 +293,7 @@ fn resolve_dim(val: f32, unit: u32, parent_basis: f32?, rem_px: f32): f32? {
     if (unit == UNIT_REM) { return val * rem_px; }
     if (unit == UNIT_PCT) {
         if let pb = parent_basis {
-            return (val * 0.01) * pb;
+            return (val * pb) / 100.0;
         }
         return null;
     }
@@ -398,6 +398,20 @@ fn LayoutEngine.compute_node<M: LeafMeasurer>(
     perform_layout: bool,
     measurer: &mut M,
 ): MeasuredSize {
+    return self.compute_node_ex(store, slot, known_w, known_h, avail, perform_layout, true, measurer);
+}
+
+fn LayoutEngine.compute_node_ex<M: LeafMeasurer>(
+    self: &mut LayoutEngine,
+    store: &mut NodeStore,
+    slot: u32,
+    known_w: f32?,
+    known_h: f32?,
+    avail: AvailableSpace,
+    perform_layout: bool,
+    clamp_self: bool,
+    measurer: &mut M,
+): MeasuredSize {
     let dirty = store.link_at(slot).dirty;
     let layout_dirty = (dirty & (DIRTY_OWN_LAYOUT | DIRTY_SUBTREE_LAYOUT)) != 0;
     let s_idx = slot as usize;
@@ -483,13 +497,13 @@ fn LayoutEngine.compute_node<M: LeafMeasurer>(
 
     var out = MeasuredSize {};
     if (first_child == NONE_SLOT) {
-        out = self.compute_leaf(store, slot, &st, eff_known_w, eff_known_h, avail, perform_layout, measurer);
+        out = self.compute_leaf(store, slot, &st, eff_known_w, eff_known_h, avail, perform_layout, clamp_self, measurer);
     } else if (st.display == DISPLAY_GRID) {
-        out = self.compute_grid(store, slot, &st, eff_known_w, eff_known_h, avail, perform_layout, measurer);
+        out = self.compute_grid(store, slot, &st, eff_known_w, eff_known_h, avail, perform_layout, clamp_self, measurer);
     } else if (st.display == DISPLAY_BLOCK) {
-        out = self.compute_block(store, slot, &st, eff_known_w, eff_known_h, avail, perform_layout, measurer);
+        out = self.compute_block(store, slot, &st, eff_known_w, eff_known_h, avail, perform_layout, clamp_self, measurer);
     } else {
-        out = self.compute_flex(store, slot, &st, eff_known_w, eff_known_h, avail, perform_layout, measurer);
+        out = self.compute_flex(store, slot, &st, eff_known_w, eff_known_h, avail, perform_layout, clamp_self, measurer);
     }
 
     if (perform_layout) {
@@ -515,6 +529,7 @@ fn LayoutEngine.compute_leaf<M: LeafMeasurer>(
     known_h: f32?,
     avail: AvailableSpace,
     perform_layout: bool,
+    clamp_self: bool,
     measurer: &mut M,
 ): MeasuredSize {
     let pb_h = style_pad_border_h(st);
@@ -541,8 +556,13 @@ fn LayoutEngine.compute_leaf<M: LeafMeasurer>(
 
     var w = known_w ?? (m.width + pb_h);
     var h = known_h ?? (m.height + pb_v);
-    w = clamp_opt(max_f32(w, pb_h), min_w, max_w);
-    h = clamp_opt(max_f32(h, pb_v), min_h, max_h);
+    if (clamp_self) {
+        w = clamp_opt(max_f32(w, pb_h), min_w, max_w);
+        h = clamp_opt(max_f32(h, pb_v), min_h, max_h);
+    } else {
+        w = max_f32(w, pb_h);
+        h = max_f32(h, pb_v);
+    }
 
     var baseline: f32 = -1.0;
     if (m.baseline >= 0.0) {
@@ -566,6 +586,7 @@ fn LayoutEngine.compute_block<M: LeafMeasurer>(
     known_h: f32?,
     avail: AvailableSpace,
     perform_layout: bool,
+    clamp_self: bool,
     measurer: &mut M,
 ): MeasuredSize {
     let pb_h = style_pad_border_h(st);
@@ -650,8 +671,13 @@ fn LayoutEngine.compute_block<M: LeafMeasurer>(
 
     var w = known_w ?? (max_child_w + pb_h);
     var h = known_h ?? (cursor_y + pb_v);
-    w = clamp_opt(max_f32(w, pb_h), min_w, max_w);
-    h = clamp_opt(max_f32(h, pb_v), min_h, max_h);
+    if (clamp_self) {
+        w = clamp_opt(max_f32(w, pb_h), min_w, max_w);
+        h = clamp_opt(max_f32(h, pb_v), min_h, max_h);
+    } else {
+        w = max_f32(w, pb_h);
+        h = max_f32(h, pb_v);
+    }
 
     if (perform_layout) {
         let b = store.box_mut_at(slot);
@@ -703,6 +729,7 @@ fn LayoutEngine.compute_flex<M: LeafMeasurer>(
     known_h: f32?,
     avail: AvailableSpace,
     perform_layout: bool,
+    clamp_self: bool,
     measurer: &mut M,
 ): MeasuredSize {
     let is_row = st.flex_dir == FLEX_ROW || st.flex_dir == FLEX_ROW_REVERSE;
@@ -1021,8 +1048,13 @@ fn LayoutEngine.compute_flex<M: LeafMeasurer>(
 
     var final_w = known_w ?? (sel_f32(is_row, max_line_main, total_cross) + pb_h);
     var final_h = known_h ?? (sel_f32(is_row, total_cross, max_line_main) + pb_v);
-    final_w = clamp_opt(max_f32(final_w, pb_h), min_w, max_w);
-    final_h = clamp_opt(max_f32(final_h, pb_v), min_h, max_h);
+    if (clamp_self) {
+        final_w = clamp_opt(max_f32(final_w, pb_h), min_w, max_w);
+        final_h = clamp_opt(max_f32(final_h, pb_v), min_h, max_h);
+    } else {
+        final_w = max_f32(final_w, pb_h);
+        final_h = max_f32(final_h, pb_v);
+    }
 
     let final_main_inner = sel_f32(is_row, max_f32(0.0, final_w - pb_h), max_f32(0.0, final_h - pb_v));
     let final_cross_inner = sel_f32(is_row, max_f32(0.0, final_h - pb_v), max_f32(0.0, final_w - pb_h));
@@ -1117,7 +1149,7 @@ fn LayoutEngine.compute_flex<M: LeafMeasurer>(
                 let final_cw = sel_f32(is_row, items[i].target_main, item_cross);
                 let final_ch = sel_f32(is_row, item_cross, items[i].target_main);
                 let child_avail = AvailableSpace.definite(final_cw, final_ch);
-                let cm = self.compute_node(store, items[i].slot, final_cw, final_ch, child_avail, true, measurer);
+                let cm = self.compute_node_ex(store, items[i].slot, final_cw, final_ch, child_avail, true, false, measurer);
 
                 let free_c = max_f32(0.0, line_cross - item_cross - items[i].margin_cross_start - items[i].margin_cross_end);
                 var cross_off = items[i].margin_cross_start;
@@ -1210,6 +1242,7 @@ fn LayoutEngine.compute_grid<M: LeafMeasurer>(
     known_h: f32?,
     avail: AvailableSpace,
     perform_layout: bool,
+    clamp_self: bool,
     measurer: &mut M,
 ): MeasuredSize {
     let pb_h = style_pad_border_h(st);
@@ -1472,8 +1505,13 @@ fn LayoutEngine.compute_grid<M: LeafMeasurer>(
 
     var final_w = known_w ?? (total_w + pb_h);
     var final_h = known_h ?? (total_h + pb_v);
-    final_w = clamp_opt(max_f32(final_w, pb_h), min_w, max_w);
-    final_h = clamp_opt(max_f32(final_h, pb_v), min_h, max_h);
+    if (clamp_self) {
+        final_w = clamp_opt(max_f32(final_w, pb_h), min_w, max_w);
+        final_h = clamp_opt(max_f32(final_h, pb_v), min_h, max_h);
+    } else {
+        final_w = max_f32(final_w, pb_h);
+        final_h = max_f32(final_h, pb_v);
+    }
     return { width: final_w, height: final_h, baseline: -1.0 };
 }
 

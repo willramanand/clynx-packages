@@ -1489,6 +1489,58 @@ fn emit_linear_gradient_angle(
     );
 }
 
+fn PaintList.push_per_side_border_quads(
+    self: &mut PaintList,
+    ax: f32,
+    ay: f32,
+    bw: f32,
+    bh: f32,
+    cx: f32,
+    cy: f32,
+    cw: f32,
+    ch: f32,
+    radii: u32,
+    op_byte: u32,
+    vis_bw: &f32[4],
+    side_col: &u32[4],
+    side_vis: &bool[4],
+) {
+    var emitted: bool[4] = [false; 4];
+    for (var si: usize = 0; si < 4; si += 1) {
+        if (!(*side_vis)[si] || emitted[si]) {
+            continue;
+        }
+        let col = (*side_col)[si];
+        var gw: f32[4] = [0.0; 4];
+        for (var sj: usize = si; sj < 4; sj += 1) {
+            if ((*side_vis)[sj] && (*side_col)[sj] == col) {
+                gw[sj] = (*vis_bw)[sj];
+                emitted[sj] = true;
+            }
+        }
+        self.quads.push(
+            QuadInstance {
+                x: ax,
+                y: ay,
+                w: bw,
+                h: bh,
+                clip_x: cx,
+                clip_y: cy,
+                clip_w: cw,
+                clip_h: ch,
+                radii_packed: radii,
+                color_rgba: 0,
+                border_rgba: col,
+                border_w_packed: pack4_u8(gw[0], gw[1], gw[2], gw[3]),
+                uv_x: 0.0,
+                uv_y: 0.0,
+                flags: (QUAD_KIND_BORDER & 0xF) | (op_byte << 4),
+                payload_offset: 0,
+            }
+        );
+    }
+}
+
 fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
     self: &mut PaintList,
     store: &NodeStore,
@@ -1711,7 +1763,33 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
 
     let radii = node_radii;
     let has_bg = (st.bg_rgba & 0xFF) != 0;
-    let has_border = (st.border_rgba & 0xFF) != 0 && (st.border_w[0] > 0.0 || st.border_w[1] > 0.0 || st.border_w[2] > 0.0 || st.border_w[3] > 0.0);
+    var side_col: u32[4] = [st.border_rgba; 4];
+    if let pe = pe_opt {
+        if (pe.border_side_mask != 0) {
+            for (var si: usize = 0; si < 4; si += 1) {
+                if ((pe.border_side_mask & ((1 << si) as u8)) != 0) {
+                    side_col[si] = pe.border_side_rgba[si];
+                }
+            }
+        }
+    }
+    var side_vis: bool[4] = [false; 4];
+    var vis_bw: f32[4] = [0.0; 4];
+    var has_border = false;
+    var uniform_border = true;
+    var uniform_col: u32 = st.border_rgba;
+    for (var si: usize = 0; si < 4; si += 1) {
+        if (st.border_w[si] > 0.0 && (side_col[si] & 0xFF) != 0) {
+            side_vis[si] = true;
+            vis_bw[si] = st.border_w[si];
+            if (!has_border) {
+                has_border = true;
+                uniform_col = side_col[si];
+            } else if (side_col[si] != uniform_col) {
+                uniform_border = false;
+            }
+        }
+    }
 
     // Shadows extend beyond the node box so emit outer shadow2 first, then outer shadow1.
     if let pe = pe_opt {
@@ -1796,8 +1874,14 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
         let op_byte = clamp_u8_f32(eff_op * 255.0);
         if (has_grad) {
             if (has_border) {
-                if (dashed) {
+                if (dashed && uniform_border) {
                     if let pe = pe_opt {
+                        var dash_w = vis_bw[0];
+                        for (var si: usize = 1; si < 4; si += 1) {
+                            if (vis_bw[si] > dash_w) {
+                                dash_w = vis_bw[si];
+                            }
+                        }
                         self.push_dashed_border(
                             ax,
                             ay,
@@ -1808,14 +1892,14 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
                             ncw,
                             nch,
                             st.radii[0],
-                            st.border_w[0],
+                            dash_w,
                             pe.dash_len,
                             pe.gap_len,
-                            st.border_rgba,
+                            uniform_col,
                             eff_op,
                         );
                     }
-                } else {
+                } else if (uniform_border) {
                     self.quads.push(
                         QuadInstance {
                             x: ax,
@@ -1828,18 +1912,34 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
                             clip_h: nch,
                             radii_packed: radii,
                             color_rgba: 0,
-                            border_rgba: st.border_rgba,
+                            border_rgba: uniform_col,
                             border_w_packed: pack4_u8(
-                                st.border_w[0],
-                                st.border_w[1],
-                                st.border_w[2],
-                                st.border_w[3]
+                                vis_bw[0],
+                                vis_bw[1],
+                                vis_bw[2],
+                                vis_bw[3]
                             ),
                             uv_x: 0.0,
                             uv_y: 0.0,
                             flags: (QUAD_KIND_BORDER & 0xF) | (op_byte << 4),
                             payload_offset: 0,
                         }
+                    );
+                } else {
+                    self.push_per_side_border_quads(
+                        ax,
+                        ay,
+                        bw,
+                        bh,
+                        ncx,
+                        ncy,
+                        ncw,
+                        nch,
+                        radii,
+                        op_byte,
+                        &vis_bw,
+                        &side_col,
+                        &side_vis,
                     );
                 }
             }
@@ -1867,8 +1967,33 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
                 );
             }
             if (has_border) {
-                if let pe = pe_opt {
-                    self.push_dashed_border(
+                if (uniform_border) {
+                    if let pe = pe_opt {
+                        var dash_w = vis_bw[0];
+                        for (var si: usize = 1; si < 4; si += 1) {
+                            if (vis_bw[si] > dash_w) {
+                                dash_w = vis_bw[si];
+                            }
+                        }
+                        self.push_dashed_border(
+                            ax,
+                            ay,
+                            bw,
+                            bh,
+                            ncx,
+                            ncy,
+                            ncw,
+                            nch,
+                            st.radii[0],
+                            dash_w,
+                            pe.dash_len,
+                            pe.gap_len,
+                            uniform_col,
+                            eff_op,
+                        );
+                    }
+                } else {
+                    self.push_per_side_border_quads(
                         ax,
                         ay,
                         bw,
@@ -1877,45 +2002,88 @@ fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
                         ncy,
                         ncw,
                         nch,
-                        st.radii[0],
-                        st.border_w[0],
-                        pe.dash_len,
-                        pe.gap_len,
-                        st.border_rgba,
-                        eff_op,
+                        radii,
+                        op_byte,
+                        &vis_bw,
+                        &side_col,
+                        &side_vis,
                     );
                 }
             }
         } else if (has_bg || has_border) {
-            var kind = QUAD_KIND_SOLID;
-            if (!has_bg && has_border) {
-                kind = QUAD_KIND_BORDER;
-            }
-            self.quads.push(
-                QuadInstance {
-                    x: ax,
-                    y: ay,
-                    w: bw,
-                    h: bh,
-                    clip_x: ncx,
-                    clip_y: ncy,
-                    clip_w: ncw,
-                    clip_h: nch,
-                    radii_packed: radii,
-                    color_rgba: st.bg_rgba,
-                    border_rgba: st.border_rgba,
-                    border_w_packed: pack4_u8(
-                        st.border_w[0],
-                        st.border_w[1],
-                        st.border_w[2],
-                        st.border_w[3]
-                    ),
-                    uv_x: 0.0,
-                    uv_y: 0.0,
-                    flags: (kind & 0xF) | (op_byte << 4),
-                    payload_offset: 0,
+            if (!has_border || uniform_border) {
+                var kind = QUAD_KIND_SOLID;
+                if (!has_bg && has_border) {
+                    kind = QUAD_KIND_BORDER;
                 }
-            );
+                var out_border_rgba: u32 = 0;
+                if (has_border) {
+                    out_border_rgba = uniform_col;
+                }
+                self.quads.push(
+                    QuadInstance {
+                        x: ax,
+                        y: ay,
+                        w: bw,
+                        h: bh,
+                        clip_x: ncx,
+                        clip_y: ncy,
+                        clip_w: ncw,
+                        clip_h: nch,
+                        radii_packed: radii,
+                        color_rgba: st.bg_rgba,
+                        border_rgba: out_border_rgba,
+                        border_w_packed: pack4_u8(
+                            vis_bw[0],
+                            vis_bw[1],
+                            vis_bw[2],
+                            vis_bw[3]
+                        ),
+                        uv_x: 0.0,
+                        uv_y: 0.0,
+                        flags: (kind & 0xF) | (op_byte << 4),
+                        payload_offset: 0,
+                    }
+                );
+            } else {
+                if (has_bg) {
+                    self.quads.push(
+                        QuadInstance {
+                            x: ax,
+                            y: ay,
+                            w: bw,
+                            h: bh,
+                            clip_x: ncx,
+                            clip_y: ncy,
+                            clip_w: ncw,
+                            clip_h: nch,
+                            radii_packed: radii,
+                            color_rgba: st.bg_rgba,
+                            border_rgba: 0,
+                            border_w_packed: 0,
+                            uv_x: 0.0,
+                            uv_y: 0.0,
+                            flags: (QUAD_KIND_SOLID & 0xF) | (op_byte << 4),
+                            payload_offset: 0,
+                        }
+                    );
+                }
+                self.push_per_side_border_quads(
+                    ax,
+                    ay,
+                    bw,
+                    bh,
+                    ncx,
+                    ncy,
+                    ncw,
+                    nch,
+                    radii,
+                    op_byte,
+                    &vis_bw,
+                    &side_col,
+                    &side_vis,
+                );
+            }
         }
 
         if let pe = pe_opt {
@@ -2800,5 +2968,129 @@ test "paint_list_z_index_top_layer_inset_shadow_and_clip_path" {
     assert(
         list.quads[5].color_rgba == 0x00FF00FF && list.quads[5].clip_w == 400.0,
         "top-layer portal unclipped by parent overflow:hidden"
+    );
+}
+
+test "paint_list_per_side_border_colors_fast_path_and_grouped_quads" {
+    var store = NodeStore.new(16);
+    let root = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let uni = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let multi = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let trans_top = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    discard store.append_child(root, uni);
+    discard store.append_child(root, multi);
+    discard store.append_child(root, trans_top);
+
+    store.box_mut_at(root.index()).w = 400.0;
+    store.box_mut_at(root.index()).h = 300.0;
+
+    // 1. Uniform fast-path: single quad with bg + border_rgba
+    let su = store.style_mut_at(uni.index());
+    su.bg_rgba = 0x102030FF;
+    su.border_rgba = 0xFF0000FF;
+    su.border_w = [2.0, 2.0, 2.0, 2.0];
+    store.box_mut_at(uni.index()).w = 80.0;
+    store.box_mut_at(uni.index()).h = 40.0;
+
+    // 2. Multi-color sides: top+bottom=#FF0000FF, right=#00FF00FF, left=#0000FFFF + bg
+    let sm = store.style_mut_at(multi.index());
+    sm.bg_rgba = 0x112233FF;
+    sm.border_rgba = 0xFF0000FF;
+    sm.border_w = [2.0, 3.0, 4.0, 5.0];
+    sm.radii = [6.0; 4];
+    store.box_mut_at(multi.index()).y = 50.0;
+    store.box_mut_at(multi.index()).w = 80.0;
+    store.box_mut_at(multi.index()).h = 40.0;
+    var pe_m = PaintExt.defaults();
+    pe_m.border_side_mask = 0x0A; // right (bit 1) + left (bit 3) override base red
+    pe_m.border_side_rgba[1] = 0x00FF00FF;
+    pe_m.border_side_rgba[3] = 0x0000FFFF;
+    discard store.set_paint_ext(multi, move pe_m);
+
+    // 3. Single transparent side override stays on uniform fast-path omitting top width
+    let st = store.style_mut_at(trans_top.index());
+    st.border_rgba = 0xAABBCCFF;
+    st.border_w = [2.0, 3.0, 4.0, 5.0];
+    store.box_mut_at(trans_top.index()).y = 100.0;
+    store.box_mut_at(trans_top.index()).w = 80.0;
+    store.box_mut_at(trans_top.index()).h = 40.0;
+    var pe_t = PaintExt.defaults();
+    pe_t.border_side_mask = 1;
+    pe_t.border_side_rgba[0] = 0x00000000;
+    discard store.set_paint_ext(trans_top, move pe_t);
+
+    var list = PaintList.new();
+    var dt = DamageTracker.new();
+    let noop = NoopPathSource {};
+    list.build_from_tree_ex<NoopPathSource>(
+        &store,
+        root,
+        400.0,
+        300.0,
+        &noop,
+        &mut dt,
+        false
+    );
+
+    // Expect: uni(1) + multi(bg=1 + 3 color-grouped border quads=4) + trans_top(1) = 6 quads total!
+    assert(
+        list.quads.len() == 6,
+        "per-side border emission produces exact fast-path + grouped quads"
+    );
+    assert(
+        list.quads[0].color_rgba == 0x102030FF && list.quads[0].border_rgba == 0xFF0000FF,
+        "uni fast path single quad"
+    );
+    assert(
+        list.quads[1].color_rgba == 0x112233FF && list.quads[1].border_w_packed == 0,
+        "multi emits bg solid quad first"
+    );
+    assert(
+        list.quads[2].border_rgba == 0xFF0000FF && list.quads[2].border_w_packed == pack4_u8(
+            2.0,
+            0.0,
+            4.0,
+            0.0
+        ),
+        "top+bottom red sides grouped into single border quad"
+    );
+    assert(
+        list.quads[3].border_rgba == 0x00FF00FF && list.quads[3].border_w_packed == pack4_u8(
+            0.0,
+            3.0,
+            0.0,
+            0.0
+        ),
+        "right green border quad emitted"
+    );
+    assert(
+        list.quads[4].border_rgba == 0x0000FFFF && list.quads[4].border_w_packed == pack4_u8(
+            0.0,
+            0.0,
+            0.0,
+            5.0
+        ),
+        "left blue border quad emitted"
+    );
+    assert(
+        list.quads[5].border_rgba == 0xAABBCCFF && list.quads[5].border_w_packed == pack4_u8(
+            0.0,
+            3.0,
+            4.0,
+            5.0
+        ),
+        "transparent top border side zeroed on fast path"
     );
 }

@@ -2,7 +2,11 @@
 module render::motion;
 
 import bundle::format::PROP_BG_COLOR;
+import bundle::format::PROP_BORDER_BOTTOM_COLOR;
 import bundle::format::PROP_BORDER_COLOR;
+import bundle::format::PROP_BORDER_LEFT_COLOR;
+import bundle::format::PROP_BORDER_RIGHT_COLOR;
+import bundle::format::PROP_BORDER_TOP_COLOR;
 import bundle::format::PROP_FG_COLOR;
 import bundle::format::PROP_OPACITY;
 import bundle::format::PROP_TRANSFORM_ROTATE;
@@ -186,6 +190,14 @@ fn apply_animated_value(store: &mut NodeStore, nid: NodeId, prop: u16, is_color:
         store.style_mut_at(slot).bg_rgba = col;
     } else if (prop == PROP_BORDER_COLOR && is_color) {
         store.style_mut_at(slot).border_rgba = col;
+    } else if (prop == PROP_BORDER_TOP_COLOR && is_color) {
+        match store.ensure_paint_ext_mut(nid) { ok(pe) => { pe.border_side_rgba[0] = col; pe.border_side_mask = pe.border_side_mask | 1; }, err(_) => {}, };
+    } else if (prop == PROP_BORDER_RIGHT_COLOR && is_color) {
+        match store.ensure_paint_ext_mut(nid) { ok(pe) => { pe.border_side_rgba[1] = col; pe.border_side_mask = pe.border_side_mask | 2; }, err(_) => {}, };
+    } else if (prop == PROP_BORDER_BOTTOM_COLOR && is_color) {
+        match store.ensure_paint_ext_mut(nid) { ok(pe) => { pe.border_side_rgba[2] = col; pe.border_side_mask = pe.border_side_mask | 4; }, err(_) => {}, };
+    } else if (prop == PROP_BORDER_LEFT_COLOR && is_color) {
+        match store.ensure_paint_ext_mut(nid) { ok(pe) => { pe.border_side_rgba[3] = col; pe.border_side_mask = pe.border_side_mask | 8; }, err(_) => {}, };
     } else if (prop == PROP_FG_COLOR && is_color) {
         discard store.set_node_fg_color(nid, col);
     } else if (prop == PROP_OPACITY && !is_color) {

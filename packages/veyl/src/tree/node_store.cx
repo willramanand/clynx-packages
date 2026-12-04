@@ -169,6 +169,12 @@ pub const CLIP_PATH_NONE: u8 = 0;
 pub const CLIP_PATH_INSET: u8 = 1;
 pub const CLIP_PATH_CIRCLE: u8 = 2;
 
+/// CSS text-transform modes.
+pub const TEXT_TRANSFORM_NONE: u8 = 0;
+pub const TEXT_TRANSFORM_UPPERCASE: u8 = 1;
+pub const TEXT_TRANSFORM_LOWERCASE: u8 = 2;
+pub const TEXT_TRANSFORM_CAPITALIZE: u8 = 3;
+
 /// Compact hot layout + basic visual style: 160 bytes per node.
 /// Cold features (grid tracks, multi-stop gradients, shadows, materials, blend layers,
 /// transitions, text runs) live in cold pools via ExtHandles (0 bytes when unused).
@@ -423,6 +429,8 @@ pub struct PaintExt {
     pub drag_mime: String;
     pub drop_accept: String;
     pub key_context: String;
+    pub border_side_rgba: u32[4] = [0; 4]; // T, R, B, L
+    pub border_side_mask: u8 = 0;          // bit 0..3 = side has explicit color
 }
 
 pub fn PaintExt.defaults(): PaintExt {
@@ -499,8 +507,14 @@ pub struct TextExt {
     pub letter_spacing: f32 = 0.0;
     pub nowrap: bool = false;
     pub tabular_nums: bool = false;
+    pub lining_nums: bool = false;
     pub font_italic: bool = false;
     pub align: u8 = 0;
+    pub text_transform: u8 = TEXT_TRANSFORM_NONE;
+    pub text_shadow_dx: f32 = 0.0;
+    pub text_shadow_dy: f32 = 0.0;
+    pub text_shadow_blur: f32 = 0.0;
+    pub text_shadow_rgba: u32 = 0;
 }
 
 pub fn TextExt.defaults(): TextExt {
@@ -719,11 +733,61 @@ pub fn NodeStore.set_node_tabular_nums(self: &mut NodeStore, id: NodeId, on: boo
     return ok();
 }
 
+pub fn NodeStore.set_node_lining_nums(self: &mut NodeStore, id: NodeId, on: bool) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].lining_nums = on;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok();
+}
+
 pub fn NodeStore.set_node_font_italic(self: &mut NodeStore, id: NodeId, italic: bool) fails TreeError {
     let idx = try self.resolve(id);
     let tidx = try self.ensure_text_ext_slot(idx);
     self.text_exts[tidx].font_italic = italic;
     self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.set_node_text_transform(self: &mut NodeStore, id: NodeId, mode: u8) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].text_transform = mode;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.set_node_text_shadow_dx(self: &mut NodeStore, id: NodeId, dx: f32) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].text_shadow_dx = dx;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.set_node_text_shadow_dy(self: &mut NodeStore, id: NodeId, dy: f32) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].text_shadow_dy = dy;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.set_node_text_shadow_blur(self: &mut NodeStore, id: NodeId, blur: f32) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    var b = blur;
+    if (b < 0.0) { b = 0.0; }
+    self.text_exts[tidx].text_shadow_blur = b;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_PAINT);
+    return ok();
+}
+
+pub fn NodeStore.set_node_text_shadow_color(self: &mut NodeStore, id: NodeId, rgba: u32) fails TreeError {
+    let idx = try self.resolve(id);
+    let tidx = try self.ensure_text_ext_slot(idx);
+    self.text_exts[tidx].text_shadow_rgba = rgba;
+    self.mark_dirty_slot(idx as u32, DIRTY_OWN_PAINT);
     return ok();
 }
 
@@ -739,8 +803,14 @@ pub fn NodeStore.reset_node_text_style(self: &mut NodeStore, id: NodeId) {
     te.line_height = 0.0;
     te.letter_spacing = 0.0;
     te.tabular_nums = false;
+    te.lining_nums = false;
     te.font_italic = false;
     te.align = 0;
+    te.text_transform = TEXT_TRANSFORM_NONE;
+    te.text_shadow_dx = 0.0;
+    te.text_shadow_dy = 0.0;
+    te.text_shadow_blur = 0.0;
+    te.text_shadow_rgba = 0;
 }
 
 pub fn NodeStore.set_node_line_height(self: &mut NodeStore, id: NodeId, lh: f32) fails TreeError {

@@ -302,7 +302,9 @@ fn HeadlessEmbSink.shape_text(
     max_w: f32?,
     nowrap: bool,
     tabular_nums: bool,
+    lining_nums: bool,
     font_italic: bool,
+    letter_spacing: f32,
     dpi_scale: f32,
     out: &mut ShapedParagraph,
 ) {
@@ -315,7 +317,9 @@ fn HeadlessEmbSink.shape_text(
     discard max_w;
     discard nowrap;
     discard tabular_nums;
+    discard lining_nums;
     discard font_italic;
+    discard letter_spacing;
     discard dpi_scale;
     out.clear();
 }

@@ -55,12 +55,16 @@ import bundle::format::PROP_BACKDROP_BLUR;
 import bundle::format::PROP_BACKDROP_SATURATE;
 import bundle::format::PROP_BG_COLOR;
 import bundle::format::PROP_BLEND_MODE;
+import bundle::format::PROP_BORDER_BOTTOM_COLOR;
 import bundle::format::PROP_BORDER_BOTTOM_W;
 import bundle::format::PROP_BORDER_COLOR;
 import bundle::format::PROP_BORDER_DASHED;
+import bundle::format::PROP_BORDER_LEFT_COLOR;
 import bundle::format::PROP_BORDER_LEFT_W;
 import bundle::format::PROP_BORDER_RADIUS;
+import bundle::format::PROP_BORDER_RIGHT_COLOR;
 import bundle::format::PROP_BORDER_RIGHT_W;
+import bundle::format::PROP_BORDER_TOP_COLOR;
 import bundle::format::PROP_BORDER_TOP_W;
 import bundle::format::PROP_BORDER_WIDTH;
 import bundle::format::PROP_CALC_H;
@@ -101,6 +105,7 @@ import bundle::format::PROP_JUSTIFY_CONTENT;
 import bundle::format::PROP_KEY_CONTEXT;
 import bundle::format::PROP_LETTER_SPACING;
 import bundle::format::PROP_LINE_HEIGHT;
+import bundle::format::PROP_LINING_NUMS;
 import bundle::format::PROP_MARGIN_BOTTOM;
 import bundle::format::PROP_MARGIN_LEFT;
 import bundle::format::PROP_MARGIN_RIGHT;
@@ -145,6 +150,11 @@ import bundle::format::PROP_SVG_VIEWBOX;
 import bundle::format::PROP_TABULAR_NUMS;
 import bundle::format::PROP_FONT_STYLE;
 import bundle::format::PROP_TEXT_ALIGN;
+import bundle::format::PROP_TEXT_SHADOW_BLUR;
+import bundle::format::PROP_TEXT_SHADOW_COLOR;
+import bundle::format::PROP_TEXT_SHADOW_X;
+import bundle::format::PROP_TEXT_SHADOW_Y;
+import bundle::format::PROP_TEXT_TRANSFORM;
 import bundle::format::PROP_TOP_LAYER;
 import bundle::format::PROP_TRANSFORM_ROTATE;
 import bundle::format::PROP_TRANSFORM_SCALE;
@@ -174,6 +184,10 @@ import bundle::format::SLOT_DERIVED;
 import bundle::format::SLOT_STATE;
 import bundle::format::SiteRec;
 import bundle::format::SlotRec;
+import bundle::format::STYLE_UNIT_AUTO;
+import bundle::format::STYLE_UNIT_PCT;
+import bundle::format::STYLE_UNIT_PX;
+import bundle::format::STYLE_UNIT_REM;
 import bundle::format::StyleOp;
 import bundle::format::TVAL_COLOR_RGBA;
 import bundle::format::TVAL_F32;
@@ -237,7 +251,10 @@ import tree::node_store::TRACK_FR;
 import tree::node_store::TRACK_MINMAX;
 import tree::node_store::TRACK_PCT;
 import tree::node_store::TRACK_PX;
+import tree::node_store::UNIT_AUTO;
+import tree::node_store::UNIT_PCT;
 import tree::node_store::UNIT_PX;
+import tree::node_store::UNIT_REM;
 import tree::node_store::pack_unit;
 
 pub enum StoreError {
@@ -1046,6 +1063,23 @@ fn container_ancestor_width(store: &NodeStore, slot: u32): f32 {
     return 0.0;
 }
 
+fn style_unit_to_node_unit(u: u8): u32 {
+    if (u == STYLE_UNIT_PCT) { return UNIT_PCT; }
+    if (u == STYLE_UNIT_REM) { return UNIT_REM; }
+    if (u == STYLE_UNIT_AUTO) { return UNIT_AUTO; }
+    return UNIT_PX;
+}
+
+fn set_border_side_color(store: &mut NodeStore, node: NodeId, side: usize, color_val: u32) {
+    match store.ensure_paint_ext_mut(node) {
+        ok(pe) => {
+            pe.border_side_rgba[side] = color_val;
+            pe.border_side_mask = pe.border_side_mask | ((1 << side) as u8);
+        },
+        err(_) => {},
+    };
+}
+
 fn apply_style_op(
     bundle: &Bundle,
     op: &StyleOp,
@@ -1058,6 +1092,7 @@ fn apply_style_op(
     var color_val: u32 = 0;
     var f32_val: f32 = 0.0;
     var str_id: u32 = 0;
+    var unit_u8: u8 = op.unit;
     var has_color = false;
     var has_f32 = false;
     var has_str = false;
@@ -1086,6 +1121,7 @@ fn apply_style_op(
                 has_color = true;
             } else if (tv.vtype == TVAL_F32) {
                 f32_val = memory::bitcast<f32>(tv.a);
+                unit_u8 = tv.unit;
                 has_f32 = true;
             } else if (tv.vtype == TVAL_STRING) {
                 str_id = tv.a;
@@ -1093,6 +1129,8 @@ fn apply_style_op(
             }
         }
     }
+
+    let node_unit = style_unit_to_node_unit(unit_u8);
 
     if (op.prop == PROP_BG_COLOR && has_color) {
         store.style_mut_at(slot).bg_rgba = color_val;
@@ -1106,14 +1144,28 @@ fn apply_style_op(
         store.style_mut_at(slot).border_w = [f32_val; 4];
     } else if (op.prop == PROP_BORDER_COLOR && has_color) {
         store.style_mut_at(slot).border_rgba = color_val;
+        if (store.paint_ext_at(slot) != null) {
+            match store.ensure_paint_ext_mut(node) {
+                ok(pe) => { pe.border_side_mask = 0; },
+                err(_) => {},
+            };
+        }
+    } else if (op.prop == PROP_BORDER_TOP_COLOR && has_color) {
+        set_border_side_color(store, node, 0, color_val);
+    } else if (op.prop == PROP_BORDER_RIGHT_COLOR && has_color) {
+        set_border_side_color(store, node, 1, color_val);
+    } else if (op.prop == PROP_BORDER_BOTTOM_COLOR && has_color) {
+        set_border_side_color(store, node, 2, color_val);
+    } else if (op.prop == PROP_BORDER_LEFT_COLOR && has_color) {
+        set_border_side_color(store, node, 3, color_val);
     } else if (op.prop == PROP_WIDTH && has_f32) {
         let st = store.style_mut_at(slot);
         st.width = f32_val;
-        st.dim_units = pack_unit(st.dim_units, 0, UNIT_PX);
+        st.dim_units = pack_unit(st.dim_units, 0, node_unit);
     } else if (op.prop == PROP_HEIGHT && has_f32) {
         let st = store.style_mut_at(slot);
         st.height = f32_val;
-        st.dim_units = pack_unit(st.dim_units, 1, UNIT_PX);
+        st.dim_units = pack_unit(st.dim_units, 1, node_unit);
     } else if (op.prop == PROP_PADDING_ALL && has_f32) {
         store.style_mut_at(slot).pad = [f32_val; 4];
     } else if (op.prop == PROP_GAP && has_f32) {
@@ -1188,19 +1240,19 @@ fn apply_style_op(
     } else if (op.prop == PROP_MIN_WIDTH && has_f32) {
         let st = store.style_mut_at(slot);
         st.min_w = f32_val;
-        st.dim_units = pack_unit(st.dim_units, 2, UNIT_PX);
+        st.dim_units = pack_unit(st.dim_units, 2, node_unit);
     } else if (op.prop == PROP_MIN_HEIGHT && has_f32) {
         let st = store.style_mut_at(slot);
         st.min_h = f32_val;
-        st.dim_units = pack_unit(st.dim_units, 3, UNIT_PX);
+        st.dim_units = pack_unit(st.dim_units, 3, node_unit);
     } else if (op.prop == PROP_MAX_WIDTH && has_f32) {
         let st = store.style_mut_at(slot);
         st.max_w = f32_val;
-        st.dim_units = pack_unit(st.dim_units, 4, UNIT_PX);
+        st.dim_units = pack_unit(st.dim_units, 4, node_unit);
     } else if (op.prop == PROP_MAX_HEIGHT && has_f32) {
         let st = store.style_mut_at(slot);
         st.max_h = f32_val;
-        st.dim_units = pack_unit(st.dim_units, 5, UNIT_PX);
+        st.dim_units = pack_unit(st.dim_units, 5, node_unit);
     } else if (op.prop == PROP_PAD_TOP && has_f32) {
         store.style_mut_at(slot).pad[0] = f32_val;
     } else if (op.prop == PROP_PAD_RIGHT && has_f32) {
@@ -1243,13 +1295,21 @@ fn apply_style_op(
     } else if (op.prop == PROP_POSITION) {
         store.style_mut_at(slot).position = (op.value & 0xFF) as u8;
     } else if (op.prop == PROP_INSET_TOP && has_f32) {
-        store.style_mut_at(slot).set_inset_px(0, f32_val);
+        let st = store.style_mut_at(slot);
+        st.inset[0] = f32_val;
+        st.inset_units = pack_unit(st.inset_units as u32, 0, node_unit) as u16;
     } else if (op.prop == PROP_INSET_RIGHT && has_f32) {
-        store.style_mut_at(slot).set_inset_px(1, f32_val);
+        let st = store.style_mut_at(slot);
+        st.inset[1] = f32_val;
+        st.inset_units = pack_unit(st.inset_units as u32, 1, node_unit) as u16;
     } else if (op.prop == PROP_INSET_BOTTOM && has_f32) {
-        store.style_mut_at(slot).set_inset_px(2, f32_val);
+        let st = store.style_mut_at(slot);
+        st.inset[2] = f32_val;
+        st.inset_units = pack_unit(st.inset_units as u32, 2, node_unit) as u16;
     } else if (op.prop == PROP_INSET_LEFT && has_f32) {
-        store.style_mut_at(slot).set_inset_px(3, f32_val);
+        let st = store.style_mut_at(slot);
+        st.inset[3] = f32_val;
+        st.inset_units = pack_unit(st.inset_units as u32, 3, node_unit) as u16;
     } else if (op.prop == PROP_OVERFLOW) {
         let ov = (op.value & 0xFF) as u8;
         let st = store.style_mut_at(slot);
@@ -1289,6 +1349,18 @@ fn apply_style_op(
         discard store.set_node_font_family(node, bundle.str_at(str_id));
     } else if (op.prop == PROP_TABULAR_NUMS) {
         discard store.set_node_tabular_nums(node, op.value != 0);
+    } else if (op.prop == PROP_LINING_NUMS) {
+        discard store.set_node_lining_nums(node, op.value != 0);
+    } else if (op.prop == PROP_TEXT_TRANSFORM) {
+        discard store.set_node_text_transform(node, (op.value & 0xFF) as u8);
+    } else if (op.prop == PROP_TEXT_SHADOW_X && has_f32) {
+        discard store.set_node_text_shadow_dx(node, f32_val);
+    } else if (op.prop == PROP_TEXT_SHADOW_Y && has_f32) {
+        discard store.set_node_text_shadow_dy(node, f32_val);
+    } else if (op.prop == PROP_TEXT_SHADOW_BLUR && has_f32) {
+        discard store.set_node_text_shadow_blur(node, f32_val);
+    } else if (op.prop == PROP_TEXT_SHADOW_COLOR && has_color) {
+        discard store.set_node_text_shadow_color(node, color_val);
     } else if (op.prop == PROP_FONT_STYLE) {
         discard store.set_node_font_italic(node, op.value != 0);
     } else if (op.prop == PROP_LINE_HEIGHT && has_f32) {
@@ -2565,6 +2637,8 @@ fn ComponentInstance.reset_and_reapply_site_style(
 
     var old_bg: u32 = 0;
     var old_border: u32 = 0;
+    var old_border_sides: u32[4] = [0; 4];
+    var old_border_mask: u8 = 0;
     var old_fg: u32 = 0;
     var old_op: f32 = 1.0;
     var old_tx: f32 = 0.0;
@@ -2574,9 +2648,16 @@ fn ComponentInstance.reset_and_reapply_site_style(
     if (t_count > 0) {
         old_bg = store.style_at(slot).bg_rgba;
         old_border = store.style_at(slot).border_rgba;
+        old_border_sides = [old_border; 4];
         old_op = store.style_at(slot).opacity;
         if let te = store.text_ext_at(slot) { old_fg = te.fg_rgba; }
         if let pe = store.paint_ext_at(slot) {
+            old_border_mask = pe.border_side_mask;
+            for (var si: usize = 0; si < 4; si += 1) {
+                if ((old_border_mask & ((1 << si) as u8)) != 0) {
+                    old_border_sides[si] = pe.border_side_rgba[si];
+                }
+            }
             old_tx = pe.transform_tx;
             old_ty = pe.transform_ty;
             old_scale = pe.transform_scale;
@@ -2595,6 +2676,8 @@ fn ComponentInstance.reset_and_reapply_site_style(
         match store.ensure_paint_ext_mut(nid) {
             ok(pe) => {
                 pe.dashed_border = false;
+                pe.border_side_mask = 0;
+                pe.border_side_rgba = [0; 4];
                 pe.has_shadow = false;
                 pe.shadow_blur = 0.0;
                 pe.shadow_spread = 0.0;
@@ -2712,6 +2795,8 @@ fn ComponentInstance.reset_and_reapply_site_style(
     if (t_count > 0 && (t_first as usize) + (t_count as usize) <= self.bundle.style_trans.len()) {
         let new_bg = store.style_at(slot).bg_rgba;
         let new_border = store.style_at(slot).border_rgba;
+        var new_border_sides: u32[4] = [new_border; 4];
+        var new_border_mask: u8 = 0;
         let new_op = store.style_at(slot).opacity;
         var new_fg: u32 = 0;
         if let te = store.text_ext_at(slot) { new_fg = te.fg_rgba; }
@@ -2720,11 +2805,23 @@ fn ComponentInstance.reset_and_reapply_site_style(
         var new_scale: f32 = 1.0;
         var new_rot: f32 = 0.0;
         if let pe = store.paint_ext_at(slot) {
+            new_border_mask = pe.border_side_mask;
+            for (var si: usize = 0; si < 4; si += 1) {
+                if ((new_border_mask & ((1 << si) as u8)) != 0) {
+                    new_border_sides[si] = pe.border_side_rgba[si];
+                }
+            }
             new_tx = pe.transform_tx;
             new_ty = pe.transform_ty;
             new_scale = pe.transform_scale;
             new_rot = pe.transform_rotate_deg;
         }
+        let side_props: u16[4] = [
+            PROP_BORDER_TOP_COLOR,
+            PROP_BORDER_RIGHT_COLOR,
+            PROP_BORDER_BOTTOM_COLOR,
+            PROP_BORDER_LEFT_COLOR,
+        ];
         for (var ti: u16 = 0; ti < t_count; ti += 1) {
             let tr = &self.bundle.style_trans[(t_first + (ti as u32)) as usize];
             if (tr.duration_ms == 0) { continue; }
@@ -2737,6 +2834,13 @@ fn ComponentInstance.reset_and_reapply_site_style(
             if ((tp == 0 || tp == PROP_BORDER_COLOR) && old_border != new_border) {
                 store.style_mut_at(slot).border_rgba = old_border;
                 self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_BORDER_COLOR, is_color: true, from_u32: old_border, to_u32: new_border, from_f32: 0.0, to_f32: 0.0, dur_ms: dur, easing: tr.easing });
+            }
+            for (var si: usize = 0; si < 4; si += 1) {
+                let want_side = tp == side_props[si] || (tp == 0 && (old_border_mask != 0 || new_border_mask != 0));
+                if (want_side && old_border_sides[si] != new_border_sides[si]) {
+                    set_border_side_color(store, nid, si, old_border_sides[si]);
+                    self.pending_transitions.push(PendingTransition { nid: nid, prop: side_props[si], is_color: true, from_u32: old_border_sides[si], to_u32: new_border_sides[si], from_f32: 0.0, to_f32: 0.0, dur_ms: dur, easing: tr.easing });
+                }
             }
             if ((tp == 0 || tp == PROP_FG_COLOR) && old_fg != new_fg && old_fg != 0 && new_fg != 0) {
                 discard store.set_node_fg_color(nid, old_fg);
@@ -2799,7 +2903,15 @@ fn prop_affects_layout(prop: u16): bool {
         || prop == PROP_BORDER_RADIUS
         || prop == PROP_OPACITY
         || prop == PROP_BORDER_COLOR
+        || prop == PROP_BORDER_TOP_COLOR
+        || prop == PROP_BORDER_RIGHT_COLOR
+        || prop == PROP_BORDER_BOTTOM_COLOR
+        || prop == PROP_BORDER_LEFT_COLOR
         || prop == PROP_BORDER_DASHED
+        || prop == PROP_TEXT_SHADOW_X
+        || prop == PROP_TEXT_SHADOW_Y
+        || prop == PROP_TEXT_SHADOW_BLUR
+        || prop == PROP_TEXT_SHADOW_COLOR
         || prop == PROP_SHADOW_BLUR
         || prop == PROP_SHADOW_COLOR
         || prop == PROP_BACKDROP_BLUR

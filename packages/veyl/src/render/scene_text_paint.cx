@@ -28,6 +28,7 @@ import text::backend::FontId;
 import text::backend::ParagraphReq;
 import text::backend::ShapedParagraph;
 import text::backend::TextBackend;
+import text::backend::apply_text_transform;
 import tree::node_store::DIRTY_ALL_OWN;
 import tree::node_store::DIRTY_ALL_SUBTREE;
 import tree::node_store::DIRTY_OWN_A11Y;
@@ -38,6 +39,8 @@ import tree::node_store::FLAG_VISIBLE;
 import tree::node_store::NONE_SLOT;
 import tree::node_store::NodeId;
 import tree::node_store::NodeStore;
+import tree::node_store::TEXT_TRANSFORM_NONE;
+import tree::node_store::TextExt;
 
 fn clear_dirty_recursive(store: &mut NodeStore, slot: u32) {
     store.clear_dirty_slot(slot, DIRTY_ALL_OWN | DIRTY_ALL_SUBTREE);
@@ -75,7 +78,9 @@ pub interface TextSyncSink {
         max_w: f32?,
         nowrap: bool,
         tabular_nums: bool,
+        lining_nums: bool,
         font_italic: bool,
+        letter_spacing: f32,
         dpi_scale: f32,
         out: &mut ShapedParagraph,
     );
@@ -120,9 +125,15 @@ pub fn measure_text_with_backend_dpi<T: TextBackend>(
             if (mw == null && avail.w_kind == AVAIL_DEFINITE && avail.w_val > 0.0) {
                 mw = avail.w_val;
             }
+            var transformed = String.new();
+            var shape_sv = te.text.view();
+            if (te.text_transform != TEXT_TRANSFORM_NONE) {
+                transformed = apply_text_transform(shape_sv, te.text_transform);
+                shape_sv = transformed.view();
+            }
             var para = ShapedParagraph.new();
             let req = ParagraphReq {
-                text: te.text.view(),
+                text: shape_sv,
                 font_id: FontId.from_repr(te.font_id),
                 font_family: resolve_inherited_font_family(store, slot),
                 font_size: te.font_size,
@@ -131,7 +142,9 @@ pub fn measure_text_with_backend_dpi<T: TextBackend>(
                 max_width: mw,
                 nowrap: te.nowrap,
                 tabular_nums: te.tabular_nums,
+                lining_nums: te.lining_nums,
                 font_italic: te.font_italic,
+                letter_spacing: te.letter_spacing,
                 dpi_scale: dpi_scale,
             };
             backend.shape_paragraph(&req, &mut para);
@@ -303,6 +316,58 @@ pub struct SceneTextPainter<S: TextSyncSink> impl TextPaintSink {
     pub ime_caret_rect: f32[4];
 }
 
+fn SceneTextPainter.emit_paragraph_with_shadow(
+    self: &mut SceneTextPainter<S>,
+    para: &ShapedParagraph,
+    te: &TextExt,
+    tx: f32,
+    ty: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    eff_op: f32,
+    paint: &mut PaintList,
+) {
+    if ((te.text_shadow_rgba & 0xFF) != 0) {
+        let sx = tx + te.text_shadow_dx;
+        let sy = ty + te.text_shadow_dy;
+        if (te.text_shadow_blur <= 0.5) {
+            unsafe {
+                (*self.sink).pack_glyphs_at(para, te.font_size, self.dpi_scale, sx, &mut *self.atlas);
+                paint.push_shaped_paragraph_scaled(
+                    para, sx, sy, clip_x, clip_y, clip_w, clip_h,
+                    te.font_size, te.text_shadow_rgba, eff_op, self.dpi_scale, &*self.atlas,
+                );
+            }
+        } else {
+            var r = te.text_shadow_blur * 0.45;
+            if (r > 3.0) { r = 3.0; }
+            let tap_dx: f32[5] = [0.0, -r, r, -r, r];
+            let tap_dy: f32[5] = [0.0, -r, -r, r, r];
+            let tap_op: f32[5] = [0.25, 0.22, 0.22, 0.22, 0.22];
+            for (var ti: usize = 0; ti < 5; ti += 1) {
+                let ox = sx + tap_dx[ti];
+                let oy = sy + tap_dy[ti];
+                unsafe {
+                    (*self.sink).pack_glyphs_at(para, te.font_size, self.dpi_scale, ox, &mut *self.atlas);
+                    paint.push_shaped_paragraph_scaled(
+                        para, ox, oy, clip_x, clip_y, clip_w, clip_h,
+                        te.font_size, te.text_shadow_rgba, eff_op * tap_op[ti], self.dpi_scale, &*self.atlas,
+                    );
+                }
+            }
+        }
+    }
+    unsafe {
+        (*self.sink).pack_glyphs_at(para, te.font_size, self.dpi_scale, tx, &mut *self.atlas);
+        paint.push_shaped_paragraph_scaled(
+            para, tx, ty, clip_x, clip_y, clip_w, clip_h,
+            te.font_size, te.fg_rgba, eff_op, self.dpi_scale, &*self.atlas,
+        );
+    }
+}
+
 pub fn SceneTextPainter.emit_node_text(
     self: &mut SceneTextPainter<S>,
     store: &NodeStore,
@@ -323,6 +388,11 @@ pub fn SceneTextPainter.emit_node_text(
         var display_sv = te.text.view();
         if (is_focused && self.is_composing && !self.focused_override_text.is_empty()) {
             display_sv = self.focused_override_text.view();
+        }
+        var transformed_display = String.new();
+        if (te.text_transform != TEXT_TRANSFORM_NONE && !display_sv.bytes().is_empty()) {
+            transformed_display = apply_text_transform(display_sv, te.text_transform);
+            display_sv = transformed_display.view();
         }
         let has_placeholder = display_sv.bytes().is_empty() && !te.placeholder.is_empty();
         if ((te.fg_rgba & 0xFF) == 0 || (display_sv.bytes().is_empty() && !has_placeholder && !is_focused)) {
@@ -353,7 +423,9 @@ pub fn SceneTextPainter.emit_node_text(
                         null,
                         true,
                         te.tabular_nums,
+                        te.lining_nums,
                         te.font_italic,
+                        te.letter_spacing,
                         self.dpi_scale,
                         &mut ppara,
                     );
@@ -410,7 +482,9 @@ pub fn SceneTextPainter.emit_node_text(
                 max_w,
                 use_nowrap,
                 te.tabular_nums,
+                te.lining_nums,
                 te.font_italic,
+                te.letter_spacing,
                 self.dpi_scale,
                 &mut para,
             );
@@ -522,13 +596,9 @@ pub fn SceneTextPainter.emit_node_text(
                         );
                     }
                 }
-                unsafe {
-                    (*self.sink).pack_glyphs_at(&para, te.font_size, self.dpi_scale, tx, &mut *self.atlas);
-                    paint.push_shaped_paragraph_scaled(
-                        &para, tx, draw_ty, iclip[0], iclip[1], iclip[2], iclip[3],
-                        te.font_size, te.fg_rgba, eff_op, self.dpi_scale, &*self.atlas,
-                    );
-                }
+                self.emit_paragraph_with_shadow(
+                    &para, te, tx, draw_ty, iclip[0], iclip[1], iclip[2], iclip[3], eff_op, paint,
+                );
                 self.has_ime_caret = true;
                 self.ime_caret_rect = [tx + cxy[0], draw_ty + cxy[1], 2.0, cxy[2]];
                 if (self.caret_visible) {
@@ -579,13 +649,9 @@ pub fn SceneTextPainter.emit_node_text(
                     );
                 }
             }
-            unsafe {
-                (*self.sink).pack_glyphs_at(&para, te.font_size, self.dpi_scale, tx, &mut *self.atlas);
-                paint.push_shaped_paragraph_scaled(
-                    &para, tx, ty, iclip[0], iclip[1], iclip[2], iclip[3],
-                    te.font_size, te.fg_rgba, eff_op, self.dpi_scale, &*self.atlas,
-                );
-            }
+            self.emit_paragraph_with_shadow(
+                &para, te, tx, ty, iclip[0], iclip[1], iclip[2], iclip[3], eff_op, paint,
+            );
             self.has_ime_caret = true;
             self.ime_caret_rect = [tx + caret_x, ty, 2.0, line_h];
             if (self.caret_visible) {
@@ -598,23 +664,9 @@ pub fn SceneTextPainter.emit_node_text(
             return;
         }
 
-        unsafe {
-            (*self.sink).pack_glyphs_at(&para, te.font_size, self.dpi_scale, tx, &mut *self.atlas);
-            paint.push_shaped_paragraph_scaled(
-                &para,
-                tx,
-                ty,
-                cx,
-                cy,
-                cw,
-                ch,
-                te.font_size,
-                te.fg_rgba,
-                eff_op,
-                self.dpi_scale,
-                &*self.atlas,
-            );
-        }
+        self.emit_paragraph_with_shadow(
+            &para, te, tx, ty, cx, cy, cw, ch, eff_op, paint,
+        );
     }
 }
 

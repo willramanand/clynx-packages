@@ -10,7 +10,12 @@ import bundle::format::Bundle;
 import bundle::format::CURSOR_DEFAULT;
 import bundle::format::CURSOR_POINTER;
 import bundle::format::CURSOR_TEXT;
+import bundle::format::PROP_BORDER_TOP_COLOR;
 import bundle::format::empty_bundle;
+import layout::engine::AvailableSpace;
+import layout::engine::LayoutEngine;
+import layout::engine::LeafMeasurer;
+import layout::engine::MeasuredSize;
 import layout::engine::NoopMeasurer;
 import render::desktop_host::SceneHost;
 import controls::showcase::compile_ember_ash_showcase;
@@ -436,8 +441,10 @@ test "uix_headless_controls_match_lumen_and_ember_ash_design_systems" {
     assert(enodes.style_at(einst.root_node.index()).bg_rgba == 0x0C0A_09FF, "Ember & Ash root == ash-950 #0c0a09");
     let eglass = einst.site_nodes[2];
     assert(enodes.style_at(eglass.index()).bg_rgba == 0x110E_0CE0, "Ember & Ash glass == rgba(17,14,12,0.88)");
-    assert(enodes.style_at(eglass.index()).border_w[0] == 2.0 && enodes.style_at(eglass.index()).border_rgba == 0xE07A_3FFF, "Ember & Ash top 2px rule == ember-500");
+    assert(enodes.style_at(eglass.index()).border_w[0] == 2.0, "Ember & Ash top 2px rule width == 2");
+    assert(enodes.style_at(eglass.index()).border_rgba != 0xE07A_3FFF, "Ember & Ash border-top does not clobber base border-color");
     if let pe_g = enodes.paint_ext_at(eglass.index()) {
+        assert((pe_g.border_side_mask & 1) != 0 && pe_g.border_side_rgba[0] == 0xE07A_3FFF, "Ember & Ash top 2px rule == ember-500");
         assert(pe_g.has_backdrop_blur && pe_g.backdrop_blur_radius == 14.0, "Ember & Ash backdrop blur == 14px");
     } else {
         assert(false, "Ember & Ash glass PaintExt missing");
@@ -862,5 +869,150 @@ test "font_style_italic_sets_text_ext_italic" {
     if let plain_te = ns.text_ext_at(inst.site_nodes[2].index()) { plain_ok = !plain_te.font_italic; }
     assert(lore_ok, "font-style: italic sets TextExt.font_italic");
     assert(plain_ok, "font-style: normal leaves TextExt.font_italic false");
+    inst.unmount(&mut ns, &mut a11y);
+}
+
+test "uix_xml_entity_decoding_and_interpolation_boundaries" {
+    let src = "@ui 1\n"
+        + "@component veyl.EntityTest\n"
+        + "@state i64 count = 7\n"
+        + "<column>\n"
+        + "  <text>A &amp; B &lt; C &gt; D &quot;E&quot; &apos;F&apos; &#65; &#x42; &#x2605;</text>\n"
+        + "  <text>Keep &unknown; &no_semi &amp; &#x;</text>\n"
+        + "  <text>X &lt; @(count) &amp; Y</text>\n"
+        + "  <input placeholder=\"Save &amp; &quot;Go&quot; &#x2192;\" aria-label=\"A &lt; B\" />\n"
+        + "</column>\n";
+    let co = compile_uix(src);
+    assert(co.ok && !co.diags.has_errors, "XML entity UIX compiles cleanly");
+    let bun = match Bundle.load(co.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+    var ns = NodeStore.new(32);
+    var a11y = A11yRegistry.new(32);
+    var inst = match ComponentInstance.mount(move bun, 0, &mut ns, &mut a11y) { ok(i) => move i, err(_) => ComponentInstance.empty(), };
+
+    if let t0 = ns.text_ext_at(inst.site_nodes[1].index()) {
+        assert(t0.text == "A & B < C > D \"E\" 'F' A B ★", "named, decimal, and hex entities decoded");
+    } else { assert(false, "t0 missing"); }
+
+    if let t1 = ns.text_ext_at(inst.site_nodes[2].index()) {
+        assert(t1.text == "Keep &unknown; &no_semi & &#x;", "unrecognized & malformed entities left intact");
+    } else { assert(false, "t1 missing"); }
+
+    if let t2 = ns.text_ext_at(inst.site_nodes[3].index()) {
+        assert(t2.text == "X < 7 & Y", "entities around @(expr) interpolation preserve boundaries");
+    } else { assert(false, "t2 missing"); }
+
+    var txn = inst.begin_txn();
+    txn.set_value(&inst.bundle, 0, .i64_val { v: 42 });
+    discard inst.commit_txn(move txn, &mut ns, &mut a11y, 1);
+    if let t2b = ns.text_ext_at(inst.site_nodes[3].index()) {
+        assert(t2b.text == "X < 42 & Y", "reactive update keeps decoded entities around interpolation");
+    } else { assert(false, "t2b missing"); }
+
+    if let t3 = ns.text_ext_at(inst.site_nodes[4].index()) {
+        assert(t3.placeholder == "Save & \"Go\" →", "static attribute placeholder decoded");
+    } else { assert(false, "t3 missing"); }
+    assert(a11y.publish(&ns, inst.root_node, NodeId.invalid()), "a11y snapshot published");
+    var a3_ok = false;
+    for (var ai: usize = 0; ai < a11y.committed.nodes.len(); ai += 1) {
+        if (a11y.committed.nodes[ai].a11y_id == inst.site_nodes[4].repr() && a11y.committed.nodes[ai].name == "A < B") {
+            a3_ok = true;
+        }
+    }
+    assert(a3_ok, "static aria-label attribute decoded");
+
+    inst.unmount(&mut ns, &mut a11y);
+}
+
+struct TestFixedMeasurer impl LeafMeasurer {}
+fn TestFixedMeasurer.measure(
+    self: &mut TestFixedMeasurer,
+    store: &NodeStore,
+    node: NodeId,
+    known_w: f32?,
+    known_h: f32?,
+    avail: AvailableSpace,
+): MeasuredSize {
+    discard store;
+    discard node;
+    discard avail;
+    return MeasuredSize { width: known_w ?? 10.0, height: known_h ?? 10.0, baseline: -1.0 };
+}
+
+test "uix_css_percent_border_sides_lining_transform_and_text_shadow" {
+    let src = "@ui 1\n"
+        + "@component veyl.Wave5CssTest\n"
+        + "<box class=\"root\">\n"
+        + "  <box class=\"pct-child\" />\n"
+        + "  <box class=\"abs-pct\" />\n"
+        + "  <box class=\"bordered\" />\n"
+        + "  <text class=\"typo\">123 abc</text>\n"
+        + "</box>\n"
+        + "<style>\n"
+        + ":root { --half: 50%; --sh-col: #11223344; }\n"
+        + ".root { width: 400px; height: 200px; }\n"
+        + ".pct-child { width: var(--half); height: 25%; min-width: 20%; max-width: 80%; min-height: 10%; max-height: 90%; }\n"
+        + ".abs-pct { position: absolute; top: 10%; left: 25%; width: 50%; height: 50%; }\n"
+        + ".bordered { width: 60px; height: 30px; border: 1px solid #111111FF; border-top: 2px solid #FF0000FF; border-right-color: #00FF00FF; border-bottom-color: #0000FFFF; border-left-color: #FFFF00FF; transition: border-top-color 100ms linear; }\n"
+        + ".bordered:hover { border-top-color: #00FFFFFF; }\n"
+        + ".typo { font-variant-numeric: lining-nums tabular-nums; text-transform: uppercase; text-shadow: 2px 3px 4px var(--sh-col); }\n"
+        + "</style>\n";
+    let co = compile_uix(src);
+    if (!co.ok || co.diags.has_errors) {
+        for (var di: usize = 0; di < co.diags.items.len(); di += 1) {
+            discard io::eprintln(co.diags.items[di].message.view());
+        }
+    }
+    assert(co.ok && !co.diags.has_errors, "Wave 5 CSS features compile cleanly");
+    let bun = match Bundle.load(co.uib.as_slice()) { ok(b) => move b, err(_) => empty_bundle(), };
+    var ns = NodeStore.new(64);
+    var a11y = A11yRegistry.new(64);
+    var inst = match ComponentInstance.mount(move bun, 0, &mut ns, &mut a11y) { ok(i) => move i, err(_) => ComponentInstance.empty(), };
+
+    var eng = LayoutEngine.new();
+    var meas = TestFixedMeasurer {};
+    eng.compute<TestFixedMeasurer>(&mut ns, inst.root_node, 800.0, 600.0, &mut meas);
+
+    let n_pct = inst.site_nodes[1];
+    assert(ns.box_at(n_pct.index()).w == 200.0 && ns.box_at(n_pct.index()).h == 50.0,
+        "var(--half)=50% and height=25% resolve against 400x200 parent");
+    assert(ns.style_at(n_pct.index()).min_w_unit() == 2 && ns.style_at(n_pct.index()).max_h_unit() == 2,
+        "min-width and max-height store UNIT_PCT");
+
+    let n_abs = inst.site_nodes[2];
+    let ab = ns.box_at(n_abs.index());
+    assert(ab.x == 100.0, "abs left:25% == 100");
+    assert(ab.y == 20.0, "abs top:10% == 20");
+    assert(ab.w == 200.0, "abs width:50% == 200");
+    assert(ab.h == 100.0, "abs height:50% == 100");
+
+    let n_brd = inst.site_nodes[3];
+    assert(ns.style_at(n_brd.index()).border_rgba == 0x111111FF, "base border_rgba not clobbered by border-top");
+    assert(ns.style_at(n_brd.index()).border_w[0] == 2.0 && ns.style_at(n_brd.index()).border_w[1] == 1.0, "border widths set");
+    if let pe = ns.paint_ext_at(n_brd.index()) {
+        assert(pe.border_side_mask == 0x0F
+            && pe.border_side_rgba[0] == 0xFF0000FF
+            && pe.border_side_rgba[1] == 0x00FF00FF
+            && pe.border_side_rgba[2] == 0x0000FFFF
+            && pe.border_side_rgba[3] == 0xFFFF00FF,
+            "per-side border colors resolved accurately");
+    } else { assert(false, "bordered PaintExt missing"); }
+
+    // Trigger hover transition on border-top-color
+    inst.transitions_armed = true;
+    let root_n = inst.root_node;
+    let ch = inst.update_interactive_states_ex(root_n, n_brd, NodeId.invalid(), NodeId.invalid(), false, &mut ns);
+    assert(ch == INTERACTIVE_CHANGE_PAINT, "border-top-color hover is paint-only change");
+    assert(inst.pending_transitions.len() == 1 && inst.pending_transitions[0].prop == PROP_BORDER_TOP_COLOR
+        && inst.pending_transitions[0].from_u32 == 0xFF0000FF && inst.pending_transitions[0].to_u32 == 0x00FFFFFF,
+        "border-top-color transition queued cleanly");
+
+    let n_typo = inst.site_nodes[4];
+    if let te = ns.text_ext_at(n_typo.index()) {
+        assert(te.tabular_nums && te.lining_nums, "font-variant-numeric sets both tabular_nums and lining_nums");
+        assert(te.text_transform == 1 && te.text == "123 abc", "text-transform stored without mutating te.text");
+        assert(te.text_shadow_dx == 2.0 && te.text_shadow_dy == 3.0 && te.text_shadow_blur == 4.0
+            && te.text_shadow_rgba == 0x11223344, "text-shadow resolved with var(--sh-col)");
+    } else { assert(false, "typo TextExt missing"); }
+
     inst.unmount(&mut ns, &mut a11y);
 }

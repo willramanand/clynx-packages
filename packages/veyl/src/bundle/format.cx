@@ -239,6 +239,21 @@ pub const PROP_DRAG_MIME: u16 = 102;
 pub const PROP_DROP_ACCEPT: u16 = 103;
 pub const PROP_KEY_CONTEXT: u16 = 104;
 pub const PROP_FONT_STYLE: u16 = 105;
+pub const PROP_LINING_NUMS: u16 = 106;
+pub const PROP_TEXT_TRANSFORM: u16 = 107;
+pub const PROP_BORDER_TOP_COLOR: u16 = 108;
+pub const PROP_BORDER_RIGHT_COLOR: u16 = 109;
+pub const PROP_BORDER_BOTTOM_COLOR: u16 = 110;
+pub const PROP_BORDER_LEFT_COLOR: u16 = 111;
+pub const PROP_TEXT_SHADOW_X: u16 = 112;
+pub const PROP_TEXT_SHADOW_Y: u16 = 113;
+pub const PROP_TEXT_SHADOW_BLUR: u16 = 114;
+pub const PROP_TEXT_SHADOW_COLOR: u16 = 115;
+
+pub const STYLE_UNIT_PX: u8 = 0;
+pub const STYLE_UNIT_PCT: u8 = 1;
+pub const STYLE_UNIT_REM: u8 = 2;
+pub const STYLE_UNIT_AUTO: u8 = 3;
 
 pub const STATE_HOVER: u16 = 1 << 0;
 pub const STATE_ACTIVE: u16 = 1 << 1;
@@ -261,10 +276,15 @@ pub fn prop_is_color(prop: u16): bool {
     return prop == PROP_BG_COLOR
         || prop == PROP_FG_COLOR
         || prop == PROP_BORDER_COLOR
+        || prop == PROP_BORDER_TOP_COLOR
+        || prop == PROP_BORDER_RIGHT_COLOR
+        || prop == PROP_BORDER_BOTTOM_COLOR
+        || prop == PROP_BORDER_LEFT_COLOR
         || prop == PROP_SHADOW_COLOR
         || prop == PROP_GRADIENT_END_COLOR
         || prop == PROP_OUTLINE_COLOR
-        || prop == PROP_SHADOW2_COLOR;
+        || prop == PROP_SHADOW2_COLOR
+        || prop == PROP_TEXT_SHADOW_COLOR;
 }
 
 pub fn prop_is_string(prop: u16): bool {

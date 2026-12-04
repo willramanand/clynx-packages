@@ -210,6 +210,8 @@ static_assert(memory::size_of<DWriteMatrix>() == 24, "DWRITE_MATRIX must be 24 b
 @target::os("windows")
 type FnDWriteCreateFactory = extern C fn(u32, const Guid*, void**): i32;
 @target::os("windows")
+type FnIUnknownQi = extern C fn(void*, const Guid*, void**): i32;
+@target::os("windows")
 type FnIUnknownAddRef = extern C fn(void*): u32;
 @target::os("windows")
 type FnIUnknownRelease = extern C fn(void*): u32;
@@ -267,6 +269,8 @@ type FnGetClusterMetrics = extern C fn(void*, DWriteClusterMetrics*?, u32, u32*)
 type FnHitTestPoint = extern C fn(void*, f32, f32, i32*, i32*, DWriteHitTestMetrics*): i32;
 @target::os("windows")
 type FnHitTestTextPos = extern C fn(void*, u32, i32, f32*, f32*, DWriteHitTestMetrics*): i32;
+@target::os("windows")
+type FnSetCharacterSpacing = extern C fn(void*, f32, f32, f32, u64): i32;
 // IDWriteFactory3 / IDWriteFactory5
 @target::os("windows")
 type FnGetSystemFontSet = extern C fn(void*, void**): i32;
@@ -285,6 +289,8 @@ type FnCreateFontSet = extern C fn(void*, void**): i32;
 @target::os("windows")
 type FnAddFontFile = extern C fn(void*, void*): i32;
 
+@target::os("windows")
+const SLOT_IUNKNOWN_QI: usize = 0;
 @target::os("windows")
 const SLOT_IUNKNOWN_ADDREF: usize = 1;
 @target::os("windows")
@@ -355,6 +361,8 @@ const SLOT_LAYOUT_GET_CLUSTER_METRICS: usize = 62;
 const SLOT_LAYOUT_HIT_TEST_POINT: usize = 64;
 @target::os("windows")
 const SLOT_LAYOUT_HIT_TEST_TEXT_POS: usize = 65;
+@target::os("windows")
+const SLOT_LAYOUT1_SET_CHAR_SPACING: usize = 69;
 
 @target::os("windows")
 const DWRITE_TEX_ALIASED_1X1: u32 = 0;
@@ -362,6 +370,8 @@ const DWRITE_TEX_ALIASED_1X1: u32 = 0;
 const DWRITE_TEX_CLEARTYPE_3X1: u32 = 1;
 @target::os("windows")
 const OPENTYPE_TAG_TNUM: u32 = 0x6D756E74; // 'tnum'
+@target::os("windows")
+const OPENTYPE_TAG_LNUM: u32 = 0x6D756E6C; // 'lnum'
 
 @target::os("windows")
 pub unsafe fn com_vtbl_slot<F>(obj: void*, slot: usize): F {
@@ -681,7 +691,9 @@ struct ShapeCacheEntry {
     max_width: f32;
     nowrap: bool;
     tabular_nums: bool;
+    lining_nums: bool;
     font_italic: bool;
+    letter_spacing: f32;
     dpi_scale: f32;
     para: ShapedParagraph;
 }
@@ -1183,10 +1195,12 @@ fn hash_shape_req(req: &ParagraphReq, has_mw: bool, mw: f32): u64 {
     if (req.nowrap) { flags = flags | 2; }
     if (req.tabular_nums) { flags = flags | 4; }
     if (req.font_italic) { flags = flags | 8; }
+    if (req.lining_nums) { flags = flags | 16; }
     h = fnv1a_64_u8(h, flags);
     if (has_mw) {
         h = fnv1a_64_u32(h, quantize_pos_f32(mw));
     }
+    h = fnv1a_64_u32(h, memory::bitcast<u32>(req.letter_spacing));
     h = fnv1a_64_u32(h, quantize_pos_f32(req.dpi_scale));
     return h;
 }
@@ -1293,6 +1307,64 @@ fn DirectWriteBackend.get_or_create_format(
 }
 
 @target::os("windows")
+fn apply_layout_features(
+    factory: void*,
+    lay: void*,
+    unit_len: usize,
+    tabular_nums: bool,
+    lining_nums: bool,
+    letter_spacing: f32,
+): bool {
+    if (unit_len == 0) { return true; }
+    let packed_range: u64 = ((unit_len as u64) << 32) | 0;
+    if (tabular_nums || lining_nums) {
+        var typo_opt: void*? = null;
+        unsafe {
+            let mk_typo = com_vtbl_slot<FnCreateTypography>(factory, SLOT_FACTORY_CREATE_TYPOGRAPHY);
+            if (mk_typo(factory, com::void_slot(&mut typo_opt)) >= 0) {
+                if let typo = typo_opt {
+                    let add_feat = com_vtbl_slot<FnAddFontFeature>(typo, SLOT_TYPO_ADD_FEATURE);
+                    if (tabular_nums) {
+                        let packed_tnum: u64 = (1 as u64 << 32) | (OPENTYPE_TAG_TNUM as u64);
+                        discard add_feat(typo, packed_tnum);
+                    }
+                    if (lining_nums) {
+                        let packed_lnum: u64 = (1 as u64 << 32) | (OPENTYPE_TAG_LNUM as u64);
+                        discard add_feat(typo, packed_lnum);
+                    }
+                    let set_typo = com_vtbl_slot<FnSetTypography>(lay, SLOT_LAYOUT_SET_TYPOGRAPHY);
+                    discard set_typo(lay, typo, packed_range);
+                    com_release(typo);
+                }
+            }
+        }
+    }
+    var applied_spacing = (letter_spacing == 0.0);
+    if (letter_spacing != 0.0) {
+        let iid_lay1 = Guid {
+            data1: 0x9064D822,
+            data2: 0x80A7,
+            data3: 0x465C,
+            data4: [0xA9, 0x86, 0xDF, 0x65, 0xF7, 0x8B, 0x8F, 0xEB],
+        };
+        var lay1_opt: void*? = null;
+        unsafe {
+            let qi = com_vtbl_slot<FnIUnknownQi>(lay, SLOT_IUNKNOWN_QI);
+            if (qi(lay, &raw iid_lay1, com::void_slot(&mut lay1_opt)) >= 0) {
+                if let lay1 = lay1_opt {
+                    let set_cs = com_vtbl_slot<FnSetCharacterSpacing>(lay1, SLOT_LAYOUT1_SET_CHAR_SPACING);
+                    if (set_cs(lay1, 0.0, letter_spacing, 0.0, packed_range) >= 0) {
+                        applied_spacing = true;
+                    }
+                    com_release(lay1);
+                }
+            }
+        }
+    }
+    return applied_spacing;
+}
+
+@target::os("windows")
 fn DirectWriteBackend.make_layout_for_req_cached(
     self: &mut DirectWriteBackend,
     units: Slice<u16>,
@@ -1302,7 +1374,9 @@ fn DirectWriteBackend.make_layout_for_req_cached(
     max_width: f32,
     nowrap: bool,
     tabular_nums: bool,
+    lining_nums: bool,
     font_italic: bool,
+    letter_spacing: f32,
 ): void*? {
     var sz = font_size;
     if (sz < 1.0) { sz = 14.0; }
@@ -1321,24 +1395,8 @@ fn DirectWriteBackend.make_layout_for_req_cached(
             lhr = create_lay(self.factory, str_ptr, units.len() as u32, fmt, max_width, 1_000_000.0, com::void_slot(&mut lay_raw));
         }
         if (lhr < 0) { return null; }
-        if (tabular_nums && !units.is_empty()) {
-            if let lay = lay_raw {
-                var typo_opt: void*? = null;
-                unsafe {
-                    let mk_typo = com_vtbl_slot<FnCreateTypography>(self.factory, SLOT_FACTORY_CREATE_TYPOGRAPHY);
-                    if (mk_typo(self.factory, com::void_slot(&mut typo_opt)) >= 0) {
-                        if let typo = typo_opt {
-                            let add_feat = com_vtbl_slot<FnAddFontFeature>(typo, SLOT_TYPO_ADD_FEATURE);
-                            let packed_feat: u64 = (1 as u64 << 32) | (OPENTYPE_TAG_TNUM as u64);
-                            discard add_feat(typo, packed_feat);
-                            let set_typo = com_vtbl_slot<FnSetTypography>(lay, SLOT_LAYOUT_SET_TYPOGRAPHY);
-                            let packed_range: u64 = ((units.len() as u64) << 32) | 0;
-                            discard set_typo(lay, typo, packed_range);
-                            com_release(typo);
-                        }
-                    }
-                }
-            }
+        if let lay = lay_raw {
+            discard apply_layout_features(self.factory, lay, units.len(), tabular_nums, lining_nums, letter_spacing);
         }
         return lay_raw;
     }
@@ -1355,7 +1413,9 @@ fn DirectWriteBackend.make_layout_for_req(
     max_width: f32,
     nowrap: bool,
     tabular_nums: bool,
+    lining_nums: bool,
     font_italic: bool,
+    letter_spacing: f32,
 ): void*? {
     var sz = font_size;
     if (sz < 1.0) { sz = 14.0; }
@@ -1403,24 +1463,8 @@ fn DirectWriteBackend.make_layout_for_req(
             com_release(fmt);
         }
         if (lhr < 0) { return null; }
-        if (tabular_nums && !units.is_empty()) {
-            if let lay = lay_raw {
-                var typo_opt: void*? = null;
-                unsafe {
-                    let mk_typo = com_vtbl_slot<FnCreateTypography>(self.factory, SLOT_FACTORY_CREATE_TYPOGRAPHY);
-                    if (mk_typo(self.factory, com::void_slot(&mut typo_opt)) >= 0) {
-                        if let typo = typo_opt {
-                            let add_feat = com_vtbl_slot<FnAddFontFeature>(typo, SLOT_TYPO_ADD_FEATURE);
-                            let packed_feat: u64 = (1 as u64 << 32) | (OPENTYPE_TAG_TNUM as u64);
-                            discard add_feat(typo, packed_feat);
-                            let set_typo = com_vtbl_slot<FnSetTypography>(lay, SLOT_LAYOUT_SET_TYPOGRAPHY);
-                            let packed_range: u64 = ((units.len() as u64) << 32) | 0;
-                            discard set_typo(lay, typo, packed_range);
-                            com_release(typo);
-                        }
-                    }
-                }
-            }
+        if let lay = lay_raw {
+            discard apply_layout_features(self.factory, lay, units.len(), tabular_nums, lining_nums, letter_spacing);
         }
         return lay_raw;
     }
@@ -1448,7 +1492,9 @@ pub fn DirectWriteBackend.shape_paragraph(self: &mut DirectWriteBackend, req: &P
             && ce.font_weight == req.font_weight
             && ce.nowrap == req.nowrap
             && ce.tabular_nums == req.tabular_nums
+            && ce.lining_nums == req.lining_nums
             && ce.font_italic == req.font_italic
+            && ce.letter_spacing == req.letter_spacing
             && ce.dpi_scale == req.dpi_scale
             && ce.has_max_w == has_mw
             && (!has_mw || ce.max_width == mw)
@@ -1465,7 +1511,8 @@ pub fn DirectWriteBackend.shape_paragraph(self: &mut DirectWriteBackend, req: &P
     build_utf16_with_byte_map(req.text, &mut units, &mut u16_to_utf8);
 
     let lay_opt = self.make_layout_for_req_cached(
-        units.as_slice(), req.font_family, req.font_size, req.font_weight, mw, req.nowrap, req.tabular_nums, req.font_italic,
+        units.as_slice(), req.font_family, req.font_size, req.font_weight, mw, req.nowrap,
+        req.tabular_nums, req.lining_nums, req.font_italic, req.letter_spacing,
     );
     if let lay = lay_opt {
         var tm = DWriteTextMetrics {
@@ -1592,7 +1639,9 @@ pub fn DirectWriteBackend.shape_paragraph(self: &mut DirectWriteBackend, req: &P
         max_width: mw,
         nowrap: req.nowrap,
         tabular_nums: req.tabular_nums,
+        lining_nums: req.lining_nums,
         font_italic: req.font_italic,
+        letter_spacing: req.letter_spacing,
         dpi_scale: req.dpi_scale,
         para: move cached_p,
     });
@@ -1620,7 +1669,8 @@ pub fn DirectWriteBackend.hit_test_point(self: &DirectWriteBackend, req: &Paragr
     var mw: f32 = 1_000_000.0;
     if let w = req.max_width { mw = w; }
     let lay_opt = self.make_layout_for_req(
-        units.as_slice(), req.font_family, req.font_size, req.font_weight, mw, req.nowrap, req.tabular_nums, req.font_italic,
+        units.as_slice(), req.font_family, req.font_size, req.font_weight, mw, req.nowrap,
+        req.tabular_nums, req.lining_nums, req.font_italic, req.letter_spacing,
     );
     if let lay = lay_opt {
         var trailing: i32 = 0;
@@ -1667,7 +1717,8 @@ pub fn DirectWriteBackend.hit_test_text_position(self: &DirectWriteBackend, req:
     var mw: f32 = 1_000_000.0;
     if let w = req.max_width { mw = w; }
     let lay_opt = self.make_layout_for_req(
-        units.as_slice(), req.font_family, req.font_size, req.font_weight, mw, req.nowrap, req.tabular_nums, req.font_italic,
+        units.as_slice(), req.font_family, req.font_size, req.font_weight, mw, req.nowrap,
+        req.tabular_nums, req.lining_nums, req.font_italic, req.letter_spacing,
     );
     if let lay = lay_opt {
         var px: f32 = 0.0;
