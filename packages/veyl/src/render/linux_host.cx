@@ -177,7 +177,7 @@ fn LinuxTextSync.pack_glyphs_at(
 @target::os("linux")
 struct LinuxTextMeasurerPtr impl LeafMeasurer {
     ptb: PortableTextBackend*;
-    dpi_scale: f32;
+    dpi_scale: f32 = 1.0;
 }
 
 @target::os("linux")
@@ -1239,11 +1239,11 @@ test "desktop_host_linux_scene_and_xcb_vulkan" {
             if let r0 = move r_opt {
                 var r = move r0;
                 var sink = LinuxTextSync { ptb: move ptb0 };
+                var scene = SceneHost.new(320, 200, 1024);
                 var meas = LinuxTextMeasurerPtr {
                     ptb: &raw mut sink.ptb,
                     dpi_scale: scene.dpi_scale
                 };
-                var scene = SceneHost.new(320, 200, 1024);
                 assert(
                     scene.compile_and_mount_uix(host_demo_uix()),
                     "SceneHost mounts .uix on Linux"
