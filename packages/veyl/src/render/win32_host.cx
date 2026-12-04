@@ -3,6 +3,8 @@
 module render::win32_host;
 
 @target::os("windows")
+import framework::vm::Value;
+@target::os("windows")
 import layout::engine::AvailableSpace;
 @target::os("windows")
 import layout::engine::LeafMeasurer;
@@ -23,7 +25,13 @@ import render::backend::PaintList;
 @target::os("windows")
 import render::desktop_host::DesktopHostError;
 @target::os("windows")
+import render::desktop_host::HotReloadReport;
+@target::os("windows")
 import render::desktop_host::SceneHost;
+@target::os("windows")
+import render::desktop_host::UiEmittedEvent;
+@target::os("windows")
+import render::desktop_host::UiStatePatch;
 @target::os("windows")
 import render::embedded_host::EmbeddedHost;
 @target::os("windows")
@@ -68,6 +76,8 @@ import rhift::Submission;
 import rhift::Vulkan;
 @target::os("windows")
 import std::collection::ArrayList;
+@target::os("windows")
+import std::string::String;
 @target::os("windows")
 import std::string::StringView;
 @target::os("windows")
@@ -152,14 +162,25 @@ fn Win32TextMeasurerPtr.measure(
     avail: AvailableSpace,
 ): MeasuredSize {
     unsafe {
-        return measure_text_with_backend_dpi<DirectWriteBackend>(&mut *self.dw, store, node, known_w, known_h, avail, self.dpi_scale);
+        return measure_text_with_backend_dpi<DirectWriteBackend>(
+            &mut *self.dw,
+            store,
+            node,
+            known_w,
+            known_h,
+            avail,
+            self.dpi_scale
+        );
     }
 }
 
 /// Stages an in-memory TTF/OTF font without rebuilding DirectWrite's collection yet.
 /// Call `commit_fonts()` after staging a batch of font files.
 @target::os("windows")
-pub fn Win32DesktopHost.stage_font_bytes(self: &mut Win32DesktopHost<B>, bytes: Slice<u8>): bool {
+pub fn Win32DesktopHost.stage_font_bytes(
+    self: &mut Win32DesktopHost<B>,
+    bytes: Slice<u8>
+): bool {
     return self.text_sync.dw.stage_font_bytes(bytes);
 }
 
@@ -173,7 +194,10 @@ pub fn Win32DesktopHost.commit_fonts(self: &mut Win32DesktopHost<B>): bool {
 }
 
 @target::os("windows")
-pub fn Win32DesktopHost.register_font_bytes(self: &mut Win32DesktopHost<B>, bytes: Slice<u8>): bool {
+pub fn Win32DesktopHost.register_font_bytes(
+    self: &mut Win32DesktopHost<B>,
+    bytes: Slice<u8>
+): bool {
     let ok_col = self.text_sync.dw.register_font_bytes(bytes);
     self.scene.needs_layout = true;
     self.scene.needs_paint = true;
@@ -204,73 +228,111 @@ pub fn Win32DesktopHost.open(
 ): Win32DesktopHost<B> fails DesktopHostError {
     var win_opt: Win32Window? = null;
     match Win32Window.create(title, width, height, visible, ChromeConfig.none()) {
-        ok(w) => { win_opt = move w; },
-        err(_) => { return err(.window_failed); },
+        ok(w) => {
+            win_opt = move w;
+        },
+        err(_) => {
+            return err(.window_failed);
+        },
     };
     if let win0 = move win_opt {
         var win = move win0;
         var uia_opt: UiaAdapter? = null;
-        match UiaAdapter.install(&mut win) { ok(u) => { uia_opt = move u; }, err(_) => {}, };
+        match UiaAdapter.install(&mut win) {
+            ok(u) => {
+                uia_opt = move u;
+            },
+            err(_) => {},
+        };
         if let u0 = move uia_opt {
-        var uia = move u0;
-        var dw_opt: DirectWriteBackend? = null;
-        match DirectWriteBackend.new("Segoe UI Variable") { ok(d) => { dw_opt = move d; }, err(_) => {}, };
-        if (dw_opt == null) {
-            match DirectWriteBackend.new("Segoe UI") { ok(d) => { dw_opt = move d; }, err(_) => {}, };
-        }
-        if let dw = move dw_opt {
-            var r_opt: RhiftRenderer<B>? = null;
-            var r_err: GpuError? = null;
-            match RhiftRenderer<B>.new(inst, adapter_idx, move cfg) {
-                ok(r) => { r_opt = move r; },
-                err(e) => { r_err = e; },
+            var uia = move u0;
+            var dw_opt: DirectWriteBackend? = null;
+            match DirectWriteBackend.new("Segoe UI Variable") {
+                ok(d) => {
+                    dw_opt = move d;
+                },
+                err(_) => {},
             };
-            if let r_init = move r_opt {
-                var renderer = move r_init;
-                var surf: SwapchainSurface<B>? = null;
-                var sw_failed = false;
-                if (with_swapchain) {
-                    let waitable = renderer.cfg.waitable_swapchain;
-                    unsafe {
-                        match SwapchainSurface<B>.create(
-                            &mut renderer,
-                            NativeWindow.win32 { hwnd: win.native_hwnd(), hinstance: win.native_hinstance() },
-                            width,
-                            height,
-                            AlphaMode.opaque,
-                            waitable,
-                        ) {
-                            ok(s) => { surf = move s; },
-                            err(_) => { sw_failed = true; },
-                        };
+            if (dw_opt == null) {
+                match DirectWriteBackend.new("Segoe UI") {
+                    ok(d) => {
+                        dw_opt = move d;
+                    },
+                    err(_) => {},
+                };
+            }
+            if let dw = move dw_opt {
+                var r_opt: RhiftRenderer<B>? = null;
+                var r_err: GpuError? = null;
+                match RhiftRenderer<B>.new(inst, adapter_idx, move cfg) {
+                    ok(r) => {
+                        r_opt = move r;
+                    },
+                    err(e) => {
+                        r_err = e;
+                    },
+                };
+                if let r_init = move r_opt {
+                    var renderer = move r_init;
+                    var surf: SwapchainSurface<B>? = null;
+                    var sw_failed = false;
+                    if (with_swapchain) {
+                        let waitable = renderer.cfg.waitable_swapchain;
+                        unsafe {
+                            match SwapchainSurface<B>.create(
+                                &mut renderer,
+                                NativeWindow.win32 {
+                                    hwnd: win.native_hwnd(),
+                                    hinstance: win.native_hinstance()
+                                },
+                                width,
+                                height,
+                                AlphaMode.opaque,
+                                waitable,
+                            ) {
+                                ok(s) => {
+                                    surf = move s;
+                                },
+                                err(_) => {
+                                    sw_failed = true;
+                                },
+                            };
+                        }
                     }
+                    if (sw_failed) {
+                        if let s0 = move surf {
+                            (move s0).close(&mut renderer);
+                        }
+                        (move renderer).close();
+                        uia.uninstall(&mut win);
+                        return err(.swapchain_failed);
+                    }
+                    var init_dpr = (win.dpi() as f32) / 96.0;
+                    if (init_dpr < 0.5) {
+                        init_dpr = 1.0;
+                    }
+                    var init_scene = SceneHost.new(width, height, 4096);
+                    init_scene.dpi_scale = init_dpr;
+                    return ok(
+                        Win32DesktopHost<B> {
+                            window: move win,
+                            uia: move uia,
+                            scene: move init_scene,
+                            renderer: move renderer,
+                            surface: move surf,
+                            text_sync: Win32TextSync { dw: move dw },
+                            dpi_scale: init_dpr,
+                        }
+                    );
                 }
-                if (sw_failed) {
-                    if let s0 = move surf { (move s0).close(&mut renderer); }
-                    (move renderer).close();
-                    uia.uninstall(&mut win);
-                    return err(.swapchain_failed);
+                uia.uninstall(&mut win);
+                if let ge = r_err {
+                    return err(.gpu_failed { cause: ge });
                 }
-                var init_dpr = (win.dpi() as f32) / 96.0;
-                if (init_dpr < 0.5) { init_dpr = 1.0; }
-                var init_scene = SceneHost.new(width, height, 4096);
-                init_scene.dpi_scale = init_dpr;
-                return ok(Win32DesktopHost<B> {
-                    window: move win,
-                    uia: move uia,
-                    scene: move init_scene,
-                    renderer: move renderer,
-                    surface: move surf,
-                    text_sync: Win32TextSync { dw: move dw },
-                    dpi_scale: init_dpr,
-                });
+                return err(.window_failed);
             }
             uia.uninstall(&mut win);
-            if let ge = r_err { return err(.gpu_failed { cause: ge }); }
-            return err(.window_failed);
-        }
-        uia.uninstall(&mut win);
-        return err(.text_failed);
+            return err(.text_failed);
         }
         return err(.a11y_failed);
     }
@@ -289,29 +351,41 @@ pub fn Win32DesktopHost.pump_events(self: &mut Win32DesktopHost<B>) {
                     discard sc.resize(&mut self.renderer, *width, *height);
                 }
             },
-            .close_requested => { self.scene.close_requested = true; },
+            .close_requested => {
+                self.scene.close_requested = true;
+            },
             .dpi_changed { dpi } => {
                 var dpr = ((*dpi) as f32) / 96.0;
-                if (dpr < 0.5) { dpr = 1.0; }
+                if (dpr < 0.5) {
+                    dpr = 1.0;
+                }
                 self.scene.dpi_scale = dpr;
                 self.dpi_scale = dpr;
                 self.scene.atlas.reset_pages();
                 self.scene.needs_layout = true;
                 self.scene.needs_paint = true;
             },
-            .pointer_move { x, y } => { self.scene.dispatch_pointer_move((*x) as f32, (*y) as f32); },
+            .pointer_move { x, y } => {
+                self.scene.dispatch_pointer_move((*x) as f32, (*y) as f32);
+            },
             .pointer_down { x, y, button } => {
                 // Win32Window emits 0 for left, 1 for right; SceneHost expects 1 for primary left button.
                 var mapped_btn: u8 = 1;
-                if (*button == 1) { mapped_btn = 3; }
+                if (*button == 1) {
+                    mapped_btn = 3;
+                }
                 self.scene.dispatch_pointer_down((*x) as f32, (*y) as f32, mapped_btn);
             },
             .pointer_up { x, y, button } => {
                 var mapped_btn: u8 = 1;
-                if (*button == 1) { mapped_btn = 3; }
+                if (*button == 1) {
+                    mapped_btn = 3;
+                }
                 self.scene.dispatch_pointer_up((*x) as f32, (*y) as f32, mapped_btn);
             },
-            .mouse_wheel { delta_y } => { self.scene.dispatch_scroll(*delta_y); },
+            .mouse_wheel { delta_y } => {
+                self.scene.dispatch_scroll(*delta_y);
+            },
             .key_down { vk } => {
                 let mods = self.scene.held_mods;
                 self.scene.dispatch_key_down(*vk, mods);
@@ -324,20 +398,40 @@ pub fn Win32DesktopHost.pump_events(self: &mut Win32DesktopHost<B>) {
                     discard self.window.clipboard_set_text(copy_txt.view());
                 }
             },
-            .key_up { vk } => { self.scene.dispatch_key_up(*vk); },
-            .focus_lost => { self.scene.held_mods = 0; },
-            .char_input { text } => { self.scene.dispatch_text_str(text.view()); },
-            .ime_start => { self.scene.dispatch_ime_start(); },
-            .ime_preedit { text, cursor } => { self.scene.dispatch_ime_preedit(text.view(), *cursor); },
-            .ime_commit { text } => { self.scene.dispatch_ime_commit(text.view()); },
-            .ime_end => { self.scene.dispatch_ime_end(); },
-            .files_dropped { x, y, paths } => { self.scene.dispatch_os_files_dropped((*x) as f32, (*y) as f32, paths); },
+            .key_up { vk } => {
+                self.scene.dispatch_key_up(*vk);
+            },
+            .focus_lost => {
+                self.scene.held_mods = 0;
+            },
+            .char_input { text } => {
+                self.scene.dispatch_text_str(text.view());
+            },
+            .ime_start => {
+                self.scene.dispatch_ime_start();
+            },
+            .ime_preedit { text, cursor } => {
+                self.scene.dispatch_ime_preedit(text.view(), *cursor);
+            },
+            .ime_commit { text } => {
+                self.scene.dispatch_ime_commit(text.view());
+            },
+            .ime_end => {
+                self.scene.dispatch_ime_end();
+            },
+            .files_dropped { x, y, paths } => {
+                self.scene.dispatch_os_files_dropped((*x) as f32, (*y) as f32, paths);
+            },
             _ => {},
         }
     }
     self.window.set_cursor_kind(self.scene.current_cursor());
     if let ime_r = self.scene.ime_caret_screen_rect() {
-        discard self.window.set_ime_caret_rect(ime_r[0] as i32, ime_r[1] as i32, ime_r[3] as i32);
+        discard self.window.set_ime_caret_rect(
+            ime_r[0] as i32,
+            ime_r[1] as i32,
+            ime_r[3] as i32
+        );
     }
 }
 
@@ -352,9 +446,15 @@ pub fn Win32DesktopHost.tick_offscreen_rgba(
         self.scene.frames_skipped_idle += 1;
         return ok(false);
     }
-    var meas = Win32TextMeasurerPtr { dw: &raw mut self.text_sync.dw, dpi_scale: self.dpi_scale };
+    var meas = Win32TextMeasurerPtr {
+        dw: &raw mut self.text_sync.dw,
+        dpi_scale: self.dpi_scale
+    };
     try prepare_scene_with_text<Win32TextSync, Win32TextMeasurerPtr, B>(
-        &mut self.scene, &mut self.renderer, &mut self.text_sync, &mut meas,
+        &mut self.scene,
+        &mut self.renderer,
+        &mut self.text_sync,
+        &mut meas,
     );
     if (self.scene.take_a11y_bridge_dirty()) {
         self.uia.publish(&self.scene.a11y.committed);
@@ -379,9 +479,15 @@ pub fn Win32DesktopHost.tick_present(
     self.pump_events();
     let active = self.scene.needs_layout || self.scene.needs_paint;
     if (active) {
-        var meas = Win32TextMeasurerPtr { dw: &raw mut self.text_sync.dw, dpi_scale: self.dpi_scale };
+        var meas = Win32TextMeasurerPtr {
+            dw: &raw mut self.text_sync.dw,
+            dpi_scale: self.dpi_scale
+        };
         try prepare_scene_with_text<Win32TextSync, Win32TextMeasurerPtr, B>(
-            &mut self.scene, &mut self.renderer, &mut self.text_sync, &mut meas,
+            &mut self.scene,
+            &mut self.renderer,
+            &mut self.text_sync,
+            &mut meas,
         );
         if (self.scene.take_a11y_bridge_dirty()) {
             self.uia.publish(&self.scene.a11y.committed);
@@ -390,23 +496,44 @@ pub fn Win32DesktopHost.tick_present(
     if let sc = &mut self.surface {
         if (!active) {
             let empty = PaintList.new();
-            let res = try sc.render_and_present(&mut self.renderer, &empty, clear_rgba, false);
+            let res = try sc.render_and_present(
+                &mut self.renderer,
+                &empty,
+                clear_rgba,
+                false
+            );
             self.scene.frames_skipped_idle += 1;
             return ok(res);
         }
-        let res = try sc.render_and_present(&mut self.renderer, &self.scene.paint, clear_rgba, self.scene.force_full_present);
+        let res = try sc.render_and_present(
+            &mut self.renderer,
+            &self.scene.paint,
+            clear_rgba,
+            self.scene.force_full_present
+        );
         self.scene.force_full_present = false;
         self.scene.needs_paint = false;
         self.scene.frames_rendered += 1;
         return ok(res);
     }
     self.scene.frames_skipped_idle += 1;
-    return ok(RenderFrameResult {
-        presented: false, skipped_idle: true, occluded: false,
-        out_of_date_resizes: 0, quad_batches: 0, path_batches: 0,
-        layer_passes: 0, backdrop_passes: 0, draw_calls: 0,
-        submission: Submission { queue: self.renderer.dev.graphics.id(), serial: Serial.from_repr(0) },
-    });
+    return ok(
+        RenderFrameResult {
+            presented: false,
+            skipped_idle: true,
+            occluded: false,
+            out_of_date_resizes: 0,
+            quad_batches: 0,
+            path_batches: 0,
+            layer_passes: 0,
+            backdrop_passes: 0,
+            draw_calls: 0,
+            submission: Submission {
+                queue: self.renderer.dev.graphics.id(),
+                serial: Serial.from_repr(0)
+            },
+        }
+    );
 }
 
 /// Blocks up to `timeout_ms` waiting for OS window input/messages while idle.
@@ -442,15 +569,27 @@ pub fn Win32EmbeddedHost.from_renderer(
     max_nodes: u32,
 ): Win32EmbeddedHost<B> fails DesktopHostError {
     var dw_opt: DirectWriteBackend? = null;
-    match DirectWriteBackend.new("Segoe UI Variable") { ok(d) => { dw_opt = move d; }, err(_) => {}, };
+    match DirectWriteBackend.new("Segoe UI Variable") {
+        ok(d) => {
+            dw_opt = move d;
+        },
+        err(_) => {},
+    };
     if (dw_opt == null) {
-        match DirectWriteBackend.new("Segoe UI") { ok(d) => { dw_opt = move d; }, err(_) => {}, };
+        match DirectWriteBackend.new("Segoe UI") {
+            ok(d) => {
+                dw_opt = move d;
+            },
+            err(_) => {},
+        };
     }
     if let dw = move dw_opt {
-        return ok(Win32EmbeddedHost<B> {
-            inner: EmbeddedHost<B>.from_renderer(move renderer, width, height, max_nodes),
-            text_sync: Win32TextSync { dw: move dw },
-        });
+        return ok(
+            Win32EmbeddedHost<B> {
+                inner: EmbeddedHost<B>.from_renderer(move renderer, width, height, max_nodes),
+                text_sync: Win32TextSync { dw: move dw },
+            }
+        );
     }
     (move renderer).close();
     return err(DesktopHostError.text_failed);
@@ -467,7 +606,9 @@ pub fn Win32EmbeddedHost.new(
 ): Win32EmbeddedHost<B> fails DesktopHostError {
     let r = match RhiftRenderer<B>.new(inst, adapter_idx, move cfg) {
         ok(rv) => move rv,
-        err(ge) => { return err(DesktopHostError.gpu_failed { cause: ge }); },
+        err(ge) => {
+            return err(DesktopHostError.gpu_failed { cause: ge });
+        },
     };
     return Win32EmbeddedHost<B>.from_renderer(move r, width, height, max_nodes);
 }
@@ -476,7 +617,10 @@ pub fn Win32EmbeddedHost.new(
 pub fn Win32EmbeddedHost.dw(self: &mut Win32EmbeddedHost<B>): &mut DirectWriteBackend => &mut self.text_sync.dw;
 
 @target::os("windows")
-pub fn Win32EmbeddedHost.stage_font_bytes(self: &mut Win32EmbeddedHost<B>, bytes: Slice<u8>): bool {
+pub fn Win32EmbeddedHost.stage_font_bytes(
+    self: &mut Win32EmbeddedHost<B>,
+    bytes: Slice<u8>
+): bool {
     return self.text_sync.dw.stage_font_bytes(bytes);
 }
 
@@ -490,15 +634,94 @@ pub fn Win32EmbeddedHost.commit_fonts(self: &mut Win32EmbeddedHost<B>): bool {
 }
 
 @target::os("windows")
-pub fn Win32EmbeddedHost.register_font_bytes(self: &mut Win32EmbeddedHost<B>, bytes: Slice<u8>): bool {
-    if (!self.stage_font_bytes(bytes)) { return false; }
+pub fn Win32EmbeddedHost.register_font_bytes(
+    self: &mut Win32EmbeddedHost<B>,
+    bytes: Slice<u8>
+): bool {
+    if (!self.stage_font_bytes(bytes)) {
+        return false;
+    }
     return self.commit_fonts();
 }
 
 @target::os("windows")
 pub fn Win32EmbeddedHost.prepare(self: &mut Win32EmbeddedHost<B>, now_ms: u64): bool fails GpuError {
-    var meas = Win32TextMeasurerPtr { dw: &raw mut self.text_sync.dw, dpi_scale: self.inner.scene.dpi_scale };
-    return self.inner.prepare_with_text<Win32TextSync, Win32TextMeasurerPtr>(now_ms, &mut self.text_sync, &mut meas);
+    var meas = Win32TextMeasurerPtr {
+        dw: &raw mut self.text_sync.dw,
+        dpi_scale: self.inner.scene.dpi_scale
+    };
+    return self.inner.prepare_with_text<Win32TextSync, Win32TextMeasurerPtr>(
+        now_ms,
+        &mut self.text_sync,
+        &mut meas
+    );
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.hot_reload_uix(self: &mut Win32EmbeddedHost<B>, src: StringView): HotReloadReport {
+    return self.inner.hot_reload_uix(src);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.set_state(
+    self: &mut Win32EmbeddedHost<B>,
+    name: StringView,
+    val: Value
+): bool {
+    return self.inner.set_state(name, move val);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.apply_state_batch(
+    self: &mut Win32EmbeddedHost<B>,
+    patches: Slice<UiStatePatch>
+): bool {
+    return self.inner.apply_state_batch(patches);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.get_state(self: &Win32EmbeddedHost<B>, name: StringView): Value? {
+    return self.inner.get_state(name);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.snapshot_state(self: &Win32EmbeddedHost<B>): ArrayList<(String, Value)> {
+    return self.inner.snapshot_state();
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.drain_events(self: &mut Win32EmbeddedHost<B>): ArrayList<UiEmittedEvent> {
+    return self.inner.drain_events();
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.paste_text(self: &mut Win32EmbeddedHost<B>, text: StringView): bool {
+    return self.inner.paste_text(text);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.tick_caret_blink(self: &mut Win32EmbeddedHost<B>, now_ms: u64): bool {
+    return self.inner.tick_caret_blink(now_ms);
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.take_clipboard_write(self: &mut Win32EmbeddedHost<B>): String? {
+    return self.inner.take_clipboard_write();
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.take_paste_pending(self: &mut Win32EmbeddedHost<B>): bool {
+    return self.inner.take_paste_pending();
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.current_cursor(self: &Win32EmbeddedHost<B>): u8 {
+    return self.inner.current_cursor();
+}
+
+@target::os("windows")
+pub fn Win32EmbeddedHost.is_text_input_focused(self: &Win32EmbeddedHost<B>): bool {
+    return self.inner.is_text_input_focused();
 }
 
 @target::os("windows")
@@ -511,27 +734,53 @@ pub fn Win32EmbeddedHost.close(self: Win32EmbeddedHost<B>) {
 fn run_win32_host_e2e<B: Backend>(inst: &Instance<B>, adapter_idx: usize) {
     var host_opt: Win32DesktopHost<B>? = null;
     match Win32DesktopHost<B>.open(
-        inst, adapter_idx, "Veyl M3 Host", 320, 200, false, true, RendererConfig.defaults()
+        inst,
+        adapter_idx,
+        "Veyl M3 Host",
+        320,
+        200,
+        false,
+        true,
+        RendererConfig.defaults()
     ) {
-        ok(h) => { host_opt = move h; },
-        err(_) => { assert(false, "Win32DesktopHost.open failed"); },
+        ok(h) => {
+            host_opt = move h;
+        },
+        err(_) => {
+            assert(false, "Win32DesktopHost.open failed");
+        },
     };
     if let h0 = move host_opt {
         var host = move h0;
-        assert(host.scene.compile_and_mount_uix(host_demo_uix()), "mount .uix in Win32DesktopHost");
+        assert(
+            host.scene.compile_and_mount_uix(host_demo_uix()),
+            "mount .uix in Win32DesktopHost"
+        );
         let clear: f32[4] = [0.05, 0.06, 0.08, 1.0];
 
         var px = ArrayList<u8>.new();
         var drew = false;
-        match host.tick_offscreen_rgba(clear, &mut px) { ok(b) => { drew = b; }, err(_) => {}, };
-        assert(drew && host.scene.frames_rendered == 1 && host.uia.node_count() >= 3,
-            "first Win32 host tick rendered + UIA published");
+        match host.tick_offscreen_rgba(clear, &mut px) {
+            ok(b) => {
+                drew = b;
+            },
+            err(_) => {},
+        };
+        assert(
+            drew && host.scene.frames_rendered == 1 && host.uia.node_count() >= 3,
+            "first Win32 host tick rendered + UIA published"
+        );
 
         let idx = ((20 * 320 + 20) as usize) * 4;
         assert(px[idx] < 50 && px[idx + 2] > 20, "Win32 host background rendered");
 
         var drew2 = true;
-        match host.tick_offscreen_rgba(clear, &mut px) { ok(b) => { drew2 = b; }, err(_) => {}, };
+        match host.tick_offscreen_rgba(clear, &mut px) {
+            ok(b) => {
+                drew2 = b;
+            },
+            err(_) => {},
+        };
         assert(!drew2 && host.scene.frames_skipped_idle == 1, "idle tick skipped GPU draw");
 
         let sf = host.scene.comp.bundle.comps[host.scene.comp.comp_idx].site_first;
@@ -541,16 +790,29 @@ fn run_win32_host_e2e<B: Backend>(inst: &Instance<B>, adapter_idx: usize) {
             host.scene.dispatch_pointer_down(pt[0], pt[1], 1);
             host.scene.dispatch_pointer_up(pt[0], pt[1], 1);
         }
-        assert(host.scene.last_click_clicks == 1, "synthetic pointer down fired .uix click handler");
+        assert(
+            host.scene.last_click_clicks == 1,
+            "synthetic pointer down fired .uix click handler"
+        );
 
         host.scene.dispatch_key_down(9, 0);
         host.scene.dispatch_text_str("Hi");
-        assert(host.scene.comp.edit_ctrl.equals_str("Hi"), "Win32DesktopHost two-way edit synced");
+        assert(
+            host.scene.comp.edit_ctrl.equals_str("Hi"),
+            "Win32DesktopHost two-way edit synced"
+        );
 
         var pres_ok = false;
-        match host.tick_present(clear) { ok(r) => { pres_ok = r.presented || r.occluded; }, err(_) => {}, };
-        assert(pres_ok && host.renderer.debug_message_count() == 0,
-            "Win32 host swapchain present with 0 debug messages");
+        match host.tick_present(clear) {
+            ok(r) => {
+                pres_ok = r.presented || r.occluded;
+            },
+            err(_) => {},
+        };
+        assert(
+            pres_ok && host.renderer.debug_message_count() == 0,
+            "Win32 host swapchain present with 0 debug messages"
+        );
         (move host).close();
     }
 }
@@ -561,11 +823,23 @@ test "desktop_host_win32_d3d12_and_vulkan" {
     d3d_idesc.debug = DebugLevel.validation;
     d3d_idesc.allow_software = true;
     var d3d_inst_opt: Instance<D3d12>? = null;
-    match Instance<D3d12>.create(d3d_idesc) { ok(i) => { d3d_inst_opt = move i; }, err(_) => { assert(false, "D3D12 inst"); }, };
+    match Instance<D3d12>.create(d3d_idesc) {
+        ok(i) => {
+            d3d_inst_opt = move i;
+        },
+        err(_) => {
+            assert(false, "D3D12 inst");
+        },
+    };
     if let d3d_inst = move d3d_inst_opt {
         var warp_idx: usize = 0;
         let ads = d3d_inst.adapters();
-        for (var i: usize = 0; i < ads.len(); i += 1) { if (ads[i].kind == AdapterKind.software) { warp_idx = i; break; } }
+        for (var i: usize = 0; i < ads.len(); i += 1) {
+            if (ads[i].kind == AdapterKind.software) {
+                warp_idx = i;
+                break;
+            }
+        }
         run_win32_host_e2e<D3d12>(&d3d_inst, warp_idx);
     }
 
@@ -573,7 +847,14 @@ test "desktop_host_win32_d3d12_and_vulkan" {
     vk_idesc.debug = DebugLevel.validation;
     vk_idesc.allow_software = true;
     var vk_inst_opt: Instance<Vulkan>? = null;
-    match Instance<Vulkan>.create(vk_idesc) { ok(i) => { vk_inst_opt = move i; }, err(_) => { assert(false, "Vk inst"); }, };
+    match Instance<Vulkan>.create(vk_idesc) {
+        ok(i) => {
+            vk_inst_opt = move i;
+        },
+        err(_) => {
+            assert(false, "Vk inst");
+        },
+    };
     if let vk_inst = move vk_inst_opt {
         run_win32_host_e2e<Vulkan>(&vk_inst, 0);
     }

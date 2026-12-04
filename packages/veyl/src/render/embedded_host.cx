@@ -4,11 +4,15 @@
 module render::embedded_host;
 
 import input::router::surface_hit;
+import framework::vm::Value;
 import layout::engine::NoopMeasurer;
 import layout::engine::LeafMeasurer;
 import render::backend::DamageRect;
 import render::backend::PaintList;
+import render::desktop_host::HotReloadReport;
 import render::desktop_host::SceneHost;
+import render::desktop_host::UiEmittedEvent;
+import render::desktop_host::UiStatePatch;
 import render::rhift_cache::TransientBgPool;
 import render::rhift_resources::RenderFrameResult;
 import render::rhift_resources::RendererConfig;
@@ -41,10 +45,12 @@ import rhift::UploadRing;
 import rhift::Validated;
 import rhift::Vulkan;
 import std::collection::ArrayList;
+import std::string::String;
 import std::string::StringView;
 import text::atlas::GlyphAtlas;
 import text::backend::FontId;
 import text::backend::ShapedParagraph;
+import uix::diag::sv_eq;
 
 @target::os("windows")
 import rhift::D3d12;
@@ -207,6 +213,57 @@ pub fn EmbeddedHost.key_up(self: &mut EmbeddedHost<B>, key: u32) {
 
 pub fn EmbeddedHost.text_input(self: &mut EmbeddedHost<B>, text: StringView) {
     self.scene.dispatch_text_str(text);
+}
+
+pub fn EmbeddedHost.hot_reload_uix(self: &mut EmbeddedHost<B>, src: StringView): HotReloadReport {
+    return self.scene.hot_reload_uix(src);
+}
+
+pub fn EmbeddedHost.set_state(self: &mut EmbeddedHost<B>, name: StringView, val: Value): bool {
+    return self.scene.set_state(name, move val);
+}
+
+pub fn EmbeddedHost.apply_state_batch(
+    self: &mut EmbeddedHost<B>,
+    patches: Slice<UiStatePatch>
+): bool {
+    return self.scene.apply_state_batch(patches);
+}
+
+pub fn EmbeddedHost.get_state(self: &EmbeddedHost<B>, name: StringView): Value? {
+    return self.scene.get_state(name);
+}
+
+pub fn EmbeddedHost.snapshot_state(self: &EmbeddedHost<B>): ArrayList<(String, Value)> {
+    return self.scene.snapshot_state();
+}
+
+pub fn EmbeddedHost.drain_events(self: &mut EmbeddedHost<B>): ArrayList<UiEmittedEvent> {
+    return self.scene.drain_events();
+}
+
+pub fn EmbeddedHost.paste_text(self: &mut EmbeddedHost<B>, text: StringView): bool {
+    return self.scene.paste_text(text);
+}
+
+pub fn EmbeddedHost.tick_caret_blink(self: &mut EmbeddedHost<B>, now_ms: u64): bool {
+    return self.scene.tick_caret_blink(now_ms);
+}
+
+pub fn EmbeddedHost.take_clipboard_write(self: &mut EmbeddedHost<B>): String? {
+    return self.scene.take_clipboard_write();
+}
+
+pub fn EmbeddedHost.take_paste_pending(self: &mut EmbeddedHost<B>): bool {
+    return self.scene.take_paste_pending();
+}
+
+pub fn EmbeddedHost.current_cursor(self: &EmbeddedHost<B>): u8 {
+    return self.scene.current_cursor();
+}
+
+pub fn EmbeddedHost.is_text_input_focused(self: &EmbeddedHost<B>): bool {
+    return self.scene.is_text_input_focused();
 }
 
 pub fn EmbeddedHost.prepare_with_text<S: TextSyncSink, M: LeafMeasurer>(
@@ -668,6 +725,42 @@ test "embedded_host_wants_pointer_and_keyboard_pass_through" {
             eh.pointer_down(40.0, 80.0, 1, 20);
             eh.pointer_up(40.0, 80.0, 1);
             assert(eh.wants_keyboard(), "focused HUD chat captures keyboard");
+            assert(eh.is_text_input_focused(), "EmbeddedHost.is_text_input_focused forwarded");
+            assert(eh.paste_text("hi"), "EmbeddedHost.paste_text forwarded");
+            if let cv = eh.get_state("chat") {
+                assert(sv_eq(cv.as_str_view(), "hi"), "EmbeddedHost.get_state forwarded");
+            } else {
+                assert(false, "EmbeddedHost.get_state missing");
+            }
+            var patches = ArrayList<UiStatePatch>.new();
+            patches.push(
+                UiStatePatch {
+                    name: String.from("chat"),
+                    value: .str_val { v: String.from("yo") }
+                }
+            );
+            assert(
+                eh.apply_state_batch(patches.as_slice()),
+                "EmbeddedHost.apply_state_batch forwarded"
+            );
+            assert(
+                eh.snapshot_state().len() == 1,
+                "EmbeddedHost.snapshot_state forwarded"
+            );
+            assert(
+                eh.set_state("chat", .str_val { v: String.from("ok") }),
+                "EmbeddedHost.set_state forwarded"
+            );
+            discard eh.tick_caret_blink(600);
+            assert(
+                eh.take_clipboard_write() == null,
+                "EmbeddedHost.take_clipboard_write forwarded"
+            );
+            assert(!eh.take_paste_pending(), "EmbeddedHost.take_paste_pending forwarded");
+            discard eh.current_cursor();
+            assert(eh.drain_events().is_empty(), "EmbeddedHost.drain_events forwarded");
+            let hr = eh.hot_reload_uix(hud_uix);
+            assert(hr.ok && hr.preserved_states == 1, "EmbeddedHost.hot_reload_uix forwarded");
             eh.scene.focus.blur();
             assert(!eh.wants_keyboard(), "blurred HUD returns keyboard to Vortex");
             (move eh).close();

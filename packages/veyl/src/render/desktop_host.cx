@@ -14,7 +14,15 @@ import behavior::scroll::RectF;
 import bundle::format::Bundle;
 import bundle::format::ELEM_SLIDER;
 import bundle::format::SLOT_STATE;
+import bundle::format::SlotRec;
+import bundle::format::TYPE_BOOL;
+import bundle::format::TYPE_F64;
+import bundle::format::TYPE_HANDLE;
+import bundle::format::TYPE_I64;
+import bundle::format::TYPE_STRING;
 import bundle::format::empty_bundle;
+import bundle::format::type_base;
+import bundle::format::type_is_opt;
 import core::scheduler::TaskScheduler;
 import core::scheduler::TaskScopeId;
 import input::router::ActionId;
@@ -22,6 +30,7 @@ import render::inspector::DevToolsInspector;
 import framework::store::ComponentInstance;
 import framework::store::INTERACTIVE_CHANGE_LAYOUT;
 import framework::store::INTERACTIVE_CHANGE_PAINT;
+import framework::vm::HandlerEffect;
 import framework::vm::Value;
 import input::router::ContextStack;
 import input::router::FocusManager;
@@ -45,6 +54,7 @@ import render::motion::MotionEngine;
 import render::path::PathMeshTable;
 import rhift::GpuError;
 import std::collection::ArrayList;
+import std::memory;
 import std::string::String;
 import std::string::StringView;
 import text::atlas::GlyphAtlas;
@@ -98,6 +108,16 @@ pub struct SvgCacheEntry {
     pub viewbox: f32;
     pub fill_mode: u8;
     pub d: String;
+}
+
+pub struct UiEmittedEvent {
+    pub name: String;
+    pub args: ArrayList<Value>;
+}
+
+pub struct UiStatePatch {
+    pub name: String;
+    pub value: Value;
 }
 
 /// Cross-platform retained UI scene state shared by `Win32DesktopHost` and `LinuxDesktopHost`.
@@ -174,6 +194,7 @@ pub struct SceneHost {
     action_names: ArrayList<String>;
     action_reg_names: ArrayList<String>;
     action_reg_ctxs: ArrayList<String>;
+    pending_events: ArrayList<UiEmittedEvent>;
     pub a11y_dirty: bool;
     pub uia_dirty: bool;
 }
@@ -181,8 +202,12 @@ pub struct SceneHost {
 pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
     var safe_w = width;
     var safe_h = height;
-    if (safe_w == 0) { safe_w = 1; }
-    if (safe_h == 0) { safe_h = 1; }
+    if (safe_w == 0) {
+        safe_w = 1;
+    }
+    if (safe_h == 0) {
+        safe_h = 1;
+    }
     return {
         store: NodeStore.new(max_nodes),
         layout: LayoutEngine.new(),
@@ -256,6 +281,7 @@ pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
         action_names: ArrayList<String>.new(),
         action_reg_names: ArrayList<String>.new(),
         action_reg_ctxs: ArrayList<String>.new(),
+        pending_events: ArrayList<UiEmittedEvent>.new(),
         a11y_dirty: true,
         uia_dirty: true,
     };
@@ -276,7 +302,9 @@ fn is_gif_magic(b: Slice<u8>): bool {
 }
 
 fn is_supported_image_magic(b: Slice<u8>): bool {
-    if (is_gif_magic(b)) { return true; }
+    if (is_gif_magic(b)) {
+        return true;
+    }
     if (b.len() >= 8 && b[0] == 137 && b[1] == 80 && b[2] == 78 && b[3] == 71 && b[4] == 13 && b[5] == 10 && b[6] == 26 && b[7] == 10) {
         return true;
     }
@@ -287,8 +315,12 @@ fn is_supported_image_magic(b: Slice<u8>): bool {
 }
 
 pub fn ensure_media_decoded(m: &mut RegisteredMedia): bool {
-    if (m.decoded) { return true; }
-    if (m.raw_bytes.is_empty()) { return false; }
+    if (m.decoded) {
+        return true;
+    }
+    if (m.raw_bytes.is_empty()) {
+        return false;
+    }
     let is_gif = is_gif_magic(m.raw_bytes.as_slice());
     if (is_gif) {
         match decode_gif(m.raw_bytes.as_slice()) {
@@ -318,7 +350,12 @@ pub fn ensure_media_decoded(m: &mut RegisteredMedia): bool {
             m.height = dec.height;
             m.is_anim = false;
             m.static_rgba = move dec.rgba;
-            m.anim = AnimatedImage { width: 0, height: 0, loop_count: 0, frames: ArrayList<GifFrame>.new() };
+            m.anim = AnimatedImage {
+                width: 0,
+                height: 0,
+                loop_count: 0,
+                frames: ArrayList<GifFrame>.new()
+            };
             m.frame_idx = 0;
             m.next_frame_ms = 0;
             m.decoded = true;
@@ -334,9 +371,15 @@ pub fn ensure_media_decoded(m: &mut RegisteredMedia): bool {
     };
 }
 
-pub fn SceneHost.register_image_bytes(self: &mut SceneHost, name: StringView, data: Slice<u8>): bool {
+pub fn SceneHost.register_image_bytes(
+    self: &mut SceneHost,
+    name: StringView,
+    data: Slice<u8>
+): bool {
     let b = data;
-    if (!is_supported_image_magic(b)) { return false; }
+    if (!is_supported_image_magic(b)) {
+        return false;
+    }
     let is_gif = is_gif_magic(b);
 
     var existing_idx: usize? = null;
@@ -357,27 +400,39 @@ pub fn SceneHost.register_image_bytes(self: &mut SceneHost, name: StringView, da
         self.media_items[ei].decoded = false;
         self.media_items[ei].raw_bytes = move raw_copy;
         self.media_items[ei].static_rgba.clear();
-        self.media_items[ei].anim = AnimatedImage { width: 0, height: 0, loop_count: 0, frames: ArrayList<GifFrame>.new() };
+        self.media_items[ei].anim = AnimatedImage {
+            width: 0,
+            height: 0,
+            loop_count: 0,
+            frames: ArrayList<GifFrame>.new()
+        };
         self.media_items[ei].frame_idx = 0;
         self.media_items[ei].next_frame_ms = 0;
         self.media_items[ei].needs_upload = false;
     } else {
         let gid = 1000 + (self.media_items.len() as u32);
-        self.media_items.push(RegisteredMedia {
-            name: String.from(name),
-            gpu_id: gid,
-            width: 0,
-            height: 0,
-            is_anim: is_gif,
-            used_in_scene: false,
-            decoded: false,
-            raw_bytes: move raw_copy,
-            static_rgba: ArrayList<u8>.new(),
-            anim: AnimatedImage { width: 0, height: 0, loop_count: 0, frames: ArrayList<GifFrame>.new() },
-            frame_idx: 0,
-            next_frame_ms: 0,
-            needs_upload: false,
-        });
+        self.media_items.push(
+            RegisteredMedia {
+                name: String.from(name),
+                gpu_id: gid,
+                width: 0,
+                height: 0,
+                is_anim: is_gif,
+                used_in_scene: false,
+                decoded: false,
+                raw_bytes: move raw_copy,
+                static_rgba: ArrayList<u8>.new(),
+                anim: AnimatedImage {
+                    width: 0,
+                    height: 0,
+                    loop_count: 0,
+                    frames: ArrayList<GifFrame>.new()
+                },
+                frame_idx: 0,
+                next_frame_ms: 0,
+                needs_upload: false,
+            }
+        );
     }
     self.needs_paint = true;
     return true;
@@ -385,7 +440,9 @@ pub fn SceneHost.register_image_bytes(self: &mut SceneHost, name: StringView, da
 
 pub fn SceneHost.has_animated_media(self: &SceneHost): bool {
     for (var i: usize = 0; i < self.media_items.len(); i += 1) {
-        if (self.media_items[i].is_anim && self.media_items[i].used_in_scene) { return true; }
+        if (self.media_items[i].is_anim && self.media_items[i].used_in_scene) {
+            return true;
+        }
     }
     return false;
 }
@@ -394,17 +451,23 @@ pub fn SceneHost.tick_media(self: &mut SceneHost, now_ms: u64): bool {
     var advanced = false;
     for (var i: usize = 0; i < self.media_items.len(); i += 1) {
         let m = &mut self.media_items[i];
-        if (!m.is_anim || !m.used_in_scene || m.anim.frames.len() <= 1) { continue; }
+        if (!m.is_anim || !m.used_in_scene || m.anim.frames.len() <= 1) {
+            continue;
+        }
         if (m.next_frame_ms == 0) {
             var d = m.anim.frames[m.frame_idx].delay_ms as u64;
-            if (d < 20) { d = 100; }
+            if (d < 20) {
+                d = 100;
+            }
             m.next_frame_ms = now_ms + d;
             continue;
         }
         if (now_ms >= m.next_frame_ms) {
             m.frame_idx = (m.frame_idx + 1) % m.anim.frames.len();
             var d = m.anim.frames[m.frame_idx].delay_ms as u64;
-            if (d < 20) { d = 100; }
+            if (d < 20) {
+                d = 100;
+            }
             m.next_frame_ms = now_ms + d;
             m.needs_upload = true;
             self.needs_paint = true;
@@ -445,6 +508,7 @@ pub fn SceneHost.mount_component(self: &mut SceneHost, comp: ComponentInstance) 
     self.svg_cache.clear();
     self.motion.clear();
     self.paths = PathMeshTable.new();
+    self.pending_events.clear();
     self.root = comp.root_node;
     self.comp = move comp;
     self.has_comp = true;
@@ -462,7 +526,11 @@ pub fn SceneHost.mount_component(self: &mut SceneHost, comp: ComponentInstance) 
     discard self.a11y.publish(&self.store, self.root, self.focus.focused);
 }
 
-pub fn SceneHost.mount_bundle_component(self: &mut SceneHost, bun: Bundle, comp_name: StringView): bool {
+pub fn SceneHost.mount_bundle_component(
+    self: &mut SceneHost,
+    bun: Bundle,
+    comp_name: StringView
+): bool {
     var cidx: usize = 0;
     if (!comp_name.bytes().is_empty()) {
         if let found = bun.find_component(comp_name) {
@@ -475,8 +543,12 @@ pub fn SceneHost.mount_bundle_component(self: &mut SceneHost, bun: Bundle, comp_
     }
     var inst_opt: ComponentInstance? = null;
     match ComponentInstance.mount(move bun, cidx, &mut self.store, &mut self.a11y) {
-        ok(inst) => { inst_opt = move inst; },
-        err(_) => { return false; },
+        ok(inst) => {
+            inst_opt = move inst;
+        },
+        err(_) => {
+            return false;
+        },
     };
     if let inst = move inst_opt {
         self.mount_component(move inst);
@@ -492,14 +564,22 @@ pub fn SceneHost.compile_and_mount_uix(self: &mut SceneHost, src: StringView): b
     }
     var bun_opt: Bundle? = null;
     match Bundle.load(co.uib.as_slice()) {
-        ok(b) => { bun_opt = move b; },
-        err(_) => { return false; },
+        ok(b) => {
+            bun_opt = move b;
+        },
+        err(_) => {
+            return false;
+        },
     };
     if let bun = move bun_opt {
         var inst_opt: ComponentInstance? = null;
         match ComponentInstance.mount(move bun, 0, &mut self.store, &mut self.a11y) {
-            ok(inst) => { inst_opt = move inst; },
-            err(_) => { return false; },
+            ok(inst) => {
+                inst_opt = move inst;
+            },
+            err(_) => {
+                return false;
+            },
         };
         if let inst = move inst_opt {
             self.mount_component(move inst);
@@ -538,7 +618,9 @@ pub fn SceneHost.hot_reload_uix(self: &mut SceneHost, src: StringView): HotReloa
     }
     var bun_opt: Bundle? = null;
     match Bundle.load(co.uib.as_slice()) {
-        ok(b) => { bun_opt = move b; },
+        ok(b) => {
+            bun_opt = move b;
+        },
         err(_) => {},
     };
     if (bun_opt == null) {
@@ -558,11 +640,13 @@ pub fn SceneHost.hot_reload_uix(self: &mut SceneHost, src: StringView): HotReloa
         for (var si: u32 = 0; si < old_c.slot_count; si += 1) {
             let sr = self.comp.bundle.slots[(old_c.slot_first + si) as usize];
             if (sr.kind == SLOT_STATE && (si as usize) < self.comp.slot_values.len()) {
-                saved.push(SavedSlotState {
-                    name: String.from(self.comp.bundle.str_at(sr.name)),
-                    tword: sr.type_word,
-                    val: self.comp.slot_values[si as usize].clone(),
-                });
+                saved.push(
+                    SavedSlotState {
+                        name: String.from(self.comp.bundle.str_at(sr.name)),
+                        tword: sr.type_word,
+                        val: self.comp.slot_values[si as usize].clone(),
+                    }
+                );
             }
         }
         if (self.focus.focused.is_valid() && self.store.is_alive(self.focus.focused)) {
@@ -593,25 +677,44 @@ pub fn SceneHost.hot_reload_uix(self: &mut SceneHost, src: StringView): HotReloa
         var txn = self.comp.begin_txn();
         for (var si: u32 = 0; si < new_c.slot_count; si += 1) {
             let sr = self.comp.bundle.slots[(new_c.slot_first + si) as usize];
-            if (sr.kind != SLOT_STATE) { continue; }
+            if (sr.kind != SLOT_STATE) {
+                continue;
+            }
             let sname = self.comp.bundle.str_at(sr.name);
             var matched = false;
             for (var k: usize = 0; k < saved.len(); k += 1) {
                 if (sv_eq(saved[k].name.view(), sname) && saved[k].tword == sr.type_word) {
-                    txn.set_value(&self.comp.bundle, si as u16, saved[k].val.clone());
+                    txn.set_value(
+                        &self.comp.bundle,
+                        si as u16,
+                        saved[k].val.clone()
+                    );
                     matched = true;
                     break;
                 }
             }
-            if (matched) { preserved += 1; } else { reset_c += 1; }
+            if (matched) {
+                preserved += 1;
+            } else {
+                reset_c += 1;
+            }
         }
         self.timestamp_ms += 8;
-        discard self.comp.commit_txn(move txn, &mut self.store, &mut self.a11y, self.timestamp_ms);
+        discard self.comp.commit_txn(
+            move txn,
+            &mut self.store,
+            &mut self.a11y,
+            self.timestamp_ms
+        );
     }
 
     var restored_focus = false;
     if (!saved_focus_id.is_empty() && self.store.is_alive(self.root)) {
-        let fnid = find_node_by_element_id_rec(&self.store, self.root.index(), saved_focus_id.view());
+        let fnid = find_node_by_element_id_rec(
+            &self.store,
+            self.root.index(),
+            saved_focus_id.view()
+        );
         if (fnid.is_valid() && self.focus.focus(&self.store, fnid, false)) {
             self.sync_interactive_states();
             restored_focus = true;
@@ -628,8 +731,209 @@ pub fn SceneHost.hot_reload_uix(self: &mut SceneHost, src: StringView): HotReloa
     };
 }
 
+fn SceneHost.find_state_slot(self: &SceneHost, name: StringView): u16? {
+    if (!self.has_comp || self.comp.comp_idx >= self.comp.bundle.comps.len()) {
+        return null;
+    }
+    let comp = &self.comp.bundle.comps[self.comp.comp_idx];
+    for (var si: u32 = 0; si < comp.slot_count; si += 1) {
+        let sr = &self.comp.bundle.slots[(comp.slot_first + si) as usize];
+        if (sr.kind == SLOT_STATE && sv_eq(self.comp.bundle.str_at(sr.name), name)) {
+            return si as u16;
+        }
+    }
+    return null;
+}
+
+fn value_matches_slot_type(val: &Value, srec: &SlotRec): bool {
+    let tb = type_base(srec.type_word);
+    return match val {
+        .none_val => type_is_opt(srec.type_word),
+        .bool_val { v: _ } => tb == TYPE_BOOL,
+        .i64_val { v: _ } => tb == TYPE_I64,
+        .f64_val { v: _ } => tb == TYPE_F64,
+        .str_val { v: _ } => tb == TYPE_STRING,
+        .handle_val { v: _ } => tb == TYPE_HANDLE,
+    };
+}
+
+fn SceneHost.focused_secondary_edit_slot(self: &SceneHost): u16? {
+    if (!self.has_comp || !self.focused_is_text_input() || self.uses_comp_edit() || !self.store.is_alive(
+        self.focus.focused
+    )) {
+        return null;
+    }
+    for (var i: usize = 0; i < self.comp.two_way_binds.len(); i += 1) {
+        let tb = self.comp.two_way_binds[i];
+        if ((tb.local_site as usize) < self.comp.site_nodes.len() && self.comp.site_nodes[tb.local_site as usize].eq(
+            self.focus.focused
+        )) {
+            return tb.slot;
+        }
+    }
+    return null;
+}
+
+fn SceneHost.live_slot_value(self: &SceneHost, slot: u16): Value {
+    if (self.focused_is_text_input()) {
+        if (self.uses_comp_edit() && self.comp.has_two_way && slot == self.comp.two_way_slot) {
+            return .str_val { v: String.from(self.comp.edit_ctrl.value()) };
+        }
+        if let sec_slot = self.focused_secondary_edit_slot() {
+            if (slot == sec_slot) {
+                return .str_val { v: String.from(self.edit.value()) };
+            }
+        }
+    }
+    return self.comp.slot_values[slot as usize].clone();
+}
+
+/// Drains and returns pending root component `emit` events in emission order.
+pub fn SceneHost.drain_events(self: &mut SceneHost): ArrayList<UiEmittedEvent> {
+    return memory::replace(&mut self.pending_events, ArrayList<UiEmittedEvent>.new());
+}
+
+/// Reads a live `@state` / `@bind:value` slot by name, returning `null` if unknown or unmounted.
+pub fn SceneHost.get_state(self: &SceneHost, name: StringView): Value? {
+    if let slot = self.find_state_slot(name) {
+        if ((slot as usize) < self.comp.slot_values.len()) {
+            return self.live_slot_value(slot);
+        }
+    }
+    return null;
+}
+
+/// Snapshots all live `@state` slots (including live focused `<text-input>` text) as `(name, value)` pairs.
+pub fn SceneHost.snapshot_state(self: &SceneHost): ArrayList<(String, Value)> {
+    var out = ArrayList<(String, Value)>.new();
+    if (!self.has_comp || self.comp.comp_idx >= self.comp.bundle.comps.len()) {
+        return move out;
+    }
+    let comp = &self.comp.bundle.comps[self.comp.comp_idx];
+    for (var si: u32 = 0; si < comp.slot_count; si += 1) {
+        let sr = &self.comp.bundle.slots[(comp.slot_first + si) as usize];
+        if (sr.kind == SLOT_STATE && (si as usize) < self.comp.slot_values.len()) {
+            out.push(
+                (
+                    String.from(self.comp.bundle.str_at(sr.name)),
+                    self.live_slot_value(si as u16)
+                )
+            );
+        }
+    }
+    return move out;
+}
+
+/// Applies a batch of `@state` patches in a single reactive transaction without re-mounting or clobbering active text editing.
+pub fn SceneHost.apply_state_batch(self: &mut SceneHost, patches: Slice<UiStatePatch>): bool {
+    if (!self.has_comp || self.comp.comp_idx >= self.comp.bundle.comps.len() || patches.len() == 0) {
+        return false;
+    }
+    let comp = &self.comp.bundle.comps[self.comp.comp_idx];
+    let sec_slot_opt = self.focused_secondary_edit_slot();
+    var written_slots = ArrayList<u16>.new();
+    var matched_any = false;
+    var any_changed = false;
+    var comp_edit_changed = false;
+    var secondary_edit_new_str: String? = null;
+
+    var txn = self.comp.begin_txn();
+    for (var pi: usize = 0; pi < patches.len(); pi += 1) {
+        let pname = patches[pi].name.view();
+        let pval = &patches[pi].value;
+        if let slot = self.find_state_slot(pname) {
+            if ((slot as usize) >= self.comp.slot_values.len()) {
+                continue;
+            }
+            let srec = &self.comp.bundle.slots[(comp.slot_first + (slot as u32)) as usize];
+            if (!value_matches_slot_type(pval, srec)) {
+                self.comp.abort_txn(move txn);
+                return false;
+            }
+            matched_any = true;
+            var already_written = false;
+            for (var wi: usize = 0; wi < written_slots.len(); wi += 1) {
+                if (written_slots[wi] == slot) {
+                    already_written = true;
+                    break;
+                }
+            }
+            let is_comp_edit_slot = self.comp.has_two_way && slot == self.comp.two_way_slot;
+            let comp_edit_diff = is_comp_edit_slot && !sv_eq(
+                pval.as_str_view(),
+                self.comp.edit_ctrl.value()
+            );
+            if (already_written || !pval.eq(&self.comp.slot_values[slot as usize]) || comp_edit_diff) {
+                txn.set_value(&self.comp.bundle, slot, pval.clone());
+                if (!already_written) {
+                    written_slots.push(slot);
+                }
+                any_changed = true;
+                if (comp_edit_diff) {
+                    comp_edit_changed = true;
+                } else if (is_comp_edit_slot) {
+                    comp_edit_changed = false;
+                }
+                if let sec_slot = sec_slot_opt {
+                    if (slot == sec_slot) {
+                        if (!sv_eq(pval.as_str_view(), self.edit.value())) {
+                            secondary_edit_new_str = String.from(pval.as_str_view());
+                        } else {
+                            secondary_edit_new_str = null;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (!matched_any) {
+        self.comp.abort_txn(move txn);
+        return false;
+    }
+    if (!any_changed) {
+        self.comp.abort_txn(move txn);
+        return true;
+    }
+    if (comp_edit_changed) {
+        discard self.comp.edit_ctrl.end_edit_and_flush();
+    }
+    self.timestamp_ms += 8;
+    var committed = false;
+    match self.comp.commit_txn(
+        move txn,
+        &mut self.store,
+        &mut self.a11y,
+        self.timestamp_ms
+    ) {
+        ok() => {
+            committed = true;
+        },
+        err(_) => {},
+    };
+    if (!committed) {
+        return false;
+    }
+    if let sec_str = move secondary_edit_new_str {
+        discard self.edit.end_edit_and_flush();
+        discard self.edit.host_set_value(sec_str.view());
+    }
+    self.drain_comp_transitions();
+    self.needs_layout = true;
+    self.needs_paint = true;
+    return true;
+}
+
+/// Updates a single `@state` slot by name in a reactive transaction without re-mounting or clobbering active text editing.
+pub fn SceneHost.set_state(self: &mut SceneHost, name: StringView, val: Value): bool {
+    var patches = ArrayList<UiStatePatch>.new();
+    patches.push(UiStatePatch { name: String.from(name), value: move val });
+    return self.apply_state_batch(patches.as_slice());
+}
+
 pub fn SceneHost.resize(self: &mut SceneHost, width: u32, height: u32) {
-    if (width == self.width && height == self.height) { return; }
+    if (width == self.width && height == self.height) {
+        return;
+    }
     self.width = width;
     self.height = height;
     if (width > 0 && height > 0 && self.store.is_alive(self.root)) {
@@ -644,15 +948,26 @@ pub fn SceneHost.resize(self: &mut SceneHost, width: u32, height: u32) {
 
 /// Computes the screen-space center `(x, y)` of a laid-out node inside `SceneHost`.
 pub fn SceneHost.node_screen_center(self: &SceneHost, id: NodeId): f32[2]? {
-    if (!self.store.is_alive(id)) { return null; }
+    if (!self.store.is_alive(id)) {
+        return null;
+    }
     let target_b = self.store.box_at(id.index());
     var ax = target_b.x + target_b.w * 0.5;
     var ay = target_b.y + target_b.h * 0.5;
     var cur = id;
     while (cur.is_valid()) {
         var p_nid = NodeId.invalid();
-        match self.store.parent(cur) { ok(p) => { p_nid = p; }, err(_) => { break; }, };
-        if (!p_nid.is_valid() || !self.store.is_alive(p_nid)) { break; }
+        match self.store.parent(cur) {
+            ok(p) => {
+                p_nid = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
+        if (!p_nid.is_valid() || !self.store.is_alive(p_nid)) {
+            break;
+        }
         let pb = self.store.box_at(p_nid.index());
         ax += pb.x - pb.scroll_x;
         ay += pb.y - pb.scroll_y;
@@ -670,7 +985,9 @@ pub fn SceneHost.clear_motion(self: &mut SceneHost) {
 }
 
 fn SceneHost.drain_comp_transitions(self: &mut SceneHost) {
-    if (!self.has_comp || self.comp.pending_transitions.is_empty()) { return; }
+    if (!self.has_comp || self.comp.pending_transitions.is_empty()) {
+        return;
+    }
     let t = self.now_ms;
     for (var i: usize = 0; i < self.comp.pending_transitions.len(); i += 1) {
         self.motion.start_pending(&self.comp.pending_transitions[i], t);
@@ -702,14 +1019,16 @@ pub fn SceneHost.tick_animations(self: &mut SceneHost, now_ms: u64): bool {
 }
 
 pub fn SceneHost.has_active_animations(self: &SceneHost): bool {
-    return self.motion.has_active(&self.store, self.root, self.now_ms)
-        || self.focused_is_text_input()
-        || self.has_animated_media();
+    return self.motion.has_active(&self.store, self.root, self.now_ms) || self.focused_is_text_input() || self.has_animated_media();
 }
 
 /// Returns milliseconds until the next animation/caret/GIF/timer wake deadline, or `null` if completely idle.
 pub fn SceneHost.next_wake_delay_ms(self: &SceneHost, now_ms: u64): u32? {
-    if (self.needs_layout || self.needs_paint || self.motion.has_active(&self.store, self.root, now_ms)) {
+    if (self.needs_layout || self.needs_paint || self.motion.has_active(
+        &self.store,
+        self.root,
+        now_ms
+    )) {
         return 0;
     }
     var best: u64? = null;
@@ -723,7 +1042,9 @@ pub fn SceneHost.next_wake_delay_ms(self: &SceneHost, now_ms: u64): u32? {
     }
     for (var i: usize = 0; i < self.media_items.len(); i += 1) {
         let m = &self.media_items[i];
-        if (!m.is_anim || !m.used_in_scene || !m.decoded || m.anim.frames.len() <= 1) { continue; }
+        if (!m.is_anim || !m.used_in_scene || !m.decoded || m.anim.frames.len() <= 1) {
+            continue;
+        }
         var d: u64 = 0;
         if (m.next_frame_ms == 0) {
             d = 16;
@@ -731,29 +1052,39 @@ pub fn SceneHost.next_wake_delay_ms(self: &SceneHost, now_ms: u64): u32? {
             d = m.next_frame_ms - now_ms;
         }
         if let cur = best {
-            if (d < cur) { best = d; }
+            if (d < cur) {
+                best = d;
+            }
         } else {
             best = d;
         }
     }
     if let due = self.scheduler.next_due_ms() {
         var d: u64 = 0;
-        if (due > now_ms) { d = due - now_ms; }
+        if (due > now_ms) {
+            d = due - now_ms;
+        }
         if let cur = best {
-            if (d < cur) { best = d; }
+            if (d < cur) {
+                best = d;
+            }
         } else {
             best = d;
         }
     }
     if let b = best {
-        if (b > 0xFFFF_FFFF) { return 0xFFFF_FFFF; }
+        if (b > 0xFFFF_FFFF) {
+            return 0xFFFF_FFFF;
+        }
         return b as u32;
     }
     return null;
 }
 
 fn SceneHost.sync_interactive_states(self: &mut SceneHost) {
-    if (!self.has_comp || !self.store.is_alive(self.root)) { return; }
+    if (!self.has_comp || !self.store.is_alive(self.root)) {
+        return;
+    }
     let kind = self.comp.update_interactive_states_ex(
         self.root,
         self.hovered_node,
@@ -772,16 +1103,28 @@ fn SceneHost.sync_interactive_states(self: &mut SceneHost) {
 }
 
 pub fn SceneHost.current_cursor(self: &SceneHost): u8 {
-    if (!self.store.is_alive(self.root)) { return 0; }
+    if (!self.store.is_alive(self.root)) {
+        return 0;
+    }
     var cur = self.hovered_node;
-    if (self.captured_node.is_valid()) { cur = self.captured_node; }
+    if (self.captured_node.is_valid()) {
+        cur = self.captured_node;
+    }
     while (cur.is_valid() && self.store.is_alive(cur)) {
         let c = self.store.style_at(cur.index()).cursor;
-        if (c != 0) { return c; }
-        if (cur.eq(self.root)) { break; }
+        if (c != 0) {
+            return c;
+        }
+        if (cur.eq(self.root)) {
+            break;
+        }
         match self.store.parent(cur) {
-            ok(p) => { cur = p; },
-            err(_) => { break; },
+            ok(p) => {
+                cur = p;
+            },
+            err(_) => {
+                break;
+            },
         };
     }
     return 0;
@@ -790,14 +1133,20 @@ pub fn SceneHost.current_cursor(self: &SceneHost): u8 {
 pub fn SceneHost.dispatch_pointer_move(self: &mut SceneHost, x: f32, y: f32) {
     self.pointer_x = x;
     self.pointer_y = y;
-    if (!self.store.is_alive(self.root)) { return; }
+    if (!self.store.is_alive(self.root)) {
+        return;
+    }
     if (self.active_scroll_node.is_valid()) {
         if (self.store.is_alive(self.active_scroll_node) && self.active_scroll_track_h > 0.0 && self.active_scroll_max > 0.0) {
             let slot = self.active_scroll_node.index();
             let dy = y - self.active_scroll_start_y;
             var ny = self.active_scroll_origin + dy * (self.active_scroll_max / self.active_scroll_track_h);
-            if (ny < 0.0) { ny = 0.0; }
-            if (ny > self.active_scroll_max) { ny = self.active_scroll_max; }
+            if (ny < 0.0) {
+                ny = 0.0;
+            }
+            if (ny > self.active_scroll_max) {
+                ny = self.active_scroll_max;
+            }
             self.store.box_mut_at(slot).scroll_y = ny;
             self.needs_paint = true;
             return;
@@ -812,18 +1161,29 @@ pub fn SceneHost.dispatch_pointer_move(self: &mut SceneHost, x: f32, y: f32) {
             self.active_slider_node = NodeId.invalid();
         }
     }
-    if (self.text_selecting && self.focused_is_text_input() && self.store.is_alive(self.focus.focused)) {
+    if (self.text_selecting && self.focused_is_text_input() && self.store.is_alive(
+        self.focus.focused
+    )) {
         let pos = self.node_screen_pos(self.focus.focused);
         let pad = self.store.style_at(self.focus.focused.index()).pad;
         var rel_x = (x - (pos[0] + pad[3])) + self.text_scroll_x;
-        if (rel_x < 0.0) { rel_x = 0.0; }
+        if (rel_x < 0.0) {
+            rel_x = 0.0;
+        }
         var rel_y = (y - (pos[1] + pad[0])) + self.text_scroll_y;
-        if (rel_y < 0.0) { rel_y = 0.0; }
+        if (rel_y < 0.0) {
+            rel_y = 0.0;
+        }
         self.pending_drag_caret_x = rel_x;
         self.pending_drag_caret_y = rel_y;
         self.needs_paint = true;
     }
-    if (!match self.dnd.phase { .idle => true, _ => false, }) {
+    if (
+        !match self.dnd.phase {
+            .idle => true,
+            _ => false,
+        }
+    ) {
         discard self.dnd.move_pointer(x, y);
         let next_hover = self.dnd.current_hover();
         if (!next_hover.eq(self.dnd_drop_hover)) {
@@ -852,8 +1212,12 @@ fn compute_scroll_content_bounds(store: &NodeStore, slot: u32): f32[2] {
         let cb = store.box_at(ch);
         let rw = cb.x + cb.w + st.pad[1];
         let rh = cb.y + cb.h + st.pad[2];
-        if (rw > max_w) { max_w = rw; }
-        if (rh > max_h) { max_h = rh; }
+        if (rw > max_w) {
+            max_w = rw;
+        }
+        if (rh > max_h) {
+            max_h = rh;
+        }
         ch = store.link_at(ch).next_sibling;
     }
     return [max_w, max_h];
@@ -865,16 +1229,26 @@ pub fn SceneHost.dispatch_scroll(self: &mut SceneHost, delta_y: i32) {
     self.dispatch_scroll_at(px, py, 0, delta_y);
 }
 
-pub fn SceneHost.dispatch_scroll_at(self: &mut SceneHost, x: f32, y: f32, delta_x: i32, delta_y: i32) {
+pub fn SceneHost.dispatch_scroll_at(
+    self: &mut SceneHost,
+    x: f32,
+    y: f32,
+    delta_x: i32,
+    delta_y: i32
+) {
     self.pointer_x = x;
     self.pointer_y = y;
-    if (!self.store.is_alive(self.root) || (delta_x == 0 && delta_y == 0)) { return; }
+    if (!self.store.is_alive(self.root) || (delta_x == 0 && delta_y == 0)) {
+        return;
+    }
     if (delta_y != 0 && self.focused_is_multiline() && self.store.is_alive(self.focus.focused)) {
         let pos = self.node_screen_pos(self.focus.focused);
         let tb = *self.store.box_at(self.focus.focused.index());
         if (x >= pos[0] && x <= pos[0] + tb.w && y >= pos[1] && y <= pos[1] + tb.h) {
             var sy = self.text_scroll_y - (delta_y as f32) * 0.25;
-            if (sy < 0.0) { sy = 0.0; }
+            if (sy < 0.0) {
+                sy = 0.0;
+            }
             self.text_scroll_y = sy;
             self.needs_paint = true;
             return;
@@ -892,11 +1266,17 @@ pub fn SceneHost.dispatch_scroll_at(self: &mut SceneHost, x: f32, y: f32, delta_
             var changed = false;
             if (can_y && delta_y != 0) {
                 var limit_y = bounds[1] - b.h;
-                if (limit_y < 0.0) { limit_y = 0.0; }
+                if (limit_y < 0.0) {
+                    limit_y = 0.0;
+                }
                 if (limit_y > 0.0) {
                     var ny = b.scroll_y - (delta_y as f32) * 0.35;
-                    if (ny < 0.0) { ny = 0.0; }
-                    if (ny > limit_y) { ny = limit_y; }
+                    if (ny < 0.0) {
+                        ny = 0.0;
+                    }
+                    if (ny > limit_y) {
+                        ny = limit_y;
+                    }
                     if (ny != b.scroll_y) {
                         self.store.box_mut_at(slot).scroll_y = ny;
                         changed = true;
@@ -905,11 +1285,17 @@ pub fn SceneHost.dispatch_scroll_at(self: &mut SceneHost, x: f32, y: f32, delta_
             }
             if (can_x && delta_x != 0) {
                 var limit_x = bounds[0] - b.w;
-                if (limit_x < 0.0) { limit_x = 0.0; }
+                if (limit_x < 0.0) {
+                    limit_x = 0.0;
+                }
                 if (limit_x > 0.0) {
                     var nx = b.scroll_x - (delta_x as f32) * 0.35;
-                    if (nx < 0.0) { nx = 0.0; }
-                    if (nx > limit_x) { nx = limit_x; }
+                    if (nx < 0.0) {
+                        nx = 0.0;
+                    }
+                    if (nx > limit_x) {
+                        nx = limit_x;
+                    }
                     if (nx != b.scroll_x) {
                         self.store.box_mut_at(slot).scroll_x = nx;
                         changed = true;
@@ -921,13 +1307,24 @@ pub fn SceneHost.dispatch_scroll_at(self: &mut SceneHost, x: f32, y: f32, delta_
                 return;
             }
         }
-        if (cur.eq(self.root)) { break; }
-        match self.store.parent(cur) { ok(p) => { cur = p; }, err(_) => { break; }, };
+        if (cur.eq(self.root)) {
+            break;
+        }
+        match self.store.parent(cur) {
+            ok(p) => {
+                cur = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
     }
 }
 
 pub fn SceneHost.scroll_node_into_view(self: &mut SceneHost, target: NodeId) {
-    if (!target.is_valid() || !self.store.is_alive(target) || !self.store.is_alive(self.root)) { return; }
+    if (!target.is_valid() || !self.store.is_alive(target) || !self.store.is_alive(self.root)) {
+        return;
+    }
     var cur = target;
     let tb = *self.store.box_at(target.index());
     let tw = tb.w;
@@ -937,20 +1334,39 @@ pub fn SceneHost.scroll_node_into_view(self: &mut SceneHost, target: NodeId) {
     var depth: usize = 0;
     while (cur.is_valid() && !cur.eq(self.root) && depth < 64) {
         var par = NodeId.invalid();
-        match self.store.parent(cur) { ok(p) => { par = p; }, err(_) => { break; }, };
-        if (!par.is_valid() || !self.store.is_alive(par)) { break; }
+        match self.store.parent(cur) {
+            ok(p) => {
+                par = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
+        if (!par.is_valid() || !self.store.is_alive(par)) {
+            break;
+        }
         let pslot = par.index();
         let pst = *self.store.style_at(pslot);
         let pb = *self.store.box_at(pslot);
         let bounds = compute_scroll_content_bounds(&self.store, pslot);
         if (pst.overflow_y == OVERFLOW_SCROLL || pst.overflow_y == OVERFLOW_AUTO) {
             var limit_y = bounds[1] - pb.h;
-            if (limit_y < 0.0) { limit_y = 0.0; }
+            if (limit_y < 0.0) {
+                limit_y = 0.0;
+            }
             var sy = pb.scroll_y;
-            if (ry + th > sy + pb.h) { sy = ry + th - pb.h; }
-            if (ry < sy) { sy = ry; }
-            if (sy < 0.0) { sy = 0.0; }
-            if (sy > limit_y) { sy = limit_y; }
+            if (ry + th > sy + pb.h) {
+                sy = ry + th - pb.h;
+            }
+            if (ry < sy) {
+                sy = ry;
+            }
+            if (sy < 0.0) {
+                sy = 0.0;
+            }
+            if (sy > limit_y) {
+                sy = limit_y;
+            }
             if (sy != pb.scroll_y) {
                 self.store.box_mut_at(pslot).scroll_y = sy;
                 self.needs_paint = true;
@@ -958,12 +1374,22 @@ pub fn SceneHost.scroll_node_into_view(self: &mut SceneHost, target: NodeId) {
         }
         if (pst.overflow_x == OVERFLOW_SCROLL || pst.overflow_x == OVERFLOW_AUTO) {
             var limit_x = bounds[0] - pb.w;
-            if (limit_x < 0.0) { limit_x = 0.0; }
+            if (limit_x < 0.0) {
+                limit_x = 0.0;
+            }
             var sx = pb.scroll_x;
-            if (rx + tw > sx + pb.w) { sx = rx + tw - pb.w; }
-            if (rx < sx) { sx = rx; }
-            if (sx < 0.0) { sx = 0.0; }
-            if (sx > limit_x) { sx = limit_x; }
+            if (rx + tw > sx + pb.w) {
+                sx = rx + tw - pb.w;
+            }
+            if (rx < sx) {
+                sx = rx;
+            }
+            if (sx < 0.0) {
+                sx = 0.0;
+            }
+            if (sx > limit_x) {
+                sx = limit_x;
+            }
             if (sx != pb.scroll_x) {
                 self.store.box_mut_at(pslot).scroll_x = sx;
                 self.needs_paint = true;
@@ -986,38 +1412,61 @@ struct ClickTarget {
 fn sv_starts_with_host(sv: StringView, pref: StringView): bool {
     let a = sv.bytes();
     let p = pref.bytes();
-    if (a.len() < p.len()) { return false; }
+    if (a.len() < p.len()) {
+        return false;
+    }
     for (var i: usize = 0; i < p.len(); i += 1) {
-        if (a[i] != p[i]) { return false; }
+        if (a[i] != p[i]) {
+            return false;
+        }
     }
     return true;
 }
 
+fn is_matching_target_event(ev_sv: StringView, want_event: StringView): bool {
+    if (!want_event.bytes().is_empty()) {
+        return sv_eq(ev_sv, want_event);
+    }
+    return !sv_eq(ev_sv, "dismiss") && !sv_eq(ev_sv, "drop") && !sv_eq(ev_sv, "focus") && !sv_eq(
+        ev_sv,
+        "blur"
+    ) && !sv_starts_with_host(ev_sv, "action.");
+}
+
 fn SceneHost.find_event_target(self: &SceneHost, start: NodeId, want_event: StringView): ClickTarget? {
-    if (!self.has_comp) { return null; }
+    if (!self.has_comp) {
+        return null;
+    }
     let comp_i = self.comp.comp_idx;
-    if (comp_i >= self.comp.bundle.comps.len()) { return null; }
+    if (comp_i >= self.comp.bundle.comps.len()) {
+        return null;
+    }
     let root_sf = self.comp.bundle.comps[comp_i].site_first;
     let root_cnt = self.comp.site_nodes.len() as u32;
-    let any_click = want_event.bytes().is_empty();
 
     var cur = start;
     while (cur.is_valid() && self.store.is_alive(cur)) {
         for (var ci: usize = 0; ci < self.comp.children.len(); ci += 1) {
             let c_comp = self.comp.children[ci].comp_idx;
-            if (c_comp >= self.comp.bundle.comps.len()) { continue; }
+            if (c_comp >= self.comp.bundle.comps.len()) {
+                continue;
+            }
             let c_sf = self.comp.bundle.comps[c_comp].site_first;
             let c_cnt = self.comp.children[ci].site_nodes.len() as u32;
             for (var oi: usize = 0; oi < self.comp.bundle.onevs.len(); oi += 1) {
                 let ov = &self.comp.bundle.onevs[oi];
                 if (ov.site >= c_sf) {
                     let local_s = ov.site - c_sf;
-                    if (local_s < c_cnt && self.comp.children[ci].site_nodes[local_s as usize].eq(cur)) {
+                    if (local_s < c_cnt && self.comp.children[ci].site_nodes[local_s as usize].eq(
+                        cur
+                    )) {
                         let ev_sv = self.comp.bundle.str_at(ov.event);
-                        let ok_ev = (any_click && !sv_eq(ev_sv, "dismiss") && !sv_eq(ev_sv, "drop") && !sv_starts_with_host(ev_sv, "action."))
-                            || (!any_click && sv_eq(ev_sv, want_event));
-                        if (ok_ev) {
-                            return ClickTarget { child_idx: ci as i32, local_site: local_s, event_id: ov.event };
+                        if (is_matching_target_event(ev_sv, want_event)) {
+                            return ClickTarget {
+                                child_idx: ci as i32,
+                                local_site: local_s,
+                                event_id: ov.event
+                            };
                         }
                     }
                 }
@@ -1029,18 +1478,26 @@ fn SceneHost.find_event_target(self: &SceneHost, start: NodeId, want_event: Stri
                 let local_s = ov.site - root_sf;
                 if (local_s < root_cnt && self.comp.site_nodes[local_s as usize].eq(cur)) {
                     let ev_sv = self.comp.bundle.str_at(ov.event);
-                    let ok_ev = (any_click && !sv_eq(ev_sv, "dismiss") && !sv_eq(ev_sv, "drop") && !sv_starts_with_host(ev_sv, "action."))
-                        || (!any_click && sv_eq(ev_sv, want_event));
-                    if (ok_ev) {
-                        return ClickTarget { child_idx: -1, local_site: local_s, event_id: ov.event };
+                    if (is_matching_target_event(ev_sv, want_event)) {
+                        return ClickTarget {
+                            child_idx: -1,
+                            local_site: local_s,
+                            event_id: ov.event
+                        };
                     }
                 }
             }
         }
-        if (cur.eq(self.root)) { break; }
+        if (cur.eq(self.root)) {
+            break;
+        }
         match self.store.parent(cur) {
-            ok(p) => { cur = p; },
-            err(_) => { break; },
+            ok(p) => {
+                cur = p;
+            },
+            err(_) => {
+                break;
+            },
         };
     }
     return null;
@@ -1048,6 +1505,64 @@ fn SceneHost.find_event_target(self: &SceneHost, start: NodeId, want_event: Stri
 
 fn SceneHost.find_clickable_target(self: &SceneHost, start: NodeId): ClickTarget? {
     return self.find_event_target(start, "");
+}
+
+fn SceneHost.record_root_effects(self: &mut SceneHost, effects: ArrayList<HandlerEffect>) {
+    if (!self.has_comp || self.comp.comp_idx >= self.comp.bundle.comps.len()) {
+        return;
+    }
+    let comp = &self.comp.bundle.comps[self.comp.comp_idx];
+    var rem = move effects;
+    rem.as_mut_slice().reverse();
+    while let eff = rem.pop() {
+        match move eff {
+            .emit_event { event, args } => {
+                if ((event as u32) < comp.event_count) {
+                    let ev_rec = &self.comp.bundle.events[(comp.event_first + (event as u32)) as usize];
+                    let ev_name = self.comp.bundle.str_at(ev_rec.name);
+                    self.pending_events.push(
+                        UiEmittedEvent { name: String.from(ev_name), args: move args, }
+                    );
+                }
+            },
+            _ => {},
+        }
+    }
+}
+
+fn SceneHost.dispatch_target_event(self: &mut SceneHost, target: ClickTarget) {
+    let empty_args = ArrayList<Value>.new();
+    self.timestamp_ms += 16;
+    if (target.child_idx < 0) {
+        match self.comp.dispatch_event(
+            target.local_site,
+            target.event_id,
+            &empty_args,
+            &mut self.store,
+            &mut self.a11y,
+            self.timestamp_ms
+        ) {
+            ok(efs) => {
+                self.record_root_effects(move efs);
+            },
+            err(_) => {},
+        };
+    } else {
+        match self.comp.dispatch_child_event(
+            target.child_idx as usize,
+            target.local_site,
+            target.event_id,
+            &empty_args,
+            &mut self.store,
+            &mut self.a11y,
+            self.timestamp_ms
+        ) {
+            ok(efs) => {
+                self.record_root_effects(move efs);
+            },
+            err(_) => {},
+        };
+    }
 }
 
 fn SceneHost.sync_dnd_targets_rec(self: &mut SceneHost, slot: u32) {
@@ -1066,12 +1581,14 @@ fn SceneHost.sync_dnd_targets_rec(self: &mut SceneHost, slot: u32) {
         let nid = self.store.node_id_at(slot);
         let b = *self.store.box_at(slot);
         let pos = self.node_screen_pos(nid);
-        self.dnd.register_target(DropTargetSpec {
-            node: nid,
-            bounds: RectF { x: pos[0], y: pos[1], w: b.w, h: b.h },
-            accept_mime: move accept,
-            enabled: true,
-        });
+        self.dnd.register_target(
+            DropTargetSpec {
+                node: nid,
+                bounds: RectF { x: pos[0], y: pos[1], w: b.w, h: b.h },
+                accept_mime: move accept,
+                enabled: true,
+            }
+        );
     }
     var ch = self.store.link_at(slot).first_child;
     while (ch != NONE_SLOT) {
@@ -1093,31 +1610,45 @@ fn SceneHost.find_draggable_ancestor(self: &SceneHost, start: NodeId): NodeId {
     var depth: usize = 0;
     while (cur.is_valid() && self.store.is_alive(cur) && depth < 32) {
         if let pe = self.store.paint_ext_at(cur.index()) {
-            if (pe.draggable) { return cur; }
+            if (pe.draggable) {
+                return cur;
+            }
         }
-        if (cur.eq(self.root)) { break; }
-        match self.store.parent(cur) { ok(p) => { cur = p; }, err(_) => { break; }, };
+        if (cur.eq(self.root)) {
+            break;
+        }
+        match self.store.parent(cur) {
+            ok(p) => {
+                cur = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
         depth += 1;
     }
     return NodeId.invalid();
 }
 
-pub fn SceneHost.dispatch_os_files_dropped(self: &mut SceneHost, x: f32, y: f32, paths: &ArrayList<String>) {
+pub fn SceneHost.dispatch_os_files_dropped(
+    self: &mut SceneHost,
+    x: f32,
+    y: f32,
+    paths: &ArrayList<String>
+) {
     self.dropped_os_files.clear();
     for (var i: usize = 0; i < paths.len(); i += 1) {
         self.dropped_os_files.push(String.from((*paths)[i].view()));
     }
-    if (!self.store.is_alive(self.root) || !self.has_comp) { return; }
+    if (!self.store.is_alive(self.root) || !self.has_comp) {
+        return;
+    }
     let hit = hit_test(&self.store, self.root, x, y);
-    if (!hit.is_valid()) { return; }
+    if (!hit.is_valid()) {
+        return;
+    }
     if let target = self.find_event_target(hit, "drop") {
-        let empty_args = ArrayList<Value>.new();
-        self.timestamp_ms += 16;
-        if (target.child_idx < 0) {
-            discard self.comp.dispatch_event(target.local_site, target.event_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
-        } else {
-            discard self.comp.dispatch_child_event(target.child_idx as usize, target.local_site, target.event_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
-        }
+        self.dispatch_target_event(target);
         self.drain_comp_transitions();
         self.needs_layout = true;
         self.needs_paint = true;
@@ -1134,14 +1665,25 @@ pub fn SceneHost.take_dropped_os_files(self: &mut SceneHost): ArrayList<String> 
 }
 
 pub fn SceneHost.node_screen_pos(self: &SceneHost, id: NodeId): f32[2] {
-    if (!self.store.is_alive(id)) { return [0.0, 0.0]; }
+    if (!self.store.is_alive(id)) {
+        return [0.0, 0.0];
+    }
     var ax = self.store.box_at(id.index()).x;
     var ay = self.store.box_at(id.index()).y;
     var cur = id;
     while (cur.is_valid()) {
         var p_nid = NodeId.invalid();
-        match self.store.parent(cur) { ok(p) => { p_nid = p; }, err(_) => { break; }, };
-        if (!p_nid.is_valid() || !self.store.is_alive(p_nid)) { break; }
+        match self.store.parent(cur) {
+            ok(p) => {
+                p_nid = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
+        if (!p_nid.is_valid() || !self.store.is_alive(p_nid)) {
+            break;
+        }
         let pb = self.store.box_at(p_nid.index());
         ax += pb.x - pb.scroll_x;
         ay += pb.y - pb.scroll_y;
@@ -1153,20 +1695,35 @@ pub fn SceneHost.node_screen_pos(self: &SceneHost, id: NodeId): f32[2] {
 fn SceneHost.node_screen_left(self: &SceneHost, id: NodeId): f32 => self.node_screen_pos(id)[0];
 
 fn node_is_in_subtree(store: &NodeStore, root: NodeId, sub_root: NodeId, node: NodeId): bool {
-    if (!sub_root.is_valid() || !node.is_valid() || !store.is_alive(node)) { return false; }
+    if (!sub_root.is_valid() || !node.is_valid() || !store.is_alive(node)) {
+        return false;
+    }
     var cur = node;
     var depth: usize = 0;
     while (cur.is_valid() && store.is_alive(cur) && depth < 64) {
-        if (cur.eq(sub_root)) { return true; }
-        if (cur.eq(root)) { break; }
-        match store.parent(cur) { ok(p) => { cur = p; }, err(_) => { break; }, };
+        if (cur.eq(sub_root)) {
+            return true;
+        }
+        if (cur.eq(root)) {
+            break;
+        }
+        match store.parent(cur) {
+            ok(p) => {
+                cur = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
         depth += 1;
     }
     return false;
 }
 
 pub fn find_node_by_element_id_rec(store: &NodeStore, slot: u32, id_sv: StringView): NodeId {
-    if (id_sv.bytes().is_empty()) { return NodeId.invalid(); }
+    if (id_sv.bytes().is_empty()) {
+        return NodeId.invalid();
+    }
     if let pe = store.paint_ext_at(slot) {
         if (pe.element_id == id_sv) {
             return store.node_id_at(slot);
@@ -1175,7 +1732,9 @@ pub fn find_node_by_element_id_rec(store: &NodeStore, slot: u32, id_sv: StringVi
     var ch = store.link_at(slot).first_child;
     while (ch != NONE_SLOT) {
         let found = find_node_by_element_id_rec(store, ch, id_sv);
-        if (found.is_valid()) { return found; }
+        if (found.is_valid()) {
+            return found;
+        }
         ch = store.link_at(ch).next_sibling;
     }
     return NodeId.invalid();
@@ -1187,21 +1746,43 @@ pub fn SceneHost.take_escape_dismissed(self: &mut SceneHost): bool {
     return was;
 }
 
-fn SceneHost.dispatch_focus_change(self: &mut SceneHost, prev_focus: NodeId, new_focus: NodeId) {
-    if (prev_focus.eq(new_focus)) { return; }
+fn SceneHost.dispatch_focus_change(
+    self: &mut SceneHost,
+    prev_focus: NodeId,
+    new_focus: NodeId
+) {
+    if (prev_focus.eq(new_focus)) {
+        return;
+    }
     self.edit_bound_slot = NONE_SLOT;
     self.text_scroll_x = 0.0;
     self.text_scroll_y = 0.0;
     self.text_selecting = false;
     self.has_ime_caret = false;
     discard self.edit.end_edit_and_flush();
-    if (!self.has_comp) { return; }
+    if (!self.has_comp) {
+        return;
+    }
     discard self.comp.edit_ctrl.end_edit_and_flush();
     if (prev_focus.is_valid()) {
-        discard self.comp.dispatch_node_event(prev_focus, "blur", &mut self.store, &mut self.a11y, self.timestamp_ms);
+        let blur_efs = self.comp.dispatch_node_event_effects(
+            prev_focus,
+            "blur",
+            &mut self.store,
+            &mut self.a11y,
+            self.timestamp_ms
+        );
+        self.record_root_effects(move blur_efs);
     }
     if (new_focus.is_valid()) {
-        discard self.comp.dispatch_node_event(new_focus, "focus", &mut self.store, &mut self.a11y, self.timestamp_ms);
+        let focus_efs = self.comp.dispatch_node_event_effects(
+            new_focus,
+            "focus",
+            &mut self.store,
+            &mut self.a11y,
+            self.timestamp_ms
+        );
+        self.record_root_effects(move focus_efs);
     }
     self.drain_comp_transitions();
 }
@@ -1212,13 +1793,17 @@ struct PendingDismiss {
 }
 
 fn SceneHost.dismiss_overlays_outside(self: &mut SceneHost, hit: NodeId) {
-    if (!self.has_comp || !self.store.is_alive(self.root)) { return; }
+    if (!self.has_comp || !self.store.is_alive(self.root)) {
+        return;
+    }
     let comp = self.comp.bundle.comps[self.comp.comp_idx];
     let sf = comp.site_first;
     var to_dismiss = ArrayList<PendingDismiss>.new();
     for (var ls: u32 = 0; ls < (self.comp.site_nodes.len() as u32); ls += 1) {
         let nid = self.comp.site_nodes[ls as usize];
-        if (!nid.is_valid() || !self.store.is_alive(nid)) { continue; }
+        if (!nid.is_valid() || !self.store.is_alive(nid)) {
+            continue;
+        }
         let slot = nid.index();
         let st = self.store.style_at(slot);
         let lf = self.store.link_at(slot).flags;
@@ -1231,7 +1816,9 @@ fn SceneHost.dismiss_overlays_outside(self: &mut SceneHost, hit: NodeId) {
             dis_mode = pe.dismiss_outside;
             anchor_id = String.from(pe.anchor_target.view());
         }
-        if (dis_mode == 2) { continue; }
+        if (dis_mode == 2) {
+            continue;
+        }
         let abs_s = sf + ls;
         var ev_found: u32? = null;
         for (var oi: usize = 0; oi < self.comp.bundle.onevs.len(); oi += 1) {
@@ -1242,15 +1829,30 @@ fn SceneHost.dismiss_overlays_outside(self: &mut SceneHost, hit: NodeId) {
             }
         }
         if let ev_id = ev_found {
-            if (node_is_in_subtree(&self.store, self.root, nid, hit)) { continue; }
+            if (node_is_in_subtree(&self.store, self.root, nid, hit)) {
+                continue;
+            }
             if (!anchor_id.is_empty()) {
-                let anid = find_node_by_element_id_rec(&self.store, self.root.index(), anchor_id.view());
-                if (anid.is_valid() && node_is_in_subtree(&self.store, self.root, anid, hit)) { continue; }
+                let anid = find_node_by_element_id_rec(
+                    &self.store,
+                    self.root.index(),
+                    anchor_id.view()
+                );
+                if (anid.is_valid() && node_is_in_subtree(
+                    &self.store,
+                    self.root,
+                    anid,
+                    hit
+                )) {
+                    continue;
+                }
             }
             to_dismiss.push(PendingDismiss { local_site: ls, event_id: ev_id });
         }
     }
-    if (to_dismiss.is_empty()) { return; }
+    if (to_dismiss.is_empty()) {
+        return;
+    }
     let empty_args = ArrayList<Value>.new();
     var di = to_dismiss.len();
     while (di > 0) {
@@ -1259,7 +1861,19 @@ fn SceneHost.dismiss_overlays_outside(self: &mut SceneHost, hit: NodeId) {
         if ((item.local_site as usize) < self.comp.site_nodes.len()) {
             let nid = self.comp.site_nodes[item.local_site as usize];
             if (nid.is_valid() && self.store.is_alive(nid)) {
-                discard self.comp.dispatch_event(item.local_site, item.event_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
+                match self.comp.dispatch_event(
+                    item.local_site,
+                    item.event_id,
+                    &empty_args,
+                    &mut self.store,
+                    &mut self.a11y,
+                    self.timestamp_ms
+                ) {
+                    ok(efs) => {
+                        self.record_root_effects(move efs);
+                    },
+                    err(_) => {},
+                };
             }
         }
     }
@@ -1269,14 +1883,18 @@ fn SceneHost.dismiss_overlays_outside(self: &mut SceneHost, hit: NodeId) {
 }
 
 fn SceneHost.dismiss_top_overlay_escape(self: &mut SceneHost): bool {
-    if (!self.has_comp || !self.store.is_alive(self.root)) { return false; }
+    if (!self.has_comp || !self.store.is_alive(self.root)) {
+        return false;
+    }
     let comp = self.comp.bundle.comps[self.comp.comp_idx];
     let sf = comp.site_first;
     var ls = self.comp.site_nodes.len();
     while (ls > 0) {
         ls -= 1;
         let nid = self.comp.site_nodes[ls];
-        if (!nid.is_valid() || !self.store.is_alive(nid)) { continue; }
+        if (!nid.is_valid() || !self.store.is_alive(nid)) {
+            continue;
+        }
         let slot = nid.index();
         let st = self.store.style_at(slot);
         let lf = self.store.link_at(slot).flags;
@@ -1294,7 +1912,19 @@ fn SceneHost.dismiss_top_overlay_escape(self: &mut SceneHost): bool {
         }
         if let ev_id = ev_found {
             let empty_args = ArrayList<Value>.new();
-            discard self.comp.dispatch_event(ls as u32, ev_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
+            match self.comp.dispatch_event(
+                ls as u32,
+                ev_id,
+                &empty_args,
+                &mut self.store,
+                &mut self.a11y,
+                self.timestamp_ms
+            ) {
+                ok(efs) => {
+                    self.record_root_effects(move efs);
+                },
+                err(_) => {},
+            };
             self.drain_comp_transitions();
             self.needs_layout = true;
             self.needs_paint = true;
@@ -1305,25 +1935,40 @@ fn SceneHost.dismiss_top_overlay_escape(self: &mut SceneHost): bool {
 }
 
 fn SceneHost.find_slider_ancestor(self: &SceneHost, start: NodeId): NodeId {
-    if (!self.has_comp) { return NodeId.invalid(); }
+    if (!self.has_comp) {
+        return NodeId.invalid();
+    }
     var cur = start;
     var depth: usize = 0;
     while (cur.is_valid() && self.store.is_alive(cur) && depth < 32) {
         if (self.comp.elem_for_node(cur) == ELEM_SLIDER) {
             return cur;
         }
-        if (cur.eq(self.root)) { break; }
-        match self.store.parent(cur) { ok(p) => { cur = p; }, err(_) => { break; }, };
+        if (cur.eq(self.root)) {
+            break;
+        }
+        match self.store.parent(cur) {
+            ok(p) => {
+                cur = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
         depth += 1;
     }
     return NodeId.invalid();
 }
 
 fn SceneHost.update_slider_from_x(self: &mut SceneHost, slider_nid: NodeId, screen_x: f32) {
-    if (!self.has_comp || !slider_nid.is_valid() || !self.store.is_alive(slider_nid)) { return; }
+    if (!self.has_comp || !slider_nid.is_valid() || !self.store.is_alive(slider_nid)) {
+        return;
+    }
     let slot = slider_nid.index();
     let bw = self.store.box_at(slot).w;
-    if (bw <= 2.0) { return; }
+    if (bw <= 2.0) {
+        return;
+    }
     let sx = self.node_screen_pos(slider_nid)[0];
     var min_v: f32 = 0.0;
     var max_v: f32 = 100.0;
@@ -1333,19 +1978,35 @@ fn SceneHost.update_slider_from_x(self: &mut SceneHost, slider_nid: NodeId, scre
         max_v = pe.slider_max;
         step_v = pe.slider_step;
     }
-    if (max_v <= min_v) { max_v = min_v + 100.0; }
+    if (max_v <= min_v) {
+        max_v = min_v + 100.0;
+    }
     var t = (screen_x - sx) / bw;
-    if (t < 0.0) { t = 0.0; }
-    if (t > 1.0) { t = 1.0; }
+    if (t < 0.0) {
+        t = 0.0;
+    }
+    if (t > 1.0) {
+        t = 1.0;
+    }
     var next_v = min_v + t * (max_v - min_v);
     if (step_v > 0.0) {
         let k = ((next_v - min_v) / step_v + 0.5) as i64;
         next_v = min_v + (k as f32) * step_v;
     }
-    if (next_v < min_v) { next_v = min_v; }
-    if (next_v > max_v) { next_v = max_v; }
+    if (next_v < min_v) {
+        next_v = min_v;
+    }
+    if (next_v > max_v) {
+        next_v = max_v;
+    }
     self.timestamp_ms += 4;
-    if (self.comp.set_two_way_f64_for_node(slider_nid, next_v as f64, &mut self.store, &mut self.a11y, self.timestamp_ms)) {
+    if (self.comp.set_two_way_f64_for_node(
+        slider_nid,
+        next_v as f64,
+        &mut self.store,
+        &mut self.a11y,
+        self.timestamp_ms
+    )) {
         self.needs_layout = true;
         self.needs_paint = true;
     }
@@ -1353,7 +2014,9 @@ fn SceneHost.update_slider_from_x(self: &mut SceneHost, slider_nid: NodeId, scre
 
 pub fn SceneHost.dispatch_pointer_down(self: &mut SceneHost, x: f32, y: f32, button: u8) {
     var click_ms = self.timestamp_ms;
-    if (self.now_ms > click_ms) { click_ms = self.now_ms; }
+    if (self.now_ms > click_ms) {
+        click_ms = self.now_ms;
+    }
     self.dispatch_pointer_down_at(x, y, button, click_ms);
 }
 
@@ -1365,7 +2028,9 @@ fn SceneHost.try_begin_scrollbar_drag_rec(self: &mut SceneHost, slot: u32, x: f3
     }
     var ch = self.store.link_at(slot).last_child;
     while (ch != NONE_SLOT) {
-        if (self.try_begin_scrollbar_drag_rec(ch, x, y)) { return true; }
+        if (self.try_begin_scrollbar_drag_rec(ch, x, y)) {
+            return true;
+        }
         ch = self.store.link_at(ch).prev_sibling;
     }
     if (st.overflow_y == OVERFLOW_SCROLL || st.overflow_y == OVERFLOW_AUTO) {
@@ -1376,10 +2041,16 @@ fn SceneHost.try_begin_scrollbar_drag_rec(self: &mut SceneHost, slot: u32, x: f3
             let pos = self.node_screen_pos(nid);
             if (x >= pos[0] + sb.w - 12.0 && x <= pos[0] + sb.w && y >= pos[1] && y <= pos[1] + sb.h) {
                 var thumb_h = sb.h * (sb.h / bounds[1]);
-                if (thumb_h < 20.0) { thumb_h = 20.0; }
-                if (thumb_h > sb.h - 8.0) { thumb_h = sb.h - 8.0; }
+                if (thumb_h < 20.0) {
+                    thumb_h = 20.0;
+                }
+                if (thumb_h > sb.h - 8.0) {
+                    thumb_h = sb.h - 8.0;
+                }
                 var eff_track = (sb.h - 8.0) - thumb_h;
-                if (eff_track < 1.0) { eff_track = 1.0; }
+                if (eff_track < 1.0) {
+                    eff_track = 1.0;
+                }
                 self.active_scroll_node = nid;
                 self.active_scroll_start_y = y;
                 self.active_scroll_origin = sb.scroll_y;
@@ -1392,8 +2063,16 @@ fn SceneHost.try_begin_scrollbar_drag_rec(self: &mut SceneHost, slot: u32, x: f3
     return false;
 }
 
-pub fn SceneHost.dispatch_pointer_down_at(self: &mut SceneHost, x: f32, y: f32, button: u8, click_ms: u64) {
-    if (!self.store.is_alive(self.root)) { return; }
+pub fn SceneHost.dispatch_pointer_down_at(
+    self: &mut SceneHost,
+    x: f32,
+    y: f32,
+    button: u8,
+    click_ms: u64
+) {
+    if (!self.store.is_alive(self.root)) {
+        return;
+    }
     let root_idx = self.root.index();
     if (button == 1 && self.try_begin_scrollbar_drag_rec(root_idx, x, y)) {
         self.captured_node = self.active_scroll_node;
@@ -1425,10 +2104,16 @@ pub fn SceneHost.dispatch_pointer_down_at(self: &mut SceneHost, x: f32, y: f32, 
                 discard self.a11y.publish(&self.store, self.root, self.focus.focused);
                 break;
             }
-            if (cur.eq(self.root)) { break; }
+            if (cur.eq(self.root)) {
+                break;
+            }
             match self.store.parent(cur) {
-                ok(p) => { cur = p; },
-                err(_) => { break; },
+                ok(p) => {
+                    cur = p;
+                },
+                err(_) => {
+                    break;
+                },
             };
         }
         if (!did_focus && self.focus.focused.is_valid()) {
@@ -1440,25 +2125,31 @@ pub fn SceneHost.dispatch_pointer_down_at(self: &mut SceneHost, x: f32, y: f32, 
         let next_focus = self.focus.focused;
         self.dispatch_focus_change(prev_focus, next_focus);
         self.sync_interactive_states();
-        if (did_focus && self.focused_is_text_input() && self.store.is_alive(self.focus.focused)) {
+        if (did_focus && self.focused_is_text_input() && self.store.is_alive(
+            self.focus.focused
+        )) {
             self.ensure_edit_bound();
             let pos = self.node_screen_pos(self.focus.focused);
             let pad = self.store.style_at(self.focus.focused.index()).pad;
             var rel_x = (x - (pos[0] + pad[3])) + self.text_scroll_x;
-            if (rel_x < 0.0) { rel_x = 0.0; }
+            if (rel_x < 0.0) {
+                rel_x = 0.0;
+            }
             var rel_y = (y - (pos[1] + pad[0])) + self.text_scroll_y;
-            if (rel_y < 0.0) { rel_y = 0.0; }
+            if (rel_y < 0.0) {
+                rel_y = 0.0;
+            }
             var streak: u8 = 1;
             let dx = x - self.last_text_click_x;
             let dy = y - self.last_text_click_y;
-            if (prev_focus.eq(self.focus.focused)
-                && click_ms >= self.last_text_click_ms
-                && (click_ms - self.last_text_click_ms) <= 450
-                && (dx * dx + dy * dy) <= 36.0)
-            {
-                if (self.pending_click_streak == 1) { streak = 2; }
-                else if (self.pending_click_streak == 2) { streak = 3; }
-                else { streak = 1; }
+            if (prev_focus.eq(self.focus.focused) && click_ms >= self.last_text_click_ms && (click_ms - self.last_text_click_ms) <= 450 && (dx * dx + dy * dy) <= 36.0) {
+                if (self.pending_click_streak == 1) {
+                    streak = 2;
+                } else if (self.pending_click_streak == 2) {
+                    streak = 3;
+                } else {
+                    streak = 1;
+                }
             }
             self.last_text_click_ms = click_ms;
             self.last_text_click_x = x;
@@ -1468,9 +2159,13 @@ pub fn SceneHost.dispatch_pointer_down_at(self: &mut SceneHost, x: f32, y: f32, 
             self.pending_click_caret_y = rel_y;
             self.pending_drag_caret_x = null;
             self.pending_drag_caret_y = null;
-            if (button == 1 && streak == 1) { self.text_selecting = true; }
+            if (button == 1 && streak == 1) {
+                self.text_selecting = true;
+            }
             var blink_anchor = self.timestamp_ms;
-            if (self.now_ms > 0) { blink_anchor = self.now_ms; }
+            if (self.now_ms > 0) {
+                blink_anchor = self.now_ms;
+            }
             self.caret_blink_anchor_ms = blink_anchor;
             self.caret_visible = true;
             self.needs_paint = true;
@@ -1488,8 +2183,11 @@ pub fn SceneHost.dispatch_pointer_down_at(self: &mut SceneHost, x: f32, y: f32, 
                     var pl = DragPayload.empty();
                     pl.source = drag_nid;
                     if let pe = self.store.paint_ext_at(drag_nid.index()) {
-                        if (!pe.drag_mime.is_empty()) { pl.mime = String.from(pe.drag_mime.view()); }
-                        else { pl.mime = String.from("text/plain"); }
+                        if (!pe.drag_mime.is_empty()) {
+                            pl.mime = String.from(pe.drag_mime.view());
+                        } else {
+                            pl.mime = String.from("text/plain");
+                        }
                         pl.label = String.from(pe.element_id.view());
                     } else {
                         pl.mime = String.from("text/plain");
@@ -1501,13 +2199,7 @@ pub fn SceneHost.dispatch_pointer_down_at(self: &mut SceneHost, x: f32, y: f32, 
 
         if (button == 1 && self.has_comp) {
             if let target = self.find_clickable_target(post_hit) {
-                let empty_args = ArrayList<Value>.new();
-                self.timestamp_ms += 16;
-                if (target.child_idx < 0) {
-                    discard self.comp.dispatch_event(target.local_site, target.event_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
-                } else {
-                    discard self.comp.dispatch_child_event(target.child_idx as usize, target.local_site, target.event_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
-                }
+                self.dispatch_target_event(target);
                 self.drain_comp_transitions();
                 self.last_click_clicks += 1;
                 self.needs_layout = true;
@@ -1526,16 +2218,13 @@ pub fn SceneHost.dispatch_pointer_up(self: &mut SceneHost, x: f32, y: f32, butto
     if (button == 1) {
         let dev = self.dnd.release_pointer(x, y);
         self.dnd_drop_hover = NodeId.invalid();
-        let target_nid = match dev { .dropped { target } => target, _ => NodeId.invalid(), };
+        let target_nid = match dev {
+            .dropped { target } => target,
+            _ => NodeId.invalid(),
+        };
         if (target_nid.is_valid() && self.has_comp) {
             if let target = self.find_event_target(target_nid, "drop") {
-                let empty_args = ArrayList<Value>.new();
-                self.timestamp_ms += 16;
-                if (target.child_idx < 0) {
-                    discard self.comp.dispatch_event(target.local_site, target.event_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
-                } else {
-                    discard self.comp.dispatch_child_event(target.child_idx as usize, target.local_site, target.event_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
-                }
+                self.dispatch_target_event(target);
                 self.drain_comp_transitions();
                 self.needs_layout = true;
                 self.needs_paint = true;
@@ -1554,12 +2243,23 @@ pub fn SceneHost.dispatch_pointer_up(self: &mut SceneHost, x: f32, y: f32, butto
 
 fn SceneHost.sync_comp_edit_state(self: &mut SceneHost) {
     var txn = self.comp.begin_txn();
-    txn.set_value(&self.comp.bundle, self.comp.two_way_slot, .str_val { v: String.from(self.comp.edit_ctrl.value()) });
-    discard self.comp.commit_txn(move txn, &mut self.store, &mut self.a11y, self.timestamp_ms);
+    txn.set_value(
+        &self.comp.bundle,
+        self.comp.two_way_slot,
+        .str_val { v: String.from(self.comp.edit_ctrl.value()) }
+    );
+    discard self.comp.commit_txn(
+        move txn,
+        &mut self.store,
+        &mut self.a11y,
+        self.timestamp_ms
+    );
 }
 
 pub fn SceneHost.focused_is_multiline(self: &SceneHost): bool {
-    if (!self.focus.focused.is_valid()) { return false; }
+    if (!self.focus.focused.is_valid()) {
+        return false;
+    }
     let fk = self.focus.focused.repr();
     for (var i: usize = 0; i < self.a11y.committed.nodes.len(); i += 1) {
         let n = &self.a11y.committed.nodes[i];
@@ -1571,7 +2271,9 @@ pub fn SceneHost.focused_is_multiline(self: &SceneHost): bool {
 }
 
 fn SceneHost.focused_is_slider(self: &SceneHost): bool {
-    if (!self.focus.focused.is_valid()) { return false; }
+    if (!self.focus.focused.is_valid()) {
+        return false;
+    }
     let fk = self.focus.focused.repr();
     for (var i: usize = 0; i < self.a11y.committed.nodes.len(); i += 1) {
         let n = &self.a11y.committed.nodes[i];
@@ -1583,7 +2285,9 @@ fn SceneHost.focused_is_slider(self: &SceneHost): bool {
 }
 
 pub fn SceneHost.focused_is_text_input(self: &SceneHost): bool {
-    if (!self.focus.focused.is_valid()) { return false; }
+    if (!self.focus.focused.is_valid()) {
+        return false;
+    }
     let fk = self.focus.focused.repr();
     for (var i: usize = 0; i < self.a11y.committed.nodes.len(); i += 1) {
         let n = &self.a11y.committed.nodes[i];
@@ -1597,11 +2301,19 @@ pub fn SceneHost.focused_is_text_input(self: &SceneHost): bool {
 pub fn SceneHost.is_text_input_focused(self: &SceneHost): bool => self.focused_is_text_input();
 
 pub fn SceneHost.uses_comp_edit(self: &SceneHost): bool {
-    if (!self.has_comp || !self.comp.has_two_way) { return false; }
-    if (!self.focus.focused.is_valid()) { return true; }
-    if (!self.focused_is_text_input()) { return false; }
+    if (!self.has_comp || !self.comp.has_two_way) {
+        return false;
+    }
+    if (!self.focus.focused.is_valid()) {
+        return true;
+    }
+    if (!self.focused_is_text_input()) {
+        return false;
+    }
     let es = self.comp.edit_site as usize;
-    if (es >= self.comp.site_nodes.len()) { return true; }
+    if (es >= self.comp.site_nodes.len()) {
+        return true;
+    }
     return self.comp.site_nodes[es].eq(self.focus.focused);
 }
 
@@ -1642,8 +2354,12 @@ pub fn SceneHost.tick_caret_blink(self: &mut SceneHost, now_ms: u64): bool {
 }
 
 pub fn SceneHost.dispatch_text_str(self: &mut SceneHost, text: StringView) {
-    if (text.bytes().is_empty()) { return; }
-    if (text.bytes().len() == 1 && (text.bytes()[0] < 32 || text.bytes()[0] == 127)) { return; }
+    if (text.bytes().is_empty()) {
+        return;
+    }
+    if (text.bytes().len() == 1 && (text.bytes()[0] < 32 || text.bytes()[0] == 127)) {
+        return;
+    }
     self.timestamp_ms += 8;
     self.caret_blink_anchor_ms = self.timestamp_ms;
     self.caret_visible = true;
@@ -1659,7 +2375,13 @@ pub fn SceneHost.dispatch_text_str(self: &mut SceneHost, text: StringView) {
         discard self.edit.insert_text(text, self.timestamp_ms);
         discard self.store.set_node_text(self.focus.focused, self.edit.value());
         if (self.has_comp) {
-            discard self.comp.set_two_way_str_for_node(self.focus.focused, self.edit.value(), &mut self.store, &mut self.a11y, self.timestamp_ms);
+            discard self.comp.set_two_way_str_for_node(
+                self.focus.focused,
+                self.edit.value(),
+                &mut self.store,
+                &mut self.a11y,
+                self.timestamp_ms
+            );
         }
         self.needs_layout = true;
         self.needs_paint = true;
@@ -1667,7 +2389,9 @@ pub fn SceneHost.dispatch_text_str(self: &mut SceneHost, text: StringView) {
 }
 
 pub fn SceneHost.copy_focused_selection(self: &mut SceneHost): String? {
-    if (!self.focused_is_text_input()) { return null; }
+    if (!self.focused_is_text_input()) {
+        return null;
+    }
     var out = String.new();
     if (self.uses_comp_edit()) {
         out = self.comp.edit_ctrl.selected_text();
@@ -1675,14 +2399,18 @@ pub fn SceneHost.copy_focused_selection(self: &mut SceneHost): String? {
         self.ensure_edit_bound();
         out = self.edit.selected_text();
     }
-    if (out.is_empty()) { return null; }
+    if (out.is_empty()) {
+        return null;
+    }
     self.internal_clipboard = String.from(out.view());
     self.pending_clipboard_write = String.from(out.view());
     return move out;
 }
 
 pub fn SceneHost.cut_focused_selection(self: &mut SceneHost): String? {
-    if (!self.focused_is_text_input()) { return null; }
+    if (!self.focused_is_text_input()) {
+        return null;
+    }
     self.timestamp_ms += 8;
     var out = String.new();
     if (self.uses_comp_edit()) {
@@ -1698,20 +2426,30 @@ pub fn SceneHost.cut_focused_selection(self: &mut SceneHost): String? {
         if (!out.is_empty()) {
             discard self.store.set_node_text(self.focus.focused, self.edit.value());
             if (self.has_comp) {
-                discard self.comp.set_two_way_str_for_node(self.focus.focused, self.edit.value(), &mut self.store, &mut self.a11y, self.timestamp_ms);
+                discard self.comp.set_two_way_str_for_node(
+                    self.focus.focused,
+                    self.edit.value(),
+                    &mut self.store,
+                    &mut self.a11y,
+                    self.timestamp_ms
+                );
             }
             self.needs_layout = true;
             self.needs_paint = true;
         }
     }
-    if (out.is_empty()) { return null; }
+    if (out.is_empty()) {
+        return null;
+    }
     self.internal_clipboard = String.from(out.view());
     self.pending_clipboard_write = String.from(out.view());
     return move out;
 }
 
 pub fn SceneHost.paste_text(self: &mut SceneHost, text: StringView): bool {
-    if (!self.focused_is_text_input() || text.bytes().is_empty()) { return false; }
+    if (!self.focused_is_text_input() || text.bytes().is_empty()) {
+        return false;
+    }
     self.timestamp_ms += 8;
     self.caret_blink_anchor_ms = self.timestamp_ms;
     self.caret_visible = true;
@@ -1729,7 +2467,13 @@ pub fn SceneHost.paste_text(self: &mut SceneHost, text: StringView): bool {
         if (self.edit.insert_text(text, self.timestamp_ms)) {
             discard self.store.set_node_text(self.focus.focused, self.edit.value());
             if (self.has_comp) {
-                discard self.comp.set_two_way_str_for_node(self.focus.focused, self.edit.value(), &mut self.store, &mut self.a11y, self.timestamp_ms);
+                discard self.comp.set_two_way_str_for_node(
+                    self.focus.focused,
+                    self.edit.value(),
+                    &mut self.store,
+                    &mut self.a11y,
+                    self.timestamp_ms
+                );
             }
             self.needs_layout = true;
             self.needs_paint = true;
@@ -1760,12 +2504,20 @@ pub fn SceneHost.take_paste_pending(self: &mut SceneHost): bool {
 }
 
 pub fn SceneHost.dispatch_ime_start(self: &mut SceneHost) {
-    if (!self.focused_is_text_input()) { return; }
+    if (!self.focused_is_text_input()) {
+        return;
+    }
     self.dispatch_ime_preedit("", 0);
 }
 
-pub fn SceneHost.dispatch_ime_preedit(self: &mut SceneHost, preview: StringView, cursor: usize) {
-    if (!self.focused_is_text_input()) { return; }
+pub fn SceneHost.dispatch_ime_preedit(
+    self: &mut SceneHost,
+    preview: StringView,
+    cursor: usize
+) {
+    if (!self.focused_is_text_input()) {
+        return;
+    }
     if (self.uses_comp_edit()) {
         self.comp.edit_ctrl.ime_update(preview, cursor);
     } else if (self.store.is_alive(self.focus.focused)) {
@@ -1777,7 +2529,9 @@ pub fn SceneHost.dispatch_ime_preedit(self: &mut SceneHost, preview: StringView,
 }
 
 pub fn SceneHost.dispatch_ime_commit(self: &mut SceneHost, committed: StringView) {
-    if (!self.focused_is_text_input()) { return; }
+    if (!self.focused_is_text_input()) {
+        return;
+    }
     self.timestamp_ms += 8;
     self.caret_blink_anchor_ms = self.timestamp_ms;
     self.caret_visible = true;
@@ -1793,7 +2547,13 @@ pub fn SceneHost.dispatch_ime_commit(self: &mut SceneHost, committed: StringView
         discard self.edit.ime_commit(committed, self.timestamp_ms);
         discard self.store.set_node_text(self.focus.focused, self.edit.value());
         if (self.has_comp) {
-            discard self.comp.set_two_way_str_for_node(self.focus.focused, self.edit.value(), &mut self.store, &mut self.a11y, self.timestamp_ms);
+            discard self.comp.set_two_way_str_for_node(
+                self.focus.focused,
+                self.edit.value(),
+                &mut self.store,
+                &mut self.a11y,
+                self.timestamp_ms
+            );
         }
         self.needs_layout = true;
         self.needs_paint = true;
@@ -1810,12 +2570,16 @@ pub fn SceneHost.dispatch_ime_end(self: &mut SceneHost) {
 }
 
 pub fn SceneHost.ime_caret_screen_rect(self: &SceneHost): f32[4]? {
-    if (!self.has_ime_caret) { return null; }
+    if (!self.has_ime_caret) {
+        return null;
+    }
     return self.ime_caret_rect;
 }
 
 pub fn SceneHost.dispatch_char(self: &mut SceneHost, ch: u32) {
-    if (ch < 32 || ch == 127) { return; }
+    if (ch < 32 || ch == 127) {
+        return;
+    }
     var buf: u8[4] = [0; 4];
     var blen: usize = 1;
     if (ch < 0x80) {
@@ -1885,7 +2649,9 @@ fn SceneHost.apply_edit_key(self: &mut SceneHost, key: u32, mods: u8): bool {
     if (!comp_mode && !(self.focused_is_text_input() && self.store.is_alive(self.focus.focused))) {
         return false;
     }
-    if (!comp_mode) { self.ensure_edit_bound(); }
+    if (!comp_mode) {
+        self.ensure_edit_bound();
+    }
 
     if (is_ctrl_c) {
         discard self.copy_focused_selection();
@@ -1906,47 +2672,87 @@ fn SceneHost.apply_edit_key(self: &mut SceneHost, key: u32, mods: u8): bool {
     var text_mutated = false;
 
     if (comp_mode) {
-        if (is_bs) { text_mutated = self.comp.edit_ctrl.backspace(self.timestamp_ms); }
-        else if (is_del) { text_mutated = self.comp.edit_ctrl.delete_forward(self.timestamp_ms); }
-        else if (is_enter) { text_mutated = self.comp.edit_ctrl.insert_text("\n", self.timestamp_ms); }
-        else if (is_up) { self.comp.edit_ctrl.move_up(shift); }
-        else if (is_down) { self.comp.edit_ctrl.move_down(shift); }
-        else if (is_left) {
-            if (ctrl) { self.comp.edit_ctrl.move_word_left(shift); }
-            else { self.comp.edit_ctrl.move_left(shift); }
+        if (is_bs) {
+            text_mutated = self.comp.edit_ctrl.backspace(self.timestamp_ms);
+        } else if (is_del) {
+            text_mutated = self.comp.edit_ctrl.delete_forward(self.timestamp_ms);
+        } else if (is_enter) {
+            text_mutated = self.comp.edit_ctrl.insert_text("\n", self.timestamp_ms);
+        } else if (is_up) {
+            self.comp.edit_ctrl.move_up(shift);
+        } else if (is_down) {
+            self.comp.edit_ctrl.move_down(shift);
+        } else if (is_left) {
+            if (ctrl) {
+                self.comp.edit_ctrl.move_word_left(shift);
+            } else {
+                self.comp.edit_ctrl.move_left(shift);
+            }
         } else if (is_right) {
-            if (ctrl) { self.comp.edit_ctrl.move_word_right(shift); }
-            else { self.comp.edit_ctrl.move_right(shift); }
-        } else if (is_home) { self.comp.edit_ctrl.move_home(shift); }
-        else if (is_end) { self.comp.edit_ctrl.move_end(shift); }
-        else if (is_ctrl_a) { self.comp.edit_ctrl.select_all(); }
-        else if (is_ctrl_z) { text_mutated = self.comp.edit_ctrl.undo(); }
-        else if (is_ctrl_y) { text_mutated = self.comp.edit_ctrl.redo(); }
+            if (ctrl) {
+                self.comp.edit_ctrl.move_word_right(shift);
+            } else {
+                self.comp.edit_ctrl.move_right(shift);
+            }
+        } else if (is_home) {
+            self.comp.edit_ctrl.move_home(shift);
+        } else if (is_end) {
+            self.comp.edit_ctrl.move_end(shift);
+        } else if (is_ctrl_a) {
+            self.comp.edit_ctrl.select_all();
+        } else if (is_ctrl_z) {
+            text_mutated = self.comp.edit_ctrl.undo();
+        } else if (is_ctrl_y) {
+            text_mutated = self.comp.edit_ctrl.redo();
+        }
         if (text_mutated) {
             self.sync_comp_edit_state();
             self.needs_layout = true;
         }
     } else {
-        if (is_bs) { text_mutated = self.edit.backspace(self.timestamp_ms); }
-        else if (is_del) { text_mutated = self.edit.delete_forward(self.timestamp_ms); }
-        else if (is_enter) { text_mutated = self.edit.insert_text("\n", self.timestamp_ms); }
-        else if (is_up) { self.edit.move_up(shift); }
-        else if (is_down) { self.edit.move_down(shift); }
-        else if (is_left) {
-            if (ctrl) { self.edit.move_word_left(shift); }
-            else { self.edit.move_left(shift); }
+        if (is_bs) {
+            text_mutated = self.edit.backspace(self.timestamp_ms);
+        } else if (is_del) {
+            text_mutated = self.edit.delete_forward(self.timestamp_ms);
+        } else if (is_enter) {
+            text_mutated = self.edit.insert_text("\n", self.timestamp_ms);
+        } else if (is_up) {
+            self.edit.move_up(shift);
+        } else if (is_down) {
+            self.edit.move_down(shift);
+        } else if (is_left) {
+            if (ctrl) {
+                self.edit.move_word_left(shift);
+            } else {
+                self.edit.move_left(shift);
+            }
         } else if (is_right) {
-            if (ctrl) { self.edit.move_word_right(shift); }
-            else { self.edit.move_right(shift); }
-        } else if (is_home) { self.edit.move_home(shift); }
-        else if (is_end) { self.edit.move_end(shift); }
-        else if (is_ctrl_a) { self.edit.select_all(); }
-        else if (is_ctrl_z) { text_mutated = self.edit.undo(); }
-        else if (is_ctrl_y) { text_mutated = self.edit.redo(); }
+            if (ctrl) {
+                self.edit.move_word_right(shift);
+            } else {
+                self.edit.move_right(shift);
+            }
+        } else if (is_home) {
+            self.edit.move_home(shift);
+        } else if (is_end) {
+            self.edit.move_end(shift);
+        } else if (is_ctrl_a) {
+            self.edit.select_all();
+        } else if (is_ctrl_z) {
+            text_mutated = self.edit.undo();
+        } else if (is_ctrl_y) {
+            text_mutated = self.edit.redo();
+        }
         if (text_mutated) {
             discard self.store.set_node_text(self.focus.focused, self.edit.value());
             if (self.has_comp) {
-                discard self.comp.set_two_way_str_for_node(self.focus.focused, self.edit.value(), &mut self.store, &mut self.a11y, self.timestamp_ms);
+                discard self.comp.set_two_way_str_for_node(
+                    self.focus.focused,
+                    self.edit.value(),
+                    &mut self.store,
+                    &mut self.a11y,
+                    self.timestamp_ms
+                );
             }
             self.needs_layout = true;
         }
@@ -1965,7 +2771,13 @@ fn SceneHost.ensure_action_id(self: &mut SceneHost, action_name: StringView): Ac
     return ActionId.from_u32(self.action_names.len() as u32);
 }
 
-pub fn SceneHost.bind_action_key(self: &mut SceneHost, context: StringView, key: u32, mods: u8, action_name: StringView): u32 {
+pub fn SceneHost.bind_action_key(
+    self: &mut SceneHost,
+    context: StringView,
+    key: u32,
+    mods: u8,
+    action_name: StringView
+): u32 {
     let aid = self.ensure_action_id(action_name);
     self.action_reg_ctxs.push(String.from(context));
     self.action_reg_names.push(String.from(action_name));
@@ -1985,13 +2797,20 @@ pub fn SceneHost.bind_action_chord(
     let aid = self.ensure_action_id(action_name);
     self.action_reg_ctxs.push(String.from(context));
     self.action_reg_names.push(String.from(action_name));
-    self.keymap.bind_chord(context, KeyStroke { key: k1, mods: m1 }, KeyStroke { key: k2, mods: m2 }, aid);
+    self.keymap.bind_chord(
+        context,
+        KeyStroke { key: k1, mods: m1 },
+        KeyStroke { key: k2, mods: m2 },
+        aid
+    );
     return aid.raw();
 }
 
 pub fn SceneHost.rebuild_key_context_stack(self: &mut SceneHost) {
     self.ctx_stack.clear();
-    if (!self.store.is_alive(self.root)) { return; }
+    if (!self.store.is_alive(self.root)) {
+        return;
+    }
     var cur = self.focus.focused;
     if (!cur.is_valid() || !self.store.is_alive(cur)) {
         cur = self.root;
@@ -2003,8 +2822,17 @@ pub fn SceneHost.rebuild_key_context_stack(self: &mut SceneHost) {
                 self.ctx_stack.push(pe.key_context.view());
             }
         }
-        if (cur.eq(self.root)) { break; }
-        match self.store.parent(cur) { ok(p) => { cur = p; }, err(_) => { break; }, };
+        if (cur.eq(self.root)) {
+            break;
+        }
+        match self.store.parent(cur) {
+            ok(p) => {
+                cur = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
         depth += 1;
     }
 }
@@ -2020,9 +2848,14 @@ pub fn SceneHost.list_available_actions(self: &mut SceneHost): ArrayList<String>
         let nm_sv = self.action_reg_names[i].view();
         var seen = false;
         for (var j: usize = 0; j < out.len(); j += 1) {
-            if (sv_eq(out[j].view(), nm_sv)) { seen = true; break; }
+            if (sv_eq(out[j].view(), nm_sv)) {
+                seen = true;
+                break;
+            }
         }
-        if (!seen) { out.push(String.from(nm_sv)); }
+        if (!seen) {
+            out.push(String.from(nm_sv));
+        }
     }
     return move out;
 }
@@ -2082,15 +2915,31 @@ pub fn SceneHost.dispatch_key_down(self: &mut SceneHost, key: u32, mods: u8) {
                 step_v = pe.slider_step;
                 cur_v = pe.slider_val;
             }
-            if (step_v <= 0.0) { step_v = 1.0; }
+            if (step_v <= 0.0) {
+                step_v = 1.0;
+            }
             var delta = step_v;
-            if ((m & MOD_SHIFT) != 0) { delta *= 10.0; }
+            if ((m & MOD_SHIFT) != 0) {
+                delta *= 10.0;
+            }
             var next_v = cur_v - delta;
-            if (sl_right) { next_v = cur_v + delta; }
-            if (next_v < min_v) { next_v = min_v; }
-            if (next_v > max_v) { next_v = max_v; }
+            if (sl_right) {
+                next_v = cur_v + delta;
+            }
+            if (next_v < min_v) {
+                next_v = min_v;
+            }
+            if (next_v > max_v) {
+                next_v = max_v;
+            }
             self.timestamp_ms += 8;
-            discard self.comp.set_two_way_f64_for_node(self.focus.focused, next_v as f64, &mut self.store, &mut self.a11y, self.timestamp_ms);
+            discard self.comp.set_two_way_f64_for_node(
+                self.focus.focused,
+                next_v as f64,
+                &mut self.store,
+                &mut self.a11y,
+                self.timestamp_ms
+            );
             self.needs_layout = true;
             self.needs_paint = true;
             return;
@@ -2100,25 +2949,26 @@ pub fn SceneHost.dispatch_key_down(self: &mut SceneHost, key: u32, mods: u8) {
         return;
     }
     self.rebuild_key_context_stack();
-    let act_match = self.keymap.resolve_stack(&self.ctx_stack, KeyStroke { key: key, mods: m });
-    let aid_raw = match act_match { .action { id } => id.raw(), _ => 0, };
+    let act_match = self.keymap.resolve_stack(
+        &self.ctx_stack,
+        KeyStroke { key: key, mods: m }
+    );
+    let aid_raw = match act_match {
+        .action { id } => id.raw(),
+        _ => 0,
+    };
     if (aid_raw > 0 && (aid_raw as usize) <= self.action_names.len() && self.has_comp) {
         var ev_name = String.from("action.");
         ev_name.push_str(self.action_names[(aid_raw - 1) as usize].view());
         var start = self.focus.focused;
-        if (!start.is_valid() || !self.store.is_alive(start)) { start = self.root; }
+        if (!start.is_valid() || !self.store.is_alive(start)) {
+            start = self.root;
+        }
         if let target = self.find_event_target(start, ev_name.view()) {
-            let empty_args = ArrayList<Value>.new();
-            self.timestamp_ms += 16;
-            if (target.child_idx < 0) {
-                discard self.comp.dispatch_event(target.local_site, target.event_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
-            } else {
-                discard self.comp.dispatch_child_event(target.child_idx as usize, target.local_site, target.event_id, &empty_args, &mut self.store, &mut self.a11y, self.timestamp_ms);
-            }
+            self.dispatch_target_event(target);
             self.drain_comp_transitions();
             self.needs_layout = true;
             self.needs_paint = true;
         }
     }
 }
-

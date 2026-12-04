@@ -332,11 +332,21 @@ pub fn KeyedList.reset(
         if let existing = old_nodes.get(&k) {
             nid = *existing;
         } else {
-            let cres = store.create_with_key(NodeKey { instance_id: 1, site: 100, row_key_hash: k as u64 });
-            if (match &cres { ok(_) => false, err(_) => true, }) {
+            let cres = store.create_with_key(
+                NodeKey { instance_id: 1, site: 100, row_key_hash: k as u64 }
+            );
+            if (
+                match &cres {
+                    ok(_) => false,
+                    err(_) => true,
+                }
+            ) {
                 return err(.tree_error);
             }
-            nid = match cres { ok(id) => id, err(_) => NodeId.invalid(), };
+            nid = match cres {
+                ok(id) => id,
+                err(_) => NodeId.invalid(),
+            };
         }
         next_keys.push(k);
         next_nodes.push(nid);
@@ -350,7 +360,12 @@ pub fn KeyedList.reset(
         idx -= 1;
         let cur = next_nodes[idx];
         let ires = store.insert_before(parent, cur, after);
-        if (match ires { ok() => false, err(_) => true, }) {
+        if (
+            match ires {
+                ok() => false,
+                err(_) => true,
+            }
+        ) {
             return err(.tree_error);
         }
         after = cur;
@@ -409,7 +424,9 @@ pub fn VirtualWindow.notify_delta(self: &mut VirtualWindow, delta: i64, new_coun
 
 fn contains_u64(arr: &ArrayList<u64>, v: u64): bool {
     for (var i: usize = 0; i < arr.len(); i += 1) {
-        if ((*arr)[i] == v) { return true; }
+        if ((*arr)[i] == v) {
+            return true;
+        }
     }
     return false;
 }
@@ -439,7 +456,9 @@ pub fn VirtualWindow.sync<M: VirtualModel>(
             win_start = self.viewport_first - self.overscan;
         }
         var win_end = self.viewport_first + self.viewport_count + self.overscan;
-        if (win_end > total) { win_end = total; }
+        if (win_end > total) {
+            win_end = total;
+        }
         for (var ri = win_start; ri < win_end; ri += 1) {
             if (!contains_u64(&want_indices, ri)) {
                 want_indices.push(ri);
@@ -474,11 +493,21 @@ pub fn VirtualWindow.sync<M: VirtualModel>(
         if let existing = kept_map.get(&r_idx) {
             nid = *existing;
         } else {
-            let cres = store.create_with_key(NodeKey { instance_id: 2, site: 200, row_key_hash: r_idx });
-            if (match &cres { ok(_) => false, err(_) => true, }) {
+            let cres = store.create_with_key(
+                NodeKey { instance_id: 2, site: 200, row_key_hash: r_idx }
+            );
+            if (
+                match &cres {
+                    ok(_) => false,
+                    err(_) => true,
+                }
+            ) {
                 return err(.tree_error);
             }
-            nid = match cres { ok(id) => id, err(_) => NodeId.invalid(), };
+            nid = match cres {
+                ok(id) => id,
+                err(_) => NodeId.invalid(),
+            };
         }
 
         // Configure row geometry + a11y (pos_in_set / size_of_set)
@@ -507,7 +536,12 @@ pub fn VirtualWindow.sync<M: VirtualModel>(
         k -= 1;
         let cur = next_mounted[k].node;
         let ires = store.insert_before(parent, cur, after);
-        if (match ires { ok() => false, err(_) => true, }) {
+        if (
+            match ires {
+                ok() => false,
+                err(_) => true,
+            }
+        ) {
             return err(.tree_error);
         }
         after = cur;
@@ -529,8 +563,7 @@ pub linear struct BatchTxn {
     pub poisoned: bool;
 }
 
-pub fn BatchTxn.consume(self: BatchTxn) {
-}
+pub fn BatchTxn.consume(self: BatchTxn) {}
 
 fn BatchTxn.into_writes(self: BatchTxn): ArrayList<PendingWrite> {
     let BatchTxn { comp_idx, writes, poisoned } = move self;
@@ -540,7 +573,9 @@ fn BatchTxn.into_writes(self: BatchTxn): ArrayList<PendingWrite> {
 }
 
 pub fn BatchTxn.set_value(self: &mut BatchTxn, bundle: &Bundle, slot: u16, val: Value) {
-    if (self.poisoned) { return; }
+    if (self.poisoned) {
+        return;
+    }
     let comp = &bundle.comps[self.comp_idx];
     if ((slot as u32) >= comp.slot_count) {
         self.poisoned = true;
@@ -597,14 +632,30 @@ fn slot_default_value(bundle: &Bundle, srec: &SlotRec): Value {
 }
 
 fn role_for_elem(elem: u16): u16 {
-    if (elem == ELEM_BUTTON) { return ROLE_BUTTON; }
-    if (elem == ELEM_TEXT) { return ROLE_LABEL; }
-    if (elem == ELEM_TEXT_INPUT) { return ROLE_TEXT_INPUT; }
-    if (elem == ELEM_TEXTAREA) { return ROLE_MULTILINE_TEXT_INPUT; }
-    if (elem == ELEM_SLIDER) { return ROLE_SLIDER; }
-    if (elem == ELEM_VIRTUAL_LIST) { return ROLE_LIST; }
-    if (elem == ELEM_LIST_ITEM) { return ROLE_LIST_ITEM; }
-    if (elem == ELEM_IMAGE || elem == ELEM_SVG) { return ROLE_IMAGE; }
+    if (elem == ELEM_BUTTON) {
+        return ROLE_BUTTON;
+    }
+    if (elem == ELEM_TEXT) {
+        return ROLE_LABEL;
+    }
+    if (elem == ELEM_TEXT_INPUT) {
+        return ROLE_TEXT_INPUT;
+    }
+    if (elem == ELEM_TEXTAREA) {
+        return ROLE_MULTILINE_TEXT_INPUT;
+    }
+    if (elem == ELEM_SLIDER) {
+        return ROLE_SLIDER;
+    }
+    if (elem == ELEM_VIRTUAL_LIST) {
+        return ROLE_LIST;
+    }
+    if (elem == ELEM_LIST_ITEM) {
+        return ROLE_LIST_ITEM;
+    }
+    if (elem == ELEM_IMAGE || elem == ELEM_SVG) {
+        return ROLE_IMAGE;
+    }
     return ROLE_GENERIC_CONTAINER;
 }
 
@@ -625,9 +676,13 @@ fn reads_any_dirty_slot(bundle: &Bundle, code_idx: u32, dirty_slots: &ArrayList<
 fn store_sv_slice(sv: StringView, start: usize, end: usize): StringView from sv {
     let total = sv.bytes().len();
     var e = end;
-    if (e > total) { e = total; }
+    if (e > total) {
+        e = total;
+    }
     var a = start;
-    if (a > e) { a = e; }
+    if (a > e) {
+        a = e;
+    }
     return match utf8::view(sv.bytes()[a..e]) {
         ok(v) => v,
         err(_) => "",
@@ -638,17 +693,25 @@ fn store_trim_sv(sv: StringView): StringView {
     let b = sv.bytes();
     var s: usize = 0;
     var e = b.len();
-    while (s < e && (b[s] == 32 || b[s] == 9 || b[s] == 10 || b[s] == 13)) { s += 1; }
-    while (e > s && (b[e - 1] == 32 || b[e - 1] == 9 || b[e - 1] == 10 || b[e - 1] == 13)) { e -= 1; }
+    while (s < e && (b[s] == 32 || b[s] == 9 || b[s] == 10 || b[s] == 13)) {
+        s += 1;
+    }
+    while (e > s && (b[e - 1] == 32 || b[e - 1] == 9 || b[e - 1] == 10 || b[e - 1] == 13)) {
+        e -= 1;
+    }
     return store_sv_slice(sv, s, e);
 }
 
 fn store_starts_with(sv: StringView, pref: StringView): bool {
     let a = sv.bytes();
     let p = pref.bytes();
-    if (a.len() < p.len()) { return false; }
+    if (a.len() < p.len()) {
+        return false;
+    }
     for (var i: usize = 0; i < p.len(); i += 1) {
-        if (a[i] != p[i]) { return false; }
+        if (a[i] != p[i]) {
+            return false;
+        }
     }
     return true;
 }
@@ -656,11 +719,20 @@ fn store_starts_with(sv: StringView, pref: StringView): bool {
 fn store_parse_f32(b: Slice<u8>, pos: &mut usize): f32? {
     var i = *pos;
     let n = b.len();
-    while (i < n && (b[i] == 32 || b[i] == 9 || b[i] == 44)) { i += 1; }
-    if (i >= n) { *pos = i; return null; }
+    while (i < n && (b[i] == 32 || b[i] == 9 || b[i] == 44)) {
+        i += 1;
+    }
+    if (i >= n) {
+        *pos = i;
+        return null;
+    }
     var sign: f32 = 1.0;
-    if (b[i] == 45) { sign = -1.0; i += 1; }
-    else if (b[i] == 43) { i += 1; }
+    if (b[i] == 45) {
+        sign = -1.0;
+        i += 1;
+    } else if (b[i] == 43) {
+        i += 1;
+    }
     var digits: usize = 0;
     var int_v: f64 = 0.0;
     while (i < n && b[i] >= 48 && b[i] <= 57) {
@@ -680,7 +752,9 @@ fn store_parse_f32(b: Slice<u8>, pos: &mut usize): f32? {
         }
     }
     *pos = i;
-    if (digits == 0) { return null; }
+    if (digits == 0) {
+        return null;
+    }
     return ((int_v + frac_v / frac_div) as f32) * sign;
 }
 
@@ -691,9 +765,17 @@ fn parse_calc_expr_terms(sv: StringView): CalcDim {
     let n = b.len();
     var op_sign: f32 = 1.0;
     while (i < n) {
-        while (i < n && (b[i] == 32 || b[i] == 9)) { i += 1; }
-        if (i >= n) { break; }
-        if (b[i] == 43) { op_sign = 1.0; i += 1; continue; }
+        while (i < n && (b[i] == 32 || b[i] == 9)) {
+            i += 1;
+        }
+        if (i >= n) {
+            break;
+        }
+        if (b[i] == 43) {
+            op_sign = 1.0;
+            i += 1;
+            continue;
+        }
         if (b[i] == 45 && (i + 1 >= n || b[i + 1] == 32 || b[i + 1] == 9)) {
             op_sign = -1.0;
             i += 1;
@@ -712,11 +794,17 @@ fn parse_calc_expr_terms(sv: StringView): CalcDim {
             i += 1;
         }
         let unit = store_sv_slice(sv, u_s, i);
-        if (store_sv_eq(unit, "%")) { out.pct += parsed; }
-        else if (store_sv_eq(unit, "vw")) { out.vw += parsed; }
-        else if (store_sv_eq(unit, "vh")) { out.vh += parsed; }
-        else if (store_sv_eq(unit, "rem") || store_sv_eq(unit, "em")) { out.rem += parsed; }
-        else { out.px += parsed; }
+        if (store_sv_eq(unit, "%")) {
+            out.pct += parsed;
+        } else if (store_sv_eq(unit, "vw")) {
+            out.vw += parsed;
+        } else if (store_sv_eq(unit, "vh")) {
+            out.vh += parsed;
+        } else if (store_sv_eq(unit, "rem") || store_sv_eq(unit, "em")) {
+            out.rem += parsed;
+        } else {
+            out.px += parsed;
+        }
     }
     return out;
 }
@@ -727,9 +815,11 @@ fn split_top_level_commas(sv: StringView): ArrayList<String> {
     var depth: i32 = 0;
     var start: usize = 0;
     for (var i: usize = 0; i < b.len(); i += 1) {
-        if (b[i] == 40) { depth += 1; }
-        else if (b[i] == 41 && depth > 0) { depth -= 1; }
-        else if (b[i] == 44 && depth == 0) {
+        if (b[i] == 40) {
+            depth += 1;
+        } else if (b[i] == 41 && depth > 0) {
+            depth -= 1;
+        } else if (b[i] == 44 && depth == 0) {
             parts.push(String.from(store_trim_sv(store_sv_slice(sv, start, i))));
             start = i + 1;
         }
@@ -742,10 +832,14 @@ fn split_top_level_commas(sv: StringView): ArrayList<String> {
 
 fn strip_fn_call(sv: StringView, name: StringView): StringView? from sv {
     let t = store_trim_sv(sv);
-    if (!store_starts_with(t, name)) { return null; }
+    if (!store_starts_with(t, name)) {
+        return null;
+    }
     let tb = t.bytes();
     let nb = name.bytes().len();
-    if (tb.len() <= nb + 1 || tb[nb] != 40 || tb[tb.len() - 1] != 41) { return null; }
+    if (tb.len() <= nb + 1 || tb[nb] != 40 || tb[tb.len() - 1] != 41) {
+        return null;
+    }
     return store_sv_slice(t, nb + 1, tb.len() - 1);
 }
 
@@ -816,15 +910,27 @@ fn parse_clip_path(sv: StringView, pe: &mut PaintExt) {
         var round_r: f32 = 0.0;
         var i: usize = 0;
         while (i < ib.len()) {
-            while (i < ib.len() && (ib[i] == 32 || ib[i] == 9)) { i += 1; }
-            if (i + 5 <= ib.len() && store_starts_with(store_sv_slice(inner, i, ib.len()), "round")) {
+            while (i < ib.len() && (ib[i] == 32 || ib[i] == 9)) {
+                i += 1;
+            }
+            if (i + 5 <= ib.len() && store_starts_with(
+                store_sv_slice(inner, i, ib.len()),
+                "round"
+            )) {
                 i += 5;
-                if let rv = store_parse_f32(ib, &mut i) { round_r = rv; }
+                if let rv = store_parse_f32(ib, &mut i) {
+                    round_r = rv;
+                }
                 break;
             }
             if let v = store_parse_f32(ib, &mut i) {
-                if (vcount < 4) { vals[vcount] = v; vcount += 1; }
-                while (i < ib.len() && ib[i] != 32 && ib[i] != 9) { i += 1; }
+                if (vcount < 4) {
+                    vals[vcount] = v;
+                    vcount += 1;
+                }
+                while (i < ib.len() && ib[i] != 32 && ib[i] != 9) {
+                    i += 1;
+                }
             } else {
                 i += 1;
             }
@@ -844,24 +950,37 @@ fn parse_clip_path(sv: StringView, pe: &mut PaintExt) {
 }
 
 fn hex_nibble(c: u8): u32? {
-    if (c >= 48 && c <= 57) { return (c - 48) as u32; }
-    if (c >= 97 && c <= 102) { return (c - 87) as u32; }
-    if (c >= 65 && c <= 70) { return (c - 55) as u32; }
+    if (c >= 48 && c <= 57) {
+        return (c - 48) as u32;
+    }
+    if (c >= 97 && c <= 102) {
+        return (c - 87) as u32;
+    }
+    if (c >= 65 && c <= 70) {
+        return (c - 55) as u32;
+    }
     return null;
 }
 
 fn parse_store_css_color(sv: StringView): u32? {
     let t = store_trim_sv(sv);
     let b = t.bytes();
-    if (b.is_empty()) { return null; }
+    if (b.is_empty()) {
+        return null;
+    }
     if (b[0] == 35) {
         if (b.len() == 7 || b.len() == 9) {
             var rgba: u32 = 0;
             for (var i: usize = 1; i < b.len(); i += 1) {
-                if let d = hex_nibble(b[i]) { rgba = (rgba << 4) | d; }
-                else { return null; }
+                if let d = hex_nibble(b[i]) {
+                    rgba = (rgba << 4) | d;
+                } else {
+                    return null;
+                }
             }
-            if (b.len() == 7) { rgba = (rgba << 8) | 0xFF; }
+            if (b.len() == 7) {
+                rgba = (rgba << 8) | 0xFF;
+            }
             return rgba;
         }
         if (b.len() == 4) {
@@ -874,21 +993,30 @@ fn parse_store_css_color(sv: StringView): u32? {
     if let inner = strip_fn_call(t, "rgba") {
         let parts = split_top_level_commas(inner);
         if (parts.len() >= 4) {
-            var i0: usize = 0; var i1: usize = 0; var i2: usize = 0; var i3: usize = 0;
+            var i0: usize = 0;
+            var i1: usize = 0;
+            var i2: usize = 0;
+            var i3: usize = 0;
             let r = (store_parse_f32(parts[0].view().bytes(), &mut i0) ?? 0.0) as u32 & 0xFF;
             let g = (store_parse_f32(parts[1].view().bytes(), &mut i1) ?? 0.0) as u32 & 0xFF;
             let bl = (store_parse_f32(parts[2].view().bytes(), &mut i2) ?? 0.0) as u32 & 0xFF;
             let af = store_parse_f32(parts[3].view().bytes(), &mut i3) ?? 1.0;
             var a = (af * 255.0 + 0.5) as i32;
-            if (a < 0) { a = 0; }
-            if (a > 255) { a = 255; }
+            if (a < 0) {
+                a = 0;
+            }
+            if (a > 255) {
+                a = 255;
+            }
             return (r << 24) | (g << 16) | (bl << 8) | (a as u32);
         }
     }
     if let inner = strip_fn_call(t, "rgb") {
         let parts = split_top_level_commas(inner);
         if (parts.len() >= 3) {
-            var i0: usize = 0; var i1: usize = 0; var i2: usize = 0;
+            var i0: usize = 0;
+            var i1: usize = 0;
+            var i2: usize = 0;
             let r = (store_parse_f32(parts[0].view().bytes(), &mut i0) ?? 0.0) as u32 & 0xFF;
             let g = (store_parse_f32(parts[1].view().bytes(), &mut i1) ?? 0.0) as u32 & 0xFF;
             let bl = (store_parse_f32(parts[2].view().bytes(), &mut i2) ?? 0.0) as u32 & 0xFF;
@@ -904,21 +1032,36 @@ fn parse_css_gradient(sv: StringView, pe: &mut PaintExt) {
     var inner_opt = strip_fn_call(t, "linear-gradient");
     if (inner_opt == null) {
         inner_opt = strip_fn_call(t, "radial-gradient");
-        if (inner_opt != null) { is_radial = true; }
+        if (inner_opt != null) {
+            is_radial = true;
+        }
     }
     var inner = store_sv_slice(sv, 0, 0);
-    if let v = inner_opt { inner = v; }
-    else { return; }
+    if let v = inner_opt {
+        inner = v;
+    } else {
+        return;
+    }
     let parts = split_top_level_commas(inner);
-    if (parts.len() < 2) { return; }
+    if (parts.len() < 2) {
+        return;
+    }
     var start_idx: usize = 0;
     var angle: f32 = 180.0;
     let first = parts[0].view();
-    if (store_sv_eq(first, "to right")) { angle = 90.0; start_idx = 1; }
-    else if (store_sv_eq(first, "to left")) { angle = 270.0; start_idx = 1; }
-    else if (store_sv_eq(first, "to top")) { angle = 0.0; start_idx = 1; }
-    else if (store_sv_eq(first, "to bottom")) { angle = 180.0; start_idx = 1; }
-    else if (parse_store_css_color(first) == null) {
+    if (store_sv_eq(first, "to right")) {
+        angle = 90.0;
+        start_idx = 1;
+    } else if (store_sv_eq(first, "to left")) {
+        angle = 270.0;
+        start_idx = 1;
+    } else if (store_sv_eq(first, "to top")) {
+        angle = 0.0;
+        start_idx = 1;
+    } else if (store_sv_eq(first, "to bottom")) {
+        angle = 180.0;
+        start_idx = 1;
+    } else if (parse_store_css_color(first) == null) {
         var ai: usize = 0;
         if let deg = store_parse_f32(first.bytes(), &mut ai) {
             angle = deg;
@@ -935,9 +1078,11 @@ fn parse_css_gradient(sv: StringView, pe: &mut PaintExt) {
         var col_end = sb.len();
         var depth: i32 = 0;
         for (var k: usize = 0; k < sb.len(); k += 1) {
-            if (sb[k] == 40) { depth += 1; }
-            else if (sb[k] == 41 && depth > 0) { depth -= 1; }
-            else if (depth == 0 && sb[k] == 32 && k > 0) {
+            if (sb[k] == 40) {
+                depth += 1;
+            } else if (sb[k] == 41 && depth > 0) {
+                depth -= 1;
+            } else if (depth == 0 && sb[k] == 32 && k > 0) {
                 col_end = k;
                 break;
             }
@@ -955,7 +1100,9 @@ fn parse_css_gradient(sv: StringView, pe: &mut PaintExt) {
             count += 1;
         }
     }
-    if (count < 2) { return; }
+    if (count < 2) {
+        return;
+    }
     for (var k: usize = 0; k < count; k += 1) {
         if (!has_pos[k]) {
             pe.gradient_stops_pos[k] = (k as f32) / ((count - 1) as f32);
@@ -969,12 +1116,18 @@ fn parse_css_gradient(sv: StringView, pe: &mut PaintExt) {
 
 fn parse_single_grid_track(sv: StringView): GridTrack {
     let t = store_trim_sv(sv);
-    if (store_sv_eq(t, "auto")) { return GridTrack.auto(); }
+    if (store_sv_eq(t, "auto")) {
+        return GridTrack.auto();
+    }
     var idx: usize = 0;
     if let v = store_parse_f32(t.bytes(), &mut idx) {
         let u = store_sv_slice(t, idx, t.bytes().len());
-        if (store_sv_eq(u, "fr")) { return GridTrack.fr(v); }
-        if (store_sv_eq(u, "%")) { return GridTrack.pct(v); }
+        if (store_sv_eq(u, "fr")) {
+            return GridTrack.fr(v);
+        }
+        if (store_sv_eq(u, "%")) {
+            return GridTrack.pct(v);
+        }
         return GridTrack.px(v);
     }
     return GridTrack.auto();
@@ -998,12 +1151,17 @@ fn parse_grid_template_cols(sv: StringView, node: NodeId, store: &mut NodeStore)
                     }
                 } else {
                     var mi: usize = 0;
-                    if let mv = store_parse_f32(args[1].view().bytes(), &mut mi) { min_px = mv; }
+                    if let mv = store_parse_f32(args[1].view().bytes(), &mut mi) {
+                        min_px = mv;
+                    }
                 }
                 match store.ensure_style_ext_mut(node) {
                     ok(se) => {
-                        if (store_sv_eq(mode, "auto-fill")) { se.grid_auto_mode = 2; }
-                        else { se.grid_auto_mode = 1; }
+                        if (store_sv_eq(mode, "auto-fill")) {
+                            se.grid_auto_mode = 2;
+                        } else {
+                            se.grid_auto_mode = 1;
+                        }
                         se.grid_auto_min_px = min_px;
                     },
                     err(_) => {},
@@ -1013,9 +1171,13 @@ fn parse_grid_template_cols(sv: StringView, node: NodeId, store: &mut NodeStore)
             var ri: usize = 0;
             if let rep_n = store_parse_f32(mode.bytes(), &mut ri) {
                 var cnt = rep_n as usize;
-                if (cnt > 16) { cnt = 16; }
+                if (cnt > 16) {
+                    cnt = 16;
+                }
                 var gs = GridStyle.defaults();
-                if let prev = store.grid_at(node.index()) { gs = *prev; }
+                if let prev = store.grid_at(node.index()) {
+                    gs = *prev;
+                }
                 let trk = parse_single_grid_track(args[1].view());
                 for (var k: usize = 0; k < cnt; k += 1) {
                     gs.cols[k] = trk;
@@ -1027,18 +1189,27 @@ fn parse_grid_template_cols(sv: StringView, node: NodeId, store: &mut NodeStore)
         }
     }
     var gs = GridStyle.defaults();
-    if let prev = store.grid_at(node.index()) { gs = *prev; }
+    if let prev = store.grid_at(node.index()) {
+        gs = *prev;
+    }
     let tb = t.bytes();
     var pos: usize = 0;
     var col_n: usize = 0;
     while (pos < tb.len() && col_n < 16) {
-        while (pos < tb.len() && (tb[pos] == 32 || tb[pos] == 9)) { pos += 1; }
-        if (pos >= tb.len()) { break; }
+        while (pos < tb.len() && (tb[pos] == 32 || tb[pos] == 9)) {
+            pos += 1;
+        }
+        if (pos >= tb.len()) {
+            break;
+        }
         let s = pos;
         var depth: i32 = 0;
         while (pos < tb.len() && (depth > 0 || (tb[pos] != 32 && tb[pos] != 9))) {
-            if (tb[pos] == 40) { depth += 1; }
-            else if (tb[pos] == 41 && depth > 0) { depth -= 1; }
+            if (tb[pos] == 40) {
+                depth += 1;
+            } else if (tb[pos] == 41 && depth > 0) {
+                depth -= 1;
+            }
             pos += 1;
         }
         gs.cols[col_n] = parse_single_grid_track(store_sv_slice(t, s, pos));
@@ -1064,9 +1235,15 @@ fn container_ancestor_width(store: &NodeStore, slot: u32): f32 {
 }
 
 fn style_unit_to_node_unit(u: u8): u32 {
-    if (u == STYLE_UNIT_PCT) { return UNIT_PCT; }
-    if (u == STYLE_UNIT_REM) { return UNIT_REM; }
-    if (u == STYLE_UNIT_AUTO) { return UNIT_AUTO; }
+    if (u == STYLE_UNIT_PCT) {
+        return UNIT_PCT;
+    }
+    if (u == STYLE_UNIT_REM) {
+        return UNIT_REM;
+    }
+    if (u == STYLE_UNIT_AUTO) {
+        return UNIT_AUTO;
+    }
     return UNIT_PX;
 }
 
@@ -1111,9 +1288,7 @@ fn apply_style_op(
     } else if (op.vkind == VKIND_TOKEN && !bundle.themes.is_empty() && !bundle.tokens.is_empty()) {
         let th_i = theme_idx % bundle.themes.len();
         let tok_i = op.value as usize;
-        let tv_idx = (bundle.themes[th_i].value_first as usize)
-            + (mode_bits as usize) * bundle.tokens.len()
-            + tok_i;
+        let tv_idx = (bundle.themes[th_i].value_first as usize) + (mode_bits as usize) * bundle.tokens.len() + tok_i;
         if (tv_idx < bundle.tvals.len()) {
             let tv = &bundle.tvals[tv_idx];
             if (tv.vtype == TVAL_COLOR_RGBA) {
@@ -1146,7 +1321,9 @@ fn apply_style_op(
         store.style_mut_at(slot).border_rgba = color_val;
         if (store.paint_ext_at(slot) != null) {
             match store.ensure_paint_ext_mut(node) {
-                ok(pe) => { pe.border_side_mask = 0; },
+                ok(pe) => {
+                    pe.border_side_mask = 0;
+                },
                 err(_) => {},
             };
         }
@@ -1180,7 +1357,9 @@ fn apply_style_op(
         store.style_mut_at(slot).flex_dir = (op.value & 0xFF) as u8;
     } else if (op.prop == PROP_BORDER_DASHED) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.dashed_border = op.value != 0; },
+            ok(pe) => {
+                pe.dashed_border = op.value != 0;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_SHADOW_BLUR && has_f32) {
@@ -1188,7 +1367,9 @@ fn apply_style_op(
             ok(pe) => {
                 pe.has_shadow = f32_val > 0.0;
                 pe.shadow_blur = f32_val;
-                if (pe.shadow_rgba == 0) { pe.shadow_rgba = 0x0000_0080; }
+                if (pe.shadow_rgba == 0) {
+                    pe.shadow_rgba = 0x0000_0080;
+                }
             },
             err(_) => {},
         };
@@ -1205,7 +1386,9 @@ fn apply_style_op(
             ok(pe) => {
                 pe.has_backdrop_blur = f32_val > 0.0;
                 pe.backdrop_blur_radius = f32_val;
-                if (pe.backdrop_tint_rgba == 0) { pe.backdrop_tint_rgba = 0xFFFFFF20; }
+                if (pe.backdrop_tint_rgba == 0) {
+                    pe.backdrop_tint_rgba = 0xFFFFFF20;
+                }
             },
             err(_) => {},
         };
@@ -1371,149 +1554,215 @@ fn apply_style_op(
         store.style_mut_at(slot).cursor = (op.value & 0xFF) as u8;
     } else if (op.prop == PROP_SHADOW_OFFSET_X && has_f32) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.has_shadow = true; pe.shadow_dx = f32_val; },
+            ok(pe) => {
+                pe.has_shadow = true;
+                pe.shadow_dx = f32_val;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_SHADOW2_OFFSET_X && has_f32) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.has_shadow2 = true; pe.shadow2_dx = f32_val; },
+            ok(pe) => {
+                pe.has_shadow2 = true;
+                pe.shadow2_dx = f32_val;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_SHADOW2_OFFSET_Y && has_f32) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.has_shadow2 = true; pe.shadow2_dy = f32_val; },
+            ok(pe) => {
+                pe.has_shadow2 = true;
+                pe.shadow2_dy = f32_val;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_SHADOW2_BLUR && has_f32) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.has_shadow2 = f32_val > 0.0 || pe.shadow2_spread > 0.0; pe.shadow2_blur = f32_val; },
+            ok(pe) => {
+                pe.has_shadow2 = f32_val > 0.0 || pe.shadow2_spread > 0.0;
+                pe.shadow2_blur = f32_val;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_SHADOW2_SPREAD && has_f32) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.shadow2_spread = f32_val; if (f32_val > 0.0) { pe.has_shadow2 = true; } },
+            ok(pe) => {
+                pe.shadow2_spread = f32_val;
+                if (f32_val > 0.0) {
+                    pe.has_shadow2 = true;
+                }
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_SHADOW2_COLOR && has_color) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.shadow2_rgba = color_val; pe.has_shadow2 = (color_val & 0xFF) != 0; },
+            ok(pe) => {
+                pe.shadow2_rgba = color_val;
+                pe.has_shadow2 = (color_val & 0xFF) != 0;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_OUTLINE_WIDTH && has_f32) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.outline_width = f32_val; },
+            ok(pe) => {
+                pe.outline_width = f32_val;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_OUTLINE_OFFSET && has_f32) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.outline_offset = f32_val; },
+            ok(pe) => {
+                pe.outline_offset = f32_val;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_OUTLINE_COLOR && has_color) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.outline_rgba = color_val; },
+            ok(pe) => {
+                pe.outline_rgba = color_val;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_TRANSFORM_TX && has_f32) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.transform_tx = f32_val; },
+            ok(pe) => {
+                pe.transform_tx = f32_val;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_TRANSFORM_TY && has_f32) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.transform_ty = f32_val; },
+            ok(pe) => {
+                pe.transform_ty = f32_val;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_TRANSFORM_SCALE && has_f32) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.transform_scale = f32_val; },
+            ok(pe) => {
+                pe.transform_scale = f32_val;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_TRANSFORM_ROTATE && has_f32) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.transform_rotate_deg = f32_val; },
+            ok(pe) => {
+                pe.transform_rotate_deg = f32_val;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_PLACEHOLDER && has_str) {
         discard store.set_node_placeholder(node, bundle.str_at(str_id));
     } else if (op.prop == PROP_SVG_PATH && has_str) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.svg_path = String.from(bundle.str_at(str_id)); },
+            ok(pe) => {
+                pe.svg_path = String.from(bundle.str_at(str_id));
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_SVG_STROKE_W && has_f32) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.svg_stroke_w = f32_val; },
+            ok(pe) => {
+                pe.svg_stroke_w = f32_val;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_SVG_VIEWBOX && has_f32) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.svg_viewbox = f32_val; },
+            ok(pe) => {
+                pe.svg_viewbox = f32_val;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_SVG_FILL_MODE) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.svg_fill_mode = (op.value & 0xFF) as u8; },
+            ok(pe) => {
+                pe.svg_fill_mode = (op.value & 0xFF) as u8;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_IMAGE_SRC && has_str) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.image_src = String.from(bundle.str_at(str_id)); },
+            ok(pe) => {
+                pe.image_src = String.from(bundle.str_at(str_id));
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_OBJECT_FIT) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.object_fit = (op.value & 0xFF) as u8; },
+            ok(pe) => {
+                pe.object_fit = (op.value & 0xFF) as u8;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_ANIM_NAME && has_str) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.anim_name = String.from(bundle.str_at(str_id)); },
+            ok(pe) => {
+                pe.anim_name = String.from(bundle.str_at(str_id));
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_ANIM_DURATION_MS) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.anim_duration_ms = op.value; },
+            ok(pe) => {
+                pe.anim_duration_ms = op.value;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_ANIM_FLAGS) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.anim_flags = (op.value & 0xFF) as u8; },
+            ok(pe) => {
+                pe.anim_flags = (op.value & 0xFF) as u8;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_SLIDER_MIN && has_f32) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.slider_min = f32_val; },
+            ok(pe) => {
+                pe.slider_min = f32_val;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_SLIDER_MAX && has_f32) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.slider_max = f32_val; },
+            ok(pe) => {
+                pe.slider_max = f32_val;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_SLIDER_STEP && has_f32) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.slider_step = f32_val; },
+            ok(pe) => {
+                pe.slider_step = f32_val;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_ELEMENT_ID && has_str) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.element_id = String.from(bundle.str_at(str_id)); },
+            ok(pe) => {
+                pe.element_id = String.from(bundle.str_at(str_id));
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_ANCHOR_TARGET && has_str) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.anchor_target = String.from(bundle.str_at(str_id)); },
+            ok(pe) => {
+                pe.anchor_target = String.from(bundle.str_at(str_id));
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_PLACEMENT) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.placement = (op.value & 0xFF) as u8; },
+            ok(pe) => {
+                pe.placement = (op.value & 0xFF) as u8;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_DISMISS_OUTSIDE) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.dismiss_outside = (op.value & 0xFF) as u8; },
+            ok(pe) => {
+                pe.dismiss_outside = (op.value & 0xFF) as u8;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_POINTER_EVENTS) {
@@ -1525,83 +1774,111 @@ fn apply_style_op(
         }
     } else if (op.prop == PROP_Z_INDEX) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.z_index = memory::bitcast<i32>(op.value); },
+            ok(pe) => {
+                pe.z_index = memory::bitcast<i32>(op.value);
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_TOP_LAYER) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.top_layer = op.value != 0; },
+            ok(pe) => {
+                pe.top_layer = op.value != 0;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_SHADOW_INSET) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.shadow_inset = op.value != 0; },
+            ok(pe) => {
+                pe.shadow_inset = op.value != 0;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_CLIP_PATH && has_str) {
         let c_sv = bundle.str_at(str_id);
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { parse_clip_path(c_sv, pe); },
+            ok(pe) => {
+                parse_clip_path(c_sv, pe);
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_GRADIENT_EXTRA && has_str) {
         let g_sv = bundle.str_at(str_id);
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { parse_css_gradient(g_sv, pe); },
+            ok(pe) => {
+                parse_css_gradient(g_sv, pe);
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_CALC_W && has_str) {
         let cd = parse_calc_dim(bundle.str_at(str_id));
         match store.ensure_style_ext_mut(node) {
-            ok(se) => { se.calc_w = cd; },
+            ok(se) => {
+                se.calc_w = cd;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_CALC_H && has_str) {
         let cd = parse_calc_dim(bundle.str_at(str_id));
         match store.ensure_style_ext_mut(node) {
-            ok(se) => { se.calc_h = cd; },
+            ok(se) => {
+                se.calc_h = cd;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_CALC_MIN_W && has_str) {
         let cd = parse_calc_dim(bundle.str_at(str_id));
         match store.ensure_style_ext_mut(node) {
-            ok(se) => { se.calc_min_w = cd; },
+            ok(se) => {
+                se.calc_min_w = cd;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_CALC_MAX_W && has_str) {
         let cd = parse_calc_dim(bundle.str_at(str_id));
         match store.ensure_style_ext_mut(node) {
-            ok(se) => { se.calc_max_w = cd; },
+            ok(se) => {
+                se.calc_max_w = cd;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_GRID_TEMPLATE_COLS && has_str) {
         parse_grid_template_cols(bundle.str_at(str_id), node, store);
     } else if (op.prop == PROP_CONTAINER_TYPE) {
         match store.ensure_style_ext_mut(node) {
-            ok(se) => { se.container_type = (op.value & 0xFF) as u8; },
+            ok(se) => {
+                se.container_type = (op.value & 0xFF) as u8;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_DRAGGABLE) {
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.draggable = op.value != 0; },
+            ok(pe) => {
+                pe.draggable = op.value != 0;
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_DRAG_MIME && has_str) {
         let m_sv = bundle.str_at(str_id);
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.drag_mime = String.from(m_sv); },
+            ok(pe) => {
+                pe.drag_mime = String.from(m_sv);
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_DROP_ACCEPT && has_str) {
         let a_sv = bundle.str_at(str_id);
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.drop_accept = String.from(a_sv); },
+            ok(pe) => {
+                pe.drop_accept = String.from(a_sv);
+            },
             err(_) => {},
         };
     } else if (op.prop == PROP_KEY_CONTEXT && has_str) {
         let kc_sv = bundle.str_at(str_id);
         match store.ensure_paint_ext_mut(node) {
-            ok(pe) => { pe.key_context = String.from(kc_sv); },
+            ok(pe) => {
+                pe.key_context = String.from(kc_sv);
+            },
             err(_) => {},
         };
     }
@@ -1699,43 +1976,78 @@ pub struct ComponentInstance {
 }
 
 fn ComponentInstance.owner_comp_idx(self: &ComponentInstance, owner: i32): usize {
-    if (owner < 0) { return self.comp_idx; }
+    if (owner < 0) {
+        return self.comp_idx;
+    }
     return self.children[owner as usize].comp_idx;
 }
 
 fn ComponentInstance.owner_root(self: &ComponentInstance, owner: i32): NodeId {
-    if (owner < 0) { return self.root_node; }
+    if (owner < 0) {
+        return self.root_node;
+    }
     return self.children[owner as usize].root_node;
 }
 
 fn ComponentInstance.set_owner_root(self: &mut ComponentInstance, owner: i32, nid: NodeId) {
-    if (owner < 0) { self.root_node = nid; }
-    else { self.children[owner as usize].root_node = nid; }
+    if (owner < 0) {
+        self.root_node = nid;
+    } else {
+        self.children[owner as usize].root_node = nid;
+    }
 }
 
 fn ComponentInstance.owner_site_node(self: &ComponentInstance, owner: i32, local_s: u32): NodeId {
-    if (owner < 0) { return self.site_nodes[local_s as usize]; }
+    if (owner < 0) {
+        return self.site_nodes[local_s as usize];
+    }
     return self.children[owner as usize].site_nodes[local_s as usize];
 }
 
-fn ComponentInstance.set_owner_site_node(self: &mut ComponentInstance, owner: i32, local_s: u32, nid: NodeId) {
-    if (owner < 0) { self.site_nodes[local_s as usize] = nid; }
-    else { self.children[owner as usize].site_nodes[local_s as usize] = nid; }
+fn ComponentInstance.set_owner_site_node(
+    self: &mut ComponentInstance,
+    owner: i32,
+    local_s: u32,
+    nid: NodeId
+) {
+    if (owner < 0) {
+        self.site_nodes[local_s as usize] = nid;
+    } else {
+        self.children[owner as usize].site_nodes[local_s as usize] = nid;
+    }
 }
 
-fn ComponentInstance.set_owner_site_text(self: &mut ComponentInstance, owner: i32, local_s: u32, text: String) {
-    if (owner < 0) { self.site_texts[local_s as usize] = move text; }
-    else { self.children[owner as usize].site_texts[local_s as usize] = move text; }
+fn ComponentInstance.set_owner_site_text(
+    self: &mut ComponentInstance,
+    owner: i32,
+    local_s: u32,
+    text: String
+) {
+    if (owner < 0) {
+        self.site_texts[local_s as usize] = move text;
+    } else {
+        self.children[owner as usize].site_texts[local_s as usize] = move text;
+    }
 }
 
 fn ComponentInstance.owner_site_state(self: &ComponentInstance, owner: i32, local_s: u32): u16 {
-    if (owner < 0) { return self.site_states[local_s as usize]; }
+    if (owner < 0) {
+        return self.site_states[local_s as usize];
+    }
     return self.children[owner as usize].site_states[local_s as usize];
 }
 
-fn ComponentInstance.set_owner_site_state(self: &mut ComponentInstance, owner: i32, local_s: u32, st: u16) {
-    if (owner < 0) { self.site_states[local_s as usize] = st; }
-    else { self.children[owner as usize].site_states[local_s as usize] = st; }
+fn ComponentInstance.set_owner_site_state(
+    self: &mut ComponentInstance,
+    owner: i32,
+    local_s: u32,
+    st: u16
+) {
+    if (owner < 0) {
+        self.site_states[local_s as usize] = st;
+    } else {
+        self.children[owner as usize].site_states[local_s as usize] = st;
+    }
 }
 
 fn ComponentInstance.find_next_mounted_sibling(
@@ -1749,10 +2061,14 @@ fn ComponentInstance.find_next_mounted_sibling(
     let site_count = self.bundle.comps[comp_i].site_count;
     for (var s = after_site + 1; s < site_count; s += 1) {
         let snid = self.owner_site_node(owner, s);
-        if (!snid.is_valid()) { continue; }
+        if (!snid.is_valid()) {
+            continue;
+        }
         match store.parent(snid) {
             ok(sp) => {
-                if (sp.eq(pnode)) { return snid; }
+                if (sp.eq(pnode)) {
+                    return snid;
+                }
             },
             err(_) => {},
         };
@@ -1760,12 +2076,19 @@ fn ComponentInstance.find_next_mounted_sibling(
     return NodeId.invalid();
 }
 
-fn ComponentInstance.branch_is_mounted(self: &ComponentInstance, owner: i32, b_start: u32, b_end: u32): bool {
+fn ComponentInstance.branch_is_mounted(
+    self: &ComponentInstance,
+    owner: i32,
+    b_start: u32,
+    b_end: u32
+): bool {
     let comp_i = self.owner_comp_idx(owner);
     let comp = self.bundle.comps[comp_i];
     var skip_until: u32 = 0;
     for (var k = b_start; k < b_end; k += 1) {
-        if (k < skip_until) { continue; }
+        if (k < skip_until) {
+            continue;
+        }
         let sr = self.bundle.sites[(comp.site_first + k) as usize];
         if (sr.kind == SITE_BRANCH) {
             skip_until = sr.end;
@@ -1781,7 +2104,11 @@ fn ComponentInstance.branch_is_mounted(self: &ComponentInstance, owner: i32, b_s
     return false;
 }
 
-fn ComponentInstance.deactivate_child_recursive(self: &mut ComponentInstance, child_idx: usize, a11y: &mut A11yRegistry) {
+fn ComponentInstance.deactivate_child_recursive(
+    self: &mut ComponentInstance,
+    child_idx: usize,
+    a11y: &mut A11yRegistry
+) {
     self.children[child_idx].parent_child_idx = -2;
     self.children[child_idx].root_node = NodeId.invalid();
     for (var si: usize = 0; si < self.children[child_idx].site_nodes.len(); si += 1) {
@@ -1848,16 +2175,20 @@ fn ComponentInstance.mount_single_site(
         }
     }
     if (!nid.is_valid()) {
-        nid = match store.create_with_key(NodeKey {
-            instance_id: ((owner + 2) as u32),
-            site: local_s,
-            row_key_hash: srec.site_key,
-        }) {
+        nid = match store.create_with_key(
+            NodeKey {
+                instance_id: ((owner + 2) as u32),
+                site: local_s,
+                row_key_hash: srec.site_key,
+            }
+        ) {
             ok(id) => id,
             err(_) => NodeId.invalid(),
         };
     }
-    if (!nid.is_valid()) { return NodeId.invalid(); }
+    if (!nid.is_valid()) {
+        return NodeId.invalid();
+    }
 
     self.set_owner_site_node(owner, local_s, nid);
     if (owner < 0) {
@@ -1870,7 +2201,13 @@ fn ComponentInstance.mount_single_site(
             discard store.append_child(override_root, nid);
         }
     } else if (srec.parent != NONE_U32) {
-        let pnode = self.find_site_parent_node_ex(owner, comp.site_first, local_s, override_root, root_parent_site);
+        let pnode = self.find_site_parent_node_ex(
+            owner,
+            comp.site_first,
+            local_s,
+            override_root,
+            root_parent_site
+        );
         if (pnode.is_valid() && !pnode.eq(nid)) {
             let next_sib = self.find_next_mounted_sibling(owner, local_s, pnode, &*store);
             discard store.insert_before(pnode, nid, next_sib);
@@ -1892,13 +2229,22 @@ fn ComponentInstance.mount_single_site(
         let prog = &self.bundle.style_progs[srec.style as usize];
         for (var k: u16 = 0; k < prog.base_op_count; k += 1) {
             let op = &self.bundle.style_ops[(prog.base_op_first + (k as u32)) as usize];
-            apply_style_op(&self.bundle, op, self.theme_idx, self.mode_bits, nid, store);
+            apply_style_op(
+                &self.bundle,
+                op,
+                self.theme_idx,
+                self.mode_bits,
+                nid,
+                store
+            );
         }
     }
 
     // Apply initial A11ySpec from role/text
     var role = role_for_elem(srec.elem);
-    if (owner < 0 && local_s == 0 && role == ROLE_GENERIC_CONTAINER) { role = ROLE_WINDOW; }
+    if (owner < 0 && local_s == 0 && role == ROLE_GENERIC_CONTAINER) {
+        role = ROLE_WINDOW;
+    }
     var spec = A11ySpec.new(role);
     if (srec.elem == ELEM_TEXT_INPUT || srec.elem == ELEM_TEXTAREA || srec.elem == ELEM_BUTTON || srec.elem == ELEM_SLIDER) {
         spec.states = A11Y_FOCUSABLE;
@@ -1981,31 +2327,46 @@ fn ComponentInstance.instantiate_and_mount_child(
 
     let child_idx = self.children.len();
     let child_owner = child_idx as i32;
-    self.children.push(ChildInstance {
-        parent_child_idx: parent_owner,
-        parent_local_site: child_site,
-        comp_idx: child_comp_idx,
-        root_node: NodeId.invalid(),
-        slot_values: move slot_values,
-        list_lens: move list_lens,
-        site_nodes: move site_nodes,
-        site_texts: move site_texts,
-        site_states: move site_states,
-        derived_eval_counts: move derived_eval_counts,
-        bind_eval_counts: move bind_eval_counts,
-        last_bind_values: move last_bind_values,
-        slot_name_ids: ArrayList<u32>.new(),
-        slot_local_sites: ArrayList<u32>.new(),
-        slot_node_ids: ArrayList<NodeId>.new(),
-        slot_filled: ArrayList<bool>.new(),
-    });
+    self.children.push(
+        ChildInstance {
+            parent_child_idx: parent_owner,
+            parent_local_site: child_site,
+            comp_idx: child_comp_idx,
+            root_node: NodeId.invalid(),
+            slot_values: move slot_values,
+            list_lens: move list_lens,
+            site_nodes: move site_nodes,
+            site_texts: move site_texts,
+            site_states: move site_states,
+            derived_eval_counts: move derived_eval_counts,
+            bind_eval_counts: move bind_eval_counts,
+            last_bind_values: move last_bind_values,
+            slot_name_ids: ArrayList<u32>.new(),
+            slot_local_sites: ArrayList<u32>.new(),
+            slot_node_ids: ArrayList<NodeId>.new(),
+            slot_filled: ArrayList<bool>.new(),
+        }
+    );
 
     // 1. Mount child's own non-branch, non-slot-fallback sites under `attach_nid`.
-    self.mount_site_range(child_owner, 0, child_comp.site_count, attach_nid, NONE_U32, store, a11y);
+    self.mount_site_range(
+        child_owner,
+        0,
+        child_comp.site_count,
+        attach_nid,
+        NONE_U32,
+        store,
+        a11y
+    );
     let child_root = self.owner_root(child_owner);
     self.set_owner_site_node(parent_owner, child_site, child_root);
     if (attach_nid.is_valid() && child_root.is_valid() && !attach_nid.eq(child_root)) {
-        let next_sib = self.find_next_mounted_sibling(parent_owner, child_site, attach_nid, &*store);
+        let next_sib = self.find_next_mounted_sibling(
+            parent_owner,
+            child_site,
+            attach_nid,
+            &*store
+        );
         if (next_sib.is_valid() && !next_sib.eq(child_root)) {
             discard store.insert_before(attach_nid, child_root, next_sib);
         }
@@ -2016,28 +2377,55 @@ fn ComponentInstance.instantiate_and_mount_child(
     let parent_sf = self.bundle.comps[parent_comp_i].site_first;
     var proj_skip: u32 = 0;
     for (var k = child_site + 1; k < parent_child_end; k += 1) {
-        if (k < proj_skip) { continue; }
+        if (k < proj_skip) {
+            continue;
+        }
         let ksr = self.bundle.sites[(parent_sf + k) as usize];
-        if (ksr.parent != child_site) { continue; }
+        if (ksr.parent != child_site) {
+            continue;
+        }
         if (ksr.kind == SITE_FILL) {
             var slot_nid = NodeId.invalid();
-            if let sp = find_child_slot_pos(&self.children[child_idx], &self.bundle, ksr.ref_idx) {
+            if let sp = find_child_slot_pos(
+                &self.children[child_idx],
+                &self.bundle,
+                ksr.ref_idx
+            ) {
                 self.children[child_idx].slot_filled[sp] = true;
                 slot_nid = self.children[child_idx].slot_node_ids[sp];
             }
             if (slot_nid.is_valid()) {
                 self.set_owner_site_node(parent_owner, k, slot_nid);
-                self.mount_site_range(parent_owner, k + 1, ksr.end, slot_nid, k, store, a11y);
+                self.mount_site_range(
+                    parent_owner,
+                    k + 1,
+                    ksr.end,
+                    slot_nid,
+                    k,
+                    store,
+                    a11y
+                );
             }
             proj_skip = ksr.end;
         } else {
             var def_nid = NodeId.invalid();
-            if let dp = find_child_default_slot_pos(&self.children[child_idx], &self.bundle) {
+            if let dp = find_child_default_slot_pos(
+                &self.children[child_idx],
+                &self.bundle
+            ) {
                 self.children[child_idx].slot_filled[dp] = true;
                 def_nid = self.children[child_idx].slot_node_ids[dp];
             }
             if (def_nid.is_valid()) {
-                self.mount_site_range(parent_owner, k, ksr.end, def_nid, child_site, store, a11y);
+                self.mount_site_range(
+                    parent_owner,
+                    k,
+                    ksr.end,
+                    def_nid,
+                    child_site,
+                    store,
+                    a11y
+                );
             }
             proj_skip = ksr.end;
         }
@@ -2046,16 +2434,28 @@ fn ComponentInstance.instantiate_and_mount_child(
     // 3. Mount fallback interior sites for unfilled child <slot>s.
     let n_slots = self.children[child_idx].slot_local_sites.len();
     for (var sp: usize = 0; sp < n_slots; sp += 1) {
-        if (self.children[child_idx].slot_filled[sp]) { continue; }
+        if (self.children[child_idx].slot_filled[sp]) {
+            continue;
+        }
         let slot_local_s = self.children[child_idx].slot_local_sites[sp];
         let slot_end = self.bundle.sites[(child_comp.site_first + slot_local_s) as usize].end;
         let slot_nid = self.children[child_idx].slot_node_ids[sp];
-        self.mount_site_range(child_owner, slot_local_s + 1, slot_end, slot_nid, slot_local_s, store, a11y);
+        self.mount_site_range(
+            child_owner,
+            slot_local_s + 1,
+            slot_end,
+            slot_nid,
+            slot_local_s,
+            store,
+            a11y
+        );
     }
 
     // 4. Evaluate child's initial derived DAG and bindings.
     var child_dirty = ArrayList<bool>.new();
-    for (var si: u32 = 0; si < child_comp.slot_count; si += 1) { child_dirty.push(true); }
+    for (var si: u32 = 0; si < child_comp.slot_count; si += 1) {
+        child_dirty.push(true);
+    }
     discard self.propagate_owner_dirty(child_owner, &mut child_dirty, store, a11y, 0);
     return child_idx;
 }
@@ -2074,7 +2474,9 @@ fn ComponentInstance.mount_site_range(
     let comp = self.bundle.comps[comp_i];
     var skip_until: u32 = 0;
     for (var local_s = start_s; local_s < end_s; local_s += 1) {
-        if (local_s < skip_until) { continue; }
+        if (local_s < skip_until) {
+            continue;
+        }
         let sr = self.bundle.sites[(comp.site_first + local_s) as usize];
         if (sr.kind == SITE_BRANCH) {
             skip_until = sr.end;
@@ -2084,7 +2486,14 @@ fn ComponentInstance.mount_site_range(
             continue;
         }
         if (sr.kind == SITE_SLOT) {
-            let slot_nid = self.mount_single_site(owner, local_s, override_root, root_parent_site, store, a11y);
+            let slot_nid = self.mount_single_site(
+                owner,
+                local_s,
+                override_root,
+                root_parent_site,
+                store,
+                a11y
+            );
             if (owner >= 0 && slot_nid.is_valid()) {
                 let ci = owner as usize;
                 self.children[ci].slot_name_ids.push(sr.ref_idx);
@@ -2096,28 +2505,56 @@ fn ComponentInstance.mount_site_range(
             continue;
         }
         if (sr.kind == SITE_CHILD) {
-            if (self.owner_site_node(owner, local_s).is_valid() || self.find_child_at_site(owner, local_s) != null) {
+            if (self.owner_site_node(owner, local_s).is_valid() || self.find_child_at_site(
+                owner,
+                local_s
+            ) != null) {
                 skip_until = sr.end;
                 continue;
             }
             var attach_nid = NodeId.invalid();
             if (sr.parent != NONE_U32) {
-                attach_nid = self.find_site_parent_node_ex(owner, comp.site_first, local_s, override_root, root_parent_site);
+                attach_nid = self.find_site_parent_node_ex(
+                    owner,
+                    comp.site_first,
+                    local_s,
+                    override_root,
+                    root_parent_site
+                );
             } else if (override_root.is_valid()) {
                 attach_nid = override_root;
             }
-            discard self.instantiate_and_mount_child(owner, local_s, sr.ref_idx as usize, sr.end, attach_nid, store, a11y);
+            discard self.instantiate_and_mount_child(
+                owner,
+                local_s,
+                sr.ref_idx as usize,
+                sr.end,
+                attach_nid,
+                store,
+                a11y
+            );
             skip_until = sr.end;
             continue;
         }
         if (self.owner_site_node(owner, local_s).is_valid()) {
             continue;
         }
-        discard self.mount_single_site(owner, local_s, override_root, root_parent_site, store, a11y);
+        discard self.mount_single_site(
+            owner,
+            local_s,
+            override_root,
+            root_parent_site,
+            store,
+            a11y
+        );
     }
 }
 
-pub fn ComponentInstance.find_child_at_site(self: &ComponentInstance, parent_owner: i32, local_site: u32): usize? {
+pub fn ComponentInstance.find_child_at_site(
+    self: &ComponentInstance,
+    parent_owner: i32,
+    local_site: u32
+): usize? {
     for (var i: usize = 0; i < self.children.len(); i += 1) {
         if (self.children[i].parent_child_idx == parent_owner && self.children[i].parent_local_site == local_site) {
             return i;
@@ -2171,9 +2608,13 @@ pub fn ComponentInstance.mount(
             let sidx = br.extra as u16;
             var sty: u32 = TYPE_STRING;
             if ((sidx as u32) < comp.slot_count) {
-                sty = type_base(bundle.slots[(comp.slot_first + (sidx as u32)) as usize].type_word);
+                sty = type_base(
+                    bundle.slots[(comp.slot_first + (sidx as u32)) as usize].type_word
+                );
             }
-            two_way_binds.push(TwoWayBind { local_site: ls, slot: sidx, elem: elem_kind, slot_type: sty });
+            two_way_binds.push(
+                TwoWayBind { local_site: ls, slot: sidx, elem: elem_kind, slot_type: sty }
+            );
             if (!has_two_way && elem_kind == ELEM_TEXT_INPUT) {
                 has_two_way = true;
                 edit_site = ls;
@@ -2222,7 +2663,9 @@ pub fn ComponentInstance.mount(
 
     // Evaluate all slots + bindings on initial mount
     var all_dirty = ArrayList<bool>.new();
-    for (var si: u32 = 0; si < slot_count; si += 1) { all_dirty.push(true); }
+    for (var si: u32 = 0; si < slot_count; si += 1) {
+        all_dirty.push(true);
+    }
     try inst.propagate_dirty(&mut all_dirty, store, a11y, 0);
     inst.transitions_armed = true;
     return ok(move inst);
@@ -2252,25 +2695,67 @@ fn ComponentInstance.apply_bindings_in_range(
         }
         var next_val: Value = .none_val;
         if (owner < 0) {
-            let eres = eval_expr(&self.bundle, br.code, &self.slot_values, &self.list_lens, &empty_rows, &mut budget);
-            if (match &eres { ok(_) => false, err(_) => true, }) {
+            let eres = eval_expr(
+                &self.bundle,
+                br.code,
+                &self.slot_values,
+                &self.list_lens,
+                &empty_rows,
+                &mut budget
+            );
+            if (
+                match &eres {
+                    ok(_) => false,
+                    err(_) => true,
+                }
+            ) {
                 self.transitions_armed = prev_armed;
                 return err(.vm_failed);
             }
-            next_val = match move eres { ok(v) => move v, err(_) => .none_val, };
+            next_val = match move eres {
+                ok(v) => move v,
+                err(_) => .none_val,
+            };
             self.bind_eval_counts[bi] += 1;
         } else {
             let ci = owner as usize;
-            let eres = eval_expr(&self.bundle, br.code, &self.children[ci].slot_values, &self.children[ci].list_lens, &empty_rows, &mut budget);
-            if (match &eres { ok(_) => false, err(_) => true, }) {
+            let eres = eval_expr(
+                &self.bundle,
+                br.code,
+                &self.children[ci].slot_values,
+                &self.children[ci].list_lens,
+                &empty_rows,
+                &mut budget
+            );
+            if (
+                match &eres {
+                    ok(_) => false,
+                    err(_) => true,
+                }
+            ) {
                 self.transitions_armed = prev_armed;
                 return err(.vm_failed);
             }
-            next_val = match move eres { ok(v) => move v, err(_) => .none_val, };
+            next_val = match move eres {
+                ok(v) => move v,
+                err(_) => .none_val,
+            };
             self.children[ci].bind_eval_counts[bi] += 1;
         }
-        let apply_res = self.apply_binding_value_for(owner, bi, move next_val, store, a11y, now_ms);
-        if (match &apply_res { ok() => false, err(_) => true, }) {
+        let apply_res = self.apply_binding_value_for(
+            owner,
+            bi,
+            move next_val,
+            store,
+            a11y,
+            now_ms
+        );
+        if (
+            match &apply_res {
+                ok() => false,
+                err(_) => true,
+            }
+        ) {
             self.transitions_armed = prev_armed;
             return apply_res;
         }
@@ -2322,11 +2807,28 @@ fn ComponentInstance.apply_binding_value_for(
                         ap = aps.parent;
                     }
                     var next_if_st: u16 = 0;
-                    if (anc_mounted) { next_if_st = 1; }
+                    if (anc_mounted) {
+                        next_if_st = 1;
+                    }
                     self.set_owner_site_state(owner, local_s, next_if_st);
                     if (anc_mounted && !self.branch_is_mounted(owner, b_start, b_end)) {
-                        self.mount_site_range(owner, b_start, b_end, NodeId.invalid(), NONE_U32, store, a11y);
-                        try self.apply_bindings_in_range(owner, c.site_first + b_start, c.site_first + b_end, store, a11y, now_ms);
+                        self.mount_site_range(
+                            owner,
+                            b_start,
+                            b_end,
+                            NodeId.invalid(),
+                            NONE_U32,
+                            store,
+                            a11y
+                        );
+                        try self.apply_bindings_in_range(
+                            owner,
+                            c.site_first + b_start,
+                            c.site_first + b_end,
+                            store,
+                            a11y,
+                            now_ms
+                        );
                     }
                 } else {
                     self.set_owner_site_state(owner, local_s, 0);
@@ -2379,7 +2881,9 @@ fn ComponentInstance.apply_binding_value_for(
             };
             if (nid.is_valid()) {
                 match store.ensure_paint_ext_mut(nid) {
-                    ok(pe) => { pe.slider_val = sv; },
+                    ok(pe) => {
+                        pe.slider_val = sv;
+                    },
                     err(_) => {},
                 };
                 let iv = (sv + 0.5) as i64;
@@ -2388,7 +2892,10 @@ fn ComponentInstance.apply_binding_value_for(
                     iv_s.push_str("0");
                 } else {
                     var tmp_v = iv;
-                    if (tmp_v < 0) { iv_s.push_str("-"); tmp_v = -tmp_v; }
+                    if (tmp_v < 0) {
+                        iv_s.push_str("-");
+                        tmp_v = -tmp_v;
+                    }
                     var digits = ArrayList<u8>.new();
                     while (tmp_v > 0) {
                         digits.push((48 + (tmp_v % 10)) as u8);
@@ -2397,7 +2904,9 @@ fn ComponentInstance.apply_binding_value_for(
                     var di = digits.len();
                     while (di > 0) {
                         di -= 1;
-                        let ds = String.from_utf8_lossy((&digits.as_slice()[di..di + 1]));
+                        let ds = String.from_utf8_lossy(
+                            (&digits.as_slice()[di..di + 1])
+                        );
                         iv_s.push_str(ds.view());
                     }
                 }
@@ -2411,7 +2920,9 @@ fn ComponentInstance.apply_binding_value_for(
             }
             if (nid.is_valid()) {
                 var disp = txt_sv;
-                if (local_s == self.edit_site) { disp = self.edit_ctrl.value(); }
+                if (local_s == self.edit_site) {
+                    disp = self.edit_ctrl.value();
+                }
                 discard store.set_node_text(nid, disp);
                 a11y.update_value(nid, role_for_elem(sr_elem), disp);
                 discard store.mark_dirty(nid, DIRTY_OWN_LAYOUT | DIRTY_OWN_PAINT | DIRTY_OWN_A11Y);
@@ -2421,14 +2932,34 @@ fn ComponentInstance.apply_binding_value_for(
         let nid = self.owner_site_node(owner, local_s);
         if (nid.is_valid()) {
             let fv = val.as_f32();
-            let op = StyleOp { prop: br.prop, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(fv) };
-            apply_style_op(&self.bundle, &op, self.theme_idx, self.mode_bits, nid, store);
+            let op = StyleOp {
+                prop: br.prop,
+                vkind: VKIND_LIT,
+                unit: 0,
+                value: memory::bitcast<u32>(fv)
+            };
+            apply_style_op(
+                &self.bundle,
+                &op,
+                self.theme_idx,
+                self.mode_bits,
+                nid,
+                store
+            );
         }
     } else if (br.target_kind == BIND_CLASS_TOGGLE) {
         let nid = self.owner_site_node(owner, local_s);
         if (nid.is_valid()) {
             let cap = self.transitions_armed;
-            self.reset_and_reapply_site_style(owner, local_s, nid, bi, val.as_bool(), cap, store);
+            self.reset_and_reapply_site_style(
+                owner,
+                local_s,
+                nid,
+                bi,
+                val.as_bool(),
+                cap,
+                store
+            );
         }
     } else if (br.target_kind == BIND_CHILD_PROP) {
         if let child_idx = self.find_child_at_site(owner, local_s) {
@@ -2440,7 +2971,13 @@ fn ComponentInstance.apply_binding_value_for(
                     for (var si: usize = 0; si < self.children[child_idx].slot_values.len(); si += 1) {
                         child_dirty.push(si == prop_slot);
                     }
-                    try self.propagate_owner_dirty(child_idx as i32, &mut child_dirty, store, a11y, now_ms);
+                    try self.propagate_owner_dirty(
+                        child_idx as i32,
+                        &mut child_dirty,
+                        store,
+                        a11y,
+                        now_ms
+                    );
                 }
             }
         }
@@ -2479,14 +3016,34 @@ fn ComponentInstance.propagate_owner_dirty(
         var eval_ok = false;
         var next_val: Value = .none_val;
         if (owner < 0) {
-            match eval_expr(&self.bundle, code_idx, &self.slot_values, &self.list_lens, &empty_rows, &mut budget) {
-                ok(v) => { next_val = move v; eval_ok = true; },
+            match eval_expr(
+                &self.bundle,
+                code_idx,
+                &self.slot_values,
+                &self.list_lens,
+                &empty_rows,
+                &mut budget
+            ) {
+                ok(v) => {
+                    next_val = move v;
+                    eval_ok = true;
+                },
                 err(_) => {},
             };
         } else {
             let ci = owner as usize;
-            match eval_expr(&self.bundle, code_idx, &self.children[ci].slot_values, &self.children[ci].list_lens, &empty_rows, &mut budget) {
-                ok(v) => { next_val = move v; eval_ok = true; },
+            match eval_expr(
+                &self.bundle,
+                code_idx,
+                &self.children[ci].slot_values,
+                &self.children[ci].list_lens,
+                &empty_rows,
+                &mut budget
+            ) {
+                ok(v) => {
+                    next_val = move v;
+                    eval_ok = true;
+                },
                 err(_) => {},
             };
         }
@@ -2520,28 +3077,79 @@ fn ComponentInstance.propagate_owner_dirty(
             continue;
         }
         var first_eval = false;
-        if (owner < 0) { first_eval = self.bind_eval_counts[bi] == 0; }
-        else { first_eval = self.children[owner as usize].bind_eval_counts[bi] == 0; }
+        if (owner < 0) {
+            first_eval = self.bind_eval_counts[bi] == 0;
+        } else {
+            first_eval = self.children[owner as usize].bind_eval_counts[bi] == 0;
+        }
         if (!first_eval && !reads_any_dirty_slot(&self.bundle, br.code, &*dirty_slots)) {
             continue;
         }
         var next_val: Value = .none_val;
         if (owner < 0) {
-            let eres = eval_expr(&self.bundle, br.code, &self.slot_values, &self.list_lens, &empty_rows, &mut budget);
-            if (match &eres { ok(_) => false, err(_) => true, }) { return err(.vm_failed); }
-            next_val = match move eres { ok(v) => move v, err(_) => .none_val, };
+            let eres = eval_expr(
+                &self.bundle,
+                br.code,
+                &self.slot_values,
+                &self.list_lens,
+                &empty_rows,
+                &mut budget
+            );
+            if (
+                match &eres {
+                    ok(_) => false,
+                    err(_) => true,
+                }
+            ) {
+                return err(.vm_failed);
+            }
+            next_val = match move eres {
+                ok(v) => move v,
+                err(_) => .none_val,
+            };
             self.bind_eval_counts[bi] += 1;
             if (first_eval || !next_val.eq(&self.last_bind_values[bi])) {
-                try self.apply_binding_value_for(owner, bi, move next_val, store, a11y, now_ms);
+                try self.apply_binding_value_for(
+                    owner,
+                    bi,
+                    move next_val,
+                    store,
+                    a11y,
+                    now_ms
+                );
             }
         } else {
             let ci = owner as usize;
-            let eres = eval_expr(&self.bundle, br.code, &self.children[ci].slot_values, &self.children[ci].list_lens, &empty_rows, &mut budget);
-            if (match &eres { ok(_) => false, err(_) => true, }) { return err(.vm_failed); }
-            next_val = match move eres { ok(v) => move v, err(_) => .none_val, };
+            let eres = eval_expr(
+                &self.bundle,
+                br.code,
+                &self.children[ci].slot_values,
+                &self.children[ci].list_lens,
+                &empty_rows,
+                &mut budget
+            );
+            if (
+                match &eres {
+                    ok(_) => false,
+                    err(_) => true,
+                }
+            ) {
+                return err(.vm_failed);
+            }
+            next_val = match move eres {
+                ok(v) => move v,
+                err(_) => .none_val,
+            };
             self.children[ci].bind_eval_counts[bi] += 1;
             if (first_eval || !next_val.eq(&self.children[ci].last_bind_values[bi])) {
-                try self.apply_binding_value_for(owner, bi, move next_val, store, a11y, now_ms);
+                try self.apply_binding_value_for(
+                    owner,
+                    bi,
+                    move next_val,
+                    store,
+                    a11y,
+                    now_ms
+                );
             }
         }
     }
@@ -2594,7 +3202,9 @@ pub fn ComponentInstance.commit_txn(
     }
 
     var dirty = ArrayList<bool>.new();
-    for (var i: usize = 0; i < self.slot_values.len(); i += 1) { dirty.push(false); }
+    for (var i: usize = 0; i < self.slot_values.len(); i += 1) {
+        dirty.push(false);
+    }
 
     for (var wi: usize = 0; wi < writes.len(); wi += 1) {
         let sl = writes[wi].slot as usize;
@@ -2605,7 +3215,12 @@ pub fn ComponentInstance.commit_txn(
     }
 
     let prop_res = self.propagate_dirty(&mut dirty, store, a11y, now_ms);
-    if (match &prop_res { ok() => false, err(_) => true, }) {
+    if (
+        match &prop_res {
+            ok() => false,
+            err(_) => true,
+        }
+    ) {
         self.slot_values = move snap;
         return prop_res;
     }
@@ -2650,7 +3265,9 @@ fn ComponentInstance.reset_and_reapply_site_style(
         old_border = store.style_at(slot).border_rgba;
         old_border_sides = [old_border; 4];
         old_op = store.style_at(slot).opacity;
-        if let te = store.text_ext_at(slot) { old_fg = te.fg_rgba; }
+        if let te = store.text_ext_at(slot) {
+            old_fg = te.fg_rgba;
+        }
         if let pe = store.paint_ext_at(slot) {
             old_border_mask = pe.border_side_mask;
             for (var si: usize = 0; si < 4; si += 1) {
@@ -2711,19 +3328,30 @@ fn ComponentInstance.reset_and_reapply_site_style(
         let prog = &self.bundle.style_progs[sr.style as usize];
         for (var k: u16 = 0; k < prog.base_op_count; k += 1) {
             let op = &self.bundle.style_ops[(prog.base_op_first + (k as u32)) as usize];
-            apply_style_op(&self.bundle, op, self.theme_idx, self.mode_bits, nid, store);
+            apply_style_op(
+                &self.bundle,
+                op,
+                self.theme_idx,
+                self.mode_bits,
+                nid,
+                store
+            );
         }
     }
 
     for (var bi: usize = 0; bi < self.bundle.binds.len(); bi += 1) {
         let br = &self.bundle.binds[bi];
-        if (br.site != abs_site) { continue; }
+        if (br.site != abs_site) {
+            continue;
+        }
         if (br.target_kind == BIND_CLASS_TOGGLE) {
             var active = false;
             if (bi == override_bi) {
                 active = override_bool;
             } else if (owner < 0) {
-                if (self.bind_eval_counts[bi] > 0) { active = self.last_bind_values[bi].as_bool(); }
+                if (self.bind_eval_counts[bi] > 0) {
+                    active = self.last_bind_values[bi].as_bool();
+                }
             } else {
                 let ci = owner as usize;
                 if (self.children[ci].bind_eval_counts[bi] > 0) {
@@ -2734,7 +3362,14 @@ fn ComponentInstance.reset_and_reapply_site_style(
                 let prog = &self.bundle.style_progs[br.prop as usize];
                 for (var k: u16 = 0; k < prog.base_op_count; k += 1) {
                     let op = &self.bundle.style_ops[(prog.base_op_first + (k as u32)) as usize];
-                    apply_style_op(&self.bundle, op, self.theme_idx, self.mode_bits, nid, store);
+                    apply_style_op(
+                        &self.bundle,
+                        op,
+                        self.theme_idx,
+                        self.mode_bits,
+                        nid,
+                        store
+                    );
                 }
             }
         } else if (br.target_kind == BIND_STYLE_NUM) {
@@ -2753,8 +3388,20 @@ fn ComponentInstance.reset_and_reapply_site_style(
                 }
             }
             if (has_val) {
-                let op = StyleOp { prop: br.prop, vkind: VKIND_LIT, unit: 0, value: memory::bitcast<u32>(fv) };
-                apply_style_op(&self.bundle, &op, self.theme_idx, self.mode_bits, nid, store);
+                let op = StyleOp {
+                    prop: br.prop,
+                    vkind: VKIND_LIT,
+                    unit: 0,
+                    value: memory::bitcast<u32>(fv)
+                };
+                apply_style_op(
+                    &self.bundle,
+                    &op,
+                    self.theme_idx,
+                    self.mode_bits,
+                    nid,
+                    store
+                );
             }
         }
     }
@@ -2762,10 +3409,14 @@ fn ComponentInstance.reset_and_reapply_site_style(
     // Apply matching pseudo-state and @container conditional blocks.
     var state_mask: u16 = 0;
     if (owner < 0) {
-        if ((local_s as usize) < self.site_states.len()) { state_mask = self.site_states[local_s as usize]; }
+        if ((local_s as usize) < self.site_states.len()) {
+            state_mask = self.site_states[local_s as usize];
+        }
     } else {
         let ci = owner as usize;
-        if ((local_s as usize) < self.children[ci].site_states.len()) { state_mask = self.children[ci].site_states[local_s as usize]; }
+        if ((local_s as usize) < self.children[ci].site_states.len()) {
+            state_mask = self.children[ci].site_states[local_s as usize];
+        }
     }
     if (sr.style != NONE_U32 && (sr.style as usize) < self.bundle.style_progs.len()) {
         let prog = &self.bundle.style_progs[sr.style as usize];
@@ -2786,7 +3437,14 @@ fn ComponentInstance.reset_and_reapply_site_style(
             if (matched) {
                 for (var oi: u16 = 0; oi < cond.op_count; oi += 1) {
                     let op = &self.bundle.style_ops[(cond.op_first + (oi as u32)) as usize];
-                    apply_style_op(&self.bundle, op, self.theme_idx, self.mode_bits, nid, store);
+                    apply_style_op(
+                        &self.bundle,
+                        op,
+                        self.theme_idx,
+                        self.mode_bits,
+                        nid,
+                        store
+                    );
                 }
             }
         }
@@ -2799,7 +3457,9 @@ fn ComponentInstance.reset_and_reapply_site_style(
         var new_border_mask: u8 = 0;
         let new_op = store.style_at(slot).opacity;
         var new_fg: u32 = 0;
-        if let te = store.text_ext_at(slot) { new_fg = te.fg_rgba; }
+        if let te = store.text_ext_at(slot) {
+            new_fg = te.fg_rgba;
+        }
         var new_tx: f32 = 0.0;
         var new_ty: f32 = 0.0;
         var new_scale: f32 = 1.0;
@@ -2824,48 +3484,178 @@ fn ComponentInstance.reset_and_reapply_site_style(
         ];
         for (var ti: u16 = 0; ti < t_count; ti += 1) {
             let tr = &self.bundle.style_trans[(t_first + (ti as u32)) as usize];
-            if (tr.duration_ms == 0) { continue; }
+            if (tr.duration_ms == 0) {
+                continue;
+            }
             let dur = tr.duration_ms as u32;
             let tp = tr.prop;
             if ((tp == 0 || tp == PROP_BG_COLOR) && old_bg != new_bg) {
                 store.style_mut_at(slot).bg_rgba = old_bg;
-                self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_BG_COLOR, is_color: true, from_u32: old_bg, to_u32: new_bg, from_f32: 0.0, to_f32: 0.0, dur_ms: dur, easing: tr.easing });
+                self.pending_transitions.push(
+                    PendingTransition {
+                        nid: nid,
+                        prop: PROP_BG_COLOR,
+                        is_color: true,
+                        from_u32: old_bg,
+                        to_u32: new_bg,
+                        from_f32: 0.0,
+                        to_f32: 0.0,
+                        dur_ms: dur,
+                        easing: tr.easing
+                    }
+                );
             }
             if ((tp == 0 || tp == PROP_BORDER_COLOR) && old_border != new_border) {
                 store.style_mut_at(slot).border_rgba = old_border;
-                self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_BORDER_COLOR, is_color: true, from_u32: old_border, to_u32: new_border, from_f32: 0.0, to_f32: 0.0, dur_ms: dur, easing: tr.easing });
+                self.pending_transitions.push(
+                    PendingTransition {
+                        nid: nid,
+                        prop: PROP_BORDER_COLOR,
+                        is_color: true,
+                        from_u32: old_border,
+                        to_u32: new_border,
+                        from_f32: 0.0,
+                        to_f32: 0.0,
+                        dur_ms: dur,
+                        easing: tr.easing
+                    }
+                );
             }
             for (var si: usize = 0; si < 4; si += 1) {
                 let want_side = tp == side_props[si] || (tp == 0 && (old_border_mask != 0 || new_border_mask != 0));
                 if (want_side && old_border_sides[si] != new_border_sides[si]) {
                     set_border_side_color(store, nid, si, old_border_sides[si]);
-                    self.pending_transitions.push(PendingTransition { nid: nid, prop: side_props[si], is_color: true, from_u32: old_border_sides[si], to_u32: new_border_sides[si], from_f32: 0.0, to_f32: 0.0, dur_ms: dur, easing: tr.easing });
+                    self.pending_transitions.push(
+                        PendingTransition {
+                            nid: nid,
+                            prop: side_props[si],
+                            is_color: true,
+                            from_u32: old_border_sides[si],
+                            to_u32: new_border_sides[si],
+                            from_f32: 0.0,
+                            to_f32: 0.0,
+                            dur_ms: dur,
+                            easing: tr.easing
+                        }
+                    );
                 }
             }
             if ((tp == 0 || tp == PROP_FG_COLOR) && old_fg != new_fg && old_fg != 0 && new_fg != 0) {
                 discard store.set_node_fg_color(nid, old_fg);
-                self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_FG_COLOR, is_color: true, from_u32: old_fg, to_u32: new_fg, from_f32: 0.0, to_f32: 0.0, dur_ms: dur, easing: tr.easing });
+                self.pending_transitions.push(
+                    PendingTransition {
+                        nid: nid,
+                        prop: PROP_FG_COLOR,
+                        is_color: true,
+                        from_u32: old_fg,
+                        to_u32: new_fg,
+                        from_f32: 0.0,
+                        to_f32: 0.0,
+                        dur_ms: dur,
+                        easing: tr.easing
+                    }
+                );
             }
             if ((tp == 0 || tp == PROP_OPACITY) && old_op != new_op) {
                 store.style_mut_at(slot).opacity = old_op;
-                self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_OPACITY, is_color: false, from_u32: 0, to_u32: 0, from_f32: old_op, to_f32: new_op, dur_ms: dur, easing: tr.easing });
+                self.pending_transitions.push(
+                    PendingTransition {
+                        nid: nid,
+                        prop: PROP_OPACITY,
+                        is_color: false,
+                        from_u32: 0,
+                        to_u32: 0,
+                        from_f32: old_op,
+                        to_f32: new_op,
+                        dur_ms: dur,
+                        easing: tr.easing
+                    }
+                );
             }
             if (tp == 0 || tp == PROP_TRANSFORM_TY) {
                 if (old_tx != new_tx) {
-                    match store.ensure_paint_ext_mut(nid) { ok(pe) => { pe.transform_tx = old_tx; }, err(_) => {}, };
-                    self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_TRANSFORM_TX, is_color: false, from_u32: 0, to_u32: 0, from_f32: old_tx, to_f32: new_tx, dur_ms: dur, easing: tr.easing });
+                    match store.ensure_paint_ext_mut(nid) {
+                        ok(pe) => {
+                            pe.transform_tx = old_tx;
+                        },
+                        err(_) => {},
+                    };
+                    self.pending_transitions.push(
+                        PendingTransition {
+                            nid: nid,
+                            prop: PROP_TRANSFORM_TX,
+                            is_color: false,
+                            from_u32: 0,
+                            to_u32: 0,
+                            from_f32: old_tx,
+                            to_f32: new_tx,
+                            dur_ms: dur,
+                            easing: tr.easing
+                        }
+                    );
                 }
                 if (old_ty != new_ty) {
-                    match store.ensure_paint_ext_mut(nid) { ok(pe) => { pe.transform_ty = old_ty; }, err(_) => {}, };
-                    self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_TRANSFORM_TY, is_color: false, from_u32: 0, to_u32: 0, from_f32: old_ty, to_f32: new_ty, dur_ms: dur, easing: tr.easing });
+                    match store.ensure_paint_ext_mut(nid) {
+                        ok(pe) => {
+                            pe.transform_ty = old_ty;
+                        },
+                        err(_) => {},
+                    };
+                    self.pending_transitions.push(
+                        PendingTransition {
+                            nid: nid,
+                            prop: PROP_TRANSFORM_TY,
+                            is_color: false,
+                            from_u32: 0,
+                            to_u32: 0,
+                            from_f32: old_ty,
+                            to_f32: new_ty,
+                            dur_ms: dur,
+                            easing: tr.easing
+                        }
+                    );
                 }
                 if (old_scale != new_scale) {
-                    match store.ensure_paint_ext_mut(nid) { ok(pe) => { pe.transform_scale = old_scale; }, err(_) => {}, };
-                    self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_TRANSFORM_SCALE, is_color: false, from_u32: 0, to_u32: 0, from_f32: old_scale, to_f32: new_scale, dur_ms: dur, easing: tr.easing });
+                    match store.ensure_paint_ext_mut(nid) {
+                        ok(pe) => {
+                            pe.transform_scale = old_scale;
+                        },
+                        err(_) => {},
+                    };
+                    self.pending_transitions.push(
+                        PendingTransition {
+                            nid: nid,
+                            prop: PROP_TRANSFORM_SCALE,
+                            is_color: false,
+                            from_u32: 0,
+                            to_u32: 0,
+                            from_f32: old_scale,
+                            to_f32: new_scale,
+                            dur_ms: dur,
+                            easing: tr.easing
+                        }
+                    );
                 }
                 if (old_rot != new_rot) {
-                    match store.ensure_paint_ext_mut(nid) { ok(pe) => { pe.transform_rotate_deg = old_rot; }, err(_) => {}, };
-                    self.pending_transitions.push(PendingTransition { nid: nid, prop: PROP_TRANSFORM_ROTATE, is_color: false, from_u32: 0, to_u32: 0, from_f32: old_rot, to_f32: new_rot, dur_ms: dur, easing: tr.easing });
+                    match store.ensure_paint_ext_mut(nid) {
+                        ok(pe) => {
+                            pe.transform_rotate_deg = old_rot;
+                        },
+                        err(_) => {},
+                    };
+                    self.pending_transitions.push(
+                        PendingTransition {
+                            nid: nid,
+                            prop: PROP_TRANSFORM_ROTATE,
+                            is_color: false,
+                            from_u32: 0,
+                            to_u32: 0,
+                            from_f32: old_rot,
+                            to_f32: new_rot,
+                            dur_ms: dur,
+                            easing: tr.easing
+                        }
+                    );
                 }
             }
         }
@@ -2875,19 +3665,35 @@ fn ComponentInstance.reset_and_reapply_site_style(
 
 fn node_in_chain(nid: NodeId, chain: &ArrayList<NodeId>): bool {
     for (var i: usize = 0; i < chain.len(); i += 1) {
-        if (nid.eq((*chain)[i])) { return true; }
+        if (nid.eq((*chain)[i])) {
+            return true;
+        }
     }
     return false;
 }
 
-fn collect_ancestor_chain(store: &NodeStore, root: NodeId, start: NodeId, out: &mut ArrayList<NodeId>) {
+fn collect_ancestor_chain(
+    store: &NodeStore,
+    root: NodeId,
+    start: NodeId,
+    out: &mut ArrayList<NodeId>
+) {
     out.clear();
     var cur = start;
     var depth: usize = 0;
     while (cur.is_valid() && store.is_alive(cur) && depth < 64) {
         out.push(cur);
-        if (cur.eq(root)) { break; }
-        match store.parent(cur) { ok(p) => { cur = p; }, err(_) => { break; }, };
+        if (cur.eq(root)) {
+            break;
+        }
+        match store.parent(cur) {
+            ok(p) => {
+                cur = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
         depth += 1;
     }
 }
@@ -2898,75 +3704,28 @@ pub const INTERACTIVE_CHANGE_PAINT: u8 = 1;
 pub const INTERACTIVE_CHANGE_LAYOUT: u8 = 2;
 
 fn prop_affects_layout(prop: u16): bool {
-    return !(prop == PROP_BG_COLOR
-        || prop == PROP_FG_COLOR
-        || prop == PROP_BORDER_RADIUS
-        || prop == PROP_OPACITY
-        || prop == PROP_BORDER_COLOR
-        || prop == PROP_BORDER_TOP_COLOR
-        || prop == PROP_BORDER_RIGHT_COLOR
-        || prop == PROP_BORDER_BOTTOM_COLOR
-        || prop == PROP_BORDER_LEFT_COLOR
-        || prop == PROP_BORDER_DASHED
-        || prop == PROP_TEXT_SHADOW_X
-        || prop == PROP_TEXT_SHADOW_Y
-        || prop == PROP_TEXT_SHADOW_BLUR
-        || prop == PROP_TEXT_SHADOW_COLOR
-        || prop == PROP_SHADOW_BLUR
-        || prop == PROP_SHADOW_COLOR
-        || prop == PROP_BACKDROP_BLUR
-        || prop == PROP_BLEND_MODE
-        || prop == PROP_GRADIENT_END_COLOR
-        || prop == PROP_GRADIENT_ANGLE
-        || prop == PROP_SHADOW_OFFSET_Y
-        || prop == PROP_SHADOW_SPREAD
-        || prop == PROP_BACKDROP_SATURATE
-        || prop == PROP_GRADIENT_RADIAL
-        || prop == PROP_CURSOR
-        || prop == PROP_OUTLINE_WIDTH
-        || prop == PROP_OUTLINE_COLOR
-        || prop == PROP_OUTLINE_OFFSET
-        || prop == PROP_SHADOW2_BLUR
-        || prop == PROP_SHADOW2_SPREAD
-        || prop == PROP_SHADOW2_OFFSET_Y
-        || prop == PROP_SHADOW2_COLOR
-        || prop == PROP_SHADOW_OFFSET_X
-        || prop == PROP_SHADOW2_OFFSET_X
-        || prop == PROP_TRANSFORM_TX
-        || prop == PROP_TRANSFORM_TY
-        || prop == PROP_TRANSFORM_SCALE
-        || prop == PROP_TRANSFORM_ROTATE
-        || prop == PROP_SVG_PATH
-        || prop == PROP_SVG_STROKE_W
-        || prop == PROP_SVG_VIEWBOX
-        || prop == PROP_SVG_FILL_MODE
-        || prop == PROP_IMAGE_SRC
-        || prop == PROP_OBJECT_FIT
-        || prop == PROP_ANIM_NAME
-        || prop == PROP_ANIM_DURATION_MS
-        || prop == PROP_ANIM_FLAGS
-        || prop == PROP_POINTER_EVENTS
-        || prop == PROP_Z_INDEX
-        || prop == PROP_TOP_LAYER
-        || prop == PROP_SHADOW_INSET
-        || prop == PROP_CLIP_PATH
-        || prop == PROP_GRADIENT_EXTRA
-        || prop == PROP_DRAGGABLE
-        || prop == PROP_DRAG_MIME
-        || prop == PROP_DROP_ACCEPT
-        || prop == PROP_KEY_CONTEXT);
+    return !(prop == PROP_BG_COLOR || prop == PROP_FG_COLOR || prop == PROP_BORDER_RADIUS || prop == PROP_OPACITY || prop == PROP_BORDER_COLOR || prop == PROP_BORDER_TOP_COLOR || prop == PROP_BORDER_RIGHT_COLOR || prop == PROP_BORDER_BOTTOM_COLOR || prop == PROP_BORDER_LEFT_COLOR || prop == PROP_BORDER_DASHED || prop == PROP_TEXT_SHADOW_X || prop == PROP_TEXT_SHADOW_Y || prop == PROP_TEXT_SHADOW_BLUR || prop == PROP_TEXT_SHADOW_COLOR || prop == PROP_SHADOW_BLUR || prop == PROP_SHADOW_COLOR || prop == PROP_BACKDROP_BLUR || prop == PROP_BLEND_MODE || prop == PROP_GRADIENT_END_COLOR || prop == PROP_GRADIENT_ANGLE || prop == PROP_SHADOW_OFFSET_Y || prop == PROP_SHADOW_SPREAD || prop == PROP_BACKDROP_SATURATE || prop == PROP_GRADIENT_RADIAL || prop == PROP_CURSOR || prop == PROP_OUTLINE_WIDTH || prop == PROP_OUTLINE_COLOR || prop == PROP_OUTLINE_OFFSET || prop == PROP_SHADOW2_BLUR || prop == PROP_SHADOW2_SPREAD || prop == PROP_SHADOW2_OFFSET_Y || prop == PROP_SHADOW2_COLOR || prop == PROP_SHADOW_OFFSET_X || prop == PROP_SHADOW2_OFFSET_X || prop == PROP_TRANSFORM_TX || prop == PROP_TRANSFORM_TY || prop == PROP_TRANSFORM_SCALE || prop == PROP_TRANSFORM_ROTATE || prop == PROP_SVG_PATH || prop == PROP_SVG_STROKE_W || prop == PROP_SVG_VIEWBOX || prop == PROP_SVG_FILL_MODE || prop == PROP_IMAGE_SRC || prop == PROP_OBJECT_FIT || prop == PROP_ANIM_NAME || prop == PROP_ANIM_DURATION_MS || prop == PROP_ANIM_FLAGS || prop == PROP_POINTER_EVENTS || prop == PROP_Z_INDEX || prop == PROP_TOP_LAYER || prop == PROP_SHADOW_INSET || prop == PROP_CLIP_PATH || prop == PROP_GRADIENT_EXTRA || prop == PROP_DRAGGABLE || prop == PROP_DRAG_MIME || prop == PROP_DROP_ACCEPT || prop == PROP_KEY_CONTEXT);
 }
 
-fn style_prog_cond_diff_needs_layout(bundle: &Bundle, prog_idx: u32, old_mask: u16, new_mask: u16): bool {
+fn style_prog_cond_diff_needs_layout(
+    bundle: &Bundle,
+    prog_idx: u32,
+    old_mask: u16,
+    new_mask: u16
+): bool {
     let prog = &bundle.style_progs[prog_idx as usize];
     for (var ci: u16 = 0; ci < prog.cond_count; ci += 1) {
         let cond = &bundle.style_conds[(prog.cond_first + (ci as u32)) as usize];
         var req = cond.state_mask;
         if ((req & STATE_CONTAINER_QUERY) != 0) {
             req = req & 0x3F;
-            if (req == 0) { continue; }
+            if (req == 0) {
+                continue;
+            }
         }
-        if (req == 0) { continue; }
+        if (req == 0) {
+            continue;
+        }
         let was = (old_mask & req) == req;
         let now = (new_mask & req) == req;
         if (was != now) {
@@ -3001,7 +3760,9 @@ fn apply_interactive_site_batch(
         } else {
             nid = comp.children[owner as usize].site_nodes[local_s as usize];
         }
-        if (!nid.is_valid() || !store.is_alive(nid)) { continue; }
+        if (!nid.is_valid() || !store.is_alive(nid)) {
+            continue;
+        }
         var sr_elem: u16 = 0;
         var sr_style: u32 = NONE_U32;
         var sr_cond_cnt: u16 = 0;
@@ -3014,30 +3775,56 @@ fn apply_interactive_site_batch(
             }
         }
         var want: u16 = 0;
-        if (node_in_chain(nid, hov_chain)) { want = want | STATE_HOVER; }
-        if (node_in_chain(nid, act_chain)) { want = want | STATE_ACTIVE; }
-        if (node_in_chain(nid, foc_chain)) { want = want | STATE_FOCUS_WITHIN; }
+        if (node_in_chain(nid, hov_chain)) {
+            want = want | STATE_HOVER;
+        }
+        if (node_in_chain(nid, act_chain)) {
+            want = want | STATE_ACTIVE;
+        }
+        if (node_in_chain(nid, foc_chain)) {
+            want = want | STATE_FOCUS_WITHIN;
+        }
         if (nid.eq(focused)) {
             want = want | STATE_FOCUS;
-            if (focus_visible || sr_elem == ELEM_TEXT_INPUT || sr_elem == ELEM_TEXTAREA) { want = want | STATE_FOCUS_VISIBLE; }
+            if (focus_visible || sr_elem == ELEM_TEXT_INPUT || sr_elem == ELEM_TEXTAREA) {
+                want = want | STATE_FOCUS_VISIBLE;
+            }
         }
         var prev_st: u16 = 0;
         if (owner < 0) {
-            if ((local_s as usize) < comp.site_states.len()) { prev_st = comp.site_states[local_s as usize]; }
+            if ((local_s as usize) < comp.site_states.len()) {
+                prev_st = comp.site_states[local_s as usize];
+            }
         } else {
             let ci = owner as usize;
-            if ((local_s as usize) < comp.children[ci].site_states.len()) { prev_st = comp.children[ci].site_states[local_s as usize]; }
+            if ((local_s as usize) < comp.children[ci].site_states.len()) {
+                prev_st = comp.children[ci].site_states[local_s as usize];
+            }
         }
         let next_st = want | (prev_st & 0xFFC0);
-        if (prev_st == next_st) { continue; }
+        if (prev_st == next_st) {
+            continue;
+        }
         if (owner < 0) {
-            if ((local_s as usize) < comp.site_states.len()) { comp.site_states[local_s as usize] = next_st; }
+            if ((local_s as usize) < comp.site_states.len()) {
+                comp.site_states[local_s as usize] = next_st;
+            }
         } else {
             let ci = owner as usize;
-            if ((local_s as usize) < comp.children[ci].site_states.len()) { comp.children[ci].site_states[local_s as usize] = next_st; }
+            if ((local_s as usize) < comp.children[ci].site_states.len()) {
+                comp.children[ci].site_states[local_s as usize] = next_st;
+            }
         }
         if (sr_cond_cnt > 0) {
-            comp.reset_and_reapply_site_style(owner, local_s, nid, 0xFFFF_FFFF, false, true, store);
+            comp.reset_and_reapply_site_style(
+                owner,
+                local_s,
+                nid,
+                0xFFFF_FFFF,
+                false,
+                true,
+                store
+            );
             if (style_prog_cond_diff_needs_layout(&comp.bundle, sr_style, prev_st, next_st)) {
                 result = INTERACTIVE_CHANGE_LAYOUT;
             } else if (result < INTERACTIVE_CHANGE_PAINT) {
@@ -3069,16 +3856,34 @@ pub fn ComponentInstance.update_interactive_states_ex(
 
     let c = self.bundle.comps[self.comp_idx];
     var best = apply_interactive_site_batch(
-        self, -1, c.site_first, c.site_count,
-        &hov_chain, &act_chain, &foc_chain, focused, focus_visible, store,
+        self,
+        -1,
+        c.site_first,
+        c.site_count,
+        &hov_chain,
+        &act_chain,
+        &foc_chain,
+        focused,
+        focus_visible,
+        store,
     );
     for (var ci: usize = 0; ci < self.children.len(); ci += 1) {
         let cc = self.bundle.comps[self.children[ci].comp_idx];
         let ck = apply_interactive_site_batch(
-            self, ci as i32, cc.site_first, cc.site_count,
-            &hov_chain, &act_chain, &foc_chain, focused, focus_visible, store,
+            self,
+            ci as i32,
+            cc.site_first,
+            cc.site_count,
+            &hov_chain,
+            &act_chain,
+            &foc_chain,
+            focused,
+            focus_visible,
+            store,
         );
-        if (ck > best) { best = ck; }
+        if (ck > best) {
+            best = ck;
+        }
     }
     return best;
 }
@@ -3094,18 +3899,32 @@ pub fn ComponentInstance.update_interactive_states(
     focus_visible: bool,
     store: &mut NodeStore,
 ): bool {
-    return self.update_interactive_states_ex(root, hovered, captured, focused, focus_visible, store) != INTERACTIVE_CHANGE_NONE;
+    return self.update_interactive_states_ex(
+        root,
+        hovered,
+        captured,
+        focused,
+        focus_visible,
+        store
+    ) != INTERACTIVE_CHANGE_NONE;
 }
 
 /// Evaluates `@container (min-width: ...)` rules against laid-out ancestor container widths.
-pub fn ComponentInstance.update_container_queries(self: &mut ComponentInstance, store: &mut NodeStore): bool {
+pub fn ComponentInstance.update_container_queries(
+    self: &mut ComponentInstance,
+    store: &mut NodeStore
+): bool {
     var any_changed = false;
     let c = self.bundle.comps[self.comp_idx];
     for (var local_s: u32 = 0; local_s < c.site_count; local_s += 1) {
         let nid = self.site_nodes[local_s as usize];
-        if (!nid.is_valid() || !store.is_alive(nid)) { continue; }
+        if (!nid.is_valid() || !store.is_alive(nid)) {
+            continue;
+        }
         let sr = &self.bundle.sites[(c.site_first + local_s) as usize];
-        if (sr.style == NONE_U32 || (sr.style as usize) >= self.bundle.style_progs.len()) { continue; }
+        if (sr.style == NONE_U32 || (sr.style as usize) >= self.bundle.style_progs.len()) {
+            continue;
+        }
         let prog = &self.bundle.style_progs[sr.style as usize];
         var has_cq = false;
         for (var ci: u16 = 0; ci < prog.cond_count; ci += 1) {
@@ -3114,7 +3933,9 @@ pub fn ComponentInstance.update_container_queries(self: &mut ComponentInstance, 
                 break;
             }
         }
-        if (!has_cq) { continue; }
+        if (!has_cq) {
+            continue;
+        }
         let anc_w = container_ancestor_width(&*store, nid.index());
         var cq_bits: u16 = 0;
         var cq_idx: u16 = 0;
@@ -3130,7 +3951,15 @@ pub fn ComponentInstance.update_container_queries(self: &mut ComponentInstance, 
         }
         if ((local_s as usize) < self.site_states.len() && (self.site_states[local_s as usize] & 0xFFC0) != cq_bits) {
             self.site_states[local_s as usize] = (self.site_states[local_s as usize] & 0x3F) | cq_bits;
-            self.reset_and_reapply_site_style(-1, local_s, nid, 0xFFFF_FFFF, false, false, store);
+            self.reset_and_reapply_site_style(
+                -1,
+                local_s,
+                nid,
+                0xFFFF_FFFF,
+                false,
+                false,
+                store
+            );
             any_changed = true;
         }
     }
@@ -3138,9 +3967,13 @@ pub fn ComponentInstance.update_container_queries(self: &mut ComponentInstance, 
         let cc = self.bundle.comps[self.children[ch_i].comp_idx];
         for (var local_s: u32 = 0; local_s < cc.site_count; local_s += 1) {
             let nid = self.children[ch_i].site_nodes[local_s as usize];
-            if (!nid.is_valid() || !store.is_alive(nid)) { continue; }
+            if (!nid.is_valid() || !store.is_alive(nid)) {
+                continue;
+            }
             let sr = &self.bundle.sites[(cc.site_first + local_s) as usize];
-            if (sr.style == NONE_U32 || (sr.style as usize) >= self.bundle.style_progs.len()) { continue; }
+            if (sr.style == NONE_U32 || (sr.style as usize) >= self.bundle.style_progs.len()) {
+                continue;
+            }
             let prog = &self.bundle.style_progs[sr.style as usize];
             var has_cq = false;
             for (var ci: u16 = 0; ci < prog.cond_count; ci += 1) {
@@ -3149,7 +3982,9 @@ pub fn ComponentInstance.update_container_queries(self: &mut ComponentInstance, 
                     break;
                 }
             }
-            if (!has_cq) { continue; }
+            if (!has_cq) {
+                continue;
+            }
             let anc_w = container_ancestor_width(&*store, nid.index());
             var cq_bits: u16 = 0;
             var cq_idx: u16 = 0;
@@ -3165,7 +4000,15 @@ pub fn ComponentInstance.update_container_queries(self: &mut ComponentInstance, 
             }
             if ((local_s as usize) < self.children[ch_i].site_states.len() && (self.children[ch_i].site_states[local_s as usize] & 0xFFC0) != cq_bits) {
                 self.children[ch_i].site_states[local_s as usize] = (self.children[ch_i].site_states[local_s as usize] & 0x3F) | cq_bits;
-                self.reset_and_reapply_site_style(ch_i as i32, local_s, nid, 0xFFFF_FFFF, false, false, store);
+                self.reset_and_reapply_site_style(
+                    ch_i as i32,
+                    local_s,
+                    nid,
+                    0xFFFF_FFFF,
+                    false,
+                    false,
+                    store
+                );
                 any_changed = true;
             }
         }
@@ -3176,7 +4019,9 @@ pub fn ComponentInstance.update_container_queries(self: &mut ComponentInstance, 
 fn site_has_class_toggle(bundle: &Bundle, abs_site: u32): bool {
     for (var bi: usize = 0; bi < bundle.binds.len(); bi += 1) {
         let br = &bundle.binds[bi];
-        if (br.site == abs_site && br.target_kind == BIND_CLASS_TOGGLE) { return true; }
+        if (br.site == abs_site && br.target_kind == BIND_CLASS_TOGGLE) {
+            return true;
+        }
     }
     return false;
 }
@@ -3194,7 +4039,9 @@ pub fn ComponentInstance.set_theme(
     let c = self.bundle.comps[self.comp_idx];
     for (var local_s: u32 = 0; local_s < c.site_count; local_s += 1) {
         let nid = self.site_nodes[local_s as usize];
-        if (!nid.is_valid()) { continue; }
+        if (!nid.is_valid()) {
+            continue;
+        }
         let abs_site = c.site_first + local_s;
         let sr_style = self.bundle.sites[abs_site as usize].style;
         var need = site_has_class_toggle(&self.bundle, abs_site);
@@ -3208,14 +4055,24 @@ pub fn ComponentInstance.set_theme(
             }
         }
         if (need) {
-            self.reset_and_reapply_site_style(-1, local_s, nid, 0xFFFF_FFFF, false, false, store);
+            self.reset_and_reapply_site_style(
+                -1,
+                local_s,
+                nid,
+                0xFFFF_FFFF,
+                false,
+                false,
+                store
+            );
         }
     }
     for (var ci: usize = 0; ci < self.children.len(); ci += 1) {
         let cc = self.bundle.comps[self.children[ci].comp_idx];
         for (var local_s: u32 = 0; local_s < cc.site_count; local_s += 1) {
             let nid = self.children[ci].site_nodes[local_s as usize];
-            if (!nid.is_valid()) { continue; }
+            if (!nid.is_valid()) {
+                continue;
+            }
             let abs_site = cc.site_first + local_s;
             let sr_style = self.bundle.sites[abs_site as usize].style;
             var need = site_has_class_toggle(&self.bundle, abs_site);
@@ -3229,7 +4086,15 @@ pub fn ComponentInstance.set_theme(
                 }
             }
             if (need) {
-                self.reset_and_reapply_site_style(ci as i32, local_s, nid, 0xFFFF_FFFF, false, false, store);
+                self.reset_and_reapply_site_style(
+                    ci as i32,
+                    local_s,
+                    nid,
+                    0xFFFF_FFFF,
+                    false,
+                    false,
+                    store
+                );
             }
         }
     }
@@ -3269,18 +4134,37 @@ pub fn ComponentInstance.dispatch_event(
     for (var oi: usize = 0; oi < self.bundle.onevs.len(); oi += 1) {
         let ov = &self.bundle.onevs[oi];
         if (ov.site == abs_site && ov.event == event_id) {
-            let hres = exec_handler(&self.bundle, ov.code, &self.slot_values, &self.list_lens, args, &mut budget);
-            if (match &hres { ok(_) => false, err(_) => true, }) {
+            let hres = exec_handler(
+                &self.bundle,
+                ov.code,
+                &self.slot_values,
+                &self.list_lens,
+                args,
+                &mut budget
+            );
+            if (
+                match &hres {
+                    ok(_) => false,
+                    err(_) => true,
+                }
+            ) {
                 return err(.vm_failed);
             }
-            let effects = match move hres { ok(ef) => move ef, err(_) => ArrayList<HandlerEffect>.new(), };
+            let effects = match move hres {
+                ok(ef) => move ef,
+                err(_) => ArrayList<HandlerEffect>.new(),
+            };
             var txn = self.begin_txn();
             for (var ei: usize = 0; ei < effects.len(); ei += 1) {
                 match &effects[ei] {
-                    .store_slot { slot, value } => { txn.set_value(&self.bundle, *slot, value.clone()); },
+                    .store_slot { slot, value } => {
+                        txn.set_value(&self.bundle, *slot, value.clone());
+                    },
                     .emit_event { event, args: ea } => {
                         var copied = ArrayList<Value>.new();
-                        for (var j: usize = 0; j < ea.len(); j += 1) { copied.push((*ea)[j].clone()); }
+                        for (var j: usize = 0; j < ea.len(); j += 1) {
+                            copied.push((*ea)[j].clone());
+                        }
                         emitted.push(.emit_event { event: *event, args: move copied });
                     },
                 }
@@ -3311,14 +4195,31 @@ pub fn ComponentInstance.dispatch_child_event(
     for (var oi: usize = 0; oi < n_onevs; oi += 1) {
         let ov = self.bundle.onevs[oi];
         if (ov.site == abs_site && ov.event == event_id) {
-            let hres = exec_handler(&self.bundle, ov.code, &self.children[child_idx].slot_values, &self.children[child_idx].list_lens, args, &mut budget);
-            if (match &hres { ok(_) => false, err(_) => true, }) {
+            let hres = exec_handler(
+                &self.bundle,
+                ov.code,
+                &self.children[child_idx].slot_values,
+                &self.children[child_idx].list_lens,
+                args,
+                &mut budget
+            );
+            if (
+                match &hres {
+                    ok(_) => false,
+                    err(_) => true,
+                }
+            ) {
                 return err(.vm_failed);
             }
-            let effects = match move hres { ok(ef) => move ef, err(_) => ArrayList<HandlerEffect>.new(), };
+            let effects = match move hres {
+                ok(ef) => move ef,
+                err(_) => ArrayList<HandlerEffect>.new(),
+            };
 
             var dirty = ArrayList<bool>.new();
-            for (var si: usize = 0; si < self.children[child_idx].slot_values.len(); si += 1) { dirty.push(false); }
+            for (var si: usize = 0; si < self.children[child_idx].slot_values.len(); si += 1) {
+                dirty.push(false);
+            }
             var any_dirty = false;
             var bubble_events = ArrayList<u16>.new();
             var bubble_args = ArrayList<ArrayList<Value>>.new();
@@ -3327,7 +4228,9 @@ pub fn ComponentInstance.dispatch_child_event(
                 match &effects[ei] {
                     .store_slot { slot, value } => {
                         let sl = (*slot) as usize;
-                        if (sl < self.children[child_idx].slot_values.len() && !value.eq(&self.children[child_idx].slot_values[sl])) {
+                        if (sl < self.children[child_idx].slot_values.len() && !value.eq(
+                            &self.children[child_idx].slot_values[sl]
+                        )) {
                             self.children[child_idx].slot_values[sl] = value.clone();
                             dirty[sl] = true;
                             any_dirty = true;
@@ -3336,13 +4239,21 @@ pub fn ComponentInstance.dispatch_child_event(
                     .emit_event { event, args: ea } => {
                         bubble_events.push(*event);
                         var copied = ArrayList<Value>.new();
-                        for (var j: usize = 0; j < ea.len(); j += 1) { copied.push((*ea)[j].clone()); }
+                        for (var j: usize = 0; j < ea.len(); j += 1) {
+                            copied.push((*ea)[j].clone());
+                        }
                         bubble_args.push(move copied);
                     },
                 }
             }
             if (any_dirty) {
-                try self.propagate_owner_dirty(child_idx as i32, &mut dirty, store, a11y, now_ms);
+                try self.propagate_owner_dirty(
+                    child_idx as i32,
+                    &mut dirty,
+                    store,
+                    a11y,
+                    now_ms
+                );
             }
 
             let child_comp = self.bundle.comps[child_comp_idx];
@@ -3353,10 +4264,26 @@ pub fn ComponentInstance.dispatch_child_event(
                 let ev_name_id = self.bundle.events[(child_comp.event_first + ev_local) as usize].name;
                 var pe = ArrayList<HandlerEffect>.new();
                 if (p_owner < 0) {
-                    pe = try self.dispatch_event(p_site, ev_name_id, &bubble_args[bi], store, a11y, now_ms);
+                    pe = try self.dispatch_event(
+                        p_site,
+                        ev_name_id,
+                        &bubble_args[bi],
+                        store,
+                        a11y,
+                        now_ms
+                    );
                 } else {
-                    pe = try self.dispatch_child_event(p_owner as usize, p_site, ev_name_id, &bubble_args[bi], store, a11y, now_ms);
+                    pe = try self.dispatch_child_event(
+                        p_owner as usize,
+                        p_site,
+                        ev_name_id,
+                        &bubble_args[bi],
+                        store,
+                        a11y,
+                        now_ms
+                    );
                 }
+                pe.as_mut_slice().reverse();
                 while let eff = pe.pop() {
                     emitted.push(move eff);
                 }
@@ -3380,21 +4307,25 @@ pub fn ComponentInstance.reload_bundle(
     if let i = next_bundle.find_component(my_qname) {
         next_comp_idx = i;
     } else {
-        return err(LoadDiag {
-            status: .bundle_invalid,
-            code: 5104,
-            section: 4,
-            sub: 1,
-            record: 0,
-            field: 0,
-            message: String.from("component missing in reloaded bundle"),
-        });
+        return err(
+            LoadDiag {
+                status: .bundle_invalid,
+                code: 5104,
+                section: 4,
+                sub: 1,
+                record: 0,
+                field: 0,
+                message: String.from("component missing in reloaded bundle"),
+            }
+        );
     }
 
     for (var ci: usize = 0; ci < self.children.len(); ci += 1) {
         for (var si: usize = 0; si < self.children[ci].site_nodes.len(); si += 1) {
             let nid = self.children[ci].site_nodes[si];
-            if (nid.is_valid()) { a11y.remove_node(nid); }
+            if (nid.is_valid()) {
+                a11y.remove_node(nid);
+            }
         }
     }
     self.children.clear();
@@ -3451,7 +4382,9 @@ pub fn ComponentInstance.reload_bundle(
     self.mount_site_range(-1, 0, site_count, NodeId.invalid(), NONE_U32, store, a11y);
 
     var all_dirty = ArrayList<bool>.new();
-    for (var si: usize = 0; si < self.slot_values.len(); si += 1) { all_dirty.push(true); }
+    for (var si: usize = 0; si < self.slot_values.len(); si += 1) {
+        all_dirty.push(true);
+    }
     discard self.propagate_dirty(&mut all_dirty, store, a11y, 0);
     return ok();
 }
@@ -3465,7 +4398,9 @@ fn ComponentInstance.attach_plugins_for(
     let comp = self.bundle.comps[comp_i];
     for (var local_s: u32 = 0; local_s < comp.site_count; local_s += 1) {
         let sr = self.bundle.sites[(comp.site_first + local_s) as usize];
-        if (sr.kind != SITE_PLUGIN) { continue; }
+        if (sr.kind != SITE_PLUGIN) {
+            continue;
+        }
         let pname = self.bundle.str_at(sr.ref_idx);
         var pid: u32 = 0;
         if let found = reg.find_by_name(pname) {
@@ -3483,12 +4418,14 @@ fn ComponentInstance.attach_plugins_for(
                     return err(.missing_plugin);
                 },
             };
-            self.plugin_bindings.push(PluginSiteBinding {
-                owner_child_idx: owner,
-                local_site: local_s,
-                plugin_id: pid,
-                node: nid,
-            });
+            self.plugin_bindings.push(
+                PluginSiteBinding {
+                    owner_child_idx: owner,
+                    local_site: local_s,
+                    plugin_id: pid,
+                    node: nid,
+                }
+            );
         }
     }
     return ok();
@@ -3507,7 +4444,9 @@ pub fn ComponentInstance.attach_plugins(
 }
 
 pub fn ComponentInstance.elem_for_node(self: &ComponentInstance, nid: NodeId): u16 {
-    if (!nid.is_valid()) { return 0; }
+    if (!nid.is_valid()) {
+        return 0;
+    }
     let sf = self.bundle.comps[self.comp_idx].site_first;
     for (var i: usize = 0; i < self.site_nodes.len(); i += 1) {
         if (self.site_nodes[i].eq(nid)) {
@@ -3520,13 +4459,45 @@ pub fn ComponentInstance.elem_for_node(self: &ComponentInstance, nid: NodeId): u
 fn store_sv_eq(a: StringView, b: StringView): bool {
     let ab = a.bytes();
     let bb = b.bytes();
-    if (ab.len() != bb.len()) { return false; }
+    if (ab.len() != bb.len()) {
+        return false;
+    }
     var i: usize = 0;
     while (i < ab.len()) {
-        if (ab[i] != bb[i]) { return false; }
+        if (ab[i] != bb[i]) {
+            return false;
+        }
         i += 1;
     }
     return true;
+}
+
+fn ComponentInstance.find_node_event_site(
+    self: &ComponentInstance,
+    nid: NodeId,
+    event_name: StringView,
+): (u32, u32)? {
+    if (!nid.is_valid()) {
+        return null;
+    }
+    let comp = &self.bundle.comps[self.comp_idx];
+    let sf = comp.site_first;
+    for (var ls: u32 = 0; ls < (self.site_nodes.len() as u32); ls += 1) {
+        if (self.site_nodes[ls as usize].eq(nid)) {
+            let abs_s = sf + ls;
+            for (var oi: usize = 0; oi < self.bundle.onevs.len(); oi += 1) {
+                let ov = &self.bundle.onevs[oi];
+                if (ov.site == abs_s && store_sv_eq(
+                    self.bundle.str_at(ov.event),
+                    event_name
+                )) {
+                    return (ls, ov.event);
+                }
+            }
+            return null;
+        }
+    }
+    return null;
 }
 
 pub fn ComponentInstance.dispatch_node_event(
@@ -3537,29 +4508,35 @@ pub fn ComponentInstance.dispatch_node_event(
     a11y: &mut A11yRegistry,
     now_ms: u64,
 ): bool {
-    if (!nid.is_valid()) { return false; }
-    let comp = &self.bundle.comps[self.comp_idx];
-    let sf = comp.site_first;
-    for (var ls: u32 = 0; ls < (self.site_nodes.len() as u32); ls += 1) {
-        if (self.site_nodes[ls as usize].eq(nid)) {
-            let abs_s = sf + ls;
-            var matched_ev: u32? = null;
-            for (var oi: usize = 0; oi < self.bundle.onevs.len(); oi += 1) {
-                let ov = &self.bundle.onevs[oi];
-                if (ov.site == abs_s && store_sv_eq(self.bundle.str_at(ov.event), event_name)) {
-                    matched_ev = ov.event;
-                    break;
-                }
-            }
-            if let ev_id = matched_ev {
-                let empty_args = ArrayList<Value>.new();
-                discard self.dispatch_event(ls, ev_id, &empty_args, store, a11y, now_ms);
-                return true;
-            }
-            return false;
-        }
+    if let hit = self.find_node_event_site(nid, event_name) {
+        let empty_args = ArrayList<Value>.new();
+        discard self.dispatch_event(hit.0, hit.1, &empty_args, store, a11y, now_ms);
+        return true;
     }
     return false;
+}
+
+/// Dispatches a named node event (e.g. `"focus"`, `"blur"`) and returns root `HandlerEffect`s.
+pub fn ComponentInstance.dispatch_node_event_effects(
+    self: &mut ComponentInstance,
+    nid: NodeId,
+    event_name: StringView,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+    now_ms: u64,
+): ArrayList<HandlerEffect> {
+    if let hit = self.find_node_event_site(nid, event_name) {
+        let empty_args = ArrayList<Value>.new();
+        match self.dispatch_event(hit.0, hit.1, &empty_args, store, a11y, now_ms) {
+            ok(efs) => {
+                return move efs;
+            },
+            err(_) => {
+                return ArrayList<HandlerEffect>.new();
+            },
+        };
+    }
+    return ArrayList<HandlerEffect>.new();
 }
 
 pub fn ComponentInstance.set_two_way_str_for_node(
@@ -3570,11 +4547,15 @@ pub fn ComponentInstance.set_two_way_str_for_node(
     a11y: &mut A11yRegistry,
     now_ms: u64,
 ): bool {
-    if (!nid.is_valid()) { return false; }
+    if (!nid.is_valid()) {
+        return false;
+    }
     var target_slot: u16? = null;
     for (var i: usize = 0; i < self.two_way_binds.len(); i += 1) {
         let tb = self.two_way_binds[i];
-        if ((tb.local_site as usize) < self.site_nodes.len() && self.site_nodes[tb.local_site as usize].eq(nid)) {
+        if ((tb.local_site as usize) < self.site_nodes.len() && self.site_nodes[tb.local_site as usize].eq(
+            nid
+        )) {
             target_slot = tb.slot;
             break;
         }
@@ -3596,12 +4577,16 @@ pub fn ComponentInstance.set_two_way_f64_for_node(
     a11y: &mut A11yRegistry,
     now_ms: u64,
 ): bool {
-    if (!nid.is_valid()) { return false; }
+    if (!nid.is_valid()) {
+        return false;
+    }
     var target_slot: u16? = null;
     var target_ty: u32 = TYPE_F64;
     for (var i: usize = 0; i < self.two_way_binds.len(); i += 1) {
         let tb = self.two_way_binds[i];
-        if ((tb.local_site as usize) < self.site_nodes.len() && self.site_nodes[tb.local_site as usize].eq(nid)) {
+        if ((tb.local_site as usize) < self.site_nodes.len() && self.site_nodes[tb.local_site as usize].eq(
+            nid
+        )) {
             target_slot = tb.slot;
             target_ty = tb.slot_type;
             break;
@@ -3611,7 +4596,11 @@ pub fn ComponentInstance.set_two_way_f64_for_node(
         var txn = self.begin_txn();
         if (target_ty == TYPE_I64) {
             var rv = v;
-            if (rv >= 0.0) { rv += 0.5; } else { rv -= 0.5; }
+            if (rv >= 0.0) {
+                rv += 0.5;
+            } else {
+                rv -= 0.5;
+            }
             txn.set_value(&self.bundle, sl, .i64_val { v: rv as i64 });
         } else {
             txn.set_value(&self.bundle, sl, .f64_val { v: v });
@@ -3632,7 +4621,13 @@ pub fn ComponentInstance.dispatch_plugin_event(
     a11y: &mut A11yRegistry,
     now_ms: u64,
 ): PluginOutcome fails StoreError {
-    var empty_out = PluginOutcome { handled: 0, pad0: 0, pad1: 0, emit_slot: -1, emit_i64: 0 };
+    var empty_out = PluginOutcome {
+        handled: 0,
+        pad0: 0,
+        pad1: 0,
+        emit_slot: -1,
+        emit_i64: 0
+    };
     var pid: u32 = 0;
     var found = false;
     for (var i: usize = 0; i < self.plugin_bindings.len(); i += 1) {
@@ -3643,11 +4638,17 @@ pub fn ComponentInstance.dispatch_plugin_event(
             break;
         }
     }
-    if (!found) { return ok(empty_out); }
+    if (!found) {
+        return ok(empty_out);
+    }
     var out = empty_out;
     match reg.dispatch(pid, ev) {
-        ok(o) => { out = o; },
-        err(_) => { return err(.vm_failed); },
+        ok(o) => {
+            out = o;
+        },
+        err(_) => {
+            return err(.vm_failed);
+        },
     };
     if (out.emit_slot >= 0) {
         var txn = self.begin_txn();
@@ -3658,7 +4659,10 @@ pub fn ComponentInstance.dispatch_plugin_event(
 }
 
 /// Detaches all active F11 behavior plugin bindings recorded on this instance.
-pub fn ComponentInstance.detach_plugins(self: &mut ComponentInstance, reg: &mut BehaviorPluginRegistry) {
+pub fn ComponentInstance.detach_plugins(
+    self: &mut ComponentInstance,
+    reg: &mut BehaviorPluginRegistry
+) {
     for (var i: usize = 0; i < self.plugin_bindings.len(); i += 1) {
         let b = self.plugin_bindings[i];
         discard reg.detach(b.plugin_id, b.node);
@@ -3666,7 +4670,11 @@ pub fn ComponentInstance.detach_plugins(self: &mut ComponentInstance, reg: &mut 
     self.plugin_bindings.clear();
 }
 
-pub fn ComponentInstance.unmount(self: &mut ComponentInstance, store: &mut NodeStore, a11y: &mut A11yRegistry) {
+pub fn ComponentInstance.unmount(
+    self: &mut ComponentInstance,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry
+) {
     for (var ci: usize = 0; ci < self.children.len(); ci += 1) {
         for (var si: usize = 0; si < self.children[ci].site_nodes.len(); si += 1) {
             let nid = self.children[ci].site_nodes[si];
@@ -3695,7 +4703,9 @@ struct TestSeqModel impl VirtualModel {
 
 fn TestSeqModel.row_count(self: &TestSeqModel): u64 => self.count;
 fn TestSeqModel.fetch_row(self: &mut TestSeqModel, index: u64): RecordRow? {
-    if (index >= self.count) { return null; }
+    if (index >= self.count) {
+        return null;
+    }
     self.fetches += 1;
     var row = RecordRow.new(index as i64, "row");
     row.fields.push(.str_val { v: String.from("RowItem") });
@@ -3734,63 +4744,177 @@ test "reactive_store_txn_keyed_list_virtual_window_and_hot_reload" {
     let c_b1 = w.add_code(0, CODE_EXPR, 0, tw_str, NONE_U32, &mut cb_b1);
 
     let def_5 = w.add_i64(5) as u32;
-    w.slots.push(SlotRec {
-        name: s_count, kind: SLOT_STATE, bind_policy: 0, mode: 0, pad: 0,
-        type_word: tw_i64, default_ref: def_5, key_field: 0, derived_code: NONE_U32,
-    });
-    w.slots.push(SlotRec {
-        name: s_other, kind: SLOT_STATE, bind_policy: 0, mode: 0, pad: 0,
-        type_word: tw_str, default_ref: s_btn, key_field: 0, derived_code: NONE_U32,
-    });
-    w.slots.push(SlotRec {
-        name: s_dbl, kind: SLOT_DERIVED, bind_policy: 0, mode: 0, pad: 0,
-        type_word: tw_i64, default_ref: 0, key_field: 0, derived_code: c_dbl,
-    });
+    w.slots.push(
+        SlotRec {
+            name: s_count,
+            kind: SLOT_STATE,
+            bind_policy: 0,
+            mode: 0,
+            pad: 0,
+            type_word: tw_i64,
+            default_ref: def_5,
+            key_field: 0,
+            derived_code: NONE_U32,
+        }
+    );
+    w.slots.push(
+        SlotRec {
+            name: s_other,
+            kind: SLOT_STATE,
+            bind_policy: 0,
+            mode: 0,
+            pad: 0,
+            type_word: tw_str,
+            default_ref: s_btn,
+            key_field: 0,
+            derived_code: NONE_U32,
+        }
+    );
+    w.slots.push(
+        SlotRec {
+            name: s_dbl,
+            kind: SLOT_DERIVED,
+            bind_policy: 0,
+            mode: 0,
+            pad: 0,
+            type_word: tw_i64,
+            default_ref: 0,
+            key_field: 0,
+            derived_code: c_dbl,
+        }
+    );
 
-    w.sites.push(SiteRec {
-        kind: SITE_ELEM, flags: 0, elem: ELEM_BOX, parent: NONE_U32, end: 3,
-        ref_idx: 0, aux: 0, style: NONE_U32, a11y: NONE_U32, text: 0, site_key: 0xAA01,
-    });
-    w.sites.push(SiteRec {
-        kind: SITE_TEXT, flags: 0, elem: ELEM_TEXT, parent: 0, end: 2,
-        ref_idx: 0, aux: 0, style: NONE_U32, a11y: NONE_U32, text: 0, site_key: 0xAA02,
-    });
-    w.sites.push(SiteRec {
-        kind: SITE_ELEM, flags: 0, elem: ELEM_BUTTON, parent: 0, end: 3,
-        ref_idx: 0, aux: 0, style: NONE_U32, a11y: NONE_U32, text: s_btn, site_key: 0xAA03,
-    });
-    w.binds.push(BindRec { target_kind: BIND_TEXT, scope: 0, prop: 0, site: 1, code: c_b0, extra: 0 });
-    w.binds.push(BindRec { target_kind: BIND_TEXT, scope: 0, prop: 0, site: 2, code: c_b1, extra: 0 });
-    w.comps.push(CompRec {
-        qname: qname, lang_major: 1, lang_minor: 0, interface_hash: 0,
-        slot_first: 0, slot_count: 3, event_first: 0, event_count: 0,
-        cslt_first: 0, cslt_count: 0, site_first: 0, site_count: 3,
-        code_first: 0, code_count: 3, toggle_n: 0, flags: 0,
-    });
+    w.sites.push(
+        SiteRec {
+            kind: SITE_ELEM,
+            flags: 0,
+            elem: ELEM_BOX,
+            parent: NONE_U32,
+            end: 3,
+            ref_idx: 0,
+            aux: 0,
+            style: NONE_U32,
+            a11y: NONE_U32,
+            text: 0,
+            site_key: 0xAA01,
+        }
+    );
+    w.sites.push(
+        SiteRec {
+            kind: SITE_TEXT,
+            flags: 0,
+            elem: ELEM_TEXT,
+            parent: 0,
+            end: 2,
+            ref_idx: 0,
+            aux: 0,
+            style: NONE_U32,
+            a11y: NONE_U32,
+            text: 0,
+            site_key: 0xAA02,
+        }
+    );
+    w.sites.push(
+        SiteRec {
+            kind: SITE_ELEM,
+            flags: 0,
+            elem: ELEM_BUTTON,
+            parent: 0,
+            end: 3,
+            ref_idx: 0,
+            aux: 0,
+            style: NONE_U32,
+            a11y: NONE_U32,
+            text: s_btn,
+            site_key: 0xAA03,
+        }
+    );
+    w.binds.push(
+        BindRec {
+            target_kind: BIND_TEXT,
+            scope: 0,
+            prop: 0,
+            site: 1,
+            code: c_b0,
+            extra: 0
+        }
+    );
+    w.binds.push(
+        BindRec {
+            target_kind: BIND_TEXT,
+            scope: 0,
+            prop: 0,
+            site: 2,
+            code: c_b1,
+            extra: 0
+        }
+    );
+    w.comps.push(
+        CompRec {
+            qname: qname,
+            lang_major: 1,
+            lang_minor: 0,
+            interface_hash: 0,
+            slot_first: 0,
+            slot_count: 3,
+            event_first: 0,
+            event_count: 0,
+            cslt_first: 0,
+            cslt_count: 0,
+            site_first: 0,
+            site_count: 3,
+            code_first: 0,
+            code_count: 3,
+            toggle_n: 0,
+            flags: 0,
+        }
+    );
 
     let bytes = w.build();
     let bun_res = Bundle.load(bytes.as_slice());
-    let bun_ok = match &bun_res { ok(_) => true, err(_) => false, };
+    let bun_ok = match &bun_res {
+        ok(_) => true,
+        err(_) => false,
+    };
     assert(bun_ok, "load succeeds");
-    if (!bun_ok) { return; }
-    var bun = match move bun_res { ok(b) => move b, err(_) => empty_bundle(), };
+    if (!bun_ok) {
+        return;
+    }
+    var bun = match move bun_res {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
 
     var ns = NodeStore.new(256);
     var a11y = A11yRegistry.new(256);
     let inst_res = ComponentInstance.mount(move bun, 0, &mut ns, &mut a11y);
-    let inst_ok = match &inst_res { ok(_) => true, err(_) => false, };
+    let inst_ok = match &inst_res {
+        ok(_) => true,
+        err(_) => false,
+    };
     assert(inst_ok, "mount succeeds");
-    if (!inst_ok) { return; }
-    var inst = match move inst_res { ok(i) => move i, err(_) => ComponentInstance.empty(), };
+    if (!inst_ok) {
+        return;
+    }
+    var inst = match move inst_res {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
     assert(inst.slot_values[2].as_i64() == 10, "initial derived 5*2=10");
-    assert(inst.bind_eval_counts[0] == 1 && inst.bind_eval_counts[1] == 1, "initial mount evaluates both binds once");
+    assert(
+        inst.bind_eval_counts[0] == 1 && inst.bind_eval_counts[1] == 1,
+        "initial mount evaluates both binds once"
+    );
 
     // Mutate count=7 -> ONLY dbl & bind 0 re-evaluate; bind 1 stays at 1!
     var txn = inst.begin_txn();
     txn.set_value(&inst.bundle, 0, .i64_val { v: 7 });
     discard inst.commit_txn(move txn, &mut ns, &mut a11y, 100);
     assert(inst.slot_values[2].as_i64() == 14, "derived 7*2=14");
-    assert(inst.bind_eval_counts[0] == 2 && inst.bind_eval_counts[1] == 1, "unrelated bind 1 skipped");
+    assert(
+        inst.bind_eval_counts[0] == 2 && inst.bind_eval_counts[1] == 1,
+        "unrelated bind 1 skipped"
+    );
 
     // Equal write count=7 -> no eval bumps!
     var txn_eq = inst.begin_txn();
@@ -3804,17 +4928,32 @@ test "reactive_store_txn_keyed_list_virtual_window_and_hot_reload" {
     assert(bad_txn.poisoned, "type mismatch poisons txn");
     let bad_res = match inst.commit_txn(move bad_txn, &mut ns, &mut a11y, 102) {
         ok() => false,
-        err(e) => match e { .txn_poisoned => true, _ => false, },
+        err(e) => match e {
+            .txn_poisoned => true,
+            _ => false,
+        },
     };
     assert(bad_res && inst.slot_values[0].as_i64() == 7, "poisoned txn rolled back");
 
     // Hot reload preserves @state count=7 and NodeId identity while bad reload is no-op
     let bad_bytes: u8[4] = [0, 0, 0, 0];
-    let rel_bad = match inst.reload_bundle(&bad_bytes, &mut ns, &mut a11y) { ok() => false, err(_) => true, };
-    assert(rel_bad && inst.slot_values[0].as_i64() == 7, "failed hot reload preserves committed bundle");
+    let rel_bad = match inst.reload_bundle(&bad_bytes, &mut ns, &mut a11y) {
+        ok() => false,
+        err(_) => true,
+    };
+    assert(
+        rel_bad && inst.slot_values[0].as_i64() == 7,
+        "failed hot reload preserves committed bundle"
+    );
     let prev_node1 = inst.site_nodes[1];
-    let rel_ok = match inst.reload_bundle(bytes.as_slice(), &mut ns, &mut a11y) { ok() => true, err(_) => false, };
-    assert(rel_ok && inst.slot_values[0].as_i64() == 7 && inst.site_nodes[1].eq(prev_node1), "hot reload preserves state & NodeId");
+    let rel_ok = match inst.reload_bundle(bytes.as_slice(), &mut ns, &mut a11y) {
+        ok() => true,
+        err(_) => false,
+    };
+    assert(
+        rel_ok && inst.slot_values[0].as_i64() == 7 && inst.site_nodes[1].eq(prev_node1),
+        "hot reload preserves state & NodeId"
+    );
 
     // VirtualModel 10,000 rows pulls ONLY visible + overscan!
     var vm = TestSeqModel { count: 10_000, fetches: 0 };
@@ -3826,7 +4965,10 @@ test "reactive_store_txn_keyed_list_virtual_window_and_hot_reload" {
 
     let incons = match vw.notify_delta(5, 10_000) {
         ok() => false,
-        err(e) => match e { .model_inconsistent => true, _ => false, },
+        err(e) => match e {
+            .model_inconsistent => true,
+            _ => false,
+        },
     };
     assert(incons, "model_inconsistent catches mismatched host row count");
 
@@ -3844,14 +4986,20 @@ test "reactive_store_txn_keyed_list_virtual_window_and_hot_reload" {
     rows2.push(RecordRow.new(3, "k3"));
     rows2.push(RecordRow.new(1, "k1"));
     discard kl.reset(inst.root_node, &rows2, &mut ns, &mut a11y);
-    assert(kl.nodes.len() == 2 && kl.nodes[0].eq(n3_orig) && kl.nodes[1].eq(n1_orig), "KeyedList reorder preserves NodeIds");
+    assert(
+        kl.nodes.len() == 2 && kl.nodes[0].eq(n3_orig) && kl.nodes[1].eq(n1_orig),
+        "KeyedList reorder preserves NodeIds"
+    );
 
     var dup_rows = ArrayList<RecordRow>.new();
     dup_rows.push(RecordRow.new(7, "a"));
     dup_rows.push(RecordRow.new(7, "b"));
     let dup_rej = match kl.reset(inst.root_node, &dup_rows, &mut ns, &mut a11y) {
         ok() => false,
-        err(e) => match e { .duplicate_key => true, _ => false, },
+        err(e) => match e {
+            .duplicate_key => true,
+            _ => false,
+        },
     };
     assert(dup_rej && kl.nodes.len() == 2, "KeyedList rejects duplicate keys atomically");
 

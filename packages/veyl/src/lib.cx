@@ -251,6 +251,8 @@ pub import render::backend::ShadowDesc;
 pub import render::desktop_host::DesktopHostError;
 pub import render::desktop_host::HotReloadReport;
 pub import render::desktop_host::SceneHost;
+pub import render::desktop_host::UiEmittedEvent;
+pub import render::desktop_host::UiStatePatch;
 import render::desktop_host_test::desktop_host_test_gate_marker;
 pub import render::embedded_host::EmbeddedHost;
 @target::os("linux")
