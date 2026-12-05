@@ -15,6 +15,7 @@ import error::InvalidKind;
 import error::MemoryKind;
 import hal::backend::Backend;
 import std::collection::ArrayList;
+import std::memory;
 import types::BufferBarrier;
 import types::BufferDesc;
 import types::BufferUsage;
@@ -102,23 +103,27 @@ pub fn TransferBatch.stage_buffer(
     }
     let aligned_off = align_up_u64(self.staging_bytes.len() as u64, 4);
     if let off = aligned_off {
-        let pad = (off - (self.staging_bytes.len() as u64)) as usize;
-        try self.staging_bytes.try_reserve(pad + (len as usize));
+        let dst_off = off as usize;
+        try self.staging_bytes.try_resize_zeroed(dst_off + data.len());
         try self.buf_ops.try_reserve(1);
-        for (var p: usize = 0; p < pad; p += 1) {
-            discard self.staging_bytes.try_push(0);
+        let dst_sl = self.staging_bytes.as_mut_slice();
+        unsafe {
+            memory::copy_nonoverlapping(
+                &raw data[0],
+                &raw mut dst_sl[dst_off],
+                data.len()
+            );
         }
-        for (var i: usize = 0; i < data.len(); i += 1) {
-            discard self.staging_bytes.try_push(data[i]);
-        }
-        discard self.buf_ops.try_push(PendingBufUpload {
-            dst: dst.key(),
-            dst_offset: dst_offset,
-            src_offset: off,
-            size: len,
-            before: before,
-            after: after,
-        });
+        discard self.buf_ops.try_push(
+            PendingBufUpload {
+                dst: dst.key(),
+                dst_offset: dst_offset,
+                src_offset: off,
+                size: len,
+                before: before,
+                after: after,
+            }
+        );
         return ok();
     }
     return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
@@ -159,35 +164,37 @@ pub fn TransferBatch.stage_texture_region(
     let off_opt = align_up_u64(self.staging_bytes.len() as u64, TEX_OFFSET_ALIGN);
     if let pitch = pitch_opt {
         if let off = off_opt {
-            let pad = (off - (self.staging_bytes.len() as u64)) as usize;
+            let dst_base = off as usize;
             let total_tex = (pitch * rows) as usize;
-            try self.staging_bytes.try_reserve(pad + total_tex);
+            try self.staging_bytes.try_resize_zeroed(dst_base + total_tex);
             try self.tex_ops.try_reserve(1);
-            for (var p: usize = 0; p < pad; p += 1) {
-                discard self.staging_bytes.try_push(0);
-            }
-            let row_pad = (pitch - tight_row) as usize;
+            let dst_sl = self.staging_bytes.as_mut_slice();
             let row_len = tight_row as usize;
+            let row_stride = pitch as usize;
             for (var r: u64 = 0; r < rows; r += 1) {
-                let src_base = (r as usize) * row_len;
-                for (var c: usize = 0; c < row_len; c += 1) {
-                    discard self.staging_bytes.try_push(data[src_base + c]);
-                }
-                for (var rp: usize = 0; rp < row_pad; rp += 1) {
-                    discard self.staging_bytes.try_push(0);
+                let src_off = (r as usize) * row_len;
+                let dst_off = dst_base + (r as usize) * row_stride;
+                unsafe {
+                    memory::copy_nonoverlapping(
+                        &raw data[src_off],
+                        &raw mut dst_sl[dst_off],
+                        row_len
+                    );
                 }
             }
-            discard self.tex_ops.try_push(PendingTexUpload {
-                dst: dst.key(),
-                dst_x: dst_x,
-                dst_y: dst_y,
-                width: width,
-                height: height,
-                row_pitch: pitch as u32,
-                src_offset: off,
-                before: before,
-                after: after,
-            });
+            discard self.tex_ops.try_push(
+                PendingTexUpload {
+                    dst: dst.key(),
+                    dst_x: dst_x,
+                    dst_y: dst_y,
+                    width: width,
+                    height: height,
+                    row_pitch: pitch as u32,
+                    src_offset: off,
+                    before: before,
+                    after: after,
+                }
+            );
             return ok();
         }
     }
@@ -203,7 +210,17 @@ pub fn TransferBatch.stage_texture(
     data: Slice<u8>,
     after: ResourceState,
 ) fails GpuError {
-    return self.stage_texture_region(dst, 0, 0, width, height, format, data, ResourceState.undefined, after);
+    return self.stage_texture_region(
+        dst,
+        0,
+        0,
+        width,
+        height,
+        format,
+        data,
+        ResourceState.undefined,
+        after
+    );
 }
 
 pub fn TransferBatch.clear(self: &mut TransferBatch) {
@@ -239,11 +256,13 @@ pub fn TransferBatch.flush<B: Backend>(
         return ok(null);
     }
 
-    var staging = try core.create_buffer(BufferDesc {
-        size: bytes_len,
-        usage: BufferUsage.copy_src,
-        memory: MemoryUsage.upload,
-    });
+    var staging = try core.create_buffer(
+        BufferDesc {
+            size: bytes_len,
+            usage: BufferUsage.copy_src,
+            memory: MemoryUsage.upload,
+        }
+    );
     match core.write_buffer(&mut staging, 0, self.staging_bytes.as_slice()) {
         ok() => {},
         err(e) => {
@@ -254,7 +273,9 @@ pub fn TransferBatch.flush<B: Backend>(
 
     var cl_opt: CommandList<B>? = null;
     match pool.begin(core) {
-        ok(c) => { cl_opt = move c; },
+        ok(c) => {
+            cl_opt = move c;
+        },
         err(e) => {
             (move staging).abandon();
             return err(e);
@@ -269,10 +290,30 @@ pub fn TransferBatch.flush<B: Backend>(
         let tex_n = self.tex_ops.len();
         let buf_n = self.buf_ops.len();
         var prep_ok = true;
-        match pre_tex.try_reserve(tex_n) { ok() => {}, err(_) => { prep_ok = false; } }
-        match post_tex.try_reserve(tex_n) { ok() => {}, err(_) => { prep_ok = false; } }
-        match pre_buf.try_reserve(buf_n) { ok() => {}, err(_) => { prep_ok = false; } }
-        match post_buf.try_reserve(buf_n) { ok() => {}, err(_) => { prep_ok = false; } }
+        match pre_tex.try_reserve(tex_n) {
+            ok() => {},
+            err(_) => {
+                prep_ok = false;
+            }
+        }
+        match post_tex.try_reserve(tex_n) {
+            ok() => {},
+            err(_) => {
+                prep_ok = false;
+            }
+        }
+        match pre_buf.try_reserve(buf_n) {
+            ok() => {},
+            err(_) => {
+                prep_ok = false;
+            }
+        }
+        match post_buf.try_reserve(buf_n) {
+            ok() => {},
+            err(_) => {
+                prep_ok = false;
+            }
+        }
         if (!prep_ok) {
             (move cl).abandon();
             (move staging).abandon();
@@ -281,31 +322,39 @@ pub fn TransferBatch.flush<B: Backend>(
 
         for (var i: usize = 0; i < tex_n; i += 1) {
             let op = self.tex_ops[i];
-            discard pre_tex.try_push(SubresourceTextureBarrier {
-                texture: op.dst,
-                before: op.before,
-                after: ResourceState.copy_dst,
-                range: TextureSubresourceRange.all(),
-            });
-            discard post_tex.try_push(SubresourceTextureBarrier {
-                texture: op.dst,
-                before: ResourceState.copy_dst,
-                after: op.after,
-                range: TextureSubresourceRange.all(),
-            });
+            discard pre_tex.try_push(
+                SubresourceTextureBarrier {
+                    texture: op.dst,
+                    before: op.before,
+                    after: ResourceState.copy_dst,
+                    range: TextureSubresourceRange.all(),
+                }
+            );
+            discard post_tex.try_push(
+                SubresourceTextureBarrier {
+                    texture: op.dst,
+                    before: ResourceState.copy_dst,
+                    after: op.after,
+                    range: TextureSubresourceRange.all(),
+                }
+            );
         }
         for (var i: usize = 0; i < buf_n; i += 1) {
             let op = self.buf_ops[i];
-            discard pre_buf.try_push(BufferBarrier {
-                buffer: op.dst,
-                before: op.before,
-                after: ResourceState.copy_dst,
-            });
-            discard post_buf.try_push(BufferBarrier {
-                buffer: op.dst,
-                before: ResourceState.copy_dst,
-                after: op.after,
-            });
+            discard pre_buf.try_push(
+                BufferBarrier {
+                    buffer: op.dst,
+                    before: op.before,
+                    after: ResourceState.copy_dst,
+                }
+            );
+            discard post_buf.try_push(
+                BufferBarrier {
+                    buffer: op.dst,
+                    before: ResourceState.copy_dst,
+                    after: op.after,
+                }
+            );
         }
 
         let staging_key = staging.key();
