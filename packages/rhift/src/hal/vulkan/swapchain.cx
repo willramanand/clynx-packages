@@ -732,6 +732,7 @@ pub unsafe fn vk_create_swapchain(
             surface_format: memory::c_zeroed<vk::VkSurfaceFormatKHR>(),
             rhift_format: desc.format,
             color_space: ColorSpace.srgb,
+            allow_tearing: desc.allow_tearing,
             tearing_enabled: false,
             present_mode: vk::VkPresentModeKHR.VK_PRESENT_MODE_FIFO_KHR,
             comp_alpha: vk::VkCompositeAlphaFlagBitsKHR.VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
@@ -827,6 +828,18 @@ pub unsafe fn vk_swapchain_color_space(sc_raw: VulkanSwapchainRef): ColorSpace {
     }
 }
 
+pub unsafe fn vk_swapchain_present_mode(sc_raw: VulkanSwapchainRef): PresentMode {
+    unsafe {
+        if ((*sc_raw.ptr).present_mode == vk::VkPresentModeKHR.VK_PRESENT_MODE_MAILBOX_KHR) {
+            return PresentMode.mailbox;
+        }
+        if ((*sc_raw.ptr).present_mode == vk::VkPresentModeKHR.VK_PRESENT_MODE_IMMEDIATE_KHR) {
+            return PresentMode.immediate;
+        }
+        return PresentMode.fifo;
+    }
+}
+
 pub unsafe fn vk_swapchain_tearing_enabled(sc_raw: VulkanSwapchainRef): bool {
     unsafe {
         return (*sc_raw.ptr).tearing_enabled;
@@ -908,6 +921,36 @@ pub unsafe fn vk_swapchain_resize(
             return err(GpuError.device_lost { reason: LostReason.unknown });
         }
         return vk_rebuild_swapchain(&mut *sc, (*q).queue, width, height);
+    }
+}
+
+pub unsafe fn vk_swapchain_set_present_mode(
+    dev_raw: VulkanDeviceRef,
+    gfx_q_raw: VulkanQueueRef,
+    sc_raw: VulkanSwapchainRef,
+    mode: PresentMode,
+) fails GpuError {
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        let q = gfx_q_raw.ptr;
+        let sc = sc_raw.ptr;
+        if (dev.lost_code.load() != 0) {
+            return err(GpuError.device_lost { reason: LostReason.unknown });
+        }
+        let next_vk_mode = try pick_vk_present_mode(dev, (*sc).surface, mode);
+        let next_tearing = (*sc).allow_tearing && next_vk_mode == vk::VkPresentModeKHR.VK_PRESENT_MODE_IMMEDIATE_KHR;
+        if (next_vk_mode == (*sc).present_mode && next_tearing == (*sc).tearing_enabled) {
+            return ok();
+        }
+        if let held = (*sc).held_image {
+            try vk_swapchain_skip(dev_raw, gfx_q_raw, sc_raw, held);
+        }
+        (*sc).present_mode = next_vk_mode;
+        (*sc).tearing_enabled = next_tearing;
+        if (!(*sc).minimized && (*sc).extent.width > 0 && (*sc).extent.height > 0) {
+            return vk_rebuild_swapchain(&mut *sc, (*q).queue, (*sc).extent.width, (*sc).extent.height);
+        }
+        return ok();
     }
 }
 

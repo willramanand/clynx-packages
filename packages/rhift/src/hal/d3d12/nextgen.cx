@@ -409,9 +409,11 @@ pub unsafe fn d3d12_create_mesh_pipeline(
         };
         var rt_blends: d3d::D3D12_RENDER_TARGET_BLEND_DESC[8] = [zero_rt_blend; 8];
         var indep_blend: i32 = 0;
+        if (desc.color_targets.count > 8) {
+            return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
+        }
         if (desc.color_targets.count > 0) {
             num_rt = desc.color_targets.count;
-            if (num_rt > 8) { num_rt = 8; }
             if (desc.color_targets.independent_blend) { indep_blend = 1; }
             for (var ti: usize = 0; ti < (num_rt as usize); ti += 1) {
                 rtv_fmts[ti] = d3d12_format(desc.color_targets.formats[ti]);

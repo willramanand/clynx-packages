@@ -34,6 +34,7 @@ import types::BufferBarrier;
 import types::BufferDesc;
 import types::CacheFingerprint;
 import types::ColorSpace;
+import types::PresentMode;
 import types::ComputePipelineDesc;
 import types::DeviceDesc;
 import types::DirtyRect;
@@ -313,6 +314,10 @@ pub unsafe fn Faulty.swapchain_color_space(sc: B.Swapchain): ColorSpace {
     unsafe { return B.swapchain_color_space(sc); }
 }
 
+pub unsafe fn Faulty.swapchain_present_mode(sc: B.Swapchain): PresentMode {
+    unsafe { return B.swapchain_present_mode(sc); }
+}
+
 pub unsafe fn Faulty.swapchain_tearing_enabled(sc: B.Swapchain): bool {
     unsafe { return B.swapchain_tearing_enabled(sc); }
 }
@@ -360,6 +365,19 @@ pub unsafe fn Faulty.swapchain_resize(
         let fd = dev.ptr;
         try check_dev_lost(&*fd);
         return B.swapchain_resize((*fd).inner, gfx_q, sc, width, height);
+    }
+}
+
+pub unsafe fn Faulty.swapchain_set_present_mode(
+    dev: FaultyDeviceRef<B>,
+    gfx_q: B.Queue,
+    sc: B.Swapchain,
+    mode: PresentMode,
+) fails GpuError {
+    unsafe {
+        let fd = dev.ptr;
+        try check_dev_lost(&*fd);
+        return B.swapchain_set_present_mode((*fd).inner, gfx_q, sc, mode);
     }
 }
 

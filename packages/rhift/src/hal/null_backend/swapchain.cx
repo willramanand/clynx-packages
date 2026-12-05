@@ -23,6 +23,7 @@ import types::Extent2D;
 import types::Format;
 import types::NativeWindow;
 import types::ColorSpace;
+import types::PresentMode;
 import types::Serial;
 import types::SwapchainExDesc;
 import types::TextureDim;
@@ -370,6 +371,13 @@ pub unsafe fn null_swapchain_color_space(sc: NullSwapchainHandle): ColorSpace {
     }
 }
 
+pub unsafe fn null_swapchain_present_mode(sc: NullSwapchainHandle): PresentMode {
+    unsafe {
+        let s = sc.ptr;
+        return (*s).present_mode;
+    }
+}
+
 pub unsafe fn null_swapchain_tearing_enabled(sc: NullSwapchainHandle): bool {
     unsafe {
         let s = sc.ptr;
@@ -545,6 +553,27 @@ pub unsafe fn null_swapchain_resize(
         (*s).next_image = 0;
         (*s).injected_status.store(0);
         discard (*s).resize_count.fetch_add_wrapping(1);
+        return ok();
+    }
+}
+
+pub unsafe fn null_swapchain_set_present_mode(
+    dev: NullDeviceHandle,
+    gfx_q: NullQueueHandle,
+    sc: NullSwapchainHandle,
+    mode: PresentMode,
+) fails GpuError {
+    discard gfx_q;
+    unsafe {
+        let d = dev.ptr;
+        if let reason = lost_reason_from_code((*d).shared.get().lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let s = sc.ptr;
+        if ((*s).injected_surface_lost.load() != 0) {
+            return err(GpuError.surface_lost);
+        }
+        (*s).present_mode = mode;
         return ok();
     }
 }

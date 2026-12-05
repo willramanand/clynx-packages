@@ -34,6 +34,7 @@ import types::BufferBarrier;
 import types::BufferDesc;
 import types::CacheFingerprint;
 import types::ColorSpace;
+import types::PresentMode;
 import types::ComputePipelineDesc;
 import types::DeviceDesc;
 import types::DirtyRect;
@@ -294,6 +295,7 @@ pub interface Backend {
     unsafe fn swapchain_extent(sc: Self.Swapchain): Extent2D;
     unsafe fn swapchain_format(sc: Self.Swapchain): Format;
     unsafe fn swapchain_color_space(sc: Self.Swapchain): ColorSpace;
+    unsafe fn swapchain_present_mode(sc: Self.Swapchain): PresentMode;
     unsafe fn swapchain_tearing_enabled(sc: Self.Swapchain): bool;
     unsafe fn swapchain_image_count(sc: Self.Swapchain): u32;
     unsafe fn swapchain_wait_for_frame(sc: Self.Swapchain, timeout_ns: u64): bool fails GpuError;
@@ -309,6 +311,12 @@ pub interface Backend {
         sc: Self.Swapchain,
         width: u32,
         height: u32,
+    ) fails GpuError;
+    unsafe fn swapchain_set_present_mode(
+        dev: Self.Device,
+        gfx_q: Self.Queue,
+        sc: Self.Swapchain,
+        mode: PresentMode,
     ) fails GpuError;
     unsafe fn swapchain_acquire(
         dev: Self.Device,

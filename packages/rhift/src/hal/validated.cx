@@ -56,6 +56,7 @@ import types::Picked;
 import types::QueueId;
 import types::QueueKind;
 import types::ColorSpace;
+import types::PresentMode;
 import types::MultiRenderPassDesc;
 import types::ResourceState;
 import types::SamplerExDesc;
@@ -455,6 +456,10 @@ pub unsafe fn Validated.swapchain_color_space(sc: ValidatedSwapchainRef<B>): Col
     unsafe { return B.swapchain_color_space((*sc.ptr).inner); }
 }
 
+pub unsafe fn Validated.swapchain_present_mode(sc: ValidatedSwapchainRef<B>): PresentMode {
+    unsafe { return B.swapchain_present_mode((*sc.ptr).inner); }
+}
+
 pub unsafe fn Validated.swapchain_tearing_enabled(sc: ValidatedSwapchainRef<B>): bool {
     unsafe { return B.swapchain_tearing_enabled((*sc.ptr).inner); }
 }
@@ -503,6 +508,20 @@ pub unsafe fn Validated.swapchain_resize(
         let vsc = sc.ptr;
         untrack_sc_held(&mut *vsc);
         return B.swapchain_resize((*vd).inner, gfx_q, (*vsc).inner, width, height);
+    }
+}
+
+pub unsafe fn Validated.swapchain_set_present_mode(
+    dev: ValidatedDeviceRef<B>,
+    gfx_q: B.Queue,
+    sc: ValidatedSwapchainRef<B>,
+    mode: PresentMode,
+) fails GpuError {
+    unsafe {
+        let vd = dev.ptr;
+        let vsc = sc.ptr;
+        untrack_sc_held(&mut *vsc);
+        return B.swapchain_set_present_mode((*vd).inner, gfx_q, (*vsc).inner, mode);
     }
 }
 

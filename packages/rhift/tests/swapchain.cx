@@ -23,7 +23,9 @@ import rhift::PresentMode;
 import rhift::QueueRequest;
 import rhift::Swapchain;
 import rhift::SwapchainDesc;
+import rhift::Validated;
 import rhift::Vulkan;
+import rhift::validated_hazard_count_raw;
 import std::dylib::Library;
 import std::flags::Flags;
 import std::io;
@@ -703,6 +705,26 @@ fn exercise_gpu_swapchain<B: Backend>(
                 .out_of_date => {},
                 .occluded => {},
             }
+
+            // Runtime present-mode switching (fifo -> mailbox -> immediate -> fifo) + present after each switch.
+            let modes: PresentMode[3] = [PresentMode.mailbox, PresentMode.immediate, PresentMode.fifo];
+            for (var mi: usize = 0; mi < 3; mi += 1) {
+                try sc.set_present_mode(&dev.core, &mut dev.graphics, modes[mi]);
+                try sc.set_present_mode(&dev.core, &mut dev.graphics, modes[mi]);
+                discard sc.present_mode();
+                match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                    .ready { image } => {
+                        last_sub = try dev.graphics.present(&dev.core, move image);
+                    },
+                    .suboptimal { image } => {
+                        last_sub = try dev.graphics.present(&dev.core, move image);
+                    },
+                    .out_of_date => {
+                        try sc.resize(&dev.core, &mut dev.graphics, 128, 128);
+                    },
+                    .occluded => {},
+                }
+            }
         }
         try dev.wait_idle();
         if let sc = move sc_opt {
@@ -917,6 +939,126 @@ fn test_platform_swapchains(): i32 fails GpuError {
     return ok(0);
 }
 
+fn test_present_mode_on_devices<B: Backend>(dev: &mut Device<B>, dev2: &mut Device<B>): i32 fails GpuError {
+    if let cap = dev.features.swapchain {
+        unsafe {
+            var sc = try dev.core.create_swapchain(
+                cap,
+                &mut dev.graphics,
+                NativeWindow.headless,
+                SwapchainDesc {
+                    width: 320,
+                    height: 240,
+                    format: Format.rgba8_unorm,
+                    buffer_count: 2,
+                    present_mode: PresentMode.fifo,
+                    alpha_mode: rhift::AlphaMode.opaque,
+                    waitable: false,
+                },
+            );
+            var rc: i32 = 0;
+            if (!(sc.present_mode() == PresentMode.fifo)) {
+                rc = 151;
+            }
+
+            // Wrong queue kind and wrong device must be rejected cleanly.
+            if (rc == 0) {
+                if let cq = &mut dev.compute {
+                    match sc.set_present_mode(&dev.core, cq, PresentMode.immediate) {
+                        ok() => { rc = 152; },
+                        err(e) => {
+                            if let .invalid { what } = e {
+                                match what { .queue_mismatch => {}, _ => { rc = 153; } }
+                            } else { rc = 154; }
+                        },
+                    }
+                }
+            }
+            if (rc == 0) {
+                match sc.set_present_mode(&dev2.core, &mut dev2.graphics, PresentMode.immediate) {
+                    ok() => { rc = 155; },
+                    err(e) => {
+                        if let .invalid { what } = e {
+                            match what { .device_mismatch => {}, _ => { rc = 156; } }
+                        } else { rc = 157; }
+                    },
+                }
+            }
+
+            let modes: PresentMode[4] = [
+                PresentMode.mailbox,
+                PresentMode.immediate,
+                PresentMode.fifo,
+                PresentMode.immediate,
+            ];
+            for (var i: usize = 0; i < 4 && rc == 0; i += 1) {
+                try sc.set_present_mode(&dev.core, &mut dev.graphics, modes[i]);
+                if (!(sc.present_mode() == modes[i])) {
+                    rc = 158;
+                    break;
+                }
+                match try sc.acquire(&dev.core, &mut dev.graphics, WAIT_TIMEOUT_NS) {
+                    .ready { image } => { discard try dev.graphics.present(&dev.core, move image); },
+                    .suboptimal { image } => { discard try dev.graphics.present(&dev.core, move image); },
+                    .out_of_date => { rc = 159; },
+                    .occluded => { rc = 160; },
+                }
+            }
+
+            try dev.wait_idle();
+            if (rc == 0 && dev.core.debug_message_count() != 0) {
+                rc = 162;
+            }
+            (move sc).close();
+            return ok(rc);
+        }
+    }
+    return ok(150);
+}
+
+fn test_null_present_mode(): i32 fails GpuError {
+    let inst = try Instance<Null>.create(InstanceDesc { debug: DebugLevel.validation, .. });
+    let adapter = inst.adapters()[0];
+    var req = rhift::feature_set_t0();
+    req.insert(.swapchain);
+    var dev = try inst.open(&adapter, DeviceDesc {
+        request: req,
+        queues: QueueRequest { compute: true, copy: false },
+        frames_in_flight: 2,
+    });
+    var dev2 = try inst.open(&adapter, DeviceDesc { request: req, .. });
+    let rc = try test_present_mode_on_devices<Null>(&mut dev, &mut dev2);
+    (move dev).close();
+    (move dev2).close();
+    return ok(rc);
+}
+
+fn test_validated_null_present_mode(): i32 fails GpuError {
+    let inst = try Instance<Validated<Null>>.create(InstanceDesc { debug: DebugLevel.validation, .. });
+    let adapter = inst.adapters()[0];
+    var req = rhift::feature_set_t0();
+    req.insert(.swapchain);
+    var dev = try inst.open(&adapter, DeviceDesc {
+        request: req,
+        queues: QueueRequest { compute: true, copy: false },
+        frames_in_flight: 2,
+    });
+    var dev2 = try inst.open(&adapter, DeviceDesc { request: req, .. });
+    var rc = try test_present_mode_on_devices<Validated<Null>>(&mut dev, &mut dev2);
+    if (rc == 0) {
+        unsafe {
+            if let r = dev.core.raw_handle() {
+                if (validated_hazard_count_raw(r) != 0) {
+                    rc = 161;
+                }
+            }
+        }
+    }
+    (move dev).close();
+    (move dev2).close();
+    return ok(rc);
+}
+
 fn main(): i32 {
     match test_null_swapchain() {
         ok(rc) => {
@@ -928,6 +1070,34 @@ fn main(): i32 {
         },
         err(_) => {
             discard io::eprintln("G2.2 Null swapchain returned GpuError");
+            return 1;
+        },
+    }
+
+    match test_null_present_mode() {
+        ok(rc) => {
+            if (rc != 0) {
+                discard io::eprintln($"G2.2 Null present-mode switching failed rc={rc}");
+                return rc;
+            }
+            discard io::println("G2.2 Null present-mode switching PASS");
+        },
+        err(_) => {
+            discard io::eprintln("G2.2 Null present-mode switching returned GpuError");
+            return 1;
+        },
+    }
+
+    match test_validated_null_present_mode() {
+        ok(rc) => {
+            if (rc != 0) {
+                discard io::eprintln($"G2.2 Validated<Null> present-mode switching failed rc={rc}");
+                return rc;
+            }
+            discard io::println("G2.2 Validated<Null> present-mode switching PASS");
+        },
+        err(_) => {
+            discard io::eprintln("G2.2 Validated<Null> present-mode switching returned GpuError");
             return 1;
         },
     }

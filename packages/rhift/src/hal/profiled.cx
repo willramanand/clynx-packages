@@ -30,6 +30,7 @@ import types::BufferBarrier;
 import types::BufferDesc;
 import types::CacheFingerprint;
 import types::ColorSpace;
+import types::PresentMode;
 import types::ComputePipelineDesc;
 import types::DeviceDesc;
 import types::DirtyRect;
@@ -224,6 +225,11 @@ pub unsafe fn Profiled.swapchain_color_space(sc: B.Swapchain): ColorSpace {
     unsafe { return B.swapchain_color_space(sc); }
 }
 
+pub unsafe fn Profiled.swapchain_present_mode(sc: B.Swapchain): PresentMode {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { return B.swapchain_present_mode(sc); }
+}
+
 pub unsafe fn Profiled.swapchain_tearing_enabled(sc: B.Swapchain): bool {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.swapchain_tearing_enabled(sc); }
@@ -272,6 +278,11 @@ pub unsafe fn Profiled.swapchain_native_handle(sc: B.Swapchain): usize? {
 pub unsafe fn Profiled.swapchain_resize(dev: B.Device, gfx_q: B.Queue, sc: B.Swapchain, width: u32, height: u32) fails GpuError {
     discard PROF_TOTAL.fetch_add_wrapping(1);
     unsafe { return B.swapchain_resize(dev, gfx_q, sc, width, height); }
+}
+
+pub unsafe fn Profiled.swapchain_set_present_mode(dev: B.Device, gfx_q: B.Queue, sc: B.Swapchain, mode: PresentMode) fails GpuError {
+    discard PROF_TOTAL.fetch_add_wrapping(1);
+    unsafe { return B.swapchain_set_present_mode(dev, gfx_q, sc, mode); }
 }
 
 pub unsafe fn Profiled.swapchain_acquire(dev: B.Device, gfx_q: B.Queue, sc: B.Swapchain, timeout_ns: u64): RawAcquired fails GpuError {

@@ -41,6 +41,10 @@ pub unsafe fn d3d12_cmd_begin_render_pass(cl_raw: D3d12CommandListRef, desc: &Mu
             (*cl).fault = GpuError.invalid { what: InvalidKind.out_of_bounds };
             return;
         }
+        if (desc.colors.len() == 0 && desc.depth_stencil == null) {
+            (*cl).fault = GpuError.invalid { what: InvalidKind.invalid_state };
+            return;
+        }
         var color_sc: u32 = 0;
         var rtv_handles: d3d::D3D12_CPU_DESCRIPTOR_HANDLE[8] = [d3d::D3D12_CPU_DESCRIPTOR_HANDLE { ptr: 0 }; 8];
         var clear_colors: f32[4][8] = [[0.0, 0.0, 0.0, 1.0]; 8];

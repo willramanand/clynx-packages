@@ -33,6 +33,7 @@ import types::BufferBarrier;
 import types::BufferDesc;
 import types::CacheFingerprint;
 import types::ColorSpace;
+import types::PresentMode;
 import types::ComputePipelineDesc;
 import types::DeviceDesc;
 import types::DirtyRect;
@@ -162,6 +163,9 @@ pub unsafe fn D3d12.swapchain_format(sc_raw: D3d12SwapchainRef): Format {
 pub unsafe fn D3d12.swapchain_color_space(sc_raw: D3d12SwapchainRef): ColorSpace {
     unsafe { return hal::d3d12::swapchain::d3d12_swapchain_color_space(sc_raw); }
 }
+pub unsafe fn D3d12.swapchain_present_mode(sc_raw: D3d12SwapchainRef): PresentMode {
+    unsafe { return hal::d3d12::swapchain::d3d12_swapchain_present_mode(sc_raw); }
+}
 pub unsafe fn D3d12.swapchain_tearing_enabled(sc_raw: D3d12SwapchainRef): bool {
     unsafe { return hal::d3d12::swapchain::d3d12_swapchain_tearing_enabled(sc_raw); }
 }
@@ -203,6 +207,14 @@ pub unsafe fn D3d12.swapchain_resize(
     height: u32,
 ) fails GpuError {
     unsafe { return hal::d3d12::swapchain::d3d12_swapchain_resize(dev_raw, gfx_q_raw, sc_raw, width, height); }
+}
+pub unsafe fn D3d12.swapchain_set_present_mode(
+    dev_raw: D3d12DeviceRef,
+    gfx_q_raw: D3d12QueueRef,
+    sc_raw: D3d12SwapchainRef,
+    mode: PresentMode,
+) fails GpuError {
+    unsafe { return hal::d3d12::swapchain::d3d12_swapchain_set_present_mode(dev_raw, gfx_q_raw, sc_raw, mode); }
 }
 pub unsafe fn D3d12.swapchain_acquire(
     dev_raw: D3d12DeviceRef,

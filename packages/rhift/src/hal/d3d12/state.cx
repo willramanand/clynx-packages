@@ -297,6 +297,8 @@ pub struct D3d12BufFast {
     pub size: u64;
     pub alloc_size: u64;
     pub is_upload_heap: bool;
+    pub mapped: void*?;
+    pub writable: bool;
 }
 
 pub struct D3d12TexFast {

@@ -34,6 +34,7 @@ import types::BufferBarrier;
 import types::BufferDesc;
 import types::CacheFingerprint;
 import types::ColorSpace;
+import types::PresentMode;
 import types::ComputePipelineDesc;
 import types::DeviceDesc;
 import types::DirtyRect;
@@ -267,6 +268,7 @@ pub unsafe fn Budgeted.create_swapchain(dev: BudgetDeviceRef<B>, gfx_q: B.Queue,
 pub unsafe fn Budgeted.swapchain_extent(sc: B.Swapchain): Extent2D { unsafe { return B.swapchain_extent(sc); } }
 pub unsafe fn Budgeted.swapchain_format(sc: B.Swapchain): Format { unsafe { return B.swapchain_format(sc); } }
 pub unsafe fn Budgeted.swapchain_color_space(sc: B.Swapchain): ColorSpace { unsafe { return B.swapchain_color_space(sc); } }
+pub unsafe fn Budgeted.swapchain_present_mode(sc: B.Swapchain): PresentMode { unsafe { return B.swapchain_present_mode(sc); } }
 pub unsafe fn Budgeted.swapchain_tearing_enabled(sc: B.Swapchain): bool { unsafe { return B.swapchain_tearing_enabled(sc); } }
 pub unsafe fn Budgeted.swapchain_image_count(sc: B.Swapchain): u32 { unsafe { return B.swapchain_image_count(sc); } }
 pub unsafe fn Budgeted.swapchain_wait_for_frame(sc: B.Swapchain, timeout_ns: u64): bool fails GpuError { unsafe { return B.swapchain_wait_for_frame(sc, timeout_ns); } }
@@ -278,6 +280,9 @@ pub unsafe fn Budgeted.swapchain_register_visibility_wait(sc: B.Swapchain, cx: &
 pub unsafe fn Budgeted.swapchain_native_handle(sc: B.Swapchain): usize? { unsafe { return B.swapchain_native_handle(sc); } }
 pub unsafe fn Budgeted.swapchain_resize(dev: BudgetDeviceRef<B>, gfx_q: B.Queue, sc: B.Swapchain, width: u32, height: u32) fails GpuError {
     unsafe { return B.swapchain_resize((*dev.ptr).inner, gfx_q, sc, width, height); }
+}
+pub unsafe fn Budgeted.swapchain_set_present_mode(dev: BudgetDeviceRef<B>, gfx_q: B.Queue, sc: B.Swapchain, mode: PresentMode) fails GpuError {
+    unsafe { return B.swapchain_set_present_mode((*dev.ptr).inner, gfx_q, sc, mode); }
 }
 pub unsafe fn Budgeted.swapchain_acquire(dev: BudgetDeviceRef<B>, gfx_q: B.Queue, sc: B.Swapchain, timeout_ns: u64): RawAcquired fails GpuError {
     unsafe { return B.swapchain_acquire((*dev.ptr).inner, gfx_q, sc, timeout_ns); }

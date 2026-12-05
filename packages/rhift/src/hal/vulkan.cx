@@ -31,6 +31,7 @@ import types::BufferBarrier;
 import types::BufferDesc;
 import types::CacheFingerprint;
 import types::ColorSpace;
+import types::PresentMode;
 import types::ComputePipelineDesc;
 import types::DeviceDesc;
 import types::DirtyRect;
@@ -162,6 +163,9 @@ pub unsafe fn Vulkan.swapchain_format(sc_raw: VulkanSwapchainRef): Format {
 pub unsafe fn Vulkan.swapchain_color_space(sc_raw: VulkanSwapchainRef): ColorSpace {
     unsafe { return hal::vulkan::swapchain::vk_swapchain_color_space(sc_raw); }
 }
+pub unsafe fn Vulkan.swapchain_present_mode(sc_raw: VulkanSwapchainRef): PresentMode {
+    unsafe { return hal::vulkan::swapchain::vk_swapchain_present_mode(sc_raw); }
+}
 pub unsafe fn Vulkan.swapchain_tearing_enabled(sc_raw: VulkanSwapchainRef): bool {
     unsafe { return hal::vulkan::swapchain::vk_swapchain_tearing_enabled(sc_raw); }
 }
@@ -203,6 +207,14 @@ pub unsafe fn Vulkan.swapchain_resize(
     height: u32,
 ) fails GpuError {
     unsafe { return hal::vulkan::swapchain::vk_swapchain_resize(dev_raw, gfx_q_raw, sc_raw, width, height); }
+}
+pub unsafe fn Vulkan.swapchain_set_present_mode(
+    dev_raw: VulkanDeviceRef,
+    gfx_q_raw: VulkanQueueRef,
+    sc_raw: VulkanSwapchainRef,
+    mode: PresentMode,
+) fails GpuError {
+    unsafe { return hal::vulkan::swapchain::vk_swapchain_set_present_mode(dev_raw, gfx_q_raw, sc_raw, mode); }
 }
 pub unsafe fn Vulkan.swapchain_acquire(
     dev_raw: VulkanDeviceRef,

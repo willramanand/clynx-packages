@@ -299,7 +299,8 @@ pub fn vk_mapped_range(
     offset: u64,
     len: u64,
 ): vk::VkMappedMemoryRange {
-    if (owns_memory) {
+    discard owns_memory;
+    if (heap_size == 0) {
         return vk::VkMappedMemoryRange {
             sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
             pNext: null,
@@ -312,9 +313,27 @@ pub fn vk_mapped_range(
     if (atom == 0) { atom = 1; }
     let raw_start = heap_offset + offset;
     let aligned_start = (raw_start / atom) * atom;
+    if (len > 0xFFFFFFFFFFFFFFFF - raw_start) {
+        return vk::VkMappedMemoryRange {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+            pNext: null,
+            memory: mem,
+            offset: aligned_start,
+            size: vk::VK_WHOLE_SIZE,
+        };
+    }
     let raw_end = raw_start + len;
-    var aligned_end = ((raw_end + atom - 1) / atom) * atom;
-    if (aligned_end > heap_size) {
+    if (raw_end > 0xFFFFFFFFFFFFFFFF - (atom - 1)) {
+        return vk::VkMappedMemoryRange {
+            sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+            pNext: null,
+            memory: mem,
+            offset: aligned_start,
+            size: vk::VK_WHOLE_SIZE,
+        };
+    }
+    let aligned_end = ((raw_end + atom - 1) / atom) * atom;
+    if (aligned_end >= heap_size) {
         return vk::VkMappedMemoryRange {
             sType: vk::VkStructureType.VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
             pNext: null,

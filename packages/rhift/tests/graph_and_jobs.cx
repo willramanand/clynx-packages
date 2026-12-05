@@ -45,10 +45,12 @@ import rhift::TextureDesc;
 import rhift::TextureUsage;
 import rhift::TextureViewDesc;
 import rhift::Topology;
+import rhift::Validated;
 import rhift::VertexAttribute;
 import rhift::VertexBinding;
 import rhift::Viewport;
 import rhift::Vulkan;
+import rhift::validated_hazard_count_raw;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::flags::Flags;
@@ -683,6 +685,186 @@ fn test_jobs_parallel_recording<B: Backend>(
     return ok(0);
 }
 
+fn test_graph_deferred_gbuffer_mrt<B: Backend>(
+    dev: &mut Device<B>,
+    label: StringView,
+): i32 fails GpuError {
+    var out_u = Flags<TextureUsage>.empty();
+    out_u.insert(.color_attachment);
+    out_u.insert(.copy_src);
+    let out_tex = try dev.core.create_texture(TextureDesc {
+        width: 64,
+        height: 64,
+        format: Format.rgba8_unorm,
+        usage: out_u,
+        ..
+    });
+    let out_view = try dev.core.create_texture_view(&out_tex, TextureViewDesc { .. });
+
+    var gbuf_u = Flags<TextureUsage>.empty();
+    gbuf_u.insert(.color_attachment);
+    gbuf_u.insert(.sampled);
+
+    var depth_u = Flags<TextureUsage>.empty();
+    depth_u.insert(.depth_stencil);
+    depth_u.insert(.sampled);
+
+    var pool = try dev.core.create_command_pool(QueueKind.graphics);
+    var sub = rhift::Submission { queue: dev.graphics.id(), serial: rhift::Serial.from_repr(0) };
+    var stats = rhift::GraphStats {
+        pass_count: 0,
+        executed_passes: 0,
+        culled_passes: 0,
+        barriers_emitted: 0,
+        transient_textures_created: 0,
+        transient_peak_bytes: 0,
+        aliased_peak_bytes: 0,
+    };
+    let ok_views = Atomic<u32>.new(0);
+    var rc: i32 = 0;
+
+    {
+        var cl = try pool.begin(&dev.core);
+        var arena = Arena.new(AllocRef.heap());
+        var g = FrameGraph<B>.begin(&arena);
+
+        var out_id = rhift::GraphTexId.from_repr(0);
+        var gb0 = rhift::GraphTexId.from_repr(0);
+        var gb1 = rhift::GraphTexId.from_repr(0);
+        var gb2 = rhift::GraphTexId.from_repr(0);
+        var gb3 = rhift::GraphTexId.from_repr(0);
+        var depth_id = rhift::GraphTexId.from_repr(0);
+
+        match g.import_texture(&out_tex, &out_view, ResourceState.undefined, ResourceState.copy_src) {
+            ok(id) => { out_id = id; },
+            err(_) => { rc = 201; },
+        }
+        if (rc == 0) {
+            match g.transient_texture(TextureDesc {
+                width: 64, height: 64, format: Format.rgba8_unorm, usage: gbuf_u, ..
+            }) { ok(id) => { gb0 = id; }, err(_) => { rc = 202; } }
+        }
+        if (rc == 0) {
+            match g.transient_texture(TextureDesc {
+                width: 64, height: 64, format: Format.rgba16_float, usage: gbuf_u, ..
+            }) { ok(id) => { gb1 = id; }, err(_) => { rc = 203; } }
+        }
+        if (rc == 0) {
+            match g.transient_texture(TextureDesc {
+                width: 64, height: 64, format: Format.rgba16_float, usage: gbuf_u, ..
+            }) { ok(id) => { gb2 = id; }, err(_) => { rc = 204; } }
+        }
+        if (rc == 0) {
+            match g.transient_texture(TextureDesc {
+                width: 64, height: 64, format: Format.rgba8_unorm, usage: gbuf_u, ..
+            }) { ok(id) => { gb3 = id; }, err(_) => { rc = 205; } }
+        }
+        if (rc == 0) {
+            match g.transient_texture(TextureDesc {
+                width: 64, height: 64, format: Format.d32_float, usage: depth_u, ..
+            }) { ok(id) => { depth_id = id; }, err(_) => { rc = 206; } }
+        }
+
+        let dummy_b: BufUse[1] = [BufUse.new(rhift::GraphBufId.from_repr(0), PassAccessKind.copy_dst)];
+        let gb_uses: TexUse[5] = [
+            TexUse.color_clear(gb0, [0.1, 0.2, 0.3, 1.0]),
+            TexUse.color_clear(gb1, [0.0, 0.0, 1.0, 1.0]),
+            TexUse.color_clear(gb2, [0.5, 0.5, 0.0, 1.0]),
+            TexUse.color_clear(gb3, [0.25, 0.75, 0.0, 1.0]),
+            TexUse.depth_clear(depth_id, 1.0),
+        ];
+        let gb_cb = arena.create(fn(pass: &mut GraphRenderPass<B>, r: &Resolved) {
+            discard move pass;
+            if (r.view_key(gb0) != null
+                && r.view_key(gb1) != null
+                && r.view_key(gb2) != null
+                && r.view_key(gb3) != null
+                && r.view_key(depth_id) != null)
+            {
+                discard ok_views.fetch_add_wrapping(1);
+            }
+        });
+        if (rc == 0) {
+            match g.add_render_pass("gbuffer_mrt4", 64, 64, (&gb_uses)[0..5], (&dummy_b)[0..0], &*gb_cb) {
+                ok() => {},
+                err(_) => { rc = 207; },
+            }
+        }
+
+        let light_uses: TexUse[6] = [
+            TexUse.read(gb0),
+            TexUse.read(gb1),
+            TexUse.read(gb2),
+            TexUse.read(gb3),
+            TexUse.read(depth_id),
+            TexUse.color_clear(out_id, [0.0, 0.0, 0.0, 1.0]),
+        ];
+        let light_cb = arena.create(fn(pass: &mut GraphRenderPass<B>, r: &Resolved) {
+            discard move pass;
+            if (r.view_key(gb0) != null
+                && r.view_key(gb1) != null
+                && r.view_key(gb2) != null
+                && r.view_key(gb3) != null
+                && r.view_key(depth_id) != null
+                && r.view_key(out_id) != null)
+            {
+                discard ok_views.fetch_add_wrapping(1);
+            }
+        });
+        if (rc == 0) {
+            match g.add_render_pass("lighting", 64, 64, (&light_uses)[0..6], (&dummy_b)[0..0], &*light_cb) {
+                ok() => {},
+                err(_) => { rc = 208; },
+            }
+        }
+
+        if (rc != 0) {
+            (move cl).abandon();
+        } else {
+            match g.execute(&dev.core, &mut cl) {
+                ok(exec) => {
+                    sub = try dev.graphics.submit(&dev.core, move cl);
+                    stats = try (move exec).retire(&dev.core, sub);
+                    discard try dev.core.collect_retired(dev.graphics.id());
+                },
+                err(_) => {
+                    (move cl).abandon();
+                    rc = 209;
+                },
+            }
+        }
+    }
+
+    try dev.wait_idle();
+    try dev.core.retire_texture_view(move out_view, sub);
+    try dev.core.retire_texture(move out_tex, sub);
+    discard try dev.core.collect_retired(dev.graphics.id());
+
+    if (rc != 0) { return ok(rc); }
+    if (stats.pass_count != 2 || stats.executed_passes != 2 || stats.culled_passes != 0) {
+        discard io::eprintln($"[{label}] gbuffer MRT bad pass stats: count={stats.pass_count} exec={stats.executed_passes} culled={stats.culled_passes}");
+        return ok(210);
+    }
+    if (stats.transient_textures_created != 5) {
+        discard io::eprintln($"[{label}] gbuffer MRT expected 5 transient textures, got {stats.transient_textures_created}");
+        return ok(211);
+    }
+    if (stats.barriers_emitted < 11) {
+        discard io::eprintln($"[{label}] gbuffer MRT expected >= 11 barriers, got {stats.barriers_emitted}");
+        return ok(212);
+    }
+    if (ok_views.load() != 2) {
+        return ok(213);
+    }
+    let dbg = dev.core.debug_message_count();
+    if (dbg != 0) {
+        discard io::eprintln($"[{label}] gbuffer MRT debug messages = {dbg}");
+        return ok(215);
+    }
+    discard io::println($"G2.4 {label} Deferred 4-MRT + depth FrameGraph PASS (barriers={stats.barriers_emitted}, 0 debug)");
+    return ok(0);
+}
+
 @target::os("windows")
 fn run_platform(): i32 fails GpuError {
     // D3D12 WARP + HW
@@ -699,9 +881,11 @@ fn run_platform(): i32 fails GpuError {
                 var dev = try inst.open(&a, DeviceDesc { .. });
                 let rc1 = try test_graph_golden_triangle<D3d12>(&mut dev, "D3D12 WARP");
                 let rc2 = try test_jobs_parallel_recording<D3d12>(&mut dev, "D3D12 WARP", true);
+                let rc3 = try test_graph_deferred_gbuffer_mrt<D3d12>(&mut dev, "D3D12 WARP");
                 (move dev).close();
                 if (rc1 != 0) { return ok(rc1); }
                 if (rc2 != 0) { return ok(rc2); }
+                if (rc3 != 0) { return ok(rc3); }
                 break;
             }
         }
@@ -711,9 +895,11 @@ fn run_platform(): i32 fails GpuError {
                 var dev = try inst.open(&a, DeviceDesc { .. });
                 let rc1 = try test_graph_golden_triangle<D3d12>(&mut dev, "D3D12 HW");
                 let rc2 = try test_jobs_parallel_recording<D3d12>(&mut dev, "D3D12 HW", true);
+                let rc3 = try test_graph_deferred_gbuffer_mrt<D3d12>(&mut dev, "D3D12 HW");
                 (move dev).close();
                 if (rc1 != 0) { return ok(rc1); }
                 if (rc2 != 0) { return ok(rc2); }
+                if (rc3 != 0) { return ok(rc3); }
                 break;
             }
         }
@@ -731,9 +917,11 @@ fn run_platform(): i32 fails GpuError {
             var dev = try inst.open(&a, DeviceDesc { .. });
             let rc1 = try test_graph_golden_triangle<Vulkan>(&mut dev, "Vulkan 1.3 Win32");
             let rc2 = try test_jobs_parallel_recording<Vulkan>(&mut dev, "Vulkan 1.3 Win32", true);
+            let rc3 = try test_graph_deferred_gbuffer_mrt<Vulkan>(&mut dev, "Vulkan 1.3 Win32");
             (move dev).close();
             if (rc1 != 0) { return ok(rc1); }
             if (rc2 != 0) { return ok(rc2); }
+            if (rc3 != 0) { return ok(rc3); }
         }
     }
     return ok(0);
@@ -752,9 +940,11 @@ fn run_platform(): i32 fails GpuError {
         var dev = try inst.open(&a, DeviceDesc { .. });
         let rc1 = try test_graph_golden_triangle<Vulkan>(&mut dev, "Vulkan 1.3 Linux");
         let rc2 = try test_jobs_parallel_recording<Vulkan>(&mut dev, "Vulkan 1.3 Linux", true);
+        let rc3 = try test_graph_deferred_gbuffer_mrt<Vulkan>(&mut dev, "Vulkan 1.3 Linux");
         (move dev).close();
         if (rc1 != 0) { return ok(rc1); }
         if (rc2 != 0) { return ok(rc2); }
+        if (rc3 != 0) { return ok(rc3); }
     }
     return ok(0);
 }
@@ -783,8 +973,50 @@ fn main(): i32 {
                     var dev = move dev_v;
                     match test_jobs_parallel_recording<Null>(&mut dev, "Null", false) {
                         ok(rc) => {
+                            if (rc != 0) { (move dev).close(); return rc; }
+                        },
+                        err(_) => {
+                            (move dev).close();
+                            return 2;
+                        },
+                    }
+                    match test_graph_deferred_gbuffer_mrt<Null>(&mut dev, "Null") {
+                        ok(rc) => {
                             (move dev).close();
                             if (rc != 0) { return rc; }
+                        },
+                        err(_) => {
+                            (move dev).close();
+                            return 2;
+                        },
+                    }
+                },
+                err(_) => { return 2; },
+            }
+        },
+        err(_) => { return 2; },
+    }
+
+    match Instance<Validated<Null>>.create(InstanceDesc { debug: DebugLevel.validation, .. }) {
+        ok(inst) => {
+            let a = inst.adapters()[0];
+            match inst.open(&a, DeviceDesc { .. }) {
+                ok(dev_v) => {
+                    var dev = move dev_v;
+                    match test_graph_deferred_gbuffer_mrt<Validated<Null>>(&mut dev, "Validated<Null>") {
+                        ok(rc) => {
+                            var final_rc = rc;
+                            if (final_rc == 0) {
+                                unsafe {
+                                    if let r = dev.core.raw_handle() {
+                                        if (validated_hazard_count_raw(r) != 0) {
+                                            final_rc = 214;
+                                        }
+                                    }
+                                }
+                            }
+                            (move dev).close();
+                            if (final_rc != 0) { return final_rc; }
                         },
                         err(_) => {
                             (move dev).close();

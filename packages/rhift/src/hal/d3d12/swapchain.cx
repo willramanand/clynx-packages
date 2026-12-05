@@ -28,6 +28,7 @@ import std::time::Duration;
 import types::AcquireStatus;
 import types::AlphaMode;
 import types::ColorSpace;
+import types::PresentMode;
 import types::DirtyRect;
 import types::Extent2D;
 import types::Format;
@@ -642,6 +643,13 @@ pub unsafe fn d3d12_swapchain_color_space(sc_raw: D3d12SwapchainRef): ColorSpace
     }
 }
 
+pub unsafe fn d3d12_swapchain_present_mode(sc_raw: D3d12SwapchainRef): PresentMode {
+    unsafe {
+        let sc = sc_raw.ptr;
+        return (*sc).present_mode;
+    }
+}
+
 pub unsafe fn d3d12_swapchain_tearing_enabled(sc_raw: D3d12SwapchainRef): bool {
     unsafe {
         let sc = sc_raw.ptr;
@@ -810,7 +818,12 @@ pub fn hr_status_code(res: Result<com::HResult, com::HResult>): i32 {
 
 pub fn dxgi_present_with_dirty(sc: &mut D3d12Swapchain, sync_interval: u32, dirty_rects: Slice<DirtyRect>): i32 {
     var present_flags: u32 = 0;
-    if (sync_interval == 0 && dirty_rects.len() == 0 && !sc.is_dcomp && sc.tearing_enabled) {
+    if (sc.present_mode == PresentMode.immediate
+        && sync_interval == 0
+        && dirty_rects.len() == 0
+        && !sc.is_dcomp
+        && sc.tearing_enabled)
+    {
         present_flags = d3d::DXGI_PRESENT_ALLOW_TEARING as u32;
     }
     // DXGI requires the first present after swapchain creation or ResizeBuffers to be a full present.
@@ -930,6 +943,24 @@ pub unsafe fn d3d12_swapchain_resize(
         (*sc).minimized = false;
         (*sc).occluded = false;
         (*sc).presented_since_resize = false;
+        return ok();
+    }
+}
+
+pub unsafe fn d3d12_swapchain_set_present_mode(
+    dev_raw: D3d12DeviceRef,
+    gfx_q_raw: D3d12QueueRef,
+    sc_raw: D3d12SwapchainRef,
+    mode: PresentMode,
+) fails GpuError {
+    discard gfx_q_raw;
+    unsafe {
+        let dev = (*dev_raw.ptr).shared.get();
+        if let reason = lost_reason_from_code(dev.lost_code.load()) {
+            return err(GpuError.device_lost { reason: reason });
+        }
+        let sc = sc_raw.ptr;
+        (*sc).present_mode = mode;
         return ok();
     }
 }

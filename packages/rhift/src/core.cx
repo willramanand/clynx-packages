@@ -86,6 +86,7 @@ import types::BufferUsageFlags;
 import types::CacheFingerprint;
 import types::ColorAttachment;
 import types::ColorSpace;
+import types::PresentMode;
 import types::ComputePipelineDesc;
 import types::DepthStencilAttachment;
 import types::DeviceDesc;
@@ -3338,6 +3339,15 @@ pub fn Swapchain.color_space(self: &Swapchain<B>): ColorSpace {
     }
 }
 
+pub fn Swapchain.present_mode(self: &Swapchain<B>): PresentMode {
+    if (!self.alive) {
+        return PresentMode.fifo;
+    }
+    unsafe {
+        return B.swapchain_present_mode(self.raw);
+    }
+}
+
 pub fn Swapchain.tearing_enabled(self: &Swapchain<B>): bool {
     if (!self.alive) {
         return false;
@@ -3691,6 +3701,38 @@ pub fn Swapchain.resize(
                     try B.swapchain_skip(dev, raw_q, self.raw, held);
                 }
                 return B.swapchain_resize(dev, raw_q, self.raw, width, height);
+            }
+        }
+    }
+    return err(GpuError.invalid { what: InvalidKind.invalid_state });
+}
+
+// Switches the swapchain's presentation mode (`fifo` / `mailbox` / `immediate`) at runtime.
+// Updates DXGI present behavior in-place on D3D12, or recreates `VkSwapchainKHR` on Vulkan when required.
+pub fn Swapchain.set_present_mode(
+    self: &mut Swapchain<B>,
+    core: &DeviceCore<B>,
+    q: &mut Queue<B>,
+    mode: PresentMode,
+) fails GpuError {
+    if (!self.alive) {
+        return err(GpuError.invalid { what: InvalidKind.invalid_state });
+    }
+    if (core.dev_id.repr() != self.dev_id.repr() || q.device_id.repr() != self.dev_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.device_mismatch });
+    }
+    if (q.queue_id.repr() != self.gfx_queue_id.repr()) {
+        return err(GpuError.invalid { what: InvalidKind.queue_mismatch });
+    }
+    if let dev = core.raw {
+        if let raw_q = q.raw {
+            // SAFETY: `&mut self` proves no `FrameImage` is live; `&mut q` ensures exclusive queue sync.
+            unsafe {
+                if let held = self.held_image {
+                    self.held_image = null;
+                    try B.swapchain_skip(dev, raw_q, self.raw, held);
+                }
+                return B.swapchain_set_present_mode(dev, raw_q, self.raw, mode);
             }
         }
     }

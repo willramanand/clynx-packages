@@ -1000,6 +1000,7 @@ pub struct VkSwapchain {
     pub surface_format: vk::VkSurfaceFormatKHR;
     pub rhift_format: Format;
     pub color_space: ColorSpace;
+    pub allow_tearing: bool;
     pub tearing_enabled: bool;
     pub present_mode: vk::VkPresentModeKHR;
     pub comp_alpha: vk::VkCompositeAlphaFlagBitsKHR;

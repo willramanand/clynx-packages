@@ -16,6 +16,7 @@ import std::os::windows::com::Com;
 import std::os::windows::com;
 import types::AllocRequirements;
 import types::BufferDesc;
+import types::BufferUsageFlags;
 import types::Format;
 import types::GpuHeapDesc;
 import types::HeapKind;
@@ -31,6 +32,7 @@ import hal::d3d12::state::D3d12BufFast;
 import hal::d3d12::state::D3d12BufferSlot;
 import hal::d3d12::state::D3d12CachedPsoEntry;
 import hal::d3d12::state::D3d12DeviceRef;
+import hal::d3d12::state::D3d12DeviceShared;
 import hal::d3d12::state::D3d12HeapSlot;
 import hal::d3d12::state::D3d12PipelineCacheSlot;
 import hal::d3d12::state::D3d12QueryPoolSlot;
@@ -49,6 +51,97 @@ import hal::d3d12::state::d3d12_format;
 import hal::d3d12::state::latch_lost_from_hr;
 import hal::d3d12::state::lost_reason_from_code;
 import hal::d3d12::state::map_hr;
+
+fn d3d12_register_buffer(
+    dev: &D3d12DeviceShared,
+    res: Com<d3d::ID3D12Resource>,
+    size: u64,
+    alloc_size: u64,
+    usage: BufferUsageFlags,
+    memory: MemoryUsage,
+    is_upload_heap: bool,
+): RawSlot fails GpuError {
+    let writable = memory == MemoryUsage.upload || memory == MemoryUsage.gpu_upload;
+    var mapped: void*? = null;
+    unsafe {
+        if (writable) {
+            let read_none = d3d::D3D12_RANGE { Begin: 0, End: 0 };
+            match res.get().Map(0, &read_none, com::void_slot(&mut mapped)) {
+                ok() => {},
+                err(hr) => {
+                    latch_lost_from_hr(dev, hr.code());
+                    return err(map_hr(hr, 63));
+                },
+            }
+            if (mapped == null) {
+                res.get().Unmap(0, &read_none);
+                return err(native_err(BACKEND_D3D12, com::E_POINTER, 64));
+            }
+        }
+        let bf = D3d12BufFast {
+            res_raw: res.as_raw(),
+            gpu_va: res.get().GetGPUVirtualAddress(),
+            size: size,
+            alloc_size: alloc_size,
+            is_upload_heap: is_upload_heap,
+            mapped: mapped,
+            writable: writable,
+        };
+        var g = dev.store.lock();
+        let st = g.get_mut();
+        while let free_i = st.free_buffers.pop() {
+            let i = free_i as usize;
+            if (i < st.buffers.len() && !st.buffers[i].alive) {
+                var gen = st.buffers[i].generation +% 1;
+                if (gen == 0) { gen = 1; }
+                match dev.fast_buffers.publish(free_i, gen, bf) {
+                    ok() => {},
+                    err(e) => {
+                        if (mapped != null) { res.get().Unmap(0, null); }
+                        return err(e);
+                    },
+                }
+                st.buffers[i] = D3d12BufferSlot {
+                    res: move res,
+                    mapped: mapped,
+                    size: size,
+                    alloc_size: alloc_size,
+                    usage: usage,
+                    memory: memory,
+                    generation: gen,
+                    alive: true,
+                };
+                return ok(RawSlot { slot: free_i, generation: gen });
+            }
+        }
+        let slot = st.buffers.len() as u32;
+        match st.buffers.try_reserve(1) {
+            ok() => {},
+            err(e) => {
+                if (mapped != null) { res.get().Unmap(0, null); }
+                return err(GpuError.alloc { cause: e });
+            },
+        }
+        match dev.fast_buffers.publish(slot, 1, bf) {
+            ok() => {},
+            err(e) => {
+                if (mapped != null) { res.get().Unmap(0, null); }
+                return err(e);
+            },
+        }
+        st.buffers.push_within_capacity(D3d12BufferSlot {
+            res: move res,
+            mapped: mapped,
+            size: size,
+            alloc_size: alloc_size,
+            usage: usage,
+            memory: memory,
+            generation: 1,
+            alive: true,
+        });
+        return ok(RawSlot { slot: slot, generation: 1 });
+    }
+}
 
 pub unsafe fn d3d12_create_buffer(dev_raw: D3d12DeviceRef, desc: &BufferDesc): RawSlot fails GpuError {
     if (desc.size == 0) {
@@ -135,48 +228,7 @@ pub unsafe fn d3d12_create_buffer(dev_raw: D3d12DeviceRef, desc: &BufferDesc): R
             },
         }
         if let res = move res_opt {
-            let bf = D3d12BufFast {
-                res_raw: res.as_raw(),
-                gpu_va: res.get().GetGPUVirtualAddress(),
-                size: desc.size,
-                alloc_size: alloc_size,
-                is_upload_heap: is_upload_heap,
-            };
-            var g = dev.store.lock();
-            let st = g.get_mut();
-            while let free_i = st.free_buffers.pop() {
-                let i = free_i as usize;
-                if (i < st.buffers.len() && !st.buffers[i].alive) {
-                    var gen = st.buffers[i].generation +% 1;
-                    if (gen == 0) { gen = 1; }
-                    try dev.fast_buffers.publish(free_i, gen, bf);
-                    st.buffers[i] = D3d12BufferSlot {
-                        res: move res,
-                        mapped: null,
-                        size: desc.size,
-                        alloc_size: alloc_size,
-                        usage: desc.usage,
-                        memory: desc.memory,
-                        generation: gen,
-                        alive: true,
-                    };
-                    return ok(RawSlot { slot: free_i, generation: gen });
-                }
-            }
-            let slot = st.buffers.len() as u32;
-            try st.buffers.try_reserve(1);
-            try dev.fast_buffers.publish(slot, 1, bf);
-            st.buffers.push_within_capacity(D3d12BufferSlot {
-                res: move res,
-                mapped: null,
-                size: desc.size,
-                alloc_size: alloc_size,
-                usage: desc.usage,
-                memory: desc.memory,
-                generation: 1,
-                alive: true,
-            });
-            return ok(RawSlot { slot: slot, generation: 1 });
+            return d3d12_register_buffer(dev, move res, desc.size, alloc_size, desc.usage, desc.memory, is_upload_heap);
         }
     }
     return err(native_err(BACKEND_D3D12, com::E_FAIL, 62));
@@ -189,13 +241,13 @@ pub unsafe fn d3d12_destroy_buffer(dev_raw: D3d12DeviceRef, slot: u32, generatio
         let st = g.get_mut();
         if ((slot as usize) < st.buffers.len()) {
             if (st.buffers[slot as usize].alive && st.buffers[slot as usize].generation == generation) {
+                dev.fast_buffers.clear(slot);
                 if (st.buffers[slot as usize].mapped != null) {
                     if let r = &st.buffers[slot as usize].res {
                         r.get().Unmap(0, null);
                     }
                     st.buffers[slot as usize].mapped = null;
                 }
-                dev.fast_buffers.clear(slot);
                 st.buffers[slot as usize].alive = false;
                 st.buffers[slot as usize].res = null;
                 discard st.free_buffers.try_push(slot);
@@ -213,46 +265,22 @@ pub unsafe fn d3d12_write_buffer(
 ) fails GpuError {
     unsafe {
         let dev = (*dev_raw.ptr).shared.get();
-        var res_opt: Com<d3d::ID3D12Resource>? = null;
-        {
-            let g = dev.store.lock();
-            let st = g.get();
-            if ((slot as usize) >= st.buffers.len()) {
-                return err(GpuError.invalid { what: InvalidKind.invalid_state });
-            }
-            let b = &st.buffers[slot as usize];
-            if (!b.alive || b.generation != generation || (b.memory != MemoryUsage.upload && b.memory != MemoryUsage.gpu_upload)) {
+        if let bf = dev.fast_buffers.get(slot, generation) {
+            if (!bf.writable) {
                 return err(GpuError.invalid { what: InvalidKind.invalid_state });
             }
             let len = data.len() as u64;
-            if (offset > b.size || len > b.size - offset) {
+            if (offset > bf.size || len > bf.size - offset) {
                 return err(GpuError.invalid { what: InvalidKind.out_of_bounds });
             }
-            if let r = &b.res {
-                res_opt = r.clone();
-            }
-        }
-        if let res = move res_opt {
-            if (data.len() == 0) {
-                return ok();
-            }
-            let read_none = d3d::D3D12_RANGE { Begin: 0, End: 0 };
-            let write_range = d3d::D3D12_RANGE { Begin: offset, End: offset + (data.len() as u64) };
-            var mapped: void*? = null;
-            match res.get().Map(0, &read_none, com::void_slot(&mut mapped)) {
-                ok() => {},
-                err(hr) => {
-                    latch_lost_from_hr(dev, hr.code());
-                    return err(map_hr(hr, 63));
-                },
-            }
-            if let base = mapped {
+            if let base = bf.mapped {
+                if (data.len() == 0) {
+                    return ok();
+                }
                 memory::copy_nonoverlapping<u8>(data.as_ptr(), base.cast<u8>().add(offset as usize), data.len());
-                res.get().Unmap(0, &write_range);
                 return ok();
             }
-            res.get().Unmap(0, &read_none);
-            return err(native_err(BACKEND_D3D12, com::E_POINTER, 64));
+            return err(GpuError.invalid { what: InvalidKind.invalid_state });
         }
     }
     return err(GpuError.invalid { what: InvalidKind.invalid_state });
@@ -658,48 +686,7 @@ pub unsafe fn d3d12_create_buffer_placed(
                 },
             }
             if let res = move res_opt {
-                let bf = D3d12BufFast {
-                    res_raw: res.as_raw(),
-                    gpu_va: res.get().GetGPUVirtualAddress(),
-                    size: desc.size,
-                    alloc_size: rdesc.Width,
-                    is_upload_heap: is_upload_heap,
-                };
-                var g = dev.store.lock();
-                let st = g.get_mut();
-                while let free_i = st.free_buffers.pop() {
-                    let i = free_i as usize;
-                    if (i < st.buffers.len() && !st.buffers[i].alive) {
-                        var gen = st.buffers[i].generation +% 1;
-                        if (gen == 0) { gen = 1; }
-                        try dev.fast_buffers.publish(free_i, gen, bf);
-                        st.buffers[i] = D3d12BufferSlot {
-                            res: move res,
-                            mapped: null,
-                            size: desc.size,
-                            alloc_size: rdesc.Width,
-                            usage: desc.usage,
-                            memory: desc.memory,
-                            generation: gen,
-                            alive: true,
-                        };
-                        return ok(RawSlot { slot: free_i, generation: gen });
-                    }
-                }
-                let slot = st.buffers.len() as u32;
-                try st.buffers.try_reserve(1);
-                try dev.fast_buffers.publish(slot, 1, bf);
-                st.buffers.push_within_capacity(D3d12BufferSlot {
-                    res: move res,
-                    mapped: null,
-                    size: desc.size,
-                    alloc_size: rdesc.Width,
-                    usage: desc.usage,
-                    memory: desc.memory,
-                    generation: 1,
-                    alive: true,
-                });
-                return ok(RawSlot { slot: slot, generation: 1 });
+                return d3d12_register_buffer(dev, move res, desc.size, rdesc.Width, desc.usage, desc.memory, is_upload_heap);
             }
         }
     }

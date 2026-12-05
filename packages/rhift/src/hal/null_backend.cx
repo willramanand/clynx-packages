@@ -54,6 +54,7 @@ import types::Picked;
 import types::QueueId;
 import types::QueueKind;
 import types::ColorSpace;
+import types::PresentMode;
 import types::MultiRenderPassDesc;
 import types::SamplerExDesc;
 import types::Scissor;
@@ -184,6 +185,9 @@ pub unsafe fn Null.swapchain_format(sc: NullSwapchainHandle): Format {
 pub unsafe fn Null.swapchain_color_space(sc: NullSwapchainHandle): ColorSpace {
     unsafe { return hal::null_backend::swapchain::null_swapchain_color_space(sc); }
 }
+pub unsafe fn Null.swapchain_present_mode(sc: NullSwapchainHandle): PresentMode {
+    unsafe { return hal::null_backend::swapchain::null_swapchain_present_mode(sc); }
+}
 pub unsafe fn Null.swapchain_tearing_enabled(sc: NullSwapchainHandle): bool {
     unsafe { return hal::null_backend::swapchain::null_swapchain_tearing_enabled(sc); }
 }
@@ -225,6 +229,14 @@ pub unsafe fn Null.swapchain_resize(
     height: u32,
 ) fails GpuError {
     unsafe { return hal::null_backend::swapchain::null_swapchain_resize(dev, gfx_q, sc, width, height); }
+}
+pub unsafe fn Null.swapchain_set_present_mode(
+    dev: NullDeviceHandle,
+    gfx_q: NullQueueHandle,
+    sc: NullSwapchainHandle,
+    mode: PresentMode,
+) fails GpuError {
+    unsafe { return hal::null_backend::swapchain::null_swapchain_set_present_mode(dev, gfx_q, sc, mode); }
 }
 pub unsafe fn Null.swapchain_acquire(
     dev: NullDeviceHandle,
