@@ -386,9 +386,11 @@ ASCII names are widened byte by byte instead).
 | `ERROR_INVALID_PARAMETER`, `ERROR_BAD_USERNAME`, `ERROR_INVALID_FLAGS` | `native` (Syn validated first; indicates a Syn bug). Observed: an unknown `CredWriteW` flag bit returns 87, not `ERROR_INVALID_FLAGS` (S4) |
 
 Scope: the credential set of "the logon session of the current token" (CredReadW docs). `CredWriteW` with an
-existing TargetName+Type "replaces the existing one"; atomicity is not documented (single LSA call; treated as
-all-or-nothing; S4: 300 alternating 2560 B / 7 B rewrites against a concurrent reader, no torn or missing read,
-and a failed write keeps the old value). Security: protected against other users. **Not** protected against
+existing TargetName+Type "replaces the existing one"; atomicity is not documented. S4 measured: the bytes are
+all-or-nothing (300 alternating 2560 B / 7 B rewrites against a concurrent reader: never a torn or mixed
+value, never an error; a failed write keeps the old value), but **presence is not**: a concurrent `CredReadW`
+now and then gets `ERROR_NOT_FOUND` mid-replace, so `get` can briefly return null while another thread /
+process replaces the key (§14). Security: protected against other users. **Not** protected against
 other processes running as the same user — Microsoft documents no per-application ACL on generic credentials;
 S4 confirmed an unrelated same-user process (PowerShell P/Invoke) reads a Syn entry's blob in clear (Syn claims
 no isolation). TargetName, UserName, Comment and write time are visible to same-user processes, `cmdkey /list`
@@ -672,8 +674,9 @@ Resolved (user 2026-12-08, all per recommendation):
 - Q5 Accepted, documented: unsigned macOS CLI may re-prompt after upgrade under `.allow`, gets `locked` under `.never`.
 
 Claims not confirmed on vendor pages (verify in the named step):
-- ~~same-user processes can read Windows generic credentials; `CredWriteW` replace atomicity (S4)~~ confirmed
-  on Windows 11 build 26300 (§6.2, §14)
+- ~~same-user processes can read Windows generic credentials~~ confirmed on Windows 11 build 26300 (§6.2, §14)
+- ~~`CredWriteW` replace atomicity (S4)~~ partly refuted on build 26300: bytes never tear, but a concurrent
+  reader can see the key absent mid-replace (§6.2, §14)
 - `ERROR_NO_SUCH_LOGON_SESSION` for service accounts beyond network logons (S4): **still unverified** — needs an
   elevated run (S4U task / service); registering an S4U task as a standard user is `Access is denied`
 - file-keychain ACL re-prompt after rebuilding an unsigned binary; which flag suppresses it; SSH-session
@@ -750,7 +753,14 @@ S4 Windows Credential Manager (2026-12-08):
   not the documented `ERROR_INVALID_FLAGS`; `Persist = 0` gives 87; both leave the old value readable. A
   PowerShell P/Invoke `CredReadW` (other process, same user) read a Syn blob in clear plus UserName / Comment /
   Persist = 2 — no per-app isolation, as §6.2 says. Replacement: 300 alternating 2560 B / 7 B writes vs a
-  concurrent reader thread, zero torn / missing reads.
+  reader thread that reads until the writer is done (~6,000 reads, both values seen): zero torn / mixed
+  values, zero errors, but **absent reads do happen** — one run in ~5 saw `ERROR_NOT_FOUND` (495 of ~6,000
+  reads), the rest saw none. The first version of this test (fixed 300 reads, finished long before the
+  writer, since `CredReadW` is far faster than `CredWriteW`) barely overlapped and reported "no missing read";
+  the review-round rewrite exposed it. The test now asserts no torn value, no error, and that both values were
+  seen; absent reads are counted, not asserted. Open design call: accept (document "`get` may return null
+  during a concurrent replace" in §4) or have `get` retry `ERROR_NOT_FOUND` once — a retry narrows, never
+  closes, the window.
 - Not verified: `ERROR_NO_SUCH_LOGON_SESSION` under a service / S4U logon (§12): needs elevation. Manual check:
   register an S4U scheduled task (elevated) running a program that does `put` + `remove`; expect `unavailable`
   and no hang. ROADMAP S4 second acceptance line stays open for that run.
@@ -766,10 +776,14 @@ S4 Windows Credential Manager (2026-12-08):
   old last-error logic). `credman::put` refuses > 2560 B itself (`too_large`, no `u32` truncation).
   `native_store` sweeps `dev.clynx.syn-test.*` entries older than 10 min (`CredEnumerateW`, count capped at
   100k) before its run; younger entries may be a concurrent run's. Manual: `cmdkey /delete:<target>`.
-- Toolchain issue seen (cairn, incremental build): after editing `credman.cx`, an incremental `clynx test`
-  rebuild of `tests/native_store.cx` failed with `thread.cx:526:35: E0102 internal: a bounded &F as &Fn in a
-  generic instance got std::thread::$closure1$env<R, F>`; `--no-incremental` builds and passes. Clean gate
-  runs (fresh worktree) are unaffected; if it shows up, rerun with `--no-incremental` / `clynx clean`.
+- Toolchain bug (cairn `build-release/clynx.exe` of 2026-12-08 19:52): any `std::thread::start` / `scope`
+  closure in this package's tests fails to compile with `thread.cx:243:35` (or `:526:35` for `scope`) `E0102
+  internal: a bounded &F as &Fn in a generic instance got std::thread::$closure0$env<R, F>` — reproduced with a
+  6-line `thread::start(fn [move x](): u64 { ... })` test; `clynx clean` / fresh cache dir do not help;
+  `--no-incremental` gets past it but then `tests/memory_store.cx` hits `E9000 internal error: negative local
+  symbol in borrow checking` (also with the newer `build/clynx.exe`). So the replacement test lives in
+  `credman.cx`'s inline tests and starts its two threads with raw `CreateThread` (`export C fn` bodies that only
+  count, never panic). Move it back to `std::thread` once cairn fixes the bug.
 
 S5 `DirectorySource` (2026-12-08):
 - `src/directory.cx`, portable (no per-OS file). `directory(path)` = `fs::canonical` + `fs::metadata` is-dir
