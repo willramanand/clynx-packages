@@ -8,6 +8,9 @@ import std::string::String;
 import std::string::StringView;
 import syn;
 import syn::ErrorKind;
+import syn::Interaction;
+import syn::Provider;
+import syn::StoreOptions;
 
 fn is_invalid_name(r: Result<void, syn::Error>): bool {
     return match r {
@@ -196,6 +199,61 @@ fn check_leaves(): i32 {
     return 0;
 }
 
+/// The §5.1 example names round-trip through a (memory) store unchanged.
+fn examples_round_trip(): i32 {
+    let opts = StoreOptions { provider: Provider.memory, interaction: Interaction.never, .. };
+    let namespaces: StringView[2] = ["com.vortex.launcher", "dev.clynx.pkg"];
+    let keys: StringView[3] = [
+        "primary/refresh-token",
+        "pkg.clynx.dev/alice@example.com",
+        "localhost:8080/ci"
+    ];
+    for (ns_ref in namespaces) {
+        let ns = *ns_ref;
+        let store = match syn::open_with(ns, &opts) {
+            ok(s) => move s,
+            err(e) => {
+                return 400;
+            },
+        };
+        if (store.namespace().bytes().len() != ns.bytes().len()) {
+            return 401;
+        }
+        for (k_ref in keys) {
+            let k = *k_ref;
+            if (!accepted(store.put(k, k.bytes()))) {
+                return 402;
+            }
+            match store.get(k) {
+                ok(found) => {
+                    if let v = &found {
+                        if (v.len() != k.bytes().len()) {
+                            return 403;
+                        }
+                    } else {
+                        return 404;
+                    }
+                },
+                err(e) => {
+                    return 405;
+                },
+            }
+        }
+    }
+    // Store entry points reject invalid names with the same kind.
+    match syn::open_with("Com.Vortex", &opts) {
+        ok(s) => {
+            return 406;
+        },
+        err(e) => {
+            if (e.kind != ErrorKind.invalid_name) {
+                return 407;
+            }
+        },
+    }
+    return 0;
+}
+
 fn main(): i32 {
     var r = check_namespaces();
     if (r != 0) {
@@ -209,5 +267,5 @@ fn main(): i32 {
     if (r != 0) {
         return r;
     }
-    return 0;
+    return examples_round_trip();
 }

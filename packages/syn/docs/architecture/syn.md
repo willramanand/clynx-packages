@@ -671,3 +671,27 @@ cairn macOS host) follow without API change. Removed from v1, with reasons:
 - `SecretBytes.strip_final_newline` — kept: without it every W3 caller re-implements it with a copy.
 - `Provider.memory` — kept: the cheapest way for W1/W2 to test sign-in/out logic in headless CI.
 - provider interface, `create_if_absent`, enumeration, identity keys, cloud vaults — out (D7, D11, §9).
+
+## 14. Implementation notes
+
+M0 (S0–S3, 2026-12-08):
+- Entry module is `module lib;` (toolchain convention, `clynx new --lib`); callers still `import syn;`.
+  Files per §7: `secret.cx`, `error.cx`, `name.cx`, `store.cx`, `backend/memory.cx`.
+- `Error.description()` = fixed kind text (`"syn: locked"`): `Describe` returns a borrowed `StringView`, so a
+  `Copy` error cannot format its `code` into it. `code` stays a public field.
+- `ErrorKind`, `Interaction`, `Provider`, `Backend` implement `ops::Eq` (enums need a hand-written `eq`).
+- Extra public items: `validate_namespace` / `validate_key` / `validate_leaf`, `NAMESPACE_MIN_LEN` / `_MAX_LEN`,
+  `KEY_MAX_LEN`, `LEAF_MAX_LEN`, `Store.namespace()`, `Store.interaction()`, `Error.of(kind)`.
+  `SecretBytes.from_list` is `pub(pkg)` (backends read straight into the list).
+- `StoreOptions.macos_data_protection` + `Store.backend()` kept per §3 (§13 suggested dropping them);
+  `.memory` + `macos_data_protection` → `unsupported`. `.native` → `unavailable` until M1 lands a backend.
+- Memory store: `Mutex<Map<String, SecretBytes>>`; `get` returns a copy, replaced / removed values wipe on drop.
+- Language-enforced (tested): not `Copy` (`let b = a;` → E0205, `T: Copy` bound → E0102), no `==` (E0102),
+  no `clone` (E0100), private field unreachable (E0111), `meta::fields` from another package sees 0 fields,
+  `$"{s}"` prints `SecretBytes(redacted)`. Drop / reassignment wipe proven with a spying allocator that reads
+  the block at `free`; `wipe` / `strip_final_newline` proven by raw-pointer reads (inline tests, `secret.cx`).
+- Compile-fail fixtures: `tests/reject/*.cx` (`// expect-error: E####`), run by `tools/check.py` with all
+  six `--target` checks and `clynx test`.
+- Compiler issue seen (cairn): `if let v = found` with `found: SecretBytes?` bound by `ok(found)` should be
+  E0205 (needs `move` / `&found`) and is in a plain function, but inside nested `for` loops over arrays it
+  reached lowering as E9000 "unchecked resource copy reached lowering". Tests use `if let v = &found`.

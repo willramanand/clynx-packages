@@ -1,0 +1,26 @@
+// The README example, compiled and run so it cannot drift.
+module readme_example;
+
+import syn;
+import syn::Provider;
+import syn::StoreOptions;
+
+fn demo(): i32 fails syn::Error {
+    let store = try syn::open_with(
+        "com.vortex.launcher",
+        &StoreOptions { provider: Provider.memory, .. }
+    );
+    try store.put("primary/refresh-token", "token".bytes());
+    if let saved = try store.get("primary/refresh-token") {
+        discard saved.expose(); // Slice<u8>; `$"{saved}"` prints SecretBytes(redacted)
+    }
+    discard try store.remove("primary/refresh-token");
+    return ok(0);
+}
+
+fn main(): i32 {
+    return match demo() {
+        ok(v) => v,
+        err(e) => 1,
+    };
+}

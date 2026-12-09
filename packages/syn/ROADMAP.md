@@ -11,16 +11,16 @@ reviewer effort high for those steps.
     `regular_only` on a FIFO returns `invalid_input` without blocking (1 s watchdog), on a dir `is_a_directory`;
     `final_path` of a file opened through a relative symlink = target's canonical path, equals `fs::canonical` form
     on Windows; `metadata` size/kind match `fs::metadata`; std tests green on windows-x64 + linux-x64
-- [ ] S0 Package skeleton: `clynx.toml`, `src/lib.cx`, `README.md`, CI `clynx check` for all 6 target profiles (§7)
+- [x] S0 (2026-12-08) Package skeleton: `clynx.toml`, `src/lib.cx`, `README.md`, CI `clynx check` for all 6 target profiles (§7)
   - accept: `clynx check --target {windows,linux,macos}-{x64,arm64}` clean; empty test passes
-- [ ] S1 `SecretBytes` on `memory::secure_zero` (§4.4, §4.5)
+- [x] S1 (2026-12-08) `SecretBytes` on `memory::secure_zero` (§4.4, §4.5)
   - accept: not `Copy` (compile-fail test, E0102/E0205); `$"{s}"` prints `SecretBytes(redacted)`; `meta::fields`
     from another module sees 0 fields; `strip_final_newline` wipes removed bytes; embedded `0x00` survives
     `from_slice` → `expose`; drop / `wipe` zero the buffer (test reads it through a raw pointer before free)
-- [ ] S2 `Error` / `ErrorKind` + `Describe`; name validation (namespace, key, leaf) (§4.6, §5.1, §5.4)
+- [x] S2 (2026-12-08) `Error` / `ErrorKind` + `Describe`; name validation (namespace, key, leaf) (§4.6, §5.1, §5.4)
   - accept: table-driven tests: every rejected class (empty, uppercase, `..`, `/` edges, NUL, > max len, non-ASCII)
     → `invalid_name`; accepted examples from §5.1 round-trip; fuzz 10k random names never panic
-- [ ] S3 `Provider.memory` store (in-process, test double) (§4.2)
+- [x] S3 (2026-12-08) `Provider.memory` store (in-process, test double) (§4.2)
   - accept: put/get/remove/replace semantics identical to §5.5 table; `remove` twice → `false` second time
 
 ## M1 — Windows + directory source (first shippable: v0.1)

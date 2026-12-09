@@ -1,0 +1,42 @@
+// Provider.memory: in-process map, test double for W1/W2 apps (design §4.2, D7). Never persisted;
+// the values drop (and wipe) with the Store. Same contract as the native backends (§5.3, §5.5).
+module backend::memory;
+
+import secret::SecretBytes;
+import std::collection::Map;
+import std::string::String;
+import std::string::StringView;
+import std::sync::Mutex;
+
+/// Key -> value for one namespace. The lock lets one `Store` serve several threads like the
+/// native backends.
+pub(pkg) struct MemoryBackend {
+    entries: Mutex<Map<String, SecretBytes>>;
+}
+
+pub(pkg) fn MemoryBackend.new(): Self {
+    return MemoryBackend { entries: Mutex.new(Map<String, SecretBytes>.new()) };
+}
+
+/// A copy of the stored value, or `null` when absent. Caller validated `key`.
+pub(pkg) fn MemoryBackend.get(self: &Self, key: StringView): SecretBytes? {
+    let name = String.from(key);
+    var guard = self.entries.lock();
+    if let found = guard.get().get(&name) {
+        return SecretBytes.from_slice(found.expose());
+    }
+    return null;
+}
+
+/// Create or replace (whole value, single step). Caller validated `key` and the size.
+pub(pkg) fn MemoryBackend.put(self: &Self, key: StringView, value: Slice<u8>) {
+    var guard = self.entries.lock();
+    discard guard.get_mut().insert(String.from(key), SecretBytes.from_slice(value));
+}
+
+/// True when an entry was deleted; the old value is wiped as it drops.
+pub(pkg) fn MemoryBackend.remove(self: &Self, key: StringView): bool {
+    let name = String.from(key);
+    var guard = self.entries.lock();
+    return guard.get_mut().remove(&name) != null;
+}
