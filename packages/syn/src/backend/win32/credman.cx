@@ -187,8 +187,29 @@ pub(pkg) fn put(namespace: StringView, key: StringView, value: Slice<u8>) fails 
     return write_raw(namespace, key, value, 0, CRED_PERSIST_LOCAL_MACHINE);
 }
 
+/// `CredWriteW` outcome. The `BOOL` alone decides: FALSE with `last_error` 0 (Windows set no
+/// code) is still a failure -> `native`, code 0; on TRUE `last_error` is ignored (may be stale).
+fn write_outcome(result: c_int, last_error: u32) fails Error {
+    if (result == 0) {
+        return err(map_win32(last_error));
+    }
+    return ok();
+}
+
+/// `CredDeleteW` outcome: `true` = deleted, `false` = `ERROR_NOT_FOUND`. Same `BOOL` rule as
+/// `write_outcome`.
+fn delete_outcome(result: c_int, last_error: u32): bool fails Error {
+    if (result != 0) {
+        return ok(true);
+    }
+    if (last_error == ERROR_NOT_FOUND) {
+        return ok(false);
+    }
+    return err(map_win32(last_error));
+}
+
 /// `put` with a raw `CredWriteW` flags word and `Persist` value (tests force a failing write with a
-/// bad one).
+/// bad one). Caller checked `value.len() <= CRED_MAX_CREDENTIAL_BLOB_SIZE`.
 fn write_raw(
     namespace: StringView,
     key: StringView,
@@ -218,34 +239,29 @@ fn write_raw(
         target_alias: null,
         user_name: user.as_mut_slice().as_mut_ptr(),
     };
+    var result: c_int = 0;
     var code: u32 = 0;
     unsafe {
-        if (CredWriteW(&raw cred, flags) == 0) {
+        result = CredWriteW(&raw cred, flags);
+        if (result == 0) {
             code = GetLastError();
         }
     }
-    if (code != 0) {
-        return err(map_win32(code));
-    }
-    return ok();
+    return write_outcome(result, code);
 }
 
 /// `true` = deleted, `false` = `ERROR_NOT_FOUND`. Caller validated names.
 pub(pkg) fn remove(namespace: StringView, key: StringView): bool fails Error {
     let target = target_name(namespace, key);
+    var result: c_int = 0;
     var code: u32 = 0;
     unsafe {
-        if (CredDeleteW(target.as_slice().as_ptr(), CRED_TYPE_GENERIC, 0) == 0) {
+        result = CredDeleteW(target.as_slice().as_ptr(), CRED_TYPE_GENERIC, 0);
+        if (result == 0) {
             code = GetLastError();
         }
     }
-    if (code == 0) {
-        return ok(true);
-    }
-    if (code == ERROR_NOT_FOUND) {
-        return ok(false);
-    }
-    return err(map_win32(code));
+    return delete_outcome(result, code);
 }
 
 // ---- tests ---------------------------------------------------------------------------------
@@ -260,6 +276,44 @@ test "map_win32: logon session, access denied, everything else native with the r
     for (c in codes) {
         let e = map_win32(*c);
         assert(e.kind == ErrorKind.native && e.code == (*c as i64));
+    }
+}
+
+/// `native` code 0 = FALSE with no last error; anything else (success, other kind) -> false.
+@build::test
+fn native_zero(e: Error): bool {
+    return e.kind == ErrorKind.native && e.code == 0;
+}
+
+@build::test
+test "write_outcome / delete_outcome: the BOOL decides; FALSE with last error 0 is a failure" {
+    match write_outcome(0, 0) {
+        ok() => assert(false, "CredWriteW FALSE + GetLastError 0 must not be success"),
+        err(e) => assert(native_zero(e)),
+    }
+    match write_outcome(0, ERROR_ACCESS_DENIED) {
+        ok() => assert(false, "FALSE + 5 fails"),
+        err(e) => assert(e.kind == ErrorKind.access_denied && e.code == 5),
+    }
+    match write_outcome(1, ERROR_ACCESS_DENIED) {
+        ok() => {},
+        err(e) => assert(false, "TRUE succeeds whatever the (stale) last error"),
+    }
+    match delete_outcome(0, 0) {
+        ok(b) => assert(false, "CredDeleteW FALSE + GetLastError 0 must not be 'deleted'"),
+        err(e) => assert(native_zero(e)),
+    }
+    match delete_outcome(0, ERROR_NOT_FOUND) {
+        ok(b) => assert(!b, "not found -> false"),
+        err(e) => assert(false, "not found is not an error"),
+    }
+    match delete_outcome(0, ERROR_NO_SUCH_LOGON_SESSION) {
+        ok(b) => assert(false, "FALSE + 1312 fails"),
+        err(e) => assert(e.kind == ErrorKind.unavailable),
+    }
+    match delete_outcome(1, ERROR_NOT_FOUND) {
+        ok(b) => assert(b, "TRUE -> deleted, stale last error ignored"),
+        err(e) => assert(false, "TRUE succeeds"),
     }
 }
 
