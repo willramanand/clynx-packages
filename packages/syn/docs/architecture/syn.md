@@ -375,7 +375,8 @@ belongs to W4 (§9).
 
 `CredWriteW(&CREDENTIALW{ Type=CRED_TYPE_GENERIC, TargetName, CredentialBlobSize, CredentialBlob, Persist }, 0)`,
 `CredReadW(target, CRED_TYPE_GENERIC, 0, &out)` + copy + wipe blob + `CredFree`, `CredDeleteW(target, CRED_TYPE_GENERIC, 0)`.
-UTF-16 names via `std::string::utf16` (as `std::os::windows::eventlog` does, `eventlog.cx:55-70`).
+UTF-16 names via `std::string::utf16` (as `std::os::windows::eventlog` does, `eventlog.cx:55-70`) (S4: see §14 —
+ASCII names are widened byte by byte instead).
 
 | Win32 result | Syn |
 |---|---|
@@ -550,7 +551,8 @@ packages/syn/
 ```
 
 Each `backend/<os>/*.cx` declares the same private `Backend` type; `store.cx` imports it under the matching
-`@target`, as veyl `lib.cx:143-162` does for its platform modules. All raw `extern C` / symbol tables stay private
+`@target`, as veyl `lib.cx:143-162` does for its platform modules (S4: see §14 — the stateless Windows backend
+has no `Backend` type; `Store` dispatches on its `provider` field). All raw `extern C` / symbol tables stay private
 to their backend file (veyl AGENTS rule: raw OS ABI private).
 
 ## 8. Decision record
@@ -759,6 +761,15 @@ S4 Windows Credential Manager (2026-12-08):
   fails). Unicode names are outside §5.1 → `invalid_name` (keys and namespace), tested.
 - The `.native` → `unavailable` assertion moved from `tests/memory_store.cx` to `tests/native_store.cx`'s
   posix branch.
+- Review fixes: success of `CredWriteW` / `CredDeleteW` is decided by the `BOOL` (`write_outcome` /
+  `delete_outcome`), so FALSE with `GetLastError() == 0` is `native` code 0, not success (unit test fails on the
+  old last-error logic). `credman::put` refuses > 2560 B itself (`too_large`, no `u32` truncation).
+  `native_store` sweeps `dev.clynx.syn-test.*` entries older than 10 min (`CredEnumerateW`, count capped at
+  100k) before its run; younger entries may be a concurrent run's. Manual: `cmdkey /delete:<target>`.
+- Toolchain issue seen (cairn, incremental build): after editing `credman.cx`, an incremental `clynx test`
+  rebuild of `tests/native_store.cx` failed with `thread.cx:526:35: E0102 internal: a bounded &F as &Fn in a
+  generic instance got std::thread::$closure1$env<R, F>`; `--no-incremental` builds and passes. Clean gate
+  runs (fresh worktree) are unaffected; if it shows up, rerun with `--no-incremental` / `clynx clean`.
 
 S5 `DirectorySource` (2026-12-08):
 - `src/directory.cx`, portable (no per-OS file). `directory(path)` = `fs::canonical` + `fs::metadata` is-dir
