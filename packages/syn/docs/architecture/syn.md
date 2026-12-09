@@ -776,7 +776,8 @@ S4 Windows Credential Manager (2026-12-08):
   deletes again (≤ 3 deletes), then `native` code 0. Cross-process races stay possible (§4.1).
 - Replace test: 300 alternating 2560 B / 7 B writes vs a reader thread that reads until the writer is done
   (both values must be seen); the first version (fixed 300 reads) finished long before the writer and barely
-  overlapped.
+  overlapped. Its threads call the unlocked `write_raw` / `read_unlocked`: through `put` / `get` the
+  process lock serializes them and the reader never overlaps a write (measured: overlap assert fails).
 - TODO: move the replace test back to `std::thread` (out of raw `CreateThread`) once the cairn thread E0102
   bug below is fixed (tracked by the F3 builder).
 - Not verified: `ERROR_NO_SUCH_LOGON_SESSION` under a service / S4U logon (§12): needs elevation. Manual check:

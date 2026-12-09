@@ -688,7 +688,7 @@ export C fn syn_credman_test_writer(parameter: void*): u32 {
     var i: usize = 0;
     while (i < ATOMIC_WRITES) {
         let chosen = if (i % 2 == 0) { big.as_slice() } else { tiny.as_slice() };
-        match put(ns.view(), "atomic", chosen) {
+        match write_raw(ns.view(), "atomic", chosen, 0, CRED_PERSIST_LOCAL_MACHINE) {
             ok() => {},
             err(e) => {
                 failed += 1;
@@ -721,7 +721,7 @@ export C fn syn_credman_test_reader(parameter: void*): u32 {
         unsafe {
             last = (*run).done.load();
         }
-        match get(ns.view(), "atomic") {
+        match read_unlocked(ns.view(), "atomic") {
             ok(found) => {
                 if let value = &found {
                     let shape = read_shape(value.expose());
@@ -753,7 +753,9 @@ export C fn syn_credman_test_reader(parameter: void*): u32 {
 
 /// Same-key replace against a concurrent reader: every read is one whole value (never torn, never
 /// absent, never an error). Serial: overlapping live tests on other keys made Credential Manager
-/// lose updates, which earlier showed up here as absent reads (design §14).
+/// lose updates, which earlier showed up here as absent reads (design §14). The threads call the
+/// raw `write_raw` / `read_unlocked` (no `CRED_LOCK`): the lock would serialize them and the
+/// reader would never overlap a write, so this pins the vendor's same-key property itself.
 @build::test
 @test::serial
 test "replace is atomic: a concurrent reader sees whole old or new bytes (design §6.2, §12)" {
