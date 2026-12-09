@@ -26,6 +26,8 @@ Add dep `weft = { path = ".../clynx-packages/packages/weft" }` in `clynx.toml`. 
 | `std::http::h3::serve(app, …)`, `serve_with_drain`, `serve_endpoint*` taking `AtomicShared<App>` | `weft::h3::serve*` (same signatures); std h3 keeps closure-handler `serve_handler*` | branch (E1) / planned |
 | `std::http::ShutdownToken` | `std::http::server::ShutdownToken` (re-exported from `std::http`); later replaced by `std::context` (§4) | branch (E1) |
 | `std::http::is_valid_header_name` / `_value` were `pub(std)` | now `pub` (additive) | branch (E1) |
+| `ctx.body_was_read` (pub mutable field of `RequestContext`) | `ctx.body_was_read()` (read-only accessor; field gone) | branch (E1) |
+| `App.emit_server_event(kind, remote_addr, detail, status_code)` | `App.emit_server_event(&ServerEvent)` (build with `ServerEvent.of(..)`); same shape on `ExchangeHandler` / `Server` | branch (E1) |
 
 Low-level users with no framework: `std::http::server::Server.new(|ex: &mut Exchange| -> Response { .. })` gives the
 transport (keep-alive, TLS, h2, limits, shutdown) without `App`.
