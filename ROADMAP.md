@@ -79,6 +79,18 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
    - **Lane D — net + security:** G2.4 pem → G3.1 x509 → G3.2 websocket → G3.3 dns → G3.4 smtp.
    - G1.1 lands the token type first; threading it through net / sql / http waits until weft E3 + sql split merge
      (avoid 3-way conflicts in http / sql).
+   - **Lane E — toolchain:** G0.1 versioned git deps + semver + lock (user 2026-12-08: in the sweep).
+   - **Before lanes fork:** cairn F2 (Linux build) + F3 (E9000 ICE) fixed; cairn main pushed. G1.0 audit +
+     G1.1 context *type design* land first; lanes B–D take `std::context` in net / IO signatures from day one.
+     Lane C (formats) may start immediately.
+   - **Merges serialized** (one lane at a time, rebase first, regenerate std-index). **Perf A/B serialized** in a quiet
+     window, never during parallel lane builds; only quiet-window numbers count.
+   - Consumers (vortex-crux, ProjectThoth, veyl, rhift) migrate via `docs/std-migration.md`; breaking changes fine
+     (user 2026-12-08: language + std in infancy).
+   - **G0.3 cross-package inlining (user: must not regress):** measure whether non-generic hot fns (e.g. sql
+     `ColReader`) inline across package boundaries. If not → compiler change (e.g. cross-package inline summaries /
+     `@inline` bodies exported in package metadata). Constraint: no language-feature break, no build-time slowdown
+     (measure clean + incremental build times A/B). Must land before sql split phase B.
 3. sql split (warp + drivers), then packages (skein, knot, shuttle, ...). G0 toolchain separately; G0.2 needs the
    user's hosting decision.
 
