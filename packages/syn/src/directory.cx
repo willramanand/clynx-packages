@@ -90,21 +90,44 @@ pub fn DirectorySource.get(self: &Self, name: StringView): SecretBytes? fails Er
         return err(Error.of(ErrorKind.invalid_name));
     }
     let path = self.dir.view().join(name);
-    var vanished = false;
-    match self.read_once(path.view(), &mut vanished) {
+    var disk = Disk { unused: 0 };
+    return read_twice(&mut disk, self, path.view());
+}
+
+// One read attempt: the disk, or a scripted fake in tests. Sets `again` when a miss may be an
+// artifact of a concurrent swap.
+interface Attempt {
+    fn attempt(self: &mut Self, src: &DirectorySource, path: PathView, again: &mut bool): SecretBytes? fails Error;
+}
+
+struct Disk impl Attempt {
+    unused: u8;
+}
+
+fn Disk.attempt(self: &mut Self, src: &DirectorySource, path: PathView, again: &mut bool): SecretBytes? fails Error {
+    return src.read_once(path, again);
+}
+
+// A Kubernetes `..data` swap can make one attempt miss: the open walked `..data` into the old
+// `..<timestamp>` dir as kubelet deleted it (open `not_found`), or the opened file was unlinked
+// before `final_path` named it. Both mean "a newer version may exist": read once more; the
+// second answer stands (`null`, or `untrusted` with the code).
+fn read_twice<ref A: Attempt>(a: &mut A, src: &DirectorySource, path: PathView): SecretBytes? fails Error {
+    var again = false;
+    match a.attempt(src, path, &mut again) {
         ok(found) => {
-            return ok(move found);
+            if (!again) {
+                return ok(move found);
+            }
         },
         err(e) => {
-            if (!vanished) {
+            if (!again) {
                 return err(e);
             }
         },
     }
-    // The file was unlinked between our open and the containment check (kubelet deletes the
-    // old `..<timestamp>` dir after the `..data` swap): read the new version once more.
-    vanished = false;
-    return self.read_once(path.view(), &mut vanished);
+    again = false;
+    return a.attempt(src, path, &mut again);
 }
 
 /// `get`, with absence as an error.
@@ -117,21 +140,49 @@ pub fn DirectorySource.require(self: &Self, name: StringView): SecretBytes fails
     return err(Error.of(ErrorKind.missing));
 }
 
-// One open + check + read. Sets `vanished` when the opened file was deleted before
-// `final_path` could name it (the caller retries once).
-fn DirectorySource.read_once(self: &Self, path: PathView, vanished: &mut bool): SecretBytes? fails Error {
+// A failed open: absent → `null` (and `again`), not a regular file → `untrusted`.
+fn open_failed(e: &io::Error, again: &mut bool): SecretBytes? fails Error {
+    let absent = match e.kind {
+        .not_found => true,
+        _ => false,
+    };
+    if (absent) {
+        *again = true;
+        return ok(null);
+    }
+    return match e.kind {
+        .is_a_directory => err(Error { kind: ErrorKind.untrusted, code: e.code as i64 }),
+        .invalid_input => err(Error { kind: ErrorKind.untrusted, code: e.code as i64 }),
+        _ => err(fs_error(e)),
+    };
+}
+
+// `final_path` failed: the file was unlinked after the open (`not_found`, and `again`), or
+// another error. Linux without /proc also says not_found: the containment check is never
+// skipped, the second attempt fails `untrusted` with the code.
+fn final_path_failed(e: &io::Error, again: &mut bool): Error {
+    let gone = match e.kind {
+        .not_found => true,
+        _ => false,
+    };
+    if (gone) {
+        *again = true;
+        return Error { kind: ErrorKind.untrusted, code: e.code as i64 };
+    }
+    return fs_error(e);
+}
+
+// One open + check + read. Sets `again` when the result may be an artifact of a concurrent
+// swap (open `not_found`, or the opened file deleted before `final_path`): the caller retries
+// once.
+fn DirectorySource.read_once(self: &Self, path: PathView, again: &mut bool): SecretBytes? fails Error {
     var opts = OpenOptions.new();
     opts.read = true;
     opts.regular_only = true; // directory / FIFO / device fail; never blocks on a FIFO
     var file = match File.open_with(path, &opts) {
         ok(f) => move f,
         err(e) => {
-            return match e.kind {
-                .not_found => ok(null),
-                .is_a_directory => err(Error { kind: ErrorKind.untrusted, code: e.code as i64 }),
-                .invalid_input => err(Error { kind: ErrorKind.untrusted, code: e.code as i64 }),
-                _ => err(fs_error(&e)),
-            };
+            return open_failed(&e, again);
         },
     };
     // Containment on the opened object, not the name: no check/use race, and a symlink (or
@@ -144,17 +195,7 @@ fn DirectorySource.read_once(self: &Self, path: PathView, vanished: &mut bool): 
             }
         },
         err(e) => {
-            // Linux without /proc also says not_found: the check is never skipped, the
-            // second attempt fails untrusted with the code.
-            let gone = match e.kind {
-                .not_found => true,
-                _ => false,
-            };
-            if (gone) {
-                *vanished = true;
-                return err(Error { kind: ErrorKind.untrusted, code: e.code as i64 });
-            }
-            return err(fs_error(&e));
+            return err(final_path_failed(&e, again));
         },
     }
     let meta = match file.metadata() {
@@ -279,4 +320,80 @@ test "read_bounded: hint 3, 100 bytes -> exact, every outgrown block wiped befor
     // 4 -> 8 -> 16 -> 32 -> 64 -> 128: five outgrown blocks plus the result block.
     assert(s.get().frees.load() == 6, "every block went back through the spy");
     assert(s.get().nonzero_at_free.load() == 0, "no block held a non-zero byte when freed");
+}
+
+// ---- tests: the swap retry (deterministic; the POSIX race test in tests/directory.cx only
+// hits the window by chance) -----------------------------------------------------------------
+
+// Scripted attempts: the first one misses as `first` says, every later one finds "new".
+@build::test
+struct Scripted impl Attempt {
+    calls: u32;
+    first: u8; // 0 = absent + again, 1 = untrusted + again, 2 = absent, final
+}
+
+@build::test
+fn Scripted.attempt(self: &mut Self, src: &DirectorySource, path: PathView, again: &mut bool): SecretBytes? fails Error {
+    discard src;
+    discard path;
+    self.calls += 1;
+    if (self.calls == 1) {
+        if (self.first == 0) {
+            *again = true;
+            return ok(null);
+        }
+        if (self.first == 1) {
+            *again = true;
+            return err(Error.of(ErrorKind.untrusted));
+        }
+        return ok(null);
+    }
+    return ok(SecretBytes.from_slice("new".bytes()));
+}
+
+@build::test
+fn fake_source(): DirectorySource {
+    return DirectorySource { dir: Path.from("."), max_len: 1 };
+}
+
+// 0 = "new"; 1 = null; 2 = error; plus the attempt count * 10.
+@build::test
+fn twice(first: u8): u32 {
+    let src = fake_source();
+    var a = Scripted { calls: 0, first: first };
+    let r: u32 = match read_twice(&mut a, &src, PathView.new("x")) {
+        ok(found) => if (found == null) { 1 } else { 0 },
+        err(_e) => 2,
+    };
+    return r + a.calls * 10;
+}
+
+@build::test
+test "read_twice: a swap miss (absent or unlinked) reads once more; a plain miss is final" {
+    assert(twice(0) == 20, "absent + again -> second attempt finds the new version");
+    assert(twice(1) == 20, "untrusted + again -> second attempt finds the new version");
+    assert(twice(2) == 11, "absent without again -> null after one attempt");
+}
+
+@build::test
+test "open not_found and final_path not_found ask for the retry; other errors do not" {
+    var again = false;
+    let nf = io::Error { kind: io::ErrorKind.not_found, code: 2 };
+    let denied = io::Error { kind: io::ErrorKind.permission_denied, code: 13 };
+    match open_failed(&nf, &mut again) {
+        ok(found) => {
+            assert(found == null, "absent = null");
+        },
+        err(_e) => {
+            assert(false, "absent is not an error");
+        },
+    }
+    assert(again, "open not_found -> retry");
+    again = false;
+    let e = final_path_failed(&nf, &mut again);
+    assert(again && e.kind == ErrorKind.untrusted && e.code == 2, "unlinked after open -> retry, untrusted");
+    again = false;
+    discard open_failed(&denied, &mut again);
+    let d = final_path_failed(&denied, &mut again);
+    assert(!again && d.kind == ErrorKind.access_denied, "permission errors are final");
 }
