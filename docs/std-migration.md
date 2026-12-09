@@ -64,7 +64,8 @@ Add deps as needed: `pg`, `mysql`, `mssql` (drivers), `sqlnative` (URL preset), 
 | `ShutdownToken.active_connections/wait_drained` | removed (private `Drain`); `serve_with_drain` still returns `bool` | planned (G1.1 `std::context`) |
 | `serve*(server, listener, &tok)`, `serve_conn_with_shutdown`, `serve_h2_conn_with_shutdown`, `Server.serve*` | same names, `ctx: &Context` param; `_with_shutdown` twins merged into `serve_conn` / `serve_h2_conn` | planned (G1.1 `std::context`) |
 | `os::windows::ServiceStopToken` (`is_stopped/request_stop/wait/wait_timeout/on_stop`), `run_service(fn(&ServiceStopToken))` | `fn(&Context)`; `is_done / Canceller.cancel / wait(null) / wait(t) / on_done(f).detach()` | planned (G1.1 `std::context`) |
-| `net::wait::{Waiter, Interrupter}` | `net::wait::wait(sock, interest, &ctx)` + `CancelSource` | planned (G1.1 `std::context`) |
+| `net::wait::{Waiter, Interrupter}` | `net::wait::wait(sock, interest, &ctx)` + `CancelSource` (old types now `pub(std)`, sql only, gone at the split) | branch (`std/g1-context`, step 1.2) |
+| `net::wait::WaitOutcome` (`ready / timed_out / interrupted`) | `os::wait::WaitOutcome` (`ready / timed_out / cancelled`), re-exported as `net::wait::WaitOutcome`; `.interrupted` → `.cancelled` | branch (`std/g1-context`, step 1.2) |
 | `TcpStream.connect_timeout/connect_addrs_timeout/connect_host_timeout`, `connect`, `connect_host` | `TcpStream.connect(&ctx, addr)`, `connect_addrs(&ctx, addrs)`, `connect_host(&ctx, host, port)`; timeout = `&Context.timeout(d)` | planned (G1.1 `std::context`) |
 | `UnixStream.connect(_addr)(_timeout)` | `UnixStream.connect(&ctx, path)`, `connect_addr(&ctx, &addr)` | planned (G1.1 `std::context`) |
 | `AsyncTcpStream.connect(_timeout/_addrs_timeout/_host_timeout)` | `AsyncTcpStream.connect(&ctx, ..)` / `connect_addrs` / `connect_host` | planned (G1.1 `std::context`) |
@@ -84,7 +85,7 @@ Add deps as needed: `pg`, `mysql`, `mssql` (drivers), `sqlnative` (URL preset), 
 |---|---|---|
 | V1 | cancel / stop tokens | see §4 `std::context` rows (design `docs/architecture/std-context.md`) |
 | V2/N5/N10 | `set_timeout_ns`, `*_timeout_ms(i32)`, `query_timeout_secs`, `max_age_secs: u64`, `connect_timeout` vs `connect_*_timeout` twins | `timeout: Duration?` (relative) / `deadline: Instant?` (absolute); one fn with `timeout` param |
-| V3 | `os::wait::WaitResult`, bool-returning waits | `os::wait::WaitOutcome{ready, timed_out, interrupted}` |
+| V3 | `os::wait::WaitResult`, bool-returning waits | `os::wait::WaitOutcome{ready, timed_out, cancelled}` |
 | V4 | `net::wait::Interest`, `task::poll::READABLE/WRITABLE`, `task::SOCKET_*` u32 | `io::Interest` + `Flags<Interest>` |
 | V5 | `raw_socket(): usize`, `WaitHandle.as_raw` | `os::AsRawHandle.raw_handle(): os::RawHandle` |
 | V6 | `sql::Uuid` (parse fails SqlError) | `std::uuid::Uuid` (v4 / v7, own parse error) |

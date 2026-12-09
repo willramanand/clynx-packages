@@ -315,7 +315,8 @@ phases 2–3 = follow-up phases in lane A (re-check sites at phase start).
 ### Later (listed only)
 - Phase 4 (sql-split doc): `SqlCancel` / `cancel_handle` → `Canceller` / `&Context`; `set_query_timeout` stays as default,
   ctx narrows it; `AsyncWakeSlot` / `WireWakeFn` → hooks; `Waiter` deleted.
-- Phase 5: `mpsc.recv(&ctx)`, `Child.wait(&ctx)`, `WaitHandle.wait(&ctx)`, `jobs` / `thread::Scope` cancel, reactor timer
+- Phase 5: `Context.wake_event` (Windows manual-reset event) + macOS kqueue `EVFILT_USER` (moved from 1.2; first
+  consumer `WaitHandle.wait(&ctx)`), `mpsc.recv(&ctx)`, `Child.wait(&ctx)`, `WaitHandle.wait(&ctx)`, `jobs` / `thread::Scope` cancel, reactor timer
   wheel for async + stream deadlines (A/B vs per-op OS timers).
 - G3.3: cancellable DNS (Windows `GetAddrInfoExCancel`; Linux resolver over sockets).
 - M: vx stop flags + `http_tcp.cx` (V1 / V38), veyl clock (V30), consumer rows V21 / V26 / V31–V33 / V37.
@@ -401,3 +402,18 @@ Deviations from §4 / §6, all accepted in review:
   with_timeout 19.55; clone 8.87; on_done + drop 60.91 (incl. closure box; slab path ≤ this); CancelSource new + drop 68.28.
 - Known risks, documented: detached hook capturing a ctx on the same state leaks until cancel (only via `memory::forget`);
   slab never shrinks (bounded by peak live hooks); a callback blocking on the thread dropping its hook deadlocks.
+
+### Step 1.2 (cairn branch `std/g1-context`)
+
+- Landed: `context/wake.cx` lazy socket wake (Windows connected loopback UDP pair, `SO_EXCLUSIVEADDRUSE`; Linux
+  eventfd; macOS pipe, compile-only); `net::wait::wait(sock, interest, &ctx)`; `os::wait::WaitOutcome`
+  (`.interrupted` → `.cancelled`, migration row in `docs/std-migration.md` §4); Waiter / Interrupter `pub(std)` on
+  `CancelSource`.
+- **Deferred to phase 5:** `Context.wake_event` (Windows manual-reset event) and macOS kqueue `EVFILT_USER`. No 1.2
+  consumer; first one is `WaitHandle.wait(&ctx)`.
+- Cancel wake latency, 100 runs (bound 10 ms): Windows mean 138 µs / worst 286 µs; Linux (WSL) mean 30 µs / worst 91 µs.
+  Lazy: 1000 idle scopes → 0 new fds / handles; 1000 waited → one each; dropped → 0 left (both OSes).
+- Known gaps, documented in code: a failed one-shot Windows cancel send (WSAENOBUFS only) leaves a no-deadline wait
+  blocked until its socket is ready; each consumed `Waiter` interrupt makes a new wake object (gone with the sql split).
+  The Linux EINTR path is reviewed, not exercised by a test. The sql wire fixtures that cover the Waiter wrapper need
+  vendored libs → run them in the nightly before phase 1 ends.
