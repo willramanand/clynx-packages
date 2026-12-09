@@ -11,8 +11,20 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 
 ## G0 — Toolchain (cairn) — biggest unlock
 
-- [ ] G0.1 Versioned deps: git + registry sources, semver ranges, lock resolution. Without this, packages here can't be
-      consumed by version → blocks the whole ecosystem.
+- [ ] G0.1 Git deps, CPM-style (user 2026-12-08: "like CMake CPM — name the git package + commit / tag / revision in
+      clynx.toml, it pulls + links"). **Exists today** (`cairn/docs/manual/10-modules.md:291`, `src/git_source.cpp`):
+      `{ git, rev = <full 40-hex> }`, shared cache, checksum in lock, `--offline` / `--locked`, hardened fetch (no
+      hooks / filters / global config), lock `subdir` rows. **Add:**
+      - `tag = "v1.2.0"`, `branch = "main"`, short `rev` → manifest keeps the human ref; lock pins resolved full
+        commit + checksum. `--locked` refuses if a tag now points elsewhere; `clynx update` re-resolves + warns on a
+        moved tag. Branch = always re-resolved by `update` only, never by a plain build.
+      - Monorepo pick: `package = "weft"` (find member by name in the repo's workspace) or `subdir = "packages/weft"`
+        → `weft = { git = "https://github.com/willramanand/clynx-packages", tag = "weft-v0.1.0" }`.
+      - `version = "^1.2"` with `git` → highest semver tag matching (CPM `VERSION`); conflicts across the graph →
+        one resolution or a clear error naming both requirers.
+      - `clynx add weft --git URL --tag T` / `--branch` / `--rev`.
+      - Docs + manual §10 rewritten; tests incl. moved-tag, offline, monorepo member, private ssh.
+      Registry (G0.2) reuses the same resolver later.
 - [ ] G0.2 Registry service + `clynx publish` (index, checksums, yank). Needs a hosting decision (user).
 
 ## G1 — std: cross-cutting foundations
