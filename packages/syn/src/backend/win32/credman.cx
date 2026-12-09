@@ -182,8 +182,13 @@ pub(pkg) fn get(namespace: StringView, key: StringView): SecretBytes? fails Erro
 }
 
 /// Create-or-replace in one `CredWriteW` (old value intact on failure). Caller validated names and
-/// `value.len() <= MAX_VALUE_LEN`. The blob points straight at the caller's slice: no staging copy.
+/// the size; checked again here (defence in depth: `CredentialBlobSize` is a `u32`, and a value
+/// over the cap must never be truncated into it). The blob points straight at the caller's slice:
+/// no staging copy.
 pub(pkg) fn put(namespace: StringView, key: StringView, value: Slice<u8>) fails Error {
+    if (value.len() > CRED_MAX_CREDENTIAL_BLOB_SIZE) {
+        return err(Error { kind: ErrorKind.too_large, code: 0 });
+    }
     return write_raw(namespace, key, value, 0, CRED_PERSIST_LOCAL_MACHINE);
 }
 
@@ -314,6 +319,16 @@ test "write_outcome / delete_outcome: the BOOL decides; FALSE with last error 0 
     match delete_outcome(1, ERROR_NOT_FOUND) {
         ok(b) => assert(b, "TRUE -> deleted, stale last error ignored"),
         err(e) => assert(false, "TRUE succeeds"),
+    }
+}
+
+@build::test
+test "put refuses a value over the cap before CredWriteW (no u32 truncation)" {
+    var big = ArrayList<u8>.new();
+    big.resize(CRED_MAX_CREDENTIAL_BLOB_SIZE + 1, 0x5A);
+    match put("dev.clynx.syn-test.never-written", "k", big.as_slice()) {
+        ok() => assert(false, "2561 B refused"),
+        err(e) => assert(e.kind == ErrorKind.too_large && e.code == 0),
     }
 }
 
