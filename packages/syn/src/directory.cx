@@ -8,6 +8,7 @@ import error::ErrorKind;
 import name::leaf_ok;
 import secret::SecretBytes;
 import std::collection::ArrayList;
+import std::ffi::OsString;
 import std::fs;
 import std::fs::File;
 import std::fs::OpenOptions;
@@ -43,6 +44,45 @@ fn fs_error(e: &io::Error): Error {
         _ => ErrorKind.io,
     };
     return Error { kind: kind, code: e.code as i64 };
+}
+
+// Interim until cairn `fix/path-verbatim-prefix-eq` (std `starts_with` matches a verbatim
+// prefix to its plain form) is on the toolchain: Windows names a long final path
+// `\\?\C:\...` / `\\?\UNC\srv\shr\...` (std drops `\\?\` only under 260 bytes) while the
+// root may be plain, so both sides are compared in the plain form too. `\\?\C:\x` → `C:\x`,
+// `\\?\UNC\s\h\x` → `\\s\h\x`; a verbatim path holding `/` (a name byte there, never in a
+// real Windows name) is left as is. POSIX paths have no prefix: unchanged.
+fn plain_form(p: PathView): Path {
+    let b = p.as_bytes();
+    for (i in 0..b.len()) {
+        if (b[i] == b'/') {
+            return p.to_path();
+        }
+    }
+    match p.prefix_kind() {
+        .verbatim_disk => {
+            return p.slice(4, b.len()).to_path();
+        },
+        .verbatim_unc => {
+            var out = ArrayList<u8>.new();
+            out.extend_from_slice("\\\\".bytes());
+            out.extend_from_slice(b[8..b.len()]);
+            return Path.from_os(OsString.from_bytes(move out));
+        },
+        _ => {
+            return p.to_path();
+        },
+    }
+}
+
+// `real` is `root` or below it (component-wise), in either Windows prefix form.
+fn contained(real: PathView, root: PathView): bool {
+    if (real.starts_with(root)) {
+        return true;
+    }
+    let a = plain_form(real);
+    let r = plain_form(root);
+    return a.view().starts_with(r.view());
 }
 
 /// Opens the directory at `path` (resolved with `fs::canonical`). Nothing is read yet.
@@ -190,7 +230,7 @@ fn DirectorySource.read_once(self: &Self, path: PathView, again: &mut bool): Sec
     // Kubernetes `name -> ..data/name` layout) pass.
     match file.final_path() {
         ok(real) => {
-            if (!real.view().starts_with(self.dir.view())) {
+            if (!contained(real.view(), self.dir.view())) {
                 return err(Error.of(ErrorKind.untrusted));
             }
         },

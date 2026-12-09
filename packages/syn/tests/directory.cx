@@ -657,6 +657,37 @@ fn symlinked_root(root: &Path, dir: &Path): i32 {
     return 0;
 }
 
+/// A file path past 260 bytes: Windows `final_path` names it `\\?\C:\...` while the
+/// directory's canonical form is plain; containment must still match. ~200-byte dir +
+/// 100-byte leaf. Exit 150-153.
+fn long_path(root: &Path): i32 {
+    var deep = root.view().join("long");
+    let seg = "d123456789012345678901234567890123456789"; // 40 bytes
+    while (deep.len() < 200) {
+        deep.push(seg);
+    }
+    match fs::create_dir_all(deep.view()) {
+        ok() => {},
+        err(_e) => {
+            return 150;
+        },
+    }
+    let name = "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"; // 100
+    if (name.bytes().len() != 100 || !write(&deep, name, "long".bytes())) {
+        return 151;
+    }
+    let src = match syn::directory(deep.view()) {
+        ok(s) => move s,
+        err(_e) => {
+            return 152;
+        },
+    };
+    if (holds(&src, name, "long".bytes()) != 0) {
+        return 153;
+    }
+    return 0;
+}
+
 fn constructor(root: &Path, dir: &Path): i32 {
     match syn::directory(root.view().join("nope")) {
         ok(_s) => {
@@ -738,6 +769,10 @@ fn run(root: &Path): i32 {
         return r;
     }
     r = symlinked_root(root, &dir);
+    if (r != 0) {
+        return r;
+    }
+    r = long_path(root);
     if (r != 0) {
         return r;
     }
