@@ -1,0 +1,84 @@
+// Error / ErrorKind (design §4.6). No secret, key or path text is ever stored in an Error.
+module error;
+
+import std::fmt;
+import std::ops as ops;
+import std::string::StringView;
+
+/// What went wrong, portable across backends.
+pub enum ErrorKind impl ops::Eq {
+    /// Namespace, key or directory leaf fails the name grammar (design §5.1 / §5.4).
+    invalid_name,
+    /// Value longer than `MAX_VALUE_LEN` (store) or the directory cap.
+    too_large,
+    /// `require` on an absent entry.
+    missing,
+    /// The OS refused (ACL, file mode, keychain ACL, missing entitlement).
+    access_denied,
+    /// The store or item needs unlock / approval and interaction is `.never` (or no UI exists).
+    locked,
+    /// The user dismissed the prompt (`.allow` only).
+    canceled,
+    /// The provider is absent: library missing, no session bus, no logon session, no keychain.
+    unavailable,
+    /// The backend cannot do the request.
+    unsupported,
+    /// Directory entry is not a regular file, or resolves outside the directory.
+    untrusted,
+    /// Other filesystem error (`code` = errno / Win32 error).
+    io,
+    /// Other provider error (`code` raw).
+    native,
+}
+
+fn ErrorKind.ordinal(self: &Self): u32 {
+    return match *self {
+        .invalid_name => 0,
+        .too_large => 1,
+        .missing => 2,
+        .access_denied => 3,
+        .locked => 4,
+        .canceled => 5,
+        .unavailable => 6,
+        .unsupported => 7,
+        .untrusted => 8,
+        .io => 9,
+        .native => 10,
+    };
+}
+
+/// Equality on `ErrorKind` (`e.kind == ErrorKind.locked`).
+pub fn ErrorKind.eq(self: &Self, other: &Self): bool {
+    return self.ordinal() == other.ordinal();
+}
+
+/// A Syn failure: the portable `kind` plus the native `code` (Win32 error, `OSStatus`,
+/// `GError.code`, errno) or 0 when Syn itself found the problem. `Copy`.
+pub struct Error impl fmt::Describe {
+    pub kind: ErrorKind;
+    pub code: i64;
+}
+
+/// An error Syn found itself (`code` 0).
+pub fn Error.of(kind: ErrorKind): Error {
+    return Error { kind: kind, code: 0 };
+}
+
+/// The kind as fixed text (`"invalid name"`, `"too large"`, ..); `$"{e}"` prints this. The
+/// native code is the public `code` field: `Describe` returns a borrowed `StringView`, so a
+/// `Copy` error cannot carry formatted text of its own.
+pub fn Error.description(self: &Self): StringView {
+    return match self.kind {
+        .invalid_name => "syn: invalid name",
+        .too_large => "syn: value too large",
+        .missing => "syn: missing",
+        .access_denied => "syn: access denied",
+        .locked => "syn: locked",
+        .canceled => "syn: canceled",
+        .unavailable => "syn: unavailable",
+        .unsupported => "syn: unsupported",
+        .untrusted => "syn: untrusted",
+        .io => "syn: i/o error",
+        .native => "syn: native error",
+    };
+}

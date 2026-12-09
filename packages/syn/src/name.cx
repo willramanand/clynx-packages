@@ -1,0 +1,237 @@
+// Name validation (design §5.1 namespace / key, §5.4 directory leaf). Every check works on the
+// raw bytes, so any non-ASCII byte (and NUL) fails the character class.
+module name;
+
+import error::Error;
+import error::ErrorKind;
+import std::string::StringView;
+
+@build::test
+import std::collection::ArrayList;
+
+/// Shortest valid namespace (`a.b`).
+pub const NAMESPACE_MIN_LEN: usize = 3;
+/// Longest valid namespace.
+pub const NAMESPACE_MAX_LEN: usize = 128;
+/// Longest valid key.
+pub const KEY_MAX_LEN: usize = 256;
+/// Longest valid directory leaf.
+pub const LEAF_MAX_LEN: usize = 128;
+
+/// `[a-z0-9-]`
+fn is_label_byte(b: u8): bool {
+    return (b >= b'a' && b <= b'z') || (b >= b'0' && b <= b'9') || b == b'-';
+}
+
+/// `[a-z0-9._@+:-]`
+fn is_key_byte(b: u8): bool {
+    return is_label_byte(b) || b == b'.' || b == b'_' || b == b'@' || b == b'+' || b == b':';
+}
+
+/// `[A-Za-z0-9_-]`
+fn is_leaf_first_byte(b: u8): bool {
+    return (b >= b'a' && b <= b'z') || (b >= b'A' && b <= b'Z') || (b >= b'0' && b <= b'9') || b == b'_' || b == b'-';
+}
+
+/// Reverse-DNS namespace: `[a-z0-9-]+(\.[a-z0-9-]+)+`, 3..=128 bytes.
+pub(pkg) fn namespace_ok(bytes: Slice<u8>): bool {
+    let n = bytes.len();
+    if (n < NAMESPACE_MIN_LEN || n > NAMESPACE_MAX_LEN) {
+        return false;
+    }
+    var labels: usize = 0;
+    var label_len: usize = 0;
+    var i: usize = 0;
+    while (i < n) {
+        let b = bytes[i];
+        if (b == b'.') {
+            if (label_len == 0) {
+                return false;
+            }
+            labels += 1;
+            label_len = 0;
+        } else if (is_label_byte(b)) {
+            label_len += 1;
+        } else {
+            return false;
+        }
+        i += 1;
+    }
+    if (label_len == 0) {
+        return false;
+    }
+    return labels + 1 >= 2;
+}
+
+/// Key: segments `[a-z0-9._@+:-]+` joined by `/`, 1..=256 bytes, no `.` / `..` segment.
+pub(pkg) fn key_ok(bytes: Slice<u8>): bool {
+    let n = bytes.len();
+    if (n == 0 || n > KEY_MAX_LEN) {
+        return false;
+    }
+    var start: usize = 0;
+    var i: usize = 0;
+    while (i <= n) {
+        if (i == n || bytes[i] == b'/') {
+            let len = i - start;
+            if (len == 0) {
+                return false; // leading / trailing / doubled separator
+            }
+            if (len <= 2) {
+                var dots: usize = 0;
+                var j = start;
+                while (j < i) {
+                    if (bytes[j] == b'.') {
+                        dots += 1;
+                    }
+                    j += 1;
+                }
+                if (dots == len) {
+                    return false; // "." or ".." segment
+                }
+            }
+            start = i + 1;
+        } else if (!is_key_byte(bytes[i])) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+/// Directory leaf: `[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}` (no separator, no leading dot).
+pub(pkg) fn leaf_ok(bytes: Slice<u8>): bool {
+    let n = bytes.len();
+    if (n == 0 || n > LEAF_MAX_LEN) {
+        return false;
+    }
+    if (!is_leaf_first_byte(bytes[0])) {
+        return false;
+    }
+    var i: usize = 1;
+    while (i < n) {
+        let b = bytes[i];
+        if (!is_leaf_first_byte(b) && b != b'.') {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn check(valid: bool) fails Error {
+    if (valid) {
+        return ok();
+    }
+    return err(Error.of(ErrorKind.invalid_name));
+}
+
+/// `ok` when `namespace` is a valid store namespace (design §5.1), else `invalid_name`.
+pub fn validate_namespace(namespace: StringView) fails Error {
+    return check(namespace_ok(namespace.bytes()));
+}
+
+/// `ok` when `key` is a valid store key (design §5.1), else `invalid_name`.
+pub fn validate_key(key: StringView) fails Error {
+    return check(key_ok(key.bytes()));
+}
+
+/// `ok` when `leaf` is a valid directory-source name (design §5.4), else `invalid_name`.
+pub fn validate_leaf(leaf: StringView) fails Error {
+    return check(leaf_ok(leaf.bytes()));
+}
+
+// ---- fuzz: 10k random byte strings per validator, never panic, accepted => safe bytes -------
+
+@build::test
+fn next_rand(state: &mut u64): u64 {
+    // xorshift64*
+    var x = *state;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    *state = x;
+    return x *% 2685821657736338717;
+}
+
+/// Bytes drawn mostly from the name alphabets (so accept paths run too), sometimes any byte.
+@build::test
+fn random_name(state: &mut u64, alphabet: Slice<u8>, out: &mut ArrayList<u8>) {
+    out.clear();
+    let pick = next_rand(state);
+    // Mostly short names (accept paths), a quarter up to 299 bytes (length limits).
+    var len = (pick % 12) as usize;
+    if (pick % 4 == 0) {
+        len = ((pick >> 8) % 300) as usize;
+    }
+    var i: usize = 0;
+    while (i < len) {
+        let r = next_rand(state);
+        if (r % 32 == 0) {
+            out.push(((r >> 8) & 0xFF) as u8);
+        } else {
+            out.push(alphabet[((r >> 8) % (alphabet.len() as u64)) as usize]);
+        }
+        i += 1;
+    }
+}
+
+@build::test
+fn only_ascii_lower_safe(bytes: Slice<u8>, allow_upper: bool): bool {
+    var i: usize = 0;
+    while (i < bytes.len()) {
+        let b = bytes[i];
+        if (b == 0 || b >= 0x80 || b == b'\\' || (!allow_upper && b >= b'A' && b <= b'Z')) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+@build::test
+test "fuzz 10k random names per validator: no panic, accepted names hold the invariants" {
+    var state: u64 = 0x9E3779B97F4A7C15;
+    var buf = ArrayList<u8>.with_capacity(300);
+    var ns_ok: usize = 0;
+    var key_hits: usize = 0;
+    var leaf_hits: usize = 0;
+    var round: usize = 0;
+    while (round < 10000) {
+        // Rotate through each validator's alphabet plus near-misses ('_', '/', '.', uppercase).
+        var alphabet = "abz09-.._".bytes();
+        if (round % 3 == 1) {
+            alphabet = "az09-._@+:/./A".bytes();
+        } else if (round % 3 == 2) {
+            alphabet = "azAZ09_-..//".bytes();
+        }
+        random_name(&mut state, alphabet, &mut buf);
+        let bytes = buf.as_slice();
+        let n = bytes.len();
+        if (namespace_ok(bytes)) {
+            ns_ok += 1;
+            assert(n >= NAMESPACE_MIN_LEN && n <= NAMESPACE_MAX_LEN);
+            assert(only_ascii_lower_safe(bytes, false));
+            assert(bytes[0] != b'.' && bytes[n - 1] != b'.');
+        }
+        if (key_ok(bytes)) {
+            key_hits += 1;
+            assert(n >= 1 && n <= KEY_MAX_LEN);
+            assert(only_ascii_lower_safe(bytes, false));
+            assert(bytes[0] != b'/' && bytes[n - 1] != b'/');
+        }
+        if (leaf_ok(bytes)) {
+            leaf_hits += 1;
+            assert(n >= 1 && n <= LEAF_MAX_LEN);
+            assert(only_ascii_lower_safe(bytes, true));
+            assert(bytes[0] != b'.');
+            var i: usize = 0;
+            while (i < n) {
+                assert(bytes[i] != b'/');
+                i += 1;
+            }
+        }
+        round += 1;
+    }
+    assert(ns_ok > 50 && key_hits > 50 && leaf_hits > 50, "fuzz reached every accept path");
+}
