@@ -63,7 +63,22 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 | i18n | locale data (CLDR), number / date / plural formatting, message catalogs | — |
 | image | png / jpeg / webp / gif codecs (lift veyl png / qoi) | — |
 
-## Order
+## Order (user 2026-12-08)
 
-G0.1 → G1.1 + G1.3 (before sql split) → G1.2 → G3.1 → G2.* / G3.2 → skein + knot (weft M2–M3 need them) → shuttle →
-rest. G0.2 needs the user's hosting decision.
+1. Finish weft M0 (E1–E4) + syn M1 (v0.1).
+2. **std gap sweep: all of G1–G4, 4 parallel lanes.** Each lane = own cairn worktree + branch, crew pipeline per item
+   (design doc → builder → reviewer → verifier where net / security / file format). Lanes rebase on cairn main before
+   each merge; `docs/std-index.md` regenerated, never hand-merged.
+   - **Lane A — runtime:** G1.1 context → G1.5 diag → G1.4 big → G4.1 term.
+   - **Lane B — types + time:** G1.3 uuid / decimal → G1.2 time zones → G2.3 toml.
+   - **Lane C — formats:** G2.4 base32 / escapes → G2.1 csv → G2.2 xml → G2.5 archive.
+   - **Lane D — net + security:** G2.4 pem → G3.1 x509 → G3.2 websocket → G3.3 dns → G3.4 smtp.
+   - G1.1 lands the token type first; threading it through net / sql / http waits until weft E3 + sql split merge
+     (avoid 3-way conflicts in http / sql).
+3. sql split (warp + drivers), then packages (skein, knot, shuttle, ...). G0 toolchain separately; G0.2 needs the
+   user's hosting decision.
+
+**Design bar, every item:** idiomatic Clynx (fails / try, linear + drop for resources, `ref struct` borrows,
+`meta`-driven typed decode where it fits), easy default path in a few lines, cross-platform (Windows + Linux tested;
+macOS designed + coded behind cfg, tested once user has a Mac), measured perf (bench vs baseline / reference impl in
+design doc).
