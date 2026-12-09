@@ -25,7 +25,13 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
       - `clynx add weft --git URL --tag T` / `--branch` / `--rev`.
       - Docs + manual §10 rewritten; tests incl. moved-tag, offline, monorepo member, private ssh.
       Registry (G0.2) reuses the same resolver later.
-- [ ] G0.2 Registry service + `clynx publish` (index, checksums, yank). Needs a hosting decision (user).
+- [ ] G0.2 Registry service + `clynx publish` (index, checksums, yank). **Hosting decided (user 2026-12-08): Cloudflare
+      — Worker (API, TypeScript) + R2 (immutable package archives, content-addressed, served via custom domain / CDN,
+      Worker off the download path) + D1 (SQLite: packages, versions, checksums, owners, yanks, hashed API tokens).**
+      Sparse index (Cargo-style, one file per package) generated into R2 on publish. Auth: GitHub OAuth → scoped
+      tokens. Publish checks: manifest + name rules, size caps, checksum, immutable versions, rate limit. Lock stores
+      checksum → registry compromise can't swap a pinned version. Reuses G0.1 resolver. Needs from user at build time:
+      `wrangler login` (interactive) + domain choice; deploy = confirm first. Design doc before build.
 
 - [ ] G0.4 Linux (+ later macOS) CI for cairn: no `.github/workflows` today → F2-class breaks go unseen. Also loosen
       the exact clang `23.1.1` pin to an accepted patch range (or a documented override); write the Linux build doc.
