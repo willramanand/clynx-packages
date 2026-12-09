@@ -1,0 +1,1628 @@
+module uix::uix_test;
+
+import a11y::tree::A11yRegistry;
+import behavior::plugin::BehaviorPluginRegistry;
+import behavior::plugin::CBehaviorPluginDesc;
+import behavior::plugin::PLUGIN_ABI_VERSION;
+import behavior::plugin::PluginEvent;
+import behavior::plugin::PluginOutcome;
+import bundle::format::Bundle;
+import bundle::format::CURSOR_DEFAULT;
+import bundle::format::CURSOR_POINTER;
+import bundle::format::CURSOR_TEXT;
+import bundle::format::PROP_BORDER_TOP_COLOR;
+import bundle::format::empty_bundle;
+import layout::engine::AvailableSpace;
+import layout::engine::LayoutEngine;
+import layout::engine::LeafMeasurer;
+import layout::engine::MeasuredSize;
+import layout::engine::NoopMeasurer;
+import render::desktop_host::SceneHost;
+import controls::showcase::compile_ember_ash_showcase;
+import controls::showcase::compile_lumen_full_showcase;
+import controls::showcase::compile_lumen_showcase;
+import controls::showcase::ember_ash_showcase_component_name;
+import controls::showcase::lumen_full_showcase_component_name;
+import controls::showcase::lumen_showcase_component_name;
+import framework::store::ComponentInstance;
+import framework::store::INTERACTIVE_CHANGE_LAYOUT;
+import framework::store::INTERACTIVE_CHANGE_NONE;
+import framework::store::INTERACTIVE_CHANGE_PAINT;
+import framework::vm::HandlerEffect;
+import framework::vm::UiList;
+import framework::vm::UiListPatch;
+import framework::vm::UiRecord;
+import framework::vm::Value;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::io;
+import std::string::String;
+import tree::node_store::NodeId;
+import tree::node_store::NodeStore;
+import uix::compiler::UixSource;
+import uix::compiler::compile_uix;
+import uix::compiler::compile_uix_project;
+import uix::diag::sv_eq;
+
+pub fn p4_uix_gate_marker(): u32 => 1;
+
+test "uix_compile_counter_to_uib_load_mount_and_react" {
+    let src = "@ui 1\n@component demo.Counter\n@state i64 count = 0\n@derived string label = \"Count: \" + str(count)\n@prop bool enabled = true\n@event increment()\n\n<column class=\"gap-2 p-4\">\n  <text class=\"title\">@label</text>\n  <button on:click=\"count = count + 1; emit increment()\">Add</button>\n</column>\n<style>\n.title { width: 320px; height: 48px; }\n</style>\n";
+    let res = compile_uix(src);
+    assert(res.ok && !res.diags.has_errors, "Counter.uix compiled cleanly");
+    assert(res.interface_hash != 0, "interface hash computed");
+
+    // Validate resulting .uib binary via Bundle.load
+    var nodes = NodeStore.new(4096);
+    var a11y = A11yRegistry.new(4096);
+    var ran = false;
+    match Bundle.load(res.uib.as_slice()) {
+        ok(bun) => {
+            match ComponentInstance.mount(move bun, 0, &mut nodes, &mut a11y) {
+                ok(inst_v) => {
+                    var inst = move inst_v;
+                    assert(
+                        sv_eq(inst.slot_values[1].as_str_view(), "Count: 0"),
+                        "initial derived label matches"
+                    );
+                    var txn = inst.begin_txn();
+                    txn.set_value(&inst.bundle, 0, .i64_val { v: 42 });
+                    assert(
+                        match inst.commit_txn(move txn, &mut nodes, &mut a11y, 1) {
+                            ok() => true,
+                            err(_) => false,
+                        },
+                        "commit count=42"
+                    );
+                    assert(
+                        sv_eq(inst.slot_values[1].as_str_view(), "Count: 42"),
+                        "derived label updated reactively"
+                    );
+                    // Ensure <text> site received updated text!
+                    assert(
+                        inst.site_texts[1] == "Count: 42",
+                        "text site text updated to Count: 42"
+                    );
+                    ran = true;
+                },
+                err(_) => {
+                    assert(false, "mount failed");
+                },
+            };
+        },
+        err(_) => {
+            assert(false, "Bundle.load failed on .uix compiler output");
+        },
+    };
+    assert(ran, "counter lifecycle executed");
+}
+
+test "uix_reactive_derived_dag_and_cycle_rejection" {
+    let dag_src = "@ui 1\n@component test.Dag\n@state i64 a = 2\n@derived i64 b = a * 3\n@derived i64 c = b + 4\n<box><text>@str(c)</text></box>\n";
+    let ok_res = compile_uix(dag_src);
+    assert(ok_res.ok, "acyclic derived DAG compiles");
+    var nodes = NodeStore.new(1024);
+    var a11y = A11yRegistry.new(1024);
+    var dag_ran = false;
+    match Bundle.load(ok_res.uib.as_slice()) {
+        ok(bun) => {
+            match ComponentInstance.mount(move bun, 0, &mut nodes, &mut a11y) {
+                ok(inst) => {
+                    assert(inst.slot_values[2].as_i64() == 10, "2 * 3 + 4 == 10");
+                    dag_ran = true;
+                },
+                err(_) => {
+                    assert(false, "dag mount");
+                },
+            };
+        },
+        err(_) => {
+            assert(false, "dag bundle valid");
+        },
+    };
+    assert(dag_ran, "dag test executed");
+
+    let cyc_src = "@ui 1\n@component test.Cycle\n@derived i64 a = b + 1\n@derived i64 b = a + 1\n<box><text>@str(a)</text></box>\n";
+    let cyc_res = compile_uix(cyc_src);
+    assert(
+        !cyc_res.ok && cyc_res.diags.has_code("UI2401"),
+        "derived cycle rejected with UI2401"
+    );
+}
+
+test "uix_diagnostics_types_readonly_bind_a11y_and_css" {
+    // UI2101 string + i64
+    let r_type = compile_uix(
+        "@ui 1\n@component a.B\n@state i64 n = 0\n@derived string s = \"x\" + n\n<box/>"
+    );
+    assert(
+        !r_type.ok && r_type.diags.has_code("UI2101"),
+        "string + i64 diagnosed as UI2101"
+    );
+
+    // UI2201 write to derived in handler
+    let r_ro = compile_uix(
+        "@ui 1\n@component a.B\n@state i64 n = 0\n@derived i64 d = n + 1\n<button on:click=\"d = 5\">Go</button>"
+    );
+    assert(
+        !r_ro.ok && r_ro.diags.has_code("UI2201"),
+        "handler writing derived diagnosed as UI2201"
+    );
+
+    // UI2301 @bind to @prop
+    let r_bind = compile_uix(
+        "@ui 1\n@component a.B\n@prop string s = \"a\"\n<text-input @bind:value=\"s\" aria-label=\"x\"/>"
+    );
+    assert(
+        !r_bind.ok && r_bind.diags.has_code("UI2301"),
+        "@bind targeting @prop diagnosed as UI2301"
+    );
+
+    // UI3301 unnamed button
+    let r_a11y = compile_uix("@ui 1\n@component a.B\n<button/>");
+    assert(
+        !r_a11y.ok && r_a11y.diags.has_code("UI3301"),
+        "unnamed button diagnosed as UI3301"
+    );
+
+    // UI4102 selector/important + UI4101 unsupported CSS prop
+    let r_css = compile_uix(
+        "@ui 1\n@component a.B\n<box/>\n<style>\n#bad { float: left; width: 10px !important; }\n</style>"
+    );
+    assert(
+        !r_css.ok && r_css.diags.has_code("UI4102") && r_css.diags.has_code("UI4101"),
+        "bad selector/important/prop diagnosed"
+    );
+}
+
+fn find_str_id(bun: &Bundle, needle: std::string::StringView): u32 {
+    for (var i: usize = 0; i < bun.strings.len(); i += 1) {
+        if (bun.strings[i] == needle) {
+            return i as u32;
+        }
+    }
+    return 0;
+}
+
+test "uix_multi_file_composition_slots_props_and_event_bubbling" {
+    let card_src = "@ui 1\n@component ui.Card\n@prop string title\n@slot header\n@slot default\n@event close()\n<column class=\"gap-2 p-4\">\n  <row><text>@title</text><button on:click=\"emit close()\">Close</button></row>\n  <slot name=\"header\"><text>Default Header</text></slot>\n  <slot><text>Default Body</text></slot>\n</column>\n";
+    let screen_src = "@ui 1\n@component app.SettingsScreen\n@import \"./card.uix\" as Card\n@state string screen_title = \"Prefs\"\n@state i64 closed = 0\n<column>\n  <Card title=\"@screen_title\" on:close=\"closed = closed + 1\">\n    <fill slot=\"header\"><text>Header Custom</text></fill>\n    <text>Inner Content</text>\n  </Card>\n  <Card title=\"Second Card\" />\n</column>\n";
+
+    var srcs = ArrayList<UixSource>.new();
+    srcs.push(
+        UixSource { path: String.from("src/card.uix"), src: String.from(card_src) }
+    );
+    srcs.push(
+        UixSource {
+            path: String.from("src/settings.uix"),
+            src: String.from(screen_src)
+        }
+    );
+
+    let proj = compile_uix_project(srcs.as_slice());
+    if (!proj.ok || proj.diags.has_errors) {
+        for (var di: usize = 0; di < proj.diags.items.len(); di += 1) {
+            let dd = &proj.diags.items[di];
+            var msg = String.from(dd.code.view());
+            msg.push_str(": ");
+            msg.push_str(dd.message.view());
+            discard io::eprintln(msg.view());
+        }
+    }
+    assert(proj.ok && !proj.diags.has_errors, "multi-file project compiles cleanly");
+    assert(proj.comp_names.len() == 2, "two components emitted");
+
+    var nodes = NodeStore.new(4096);
+    var a11y = A11yRegistry.new(4096);
+    let bres = Bundle.load(proj.uib.as_slice());
+    assert(
+        match &bres {
+            ok(_) => true,
+            err(_) => false,
+        },
+        "multi-component .uib passes Bundle.load"
+    );
+    var bun = match move bres {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+
+    var screen_idx: usize = 1;
+    if let si = bun.find_component("app.SettingsScreen") {
+        screen_idx = si;
+    } else {
+        assert(false, "app.SettingsScreen found in bundle");
+    }
+
+    var inst = ComponentInstance.empty();
+    match ComponentInstance.mount(move bun, screen_idx, &mut nodes, &mut a11y) {
+        ok(i) => {
+            inst = move i;
+        },
+        err(_) => {
+            assert(false, "SettingsScreen mounted");
+        },
+    };
+
+    assert(inst.children.len() == 2, "two Card child instances mounted");
+    // Child 0: reactive title="Prefs", filled header+default slots (fallbacks 6 and 8 NOT mounted)
+    assert(
+        inst.children[0].site_texts[2] == "Prefs",
+        "child 0 initial @title bound to screen_title"
+    );
+    assert(
+        inst.children[0].slot_filled[0] && inst.children[0].slot_filled[1],
+        "child 0 header and default slots filled"
+    );
+    assert(
+        !inst.children[0].site_nodes[6].is_valid() && !inst.children[0].site_nodes[8].is_valid(),
+        "child 0 fallback sites skipped when filled"
+    );
+
+    // Child 1: static title="Second Card", unfilled slots -> fallback nodes 6 and 8 mounted!
+    assert(
+        inst.children[1].site_texts[2] == "Second Card",
+        "child 1 static literal @title bound"
+    );
+    assert(
+        !inst.children[1].slot_filled[0] && !inst.children[1].slot_filled[1],
+        "child 1 slots unfilled"
+    );
+    assert(
+        inst.children[1].site_nodes[6].is_valid() && inst.children[1].site_nodes[8].is_valid(),
+        "child 1 fallback slot content mounted"
+    );
+    assert(
+        inst.children[1].site_texts[6] == "Default Header",
+        "child 1 fallback header text present"
+    );
+    assert(
+        inst.children[1].site_texts[8] == "Default Body",
+        "child 1 fallback body text present"
+    );
+
+    // Mutate parent @state screen_title -> propagates reactively to Child 0 only!
+    var txn = inst.begin_txn();
+    txn.set_value(&inst.bundle, 0, .str_val { v: String.from("Updated Prefs") });
+    assert(
+        match inst.commit_txn(move txn, &mut nodes, &mut a11y, 1) {
+            ok() => true,
+            err(_) => false,
+        },
+        "commit screen_title update"
+    );
+    assert(
+        inst.children[0].site_texts[2] == "Updated Prefs",
+        "child 0 text updated reactively from parent @state"
+    );
+    assert(inst.children[1].site_texts[2] == "Second Card", "child 1 unaffected");
+
+    // Trigger Child 0 Close button click (local site 3 in ui.Card) -> emits close() -> bubbles to parent on:close!
+    let click_id = find_str_id(&inst.bundle, "click");
+    assert(click_id != 0, "click string interned");
+    let empty_args = ArrayList<Value>.new();
+    assert(
+        match inst.dispatch_child_event(
+            0,
+            3,
+            click_id,
+            &empty_args,
+            &mut nodes,
+            &mut a11y,
+            2
+        ) {
+            ok(_) => true,
+            err(_) => false,
+        },
+        "child event dispatched"
+    );
+    assert(
+        inst.slot_values[1].as_i64() == 1,
+        "child emit close() bubbled to parent closed=1"
+    );
+
+    inst.unmount(&mut nodes, &mut a11y);
+    assert(nodes.live_count() == 0, "unmount cleans up root and all child subtrees");
+}
+
+test "uix_composition_diagnostics_imports_cycles_and_props" {
+    // UI1020 missing import path
+    var s_miss = ArrayList<UixSource>.new();
+    s_miss.push(
+        UixSource {
+            path: String.from("app.uix"),
+            src: String.from("@ui 1\n@component app.Main\n@import \"./missing.uix\"\n<box/>\n"),
+        }
+    );
+    let r_miss = compile_uix_project(s_miss.as_slice());
+    assert(
+        !r_miss.ok && r_miss.diags.has_code("UI1020"),
+        "missing @import diagnosed as UI1020"
+    );
+
+    // UI2020 cyclic import
+    var s_cyc = ArrayList<UixSource>.new();
+    s_cyc.push(
+        UixSource {
+            path: String.from("a.uix"),
+            src: String.from("@ui 1\n@component a.A\n@import \"./b.uix\"\n<box/>\n")
+        }
+    );
+    s_cyc.push(
+        UixSource {
+            path: String.from("b.uix"),
+            src: String.from("@ui 1\n@component b.B\n@import \"./a.uix\"\n<box/>\n")
+        }
+    );
+    let r_cyc = compile_uix_project(s_cyc.as_slice());
+    assert(
+        !r_cyc.ok && r_cyc.diags.has_code("UI2020"),
+        "cyclic @import diagnosed as UI2020"
+    );
+
+    // UI3202 missing required @prop + UI3201 unknown @prop / unknown @event
+    let card_req = "@ui 1\n@component ui.ReqCard\n@prop string heading\n<text>@heading</text>\n";
+    let bad_caller = "@ui 1\n@component app.Bad\n@import \"./req.uix\" as ReqCard\n@state i64 n = 0\n<column><ReqCard /><ReqCard heading=\"ok\" bogus=\"x\" on:nope=\"n = 1\" /></column>\n";
+    var s_prop = ArrayList<UixSource>.new();
+    s_prop.push(
+        UixSource { path: String.from("req.uix"), src: String.from(card_req) }
+    );
+    s_prop.push(
+        UixSource { path: String.from("bad.uix"), src: String.from(bad_caller) }
+    );
+    let r_prop = compile_uix_project(s_prop.as_slice());
+    assert(
+        !r_prop.ok && r_prop.diags.has_code("UI3202") && r_prop.diags.has_code("UI3201"),
+        "missing/unknown @prop & @event diagnosed"
+    );
+}
+
+static UX_PLUG_ATTACHES: Atomic<u64> = Atomic.new(0);
+static UX_PLUG_EVENTS: Atomic<u64> = Atomic.new(0);
+static UX_PLUG_DETACHES: Atomic<u64> = Atomic.new(0);
+
+extern C fn ux_plug_attach(ud: void*?, node_raw: u64) {
+    discard ud;
+    discard node_raw;
+    discard UX_PLUG_ATTACHES.fetch_add_wrapping(1);
+}
+
+extern C fn ux_plug_event(ud: void*?, ev: const PluginEvent*): PluginOutcome {
+    discard ud;
+    discard UX_PLUG_EVENTS.fetch_add_wrapping(1);
+    var delta: i64 = 0;
+    unsafe {
+        delta = (*ev).a;
+    }
+    return PluginOutcome { handled: 1, pad0: 0, pad1: 0, emit_slot: 0, emit_i64: delta };
+}
+
+extern C fn ux_plug_detach(ud: void*?, node_raw: u64) {
+    discard ud;
+    discard node_raw;
+    discard UX_PLUG_DETACHES.fetch_add_wrapping(1);
+}
+
+test "uix_behavior_plugin_site_end_to_end" {
+    let p_src = "@ui 1\n@component app.StepperDemo\n@import plugin ui.stepper 0x1\n@state i64 val = 0\n<column><text>@str(val)</text><ui.stepper/></column>\n";
+    let compiled = compile_uix(p_src);
+    assert(compiled.ok && !compiled.diags.has_errors, "StepperDemo compiles cleanly");
+
+    var reg = BehaviorPluginRegistry.new();
+    let pdesc = CBehaviorPluginDesc {
+        abi_version: PLUGIN_ABI_VERSION,
+        reserved: 0,
+        user_data: null,
+        on_attach: ux_plug_attach,
+        on_event: ux_plug_event,
+        on_detach: ux_plug_detach,
+    };
+    let pid_res = reg.register_c_plugin("ui.stepper", pdesc);
+    assert(
+        match &pid_res {
+            ok(_) => true,
+            err(_) => false,
+        },
+        "register ui.stepper plugin"
+    );
+
+    var nodes = NodeStore.new(1024);
+    var a11y = A11yRegistry.new(1024);
+    let bres = Bundle.load(compiled.uib.as_slice());
+    assert(
+        match &bres {
+            ok(_) => true,
+            err(_) => false,
+        },
+        "plugin .uib valid"
+    );
+    var bun = match move bres {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+
+    var inst = ComponentInstance.empty();
+    match ComponentInstance.mount(move bun, 0, &mut nodes, &mut a11y) {
+        ok(i) => {
+            inst = move i;
+        },
+        err(_) => {
+            assert(false, "mount StepperDemo");
+        },
+    };
+
+    let att0 = UX_PLUG_ATTACHES.load();
+    let ev0 = UX_PLUG_EVENTS.load();
+    let det0 = UX_PLUG_DETACHES.load();
+    assert(
+        match inst.attach_plugins(&mut reg) {
+            ok() => true,
+            err(_) => false,
+        },
+        "attach_plugins succeeds"
+    );
+    assert(UX_PLUG_ATTACHES.load() == att0 + 1, "plugin on_attach invoked once");
+
+    // Local site 2 is <ui.stepper/> (0=<column>, 1=<text>, 2=<ui.stepper/>)
+    let pev = PluginEvent {
+        kind: 1,
+        pad0: 0,
+        node_raw: 0,
+        a: 99,
+        b: 0,
+        f0: 0.0,
+        f1: 0.0
+    };
+    match inst.dispatch_plugin_event(&mut reg, 2, pev, &mut nodes, &mut a11y, 10) {
+        ok(out) => {
+            assert(
+                out.handled == 1 && out.emit_i64 == 99,
+                "plugin handled event and returned emit_i64=99"
+            );
+        },
+        err(_) => {
+            assert(false, "dispatch_plugin_event");
+        },
+    };
+    assert(UX_PLUG_EVENTS.load() == ev0 + 1, "plugin on_event invoked once");
+    assert(inst.slot_values[0].as_i64() == 99, "plugin emit updated @state val=99");
+    assert(inst.site_texts[1] == "99", "bound <text> updated reactively to 99");
+
+    inst.detach_plugins(&mut reg);
+    assert(UX_PLUG_DETACHES.load() == det0 + 1, "plugin on_detach invoked once");
+    inst.unmount(&mut nodes, &mut a11y);
+}
+
+test "uix_tokens_rgba_class_toggle_and_style_bind" {
+    var src = String.from(
+        "@ui 1\n@component ui.TokenProbe\n@state bool active = false\n@state f64 fill_w = 48.0\n"
+    );
+    src.push_str(
+        "<column class=\"panel\">\n  <box class=\"chip\" class:is-on=\"active\" style:width=\"fill_w\"/>\n  <button on:click=\"active = !active; fill_w = 96.0\">Toggle</button>\n</column>\n<style>\n"
+    );
+    src.push_str(
+        ":root { --bg: rgba(17, 14, 12, 0.88); --chip-off: #221d19; --chip-on: #e07a3f; --blur: 14px; }\n"
+    );
+    src.push_str(
+        "[data-theme=\"lumen\"] { --bg: rgba(246, 249, 249, 0.80); --chip-off: #eaeeef; --chip-on: #0b7a70; --blur: 24px; }\n"
+    );
+    src.push_str(
+        ".panel { width: 200px; height: 120px; background-color: var(--bg); backdrop-blur: var(--blur); border-radius: 12px; }\n"
+    );
+    src.push_str(
+        ".chip { height: 24px; background-color: var(--chip-off); border-radius: 999px; }\n"
+    );
+    src.push_str(
+        ".chip.is-on { background-color: var(--chip-on); border: 2px solid #ffffff; }\n</style>\n"
+    );
+    let compiled = compile_uix(src.view());
+    assert(compiled.ok && !compiled.diags.has_errors, "TokenProbe compiles cleanly");
+    let bun = match Bundle.load(compiled.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    assert(
+        bun.themes.len() == 2 && bun.tokens.len() == 4,
+        "2 themes and 4 tokens encoded"
+    );
+
+    var nodes = NodeStore.new(256);
+    var a11y = A11yRegistry.new(256);
+    var inst = match ComponentInstance.mount(move bun, 0, &mut nodes, &mut a11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+    assert(inst.root_node.is_valid(), "TokenProbe mounted");
+    let panel_nid = inst.root_node;
+    let chip_nid = inst.site_nodes[1];
+    assert(
+        nodes.style_at(panel_nid.index()).bg_rgba == 0x110E_0CE0,
+        "rgba(17,14,12,0.88) resolved"
+    );
+    if let pe = nodes.paint_ext_at(panel_nid.index()) {
+        assert(
+            pe.has_backdrop_blur && pe.backdrop_blur_radius == 14.0,
+            "var(--blur) resolved to 14px"
+        );
+    } else {
+        assert(false, "panel paint_ext missing");
+    }
+    assert(nodes.style_at(chip_nid.index()).bg_rgba == 0x221D_19FF, "chip starts off");
+    assert(nodes.style_at(chip_nid.index()).width == 48.0, "style:width bound to 48px");
+
+    let click_id = find_str_id(&inst.bundle, "click");
+    let empty_args = ArrayList<Value>.new();
+    discard inst.dispatch_event(2, click_id, &empty_args, &mut nodes, &mut a11y, 1);
+    assert(
+        nodes.style_at(chip_nid.index()).bg_rgba == 0xE07A_3FFF,
+        "class:is-on toggled bg to ember-500"
+    );
+    assert(
+        nodes.style_at(chip_nid.index()).border_w[0] == 2.0,
+        "class:is-on applied 2px border"
+    );
+    assert(
+        nodes.style_at(chip_nid.index()).width == 96.0,
+        "style:width reacted to 96px"
+    );
+
+    let bind_evals_before = inst.bind_eval_counts[0];
+    assert(inst.set_theme_by_name("lumen", 0, &mut nodes), "switched to lumen theme");
+    assert(
+        inst.bind_eval_counts[0] == bind_evals_before,
+        "O(1) theme switch does zero expression evals"
+    );
+    assert(
+        nodes.style_at(chip_nid.index()).bg_rgba == 0x0B7A_70FF,
+        "chip.is-on recolored to lumen accent"
+    );
+    if let pe2 = nodes.paint_ext_at(panel_nid.index()) {
+        assert(pe2.backdrop_blur_radius == 24.0, "panel blur updated to 24px on theme switch");
+    } else {
+        assert(false, "panel paint_ext missing after switch");
+    }
+    inst.unmount(&mut nodes, &mut a11y);
+}
+
+fn find_child_comp_idx(inst: &ComponentInstance, qname: std::string::StringView): usize? {
+    for (var i: usize = 0; i < inst.children.len(); i += 1) {
+        let cid = inst.children[i].comp_idx;
+        if (sv_eq(inst.bundle.str_at(inst.bundle.comps[cid].qname), qname)) {
+            return i;
+        }
+    }
+    return null;
+}
+
+test "uix_headless_controls_match_lumen_and_ember_ash_design_systems" {
+    // 1. VeryaOS Lumen Showcase (Light -> Dark -> Lite)
+    let lproj = compile_lumen_showcase();
+    if (!lproj.ok || lproj.diags.has_errors) {
+        for (var di: usize = 0; di < lproj.diags.items.len(); di += 1) {
+            discard io::eprintln(lproj.diags.items[di].code.view());
+            discard io::eprintln(lproj.diags.items[di].message.view());
+        }
+    }
+    assert(lproj.ok && !lproj.diags.has_errors, "Lumen showcase project compiles cleanly");
+    var lnodes = NodeStore.new(8192);
+    var la11y = A11yRegistry.new(8192);
+    var lbun = match Bundle.load(lproj.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    var l_idx: usize = 0;
+    if let si = lbun.find_component(lumen_showcase_component_name()) {
+        l_idx = si;
+    } else {
+        assert(false, "veryaos.LumenShowcase present in bundle");
+    }
+
+    var linst = match ComponentInstance.mount(move lbun, l_idx, &mut lnodes, &mut la11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+    assert(
+        lnodes.style_at(linst.root_node.index()).bg_rgba == 0xE3EA_E9FF,
+        "Lumen desktop == #e3eae9"
+    );
+    let lwin = linst.site_nodes[1];
+    assert(
+        lnodes.style_at(lwin.index()).bg_rgba == 0xF4F6_F6FF && lnodes.style_at(lwin.index()).radii[0] == 16.0,
+        "Lumen window == #f4f6f6 radius 16px"
+    );
+    let ltitle = linst.site_nodes[2];
+    if let pe = lnodes.paint_ext_at(ltitle.index()) {
+        assert(
+            pe.has_backdrop_blur && pe.backdrop_blur_radius == 24.0,
+            "Lumen frost titlebar blur == 24px"
+        );
+    } else {
+        assert(false, "Lumen titlebar PaintExt missing");
+    }
+    if let btn_ci = find_child_comp_idx(&linst, "ui.VlButton") {
+        // site 0 is pt-btn-wrap (<row>), site 1 is <button class="pt-btn" class:is-primary="primary">
+        let btn_nid = linst.children[btn_ci].site_nodes[1];
+        assert(
+            lnodes.style_at(btn_nid.index()).bg_rgba == 0x0B7A_70FF,
+            "Headless VlButton styled to Lumen Lagoon #0b7a70"
+        );
+        assert(
+            lnodes.style_at(btn_nid.index()).radii[0] == 8.0,
+            "Lumen button radius == 8px"
+        );
+    } else {
+        assert(false, "VlButton child present in Lumen showcase");
+    }
+
+    assert(
+        linst.set_theme_by_name("dark", 0, &mut lnodes),
+        "Lumen switches to Dark theme"
+    );
+    assert(
+        lnodes.style_at(linst.root_node.index()).bg_rgba == 0x0B11_13FF,
+        "Lumen Dark desktop == #0b1113"
+    );
+    assert(
+        lnodes.style_at(lwin.index()).bg_rgba == 0x161C_1EFF,
+        "Lumen Dark window == #161c1e"
+    );
+    if let btn_ci = find_child_comp_idx(&linst, "ui.VlButton") {
+        let btn_nid = linst.children[btn_ci].site_nodes[1];
+        assert(
+            lnodes.style_at(btn_nid.index()).bg_rgba == 0x3FD0_BCFF,
+            "Lumen Dark VlButton == #3fd0bc"
+        );
+    }
+
+    assert(linst.set_theme_by_name("lite", 0, &mut lnodes), "Lumen switches to Lite mode");
+    if let pe_lite = lnodes.paint_ext_at(ltitle.index()) {
+        assert(
+            !pe_lite.has_backdrop_blur && pe_lite.backdrop_blur_radius == 0.0,
+            "Lumen Lite disables backdrop blur"
+        );
+    }
+    linst.unmount(&mut lnodes, &mut la11y);
+
+    // 2. Project Vortex v1 Ember & Ash Showcase (same headless controls!)
+    let eproj = compile_ember_ash_showcase();
+    if (!eproj.ok || eproj.diags.has_errors) {
+        for (var di: usize = 0; di < eproj.diags.items.len(); di += 1) {
+            discard io::eprintln(eproj.diags.items[di].code.view());
+            discard io::eprintln(eproj.diags.items[di].message.view());
+        }
+    }
+    assert(
+        eproj.ok && !eproj.diags.has_errors,
+        "Ember & Ash showcase project compiles cleanly"
+    );
+    var enodes = NodeStore.new(8192);
+    var ea11y = A11yRegistry.new(8192);
+    var ebun = match Bundle.load(eproj.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    var e_idx: usize = 0;
+    if let si = ebun.find_component(ember_ash_showcase_component_name()) {
+        e_idx = si;
+    } else {
+        assert(false, "vortex.EmberAshShowcase present in bundle");
+    }
+
+    var einst = match ComponentInstance.mount(move ebun, e_idx, &mut enodes, &mut ea11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+    assert(
+        enodes.style_at(einst.root_node.index()).bg_rgba == 0x0C0A_09FF,
+        "Ember & Ash root == ash-950 #0c0a09"
+    );
+    let eglass = einst.site_nodes[2];
+    assert(
+        enodes.style_at(eglass.index()).bg_rgba == 0x110E_0CE0,
+        "Ember & Ash glass == rgba(17,14,12,0.88)"
+    );
+    assert(
+        enodes.style_at(eglass.index()).border_w[0] == 2.0,
+        "Ember & Ash top 2px rule width == 2"
+    );
+    assert(
+        enodes.style_at(eglass.index()).border_rgba != 0xE07A_3FFF,
+        "Ember & Ash border-top does not clobber base border-color"
+    );
+    if let pe_g = enodes.paint_ext_at(eglass.index()) {
+        assert(
+            (pe_g.border_side_mask & 1) != 0 && pe_g.border_side_rgba[0] == 0xE07A_3FFF,
+            "Ember & Ash top 2px rule == ember-500"
+        );
+        assert(
+            pe_g.has_backdrop_blur && pe_g.backdrop_blur_radius == 14.0,
+            "Ember & Ash backdrop blur == 14px"
+        );
+    } else {
+        assert(false, "Ember & Ash glass PaintExt missing");
+    }
+    if let btn_ci = find_child_comp_idx(&einst, "ui.VlButton") {
+        let btn_nid = einst.children[btn_ci].site_nodes[1];
+        assert(
+            enodes.style_at(btn_nid.index()).bg_rgba == 0xE07A_3FFF,
+            "Same headless VlButton styled to Ember & Ash #e07a3f"
+        );
+        assert(
+            enodes.style_at(btn_nid.index()).radii[0] == 5.0,
+            "Ember & Ash button radius == 5px"
+        );
+    }
+    einst.unmount(&mut enodes, &mut ea11y);
+}
+
+test "lumen_full_showcase_compiles_mounts_and_switches_themes" {
+    let proj = compile_lumen_full_showcase();
+    if (!proj.ok || proj.diags.has_errors) {
+        for (var di: usize = 0; di < proj.diags.items.len(); di += 1) {
+            let dd = &proj.diags.items[di];
+            var msg = String.from(dd.code.view());
+            msg.push_str(": ");
+            msg.push_str(dd.message.view());
+            discard io::eprintln(msg.view());
+        }
+    }
+    assert(
+        proj.ok && !proj.diags.has_errors,
+        "Full 37-component Lumen showcase compiles cleanly"
+    );
+
+    var nodes = NodeStore.new(8192);
+    var a11y = A11yRegistry.new(8192);
+    var bun = match Bundle.load(proj.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    var c_idx: usize = 0;
+    if let si = bun.find_component(lumen_full_showcase_component_name()) {
+        c_idx = si;
+    } else {
+        assert(false, "veryaos.LumenFullShowcase present in bundle");
+    }
+
+    var inst = match ComponentInstance.mount(move bun, c_idx, &mut nodes, &mut a11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+    assert(inst.root_node.is_valid(), "Full Lumen showcase mounted cleanly");
+    assert(
+        nodes.style_at(inst.root_node.index()).bg_rgba == 0xE3EA_E9FF,
+        "Full Lumen Light desktop == #e3eae9"
+    );
+
+    assert(
+        inst.set_theme_by_name("dark", 0, &mut nodes),
+        "switched full showcase to dark theme"
+    );
+    assert(
+        nodes.style_at(inst.root_node.index()).bg_rgba == 0x0B11_13FF,
+        "Full Lumen Dark desktop == #0b1113"
+    );
+
+    assert(
+        inst.set_theme_by_name("lite", 0, &mut nodes),
+        "switched full showcase to lite theme"
+    );
+    assert(
+        nodes.style_at(inst.root_node.index()).bg_rgba == 0xE3EA_E9FF,
+        "Full Lumen Lite desktop == #e3eae9"
+    );
+
+    assert(
+        inst.set_theme_by_name("default", 0, &mut nodes),
+        "switched full showcase back to light theme"
+    );
+    inst.unmount(&mut nodes, &mut a11y);
+}
+
+test "interactive_pseudo_classes_shadows_outline_transform_cursor" {
+    let uix = "@ui 1\n" + "@component demo.DemoBtn\n" + "@state i64 n = 0\n" + "<column class=\"wrap\">\n" + "  <button class=\"btn\" on:click=\"n = n + 1\">Go</button>\n" + "  <text-input class=\"inp\" aria-label=\"Test input\" />\n" + "</column>\n" + "<style>\n" + ".wrap { width: 320px; height: 120px; padding: 12px; background-color: #ffffff; }\n" + ".btn { width: 120px; height: 36px; background-color: #10b981; border-radius: 6px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2), 0 0 0 1px #059669; }\n" + ".btn:hover { background-color: #059669; transform: translateY(-2px) scale(1.02); }\n" + ".btn:active { background-color: #047857; transform: translateY(1px) scale(0.98); }\n" + ".btn:focus-visible { outline: 2px solid #0ea5e9; outline-offset: 3px; }\n" + ".inp { width: 160px; height: 32px; border: 1px solid #cbd5e1; }\n" + ".inp:focus { border-color: #0ea5e9; }\n" + "</style>\n";
+    var sh = SceneHost.new(400, 200, 256);
+    assert(sh.compile_and_mount_uix(uix), "interactive showcase compiles and mounts");
+    var noop_m = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 400.0, 200.0, &mut noop_m);
+    sh.needs_layout = false;
+
+    var btn = NodeId.invalid();
+    var inp = NodeId.invalid();
+    for (var si: usize = 0; si < sh.comp.site_nodes.len(); si += 1) {
+        let nid = sh.comp.site_nodes[si];
+        if (!nid.is_valid()) {
+            continue;
+        }
+        let c = sh.store.style_at(nid.index()).cursor;
+        if (c == CURSOR_POINTER && !btn.is_valid()) {
+            btn = nid;
+        }
+        if (c == CURSOR_TEXT && !inp.is_valid()) {
+            inp = nid;
+        }
+    }
+    assert(btn.is_valid(), "button default cursor is pointer");
+    assert(inp.is_valid(), "text-input default cursor is text");
+    if let pe = sh.store.paint_ext_at(btn.index()) {
+        assert(pe.has_shadow && pe.has_shadow2, "two-layer box-shadow parsed and applied");
+    } else {
+        assert(false, "PaintExt present for multi-shadow button");
+    }
+
+    if let center = sh.node_screen_center(btn) {
+        sh.dispatch_pointer_move(center[0], center[1]);
+        assert(sh.current_cursor() == CURSOR_POINTER, "hovering button sets pointer cursor");
+        assert(
+            sh.store.style_at(btn.index()).bg_rgba == 0x0596_69FF,
+            ":hover changes bg color"
+        );
+        if let pe = sh.store.paint_ext_at(btn.index()) {
+            assert(
+                pe.transform_ty == -2.0 && pe.transform_scale > 1.01,
+                ":hover transform applies"
+            );
+        }
+        sh.dispatch_pointer_down(center[0], center[1], 1);
+        assert(
+            sh.store.style_at(btn.index()).bg_rgba == 0x0478_57FF,
+            ":active changes bg color while pressed"
+        );
+        sh.dispatch_pointer_up(center[0], center[1], 1);
+        assert(
+            sh.store.style_at(btn.index()).bg_rgba == 0x0596_69FF,
+            "releasing restores :hover bg"
+        );
+    } else {
+        assert(false, "button screen center resolved");
+    }
+
+    sh.dispatch_pointer_move(2.0, 2.0);
+    assert(sh.current_cursor() == CURSOR_DEFAULT, "leaving button restores default cursor");
+    // Click background to clear focus, then Tab into the first focusable element (btn).
+    sh.dispatch_pointer_down(2.0, 2.0, 1);
+    sh.dispatch_pointer_up(2.0, 2.0, 1);
+    sh.dispatch_key_down(9, 0);
+    if let pe = sh.store.paint_ext_at(btn.index()) {
+        assert(
+            pe.outline_width == 2.0 && pe.outline_offset == 3.0 && pe.outline_rgba == 0x0EA5_E9FF,
+            ":focus-visible outline applies on Tab"
+        );
+    } else {
+        assert(false, "PaintExt outline applied on :focus-visible");
+    }
+}
+
+test "sticky_bold_font_weight_resets_cleanly" {
+    let uix = "@ui 1\n" + "@component veyl.StickyBoldTest\n" + "@state i64 tab = 0\n" + "<row class=\"root\">\n" + "  <button class=\"tab\" class:is-sel=\"tab == 0\" on:click=\"tab = 0\">\n" + "    <text class=\"lbl\" class:is-sel=\"tab == 0\">Tab A</text>\n" + "  </button>\n" + "  <button class=\"tab\" class:is-sel=\"tab == 1\" on:click=\"tab = 1\">\n" + "    <text class=\"lbl\" class:is-sel=\"tab == 1\">Tab B</text>\n" + "  </button>\n" + "</row>\n" + "<style>\n" + ".root { width: 260px; height: 60px; background-color: #ffffff; }\n" + ".tab { width: 120px; height: 40px; }\n" + ".lbl { width: 80px; height: 20px; color: #334155; font-size: 14px; }\n" + ".lbl:hover { font-weight: 700; color: #0b7a70; }\n" + ".lbl.is-sel { font-weight: 600; color: #0b7a70; }\n" + "</style>\n";
+    var sh = SceneHost.new(260, 60, 256);
+    assert(sh.compile_and_mount_uix(uix), "compiled sticky bold test UIX");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 260.0, 60.0, &mut meas);
+    sh.needs_layout = false;
+
+    var lbl_a = NodeId.invalid();
+    var lbl_b = NodeId.invalid();
+    for (var si: usize = 0; si < sh.comp.site_nodes.len(); si += 1) {
+        let nid = sh.comp.site_nodes[si];
+        if (!nid.is_valid()) {
+            continue;
+        }
+        if let te = sh.store.text_ext_at(nid.index()) {
+            if (te.text == "Tab A") {
+                lbl_a = nid;
+            }
+            if (te.text == "Tab B") {
+                lbl_b = nid;
+            }
+        }
+    }
+    assert(lbl_a.is_valid() && lbl_b.is_valid(), "found Tab A and Tab B text nodes");
+    if let te_a0 = sh.store.text_ext_at(lbl_a.index()) {
+        assert(te_a0.font_weight == 600, "Tab A initially selected bold 600");
+    }
+    if let te_b0 = sh.store.text_ext_at(lbl_b.index()) {
+        assert(te_b0.font_weight == 400, "Tab B initially unselected weight 400");
+    }
+
+    // Hover Tab B -> becomes 700 bold, leave Tab B -> resets back to 400
+    if let cb = sh.node_screen_center(lbl_b) {
+        sh.dispatch_pointer_move(cb[0], cb[1]);
+        if let te_bh = sh.store.text_ext_at(lbl_b.index()) {
+            assert(te_bh.font_weight == 700, "Tab B becomes 700 on hover");
+        }
+        sh.dispatch_pointer_move(250.0, 55.0);
+        if let te_bl = sh.store.text_ext_at(lbl_b.index()) {
+            assert(te_bl.font_weight == 400, "Tab B resets back to 400 when hover leaves");
+        }
+        // Click Tab B -> Tab A deselects and must reset from 600 back to 400!
+        sh.dispatch_pointer_down(cb[0], cb[1], 1);
+        sh.dispatch_pointer_up(cb[0], cb[1], 1);
+        if let te_a1 = sh.store.text_ext_at(lbl_a.index()) {
+            assert(te_a1.font_weight == 400, "Tab A resets back to 400 after deselecting");
+        }
+        if let te_b1 = sh.store.text_ext_at(lbl_b.index()) {
+            assert(te_b1.font_weight == 600, "Tab B becomes 600 when selected");
+        }
+    } else {
+        assert(false, "Tab B center resolved");
+    }
+}
+
+test "wave_b_uix_grid_auto_fit_z_index_and_top_layer_portal" {
+    let uix = "@ui 1\n" + "@component veyl.WaveBUixTest\n" + "<box class=\"grid-host\">\n" + "  <box class=\"cell\" style=\"z-index: 5\"><text>A</text></box>\n" + "  <box class=\"cell\"><text>B</text></box>\n" + "  <box class=\"cell\"><text>C</text></box>\n" + "  <box class=\"portal\" top-layer=\"true\"><text>Portal</text></box>\n" + "</box>\n" + "<style>\n" + ".grid-host { display: grid; width: 300px; height: 200px; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); overflow: hidden; }\n" + ".cell { height: 40px; }\n" + ".portal { position: fixed; top: 10px; right: 10px; width: 90px; height: 30px; z-index: 99; }\n" + "</style>\n";
+    var sh = SceneHost.new(640, 480, 128);
+    assert(sh.compile_and_mount_uix(uix), "compiled Wave B grid + top-layer UIX");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 640.0, 480.0, &mut meas);
+    let portal = sh.comp.site_nodes[7];
+    if let pe = sh.store.paint_ext_at(portal.index()) {
+        assert(pe.top_layer && pe.z_index == 99, "portal has top_layer and z_index=99");
+    } else {
+        assert(false, "portal PaintExt missing");
+    }
+}
+
+test "interactive_state_change_distinguishes_paint_only_vs_layout" {
+    let paint_src = "@ui 1\n@component veyl.PaintHover\n<button class=\"btn\">Hover</button>\n<style>\n.btn { background-color: #222222ff; }\n.btn:hover { background-color: #333333ff; box-shadow: 0 2px 8px #00000040; }\n</style>\n";
+    let co_p = compile_uix(paint_src);
+    assert(co_p.ok && !co_p.diags.has_errors, "paint-only hover compiles");
+    let bun_p = match Bundle.load(co_p.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    var ns = NodeStore.new(64);
+    var a11y = A11yRegistry.new(64);
+    var inst_p = match ComponentInstance.mount(move bun_p, 0, &mut ns, &mut a11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+    let btn_p = inst_p.site_nodes[0];
+    let root_p = inst_p.root_node;
+    let ck_paint = inst_p.update_interactive_states_ex(
+        root_p,
+        btn_p,
+        NodeId.invalid(),
+        NodeId.invalid(),
+        false,
+        &mut ns
+    );
+    assert(
+        ck_paint == INTERACTIVE_CHANGE_PAINT,
+        "paint-only hover returns INTERACTIVE_CHANGE_PAINT"
+    );
+    let ck_same = inst_p.update_interactive_states_ex(
+        root_p,
+        btn_p,
+        NodeId.invalid(),
+        NodeId.invalid(),
+        false,
+        &mut ns
+    );
+    assert(ck_same == INTERACTIVE_CHANGE_NONE, "unchanged hover returns INTERACTIVE_CHANGE_NONE");
+    inst_p.unmount(&mut ns, &mut a11y);
+
+    let lay_src = "@ui 1\n@component veyl.LayoutHover\n<button class=\"btn\">Hover</button>\n<style>\n.btn { padding: 4px; font-weight: 400; }\n.btn:hover { padding: 8px; font-weight: 700; }\n</style>\n";
+    let co_l = compile_uix(lay_src);
+    assert(co_l.ok && !co_l.diags.has_errors, "layout hover compiles");
+    let bun_l = match Bundle.load(co_l.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    var inst_l = match ComponentInstance.mount(move bun_l, 0, &mut ns, &mut a11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+    let btn_l = inst_l.site_nodes[0];
+    let root_l = inst_l.root_node;
+    let ck_lay = inst_l.update_interactive_states_ex(
+        root_l,
+        btn_l,
+        NodeId.invalid(),
+        NodeId.invalid(),
+        false,
+        &mut ns
+    );
+    assert(
+        ck_lay == INTERACTIVE_CHANGE_LAYOUT,
+        "layout-affecting hover returns INTERACTIVE_CHANGE_LAYOUT"
+    );
+    inst_l.unmount(&mut ns, &mut a11y);
+}
+
+test "bundle_roundtrip_preserves_negative_i64_constants" {
+    let src = "@ui 1\n@component veyl.NegConst\n@prop i64 qual = -1\n@derived i64 shifted = qual - 5\n<text>@str(shifted)</text>\n";
+    let co = compile_uix(src);
+    assert(co.ok && !co.diags.has_errors, "negative i64 constant compiles");
+    let bun = match Bundle.load(co.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    var ns = NodeStore.new(32);
+    var a11y = A11yRegistry.new(32);
+    var inst = match ComponentInstance.mount(move bun, 0, &mut ns, &mut a11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+    if let te = ns.text_ext_at(inst.root_node.index()) {
+        assert(te.text == "-6", "derived expression recovered negative i64 constants");
+    } else {
+        assert(false, "text_ext missing on mounted root");
+    }
+    inst.unmount(&mut ns, &mut a11y);
+}
+
+fn collect_live_texts(
+    inst: &ComponentInstance,
+    ns: &NodeStore,
+    out: &mut ArrayList<String>
+) {
+    out.clear();
+    for (var si: usize = 0; si < inst.site_nodes.len(); si += 1) {
+        let nid = inst.site_nodes[si];
+        if (!ns.is_alive(nid)) {
+            continue;
+        }
+        if let te = ns.text_ext_at(nid.index()) {
+            if (!te.text.is_empty()) {
+                out.push(String.from(te.text.view()));
+            }
+        }
+    }
+    for (var ci: usize = 0; ci < inst.children.len(); ci += 1) {
+        for (var si: usize = 0; si < inst.children[ci].site_nodes.len(); si += 1) {
+            let nid = inst.children[ci].site_nodes[si];
+            if (!ns.is_alive(nid)) {
+                continue;
+            }
+            if let te = ns.text_ext_at(nid.index()) {
+                if (!te.text.is_empty()) {
+                    out.push(String.from(te.text.view()));
+                }
+            }
+        }
+    }
+}
+
+test "nested_if_in_child_component_does_not_duplicate_nodes_on_prop_update" {
+    var sources = ArrayList<UixSource>.new();
+    sources.push(
+        UixSource {
+            path: String.from("Badge.uix"),
+            src: String.from(
+                "@ui 1\n@component veyl.Badge\n@prop string key_label = \"E\"\n<row><text>@key_label</text></row>\n"
+            ),
+        }
+    );
+    sources.push(
+        UixSource {
+            path: String.from("Card.uix"),
+            src: String.from(
+                "@ui 1\n@component veyl.Card\n@import \"./Badge.uix\" as Badge\n@prop i64 current = 1\n@prop bool show_foot = true\n@prop string h0 = \"E\"\n@derived bool d0 = 0 < current\n@derived bool has_h0 = !empty(h0)\n<column>\n  <row>\n    @if (d0) { <text>OK</text> } else { <text>1</text> }\n    @if (current >= 1) { @if (2 < current) { <text>YES</text> } else { <text>4</text> } }\n  </row>\n  @if (show_foot) {\n    <row>@if (has_h0) { <Badge key_label=\"@h0\" /> }</row>\n  }\n</column>\n"
+            ),
+        }
+    );
+    sources.push(
+        UixSource {
+            path: String.from("Host.uix"),
+            src: String.from(
+                "@ui 1\n@component veyl.Host\n@import \"./Card.uix\" as Card\n@state i64 cur = 2\n@state string hk = \"Q\"\n<column><Card current=\"@cur\" h0=\"@hk\" /></column>\n"
+            ),
+        }
+    );
+    let po = compile_uix_project(sources.as_slice());
+    assert(po.ok && !po.diags.has_errors, "nested @if regression project compiles");
+    let bun = match Bundle.load(po.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    let host_idx = bun.find_component("veyl.Host") ?? 0;
+    var ns = NodeStore.new(64);
+    var a11y = A11yRegistry.new(64);
+    var inst = match ComponentInstance.mount(move bun, host_idx, &mut ns, &mut a11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+
+    var texts = ArrayList<String>.new();
+    collect_live_texts(&inst, &ns, &mut texts);
+    var ok_cnt: i32 = 0;
+    var four_cnt: i32 = 0;
+    var q_cnt: i32 = 0;
+    var e_cnt: i32 = 0;
+    for (var i: usize = 0; i < texts.len(); i += 1) {
+        let tv = texts[i].view();
+        if (sv_eq(tv, "OK")) {
+            ok_cnt += 1;
+        }
+        if (sv_eq(tv, "4")) {
+            four_cnt += 1;
+        }
+        if (sv_eq(tv, "Q")) {
+            q_cnt += 1;
+        }
+        if (sv_eq(tv, "E")) {
+            e_cnt += 1;
+        }
+    }
+    assert(
+        ok_cnt == 1 && four_cnt == 1 && q_cnt == 1 && e_cnt == 0,
+        "no duplicate nodes from initial nested @if mount or prop update"
+    );
+    assert(inst.children.len() == 2, "exactly Card and single Badge instantiated");
+
+    var txn = inst.begin_txn();
+    txn.set_value(&inst.bundle, 0, .i64_val { v: 3 });
+    discard inst.commit_txn(move txn, &mut ns, &mut a11y, 1);
+
+    collect_live_texts(&inst, &ns, &mut texts);
+    var yes_cnt: i32 = 0;
+    var four_after: i32 = 0;
+    for (var i: usize = 0; i < texts.len(); i += 1) {
+        let tv = texts[i].view();
+        if (sv_eq(tv, "YES")) {
+            yes_cnt += 1;
+        }
+        if (sv_eq(tv, "4")) {
+            four_after += 1;
+        }
+    }
+    assert(
+        yes_cnt == 1 && four_after == 0,
+        "prop toggle switches nested @if cleanly without stale or duplicate nodes"
+    );
+    inst.unmount(&mut ns, &mut a11y);
+}
+
+test "if_branch_preserves_template_sibling_order" {
+    let src = "@ui 1\n" + "@component veyl.OrderTest\n" + "@state bool show_head = true\n" + "<column>\n" + "  @if (show_head) { <text>First</text> }\n" + "  <text>Second</text>\n" + "  <text>Third</text>\n" + "</column>\n";
+    let co = compile_uix(src);
+    assert(co.ok && !co.diags.has_errors, "order test compiles");
+    let bun = match Bundle.load(co.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    var ns = NodeStore.new(32);
+    var a11y = A11yRegistry.new(32);
+    var inst = match ComponentInstance.mount(move bun, 0, &mut ns, &mut a11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+
+    let c0 = match ns.first_child(inst.root_node) {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let c1 = match ns.next_sibling(c0) {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let c2 = match ns.next_sibling(c1) {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    assert(c0.is_valid() && c1.is_valid() && c2.is_valid(), "all 3 children present");
+    var ok_0 = false;
+    var ok_1 = false;
+    var ok_2 = false;
+    if let t0 = ns.text_ext_at(c0.index()) {
+        ok_0 = sv_eq(t0.text.view(), "First");
+    }
+    if let t1 = ns.text_ext_at(c1.index()) {
+        ok_1 = sv_eq(t1.text.view(), "Second");
+    }
+    if let t2 = ns.text_ext_at(c2.index()) {
+        ok_2 = sv_eq(t2.text.view(), "Third");
+    }
+    assert(ok_0, "conditional child sits first");
+    assert(ok_1, "unconditional sibling stays second");
+    assert(ok_2, "trailing sibling stays third");
+
+    // Toggle false then true: "First" must re-insert BEFORE "Second", never append at end
+    var txn0 = inst.begin_txn();
+    txn0.set_value(&inst.bundle, 0, .bool_val { v: false });
+    discard inst.commit_txn(move txn0, &mut ns, &mut a11y, 1);
+    var txn1 = inst.begin_txn();
+    txn1.set_value(&inst.bundle, 0, .bool_val { v: true });
+    discard inst.commit_txn(move txn1, &mut ns, &mut a11y, 2);
+    let r0 = match ns.first_child(inst.root_node) {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    var ok_r0 = false;
+    if let rt0 = ns.text_ext_at(r0.index()) {
+        ok_r0 = sv_eq(rt0.text.view(), "First");
+    }
+    assert(ok_r0, "remounted @if child restores first position");
+    inst.unmount(&mut ns, &mut a11y);
+}
+
+test "nested_if_inside_inactive_else_does_not_mount" {
+    let src = "@ui 1\n" + "@component veyl.NestedElseTest\n" + "@state bool flag = true\n" + "@state string sub = \"Inner\"\n" + "<row>\n" + "  @if (flag) { <text>Shown</text> } else {\n" + "    @if (!empty(sub)) { <text>Hidden</text> }\n" + "  }\n" + "</row>\n";
+    let co = compile_uix(src);
+    assert(co.ok && !co.diags.has_errors, "nested else test compiles");
+    let bun = match Bundle.load(co.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    var ns = NodeStore.new(32);
+    var a11y = A11yRegistry.new(32);
+    var inst = match ComponentInstance.mount(move bun, 0, &mut ns, &mut a11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+    var texts = ArrayList<String>.new();
+    collect_live_texts(&inst, &ns, &mut texts);
+    assert(
+        texts.len() == 1 && sv_eq(texts[0].view(), "Shown"),
+        "nested @if inside inactive else must not mount"
+    );
+
+    var txn = inst.begin_txn();
+    txn.set_value(&inst.bundle, 0, .bool_val { v: false });
+    discard inst.commit_txn(move txn, &mut ns, &mut a11y, 1);
+    collect_live_texts(&inst, &ns, &mut texts);
+    assert(
+        texts.len() == 1 && sv_eq(texts[0].view(), "Hidden"),
+        "switching to else mounts inner @if"
+    );
+    inst.unmount(&mut ns, &mut a11y);
+}
+
+test "font_style_italic_sets_text_ext_italic" {
+    let src = "@ui 1\n" + "@component veyl.ItalicTest\n" + "<column>\n" + "  <text class=\"lore\">Hollowmere watch</text>\n" + "  <text class=\"plain\">Normal</text>\n" + "</column>\n" + "<style>\n" + ".lore { font-style: italic; font-size: 16px; }\n" + ".plain { font-style: normal; font-size: 16px; }\n" + "</style>\n";
+    let co = compile_uix(src);
+    assert(co.ok && !co.diags.has_errors, "italic test compiles");
+    let bun = match Bundle.load(co.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    var ns = NodeStore.new(32);
+    var a11y = A11yRegistry.new(32);
+    var inst = match ComponentInstance.mount(move bun, 0, &mut ns, &mut a11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+    var lore_ok = false;
+    var plain_ok = false;
+    if let lore_te = ns.text_ext_at(inst.site_nodes[1].index()) {
+        lore_ok = lore_te.font_italic;
+    }
+    if let plain_te = ns.text_ext_at(inst.site_nodes[2].index()) {
+        plain_ok = !plain_te.font_italic;
+    }
+    assert(lore_ok, "font-style: italic sets TextExt.font_italic");
+    assert(plain_ok, "font-style: normal leaves TextExt.font_italic false");
+    inst.unmount(&mut ns, &mut a11y);
+}
+
+test "uix_xml_entity_decoding_and_interpolation_boundaries" {
+    let src = "@ui 1\n" + "@component veyl.EntityTest\n" + "@state i64 count = 7\n" + "<column>\n" + "  <text>A &amp; B &lt; C &gt; D &quot;E&quot; &apos;F&apos; &#65; &#x42; &#x2605;</text>\n" + "  <text>Keep &unknown; &no_semi &amp; &#x;</text>\n" + "  <text>X &lt; @(count) &amp; Y</text>\n" + "  <input placeholder=\"Save &amp; &quot;Go&quot; &#x2192;\" aria-label=\"A &lt; B\" />\n" + "</column>\n";
+    let co = compile_uix(src);
+    assert(co.ok && !co.diags.has_errors, "XML entity UIX compiles cleanly");
+    let bun = match Bundle.load(co.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    var ns = NodeStore.new(32);
+    var a11y = A11yRegistry.new(32);
+    var inst = match ComponentInstance.mount(move bun, 0, &mut ns, &mut a11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+
+    if let t0 = ns.text_ext_at(inst.site_nodes[1].index()) {
+        assert(
+            t0.text == "A & B < C > D \"E\" 'F' A B ★",
+            "named, decimal, and hex entities decoded"
+        );
+    } else {
+        assert(false, "t0 missing");
+    }
+
+    if let t1 = ns.text_ext_at(inst.site_nodes[2].index()) {
+        assert(
+            t1.text == "Keep &unknown; &no_semi & &#x;",
+            "unrecognized & malformed entities left intact"
+        );
+    } else {
+        assert(false, "t1 missing");
+    }
+
+    if let t2 = ns.text_ext_at(inst.site_nodes[3].index()) {
+        assert(
+            t2.text == "X < 7 & Y",
+            "entities around @(expr) interpolation preserve boundaries"
+        );
+    } else {
+        assert(false, "t2 missing");
+    }
+
+    var txn = inst.begin_txn();
+    txn.set_value(&inst.bundle, 0, .i64_val { v: 42 });
+    discard inst.commit_txn(move txn, &mut ns, &mut a11y, 1);
+    if let t2b = ns.text_ext_at(inst.site_nodes[3].index()) {
+        assert(
+            t2b.text == "X < 42 & Y",
+            "reactive update keeps decoded entities around interpolation"
+        );
+    } else {
+        assert(false, "t2b missing");
+    }
+
+    if let t3 = ns.text_ext_at(inst.site_nodes[4].index()) {
+        assert(t3.placeholder == "Save & \"Go\" →", "static attribute placeholder decoded");
+    } else {
+        assert(false, "t3 missing");
+    }
+    assert(
+        a11y.publish(&ns, inst.root_node, NodeId.invalid()),
+        "a11y snapshot published"
+    );
+    var a3_ok = false;
+    for (var ai: usize = 0; ai < a11y.committed.nodes.len(); ai += 1) {
+        if (a11y.committed.nodes[ai].a11y_id == inst.site_nodes[4].repr() && a11y.committed.nodes[ai].name == "A < B") {
+            a3_ok = true;
+        }
+    }
+    assert(a3_ok, "static aria-label attribute decoded");
+
+    inst.unmount(&mut ns, &mut a11y);
+}
+
+struct TestFixedMeasurer impl LeafMeasurer {}
+fn TestFixedMeasurer.measure(
+    self: &mut TestFixedMeasurer,
+    store: &NodeStore,
+    node: NodeId,
+    known_w: f32?,
+    known_h: f32?,
+    avail: AvailableSpace,
+): MeasuredSize {
+    discard store;
+    discard node;
+    discard avail;
+    return MeasuredSize { width: known_w ?? 10.0, height: known_h ?? 10.0, baseline: -1.0 };
+}
+
+test "uix_css_percent_border_sides_lining_transform_and_text_shadow" {
+    let src = "@ui 1\n" + "@component veyl.Wave5CssTest\n" + "<box class=\"root\">\n" + "  <box class=\"pct-child\" />\n" + "  <box class=\"abs-pct\" />\n" + "  <box class=\"bordered\" />\n" + "  <text class=\"typo\">123 abc</text>\n" + "</box>\n" + "<style>\n" + ":root { --half: 50%; --sh-col: #11223344; }\n" + ".root { width: 400px; height: 200px; }\n" + ".pct-child { width: var(--half); height: 25%; min-width: 20%; max-width: 80%; min-height: 10%; max-height: 90%; }\n" + ".abs-pct { position: absolute; top: 10%; left: 25%; width: 50%; height: 50%; }\n" + ".bordered { width: 60px; height: 30px; border: 1px solid #111111FF; border-top: 2px solid #FF0000FF; border-right-color: #00FF00FF; border-bottom-color: #0000FFFF; border-left-color: #FFFF00FF; transition: border-top-color 100ms linear; }\n" + ".bordered:hover { border-top-color: #00FFFFFF; }\n" + ".typo { font-variant-numeric: lining-nums tabular-nums; text-transform: uppercase; text-shadow: 2px 3px 4px var(--sh-col); }\n" + "</style>\n";
+    let co = compile_uix(src);
+    if (!co.ok || co.diags.has_errors) {
+        for (var di: usize = 0; di < co.diags.items.len(); di += 1) {
+            discard io::eprintln(co.diags.items[di].message.view());
+        }
+    }
+    assert(co.ok && !co.diags.has_errors, "Wave 5 CSS features compile cleanly");
+    let bun = match Bundle.load(co.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    var ns = NodeStore.new(64);
+    var a11y = A11yRegistry.new(64);
+    var inst = match ComponentInstance.mount(move bun, 0, &mut ns, &mut a11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+
+    var eng = LayoutEngine.new();
+    var meas = TestFixedMeasurer {};
+    eng.compute<TestFixedMeasurer>(&mut ns, inst.root_node, 800.0, 600.0, &mut meas);
+
+    let n_pct = inst.site_nodes[1];
+    assert(
+        ns.box_at(n_pct.index()).w == 200.0 && ns.box_at(n_pct.index()).h == 50.0,
+        "var(--half)=50% and height=25% resolve against 400x200 parent"
+    );
+    assert(
+        ns.style_at(n_pct.index()).min_w_unit() == 2 && ns.style_at(n_pct.index()).max_h_unit() == 2,
+        "min-width and max-height store UNIT_PCT"
+    );
+
+    let n_abs = inst.site_nodes[2];
+    let ab = ns.box_at(n_abs.index());
+    assert(ab.x == 100.0, "abs left:25% == 100");
+    assert(ab.y == 20.0, "abs top:10% == 20");
+    assert(ab.w == 200.0, "abs width:50% == 200");
+    assert(ab.h == 100.0, "abs height:50% == 100");
+
+    let n_brd = inst.site_nodes[3];
+    assert(
+        ns.style_at(n_brd.index()).border_rgba == 0x111111FF,
+        "base border_rgba not clobbered by border-top"
+    );
+    assert(
+        ns.style_at(n_brd.index()).border_w[0] == 2.0 && ns.style_at(n_brd.index()).border_w[1] == 1.0,
+        "border widths set"
+    );
+    if let pe = ns.paint_ext_at(n_brd.index()) {
+        assert(
+            pe.border_side_mask == 0x0F && pe.border_side_rgba[0] == 0xFF0000FF && pe.border_side_rgba[1] == 0x00FF00FF && pe.border_side_rgba[2] == 0x0000FFFF && pe.border_side_rgba[3] == 0xFFFF00FF,
+            "per-side border colors resolved accurately"
+        );
+    } else {
+        assert(false, "bordered PaintExt missing");
+    }
+
+    // Trigger hover transition on border-top-color
+    inst.transitions_armed = true;
+    let root_n = inst.root_node;
+    let ch = inst.update_interactive_states_ex(
+        root_n,
+        n_brd,
+        NodeId.invalid(),
+        NodeId.invalid(),
+        false,
+        &mut ns
+    );
+    assert(ch == INTERACTIVE_CHANGE_PAINT, "border-top-color hover is paint-only change");
+    assert(
+        inst.pending_transitions.len() == 1 && inst.pending_transitions[0].prop == PROP_BORDER_TOP_COLOR && inst.pending_transitions[0].from_u32 == 0xFF0000FF && inst.pending_transitions[0].to_u32 == 0x00FFFFFF,
+        "border-top-color transition queued cleanly"
+    );
+
+    let n_typo = inst.site_nodes[4];
+    if let te = ns.text_ext_at(n_typo.index()) {
+        assert(
+            te.tabular_nums && te.lining_nums,
+            "font-variant-numeric sets both tabular_nums and lining_nums"
+        );
+        assert(
+            te.text_transform == 1 && te.text == "123 abc",
+            "text-transform stored without mutating te.text"
+        );
+        assert(
+            te.text_shadow_dx == 2.0 && te.text_shadow_dy == 3.0 && te.text_shadow_blur == 4.0 && te.text_shadow_rgba == 0x11223344,
+            "text-shadow resolved with var(--sh-col)"
+        );
+    } else {
+        assert(false, "typo TextExt missing");
+    }
+
+    inst.unmount(&mut ns, &mut a11y);
+}
+
+test "uix_record_foreach_keyed_bindings_and_events" {
+    let src = "@ui 1\n" + "@component veyl.EachRecordTest\n" + "@record Item { id: i64; name: string; active: bool; subtitle: string?; }\n" + "@state list<Item> items\n" + "@state i64 picked = 0\n" + "@event item_picked(i64 id)\n" + "<column class=\"list\">\n" + "  @foreach (item in items key item.id) {\n" + "    <button class=\"row\" class:is-active=\"item.active\" on:click=\"picked = item.id; emit item_picked(item.id);\">\n" + "      <text>@(item.name + \":\" + (item.subtitle ?? \"none\"))</text>\n" + "    </button>\n" + "  }\n" + "</column>\n" + "<style>\n" + ".list { width: 320px; height: 240px; }\n" + ".row { height: 32px; background-color: #222222ff; }\n" + ".row.is-active { background-color: #3366ffff; }\n" + "</style>\n";
+    let co = compile_uix(src);
+    if (!co.ok || co.diags.has_errors) {
+        for (var di: usize = 0; di < co.diags.items.len(); di += 1) {
+            discard io::eprintln(co.diags.items[di].message.view());
+        }
+    }
+    assert(
+        co.ok && !co.diags.has_errors,
+        "@record + list<Item> + @foreach compiles cleanly"
+    );
+    let bun = match Bundle.load(co.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    var ns = NodeStore.new(128);
+    var a11y = A11yRegistry.new(128);
+    var inst = match ComponentInstance.mount(move bun, 0, &mut ns, &mut a11y) {
+        ok(i) => move i,
+        err(_) => ComponentInstance.empty(),
+    };
+
+    var list1 = UiList.new().with_item(
+        UiRecord.new().with_field("id", .i64_val { v: 10 }).with_field(
+            "name",
+            .str_val { v: String.from("First") }
+        ).with_field("active", .bool_val { v: false }).with_field("subtitle", .none_val)
+    ).with_item(
+        UiRecord.new().with_field("id", .i64_val { v: 20 }).with_field(
+            "name",
+            .str_val { v: String.from("Second") }
+        ).with_field("active", .bool_val { v: true }).with_field(
+            "subtitle",
+            .str_val { v: String.from("Sub") }
+        )
+    );
+    assert(
+        match inst.set_list_state(0, move list1, &mut ns, &mut a11y, 10) {
+            ok() => true,
+            err(_) => false,
+        },
+        "set_list_state mounted 2 rows"
+    );
+    assert(inst.each_rows.len() == 2, "2 EachRowInstances created");
+
+    let n_row1 = inst.each_rows[0].site_nodes[0];
+    let n_row2 = inst.each_rows[1].site_nodes[0];
+    let n_txt1 = inst.each_rows[0].site_nodes[1];
+    let n_txt2 = inst.each_rows[1].site_nodes[1];
+    assert(
+        ns.style_at(n_row1.index()).bg_rgba == 0x2222_22FF,
+        "inactive row base style applied"
+    );
+    assert(
+        ns.style_at(n_row2.index()).bg_rgba == 0x3366_FFFF,
+        "active row class:is-active toggled"
+    );
+    if let te1 = ns.text_ext_at(n_txt1.index()) {
+        assert(te1.text == "First:none", "optional subtitle coalesced cleanly");
+    } else {
+        assert(false, "row 1 text missing");
+    }
+    if let te2 = ns.text_ext_at(n_txt2.index()) {
+        assert(te2.text == "Second:Sub", "row 2 text evaluated from record fields");
+    } else {
+        assert(false, "row 2 text missing");
+    }
+
+    // Upsert row 10 in-place via patch -> preserves surviving NodeIds and updates class/text!
+    let patch_upd = UiListPatch.upsert_by_key {
+        key_field: String.from("id"),
+        record: UiRecord.new().with_field("id", .i64_val { v: 10 }).with_field(
+            "name",
+            .str_val { v: String.from("FirstUpdated") }
+        ).with_field("active", .bool_val { v: true }).with_field(
+            "subtitle",
+            .str_val { v: String.from("New") }
+        ),
+    };
+    assert(
+        match inst.apply_list_patch(0, &patch_upd, &mut ns, &mut a11y, 20) {
+            ok() => true,
+            err(_) => false,
+        },
+        "apply_list_patch upsert_by_key succeeded"
+    );
+    assert(
+        inst.each_rows[0].site_nodes[0].eq(n_row1),
+        "surviving row 10 kept exact NodeId"
+    );
+    assert(
+        ns.style_at(n_row1.index()).bg_rgba == 0x3366_FFFF,
+        "updated row toggled is-active ON"
+    );
+    if let te1u = ns.text_ext_at(n_txt1.index()) {
+        assert(te1u.text == "FirstUpdated:New", "updated row text updated in place");
+    } else {
+        assert(false, "row 1 text missing after patch");
+    }
+
+    // Execute on:click inside row 20 -> picked becomes 20 and event item_picked(20) emitted!
+    if let ctx = inst.find_each_row_context_for_node(n_row2) {
+        let click_ev = inst.bundle.onevs[0].event;
+        let effs = match inst.dispatch_event_with_rows(
+            ctx.local_site,
+            click_ev,
+            &ctx.rows,
+            &ArrayList<Value>.new(),
+            &mut ns,
+            &mut a11y,
+            30
+        ) {
+            ok(e) => move e,
+            err(_) => ArrayList<HandlerEffect>.new(),
+        };
+        assert(
+            inst.slot_values[1].as_i64() == 20,
+            "row click handler assigned picked = item.id"
+        );
+        assert(effs.len() == 1, "row click handler emitted item_picked(20)");
+    } else {
+        assert(false, "find_each_row_context_for_node located row 2 button");
+    }
+
+    // Remove row 10 via patch -> only row 20 survives with same NodeId
+    let patch_rm = UiListPatch.remove_by_key {
+        key_field: String.from("id"),
+        key_value: .i64_val { v: 10 },
+    };
+    assert(
+        match inst.apply_list_patch(0, &patch_rm, &mut ns, &mut a11y, 40) {
+            ok() => true,
+            err(_) => false,
+        },
+        "apply_list_patch remove_by_key succeeded"
+    );
+    assert(
+        inst.each_rows.len() == 1 && inst.each_rows[0].site_nodes[0].eq(n_row2),
+        "row 20 survived removal of row 10"
+    );
+
+    inst.unmount(&mut ns, &mut a11y);
+}

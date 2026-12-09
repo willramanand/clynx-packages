@@ -1,0 +1,92 @@
+@ui 1
+@component material.MdTooltip
+@prop string variant = "plain"
+@prop string title = ""
+@prop string body = "Helpful detail"
+@prop string action_label = ""
+@event action()
+
+@derived bool is_rich = variant == "rich"
+
+<box class="md-tip-host">
+  @if (is_rich) {
+    <column class="md-tip-rich">
+      @if (!empty(title)) {
+        <text class="md-tip-rich-title">@title</text>
+      }
+      <text class="md-tip-rich-body">@body</text>
+      @if (!empty(action_label)) {
+        <row class="md-tip-rich-acts">
+          <button class="md-tip-rich-btn" aria-label="@action_label" on:click="emit action()">
+            <text class="md-tip-rich-btn-txt">@action_label</text>
+          </button>
+        </row>
+      }
+    </column>
+  } else {
+    <row class="md-tip-plain">
+      <text class="md-tip-plain-txt">@body</text>
+    </row>
+  }
+</box>
+
+<style>
+.md-tip-host {
+  flex-shrink: 0;
+}
+.md-tip-plain {
+  min-height: 24px;
+  padding: 4px 10px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-xs);
+  background-color: var(--md-inverse-surface);
+  align-items: center;
+  justify-content: center;
+}
+.md-tip-plain-txt {
+  font-family: var(--md-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--md-inverse-on-surface);
+}
+.md-tip-rich {
+  width: 280px;
+  padding: 12px 16px 8px 16px;
+  gap: 6px;
+  border-radius: var(--md-shape-md);
+  background-color: var(--md-surface-container);
+  border: 1px solid var(--md-outline-variant);
+  box-shadow: 0 4px 12px var(--md-shadow-2);
+  align-items: stretch;
+}
+.md-tip-rich-title {
+  font-family: var(--md-font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--md-on-surface);
+}
+.md-tip-rich-body {
+  font-family: var(--md-font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--md-on-surface-variant);
+}
+.md-tip-rich-acts {
+  justify-content: flex-start;
+  padding-top: 2px;
+}
+.md-tip-rich-btn {
+  height: 30px;
+  padding: 0px 8px;
+  border-radius: var(--md-shape-xs);
+  background-color: transparent;
+  align-items: center;
+}
+.md-tip-rich-btn:hover { background-color: var(--md-primary-state-hover); }
+.md-tip-rich-btn-txt {
+  font-family: var(--md-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--md-primary);
+}
+</style>

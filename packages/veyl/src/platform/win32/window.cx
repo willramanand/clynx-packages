@@ -1,0 +1,1218 @@
+@target::os("windows")
+module platform::win32::window;
+
+@target::os("windows")
+import std::atomic::Atomic;
+@target::os("windows")
+import std::collection::ArrayList;
+@target::os("windows")
+import std::dylib::Library;
+@target::os("windows")
+import std::memory;
+@target::os("windows")
+import std::string::String;
+@target::os("windows")
+import std::string::StringView;
+@target::os("windows")
+import std::string::utf16;
+
+// Window messages & hit-test constants
+@target::os("windows")
+pub const WM_SIZE: u32 = 0x0005;
+@target::os("windows")
+pub const WM_SETFOCUS: u32 = 0x0007;
+@target::os("windows")
+pub const WM_KILLFOCUS: u32 = 0x0008;
+@target::os("windows")
+pub const WM_CLOSE: u32 = 0x0010;
+@target::os("windows")
+pub const WM_SETCURSOR: u32 = 0x0020;
+@target::os("windows")
+pub const WM_GETOBJECT: u32 = 0x003D;
+@target::os("windows")
+pub const WM_NCCREATE: u32 = 0x0081;
+@target::os("windows")
+pub const WM_NCCALCSIZE: u32 = 0x0083;
+@target::os("windows")
+pub const WM_NCHITTEST: u32 = 0x0084;
+@target::os("windows")
+pub const WM_KEYDOWN: u32 = 0x0100;
+@target::os("windows")
+pub const WM_KEYUP: u32 = 0x0101;
+@target::os("windows")
+pub const WM_CHAR: u32 = 0x0102;
+@target::os("windows")
+pub const WM_IME_STARTCOMPOSITION: u32 = 0x010D;
+@target::os("windows")
+pub const WM_IME_ENDCOMPOSITION: u32 = 0x010E;
+@target::os("windows")
+pub const WM_IME_COMPOSITION: u32 = 0x010F;
+@target::os("windows")
+pub const WM_COMMAND: u32 = 0x0111;
+@target::os("windows")
+pub const WM_MOUSEMOVE: u32 = 0x0200;
+@target::os("windows")
+pub const WM_LBUTTONDOWN: u32 = 0x0201;
+@target::os("windows")
+pub const WM_LBUTTONUP: u32 = 0x0202;
+@target::os("windows")
+pub const WM_RBUTTONDOWN: u32 = 0x0204;
+@target::os("windows")
+pub const WM_RBUTTONUP: u32 = 0x0205;
+@target::os("windows")
+pub const WM_MOUSEWHEEL: u32 = 0x020A;
+@target::os("windows")
+pub const WM_DROPFILES: u32 = 0x0233;
+@target::os("windows")
+pub const WM_DPICHANGED: u32 = 0x02E0;
+
+@target::os("windows")
+pub const HTCLIENT: isize = 1;
+@target::os("windows")
+pub const HTCAPTION: isize = 2;
+@target::os("windows")
+pub const HTMAXBUTTON: isize = 9;
+@target::os("windows")
+pub const HTLEFT: isize = 10;
+@target::os("windows")
+pub const HTRIGHT: isize = 11;
+@target::os("windows")
+pub const HTTOP: isize = 12;
+@target::os("windows")
+pub const HTTOPLEFT: isize = 13;
+@target::os("windows")
+pub const HTTOPRIGHT: isize = 14;
+@target::os("windows")
+pub const HTBOTTOM: isize = 15;
+@target::os("windows")
+pub const HTBOTTOMLEFT: isize = 16;
+@target::os("windows")
+pub const HTBOTTOMRIGHT: isize = 17;
+
+@target::os("windows")
+const GWLP_USERDATA: i32 = -21;
+@target::os("windows")
+const WS_OVERLAPPEDWINDOW: u32 = 0x00CF0000;
+@target::os("windows")
+const WS_VISIBLE: u32 = 0x10000000;
+@target::os("windows")
+const PM_REMOVE: u32 = 0x0001;
+@target::os("windows")
+const SWP_NOMOVE: u32 = 0x0002;
+@target::os("windows")
+const SWP_NOZORDER: u32 = 0x0004;
+@target::os("windows")
+const SWP_NOACTIVATE: u32 = 0x0010;
+@target::os("windows")
+const SWP_FRAMECHANGED: u32 = 0x0020;
+@target::os("windows")
+const CW_USEDEFAULT: i32 = -2147483648;
+@target::os("windows")
+const IDC_ARROW: usize = 32512;
+@target::os("windows")
+const IDC_IBEAM: usize = 32513;
+@target::os("windows")
+const IDC_SIZEWE: usize = 32644;
+@target::os("windows")
+const IDC_SIZENS: usize = 32645;
+@target::os("windows")
+const IDC_SIZEALL: usize = 32646;
+@target::os("windows")
+const IDC_NO: usize = 32648;
+@target::os("windows")
+const IDC_HAND: usize = 32649;
+@target::os("windows")
+const CF_UNICODETEXT: u32 = 13;
+@target::os("windows")
+const GMEM_MOVEABLE: u32 = 0x0002;
+@target::os("windows")
+const GCS_COMPSTR: u32 = 0x0008;
+@target::os("windows")
+const GCS_CURSORPOS: u32 = 0x0080;
+@target::os("windows")
+const GCS_RESULTSTR: u32 = 0x0800;
+@target::os("windows")
+const CFS_POINT: u32 = 0x0002;
+
+@target::os("windows")
+pub enum Win32Error {
+    library_load_failed,
+    symbol_lookup_failed,
+    window_create_failed,
+    out_of_memory,
+}
+
+@target::os("windows")
+pub struct ChromeConfig {
+    pub enabled: bool;
+    pub titlebar_height: i32;
+    pub resize_border: i32;
+    pub max_button_x: i32;
+    pub max_button_y: i32;
+    pub max_button_w: i32;
+    pub max_button_h: i32;
+}
+
+@target::os("windows")
+pub fn ChromeConfig.none(): ChromeConfig {
+    return {
+        enabled: false,
+        titlebar_height: 36,
+        resize_border: 6,
+        max_button_x: 0,
+        max_button_y: 0,
+        max_button_w: 0,
+        max_button_h: 0,
+    };
+}
+
+@target::os("windows")
+pub enum Win32Event {
+    resized { pub width: u32, pub height: u32 },
+    close_requested,
+    dpi_changed { pub dpi: u32 },
+    pointer_move { pub x: i32, pub y: i32 },
+    pointer_down { pub x: i32, pub y: i32, pub button: u8 },
+    pointer_up { pub x: i32, pub y: i32, pub button: u8 },
+    mouse_wheel { pub delta_y: i32 },
+    key_down { pub vk: u32 },
+    key_up { pub vk: u32 },
+    char_input { pub text: String },
+    focus_gained,
+    focus_lost,
+    ime_start,
+    ime_preedit { pub text: String, pub cursor: usize },
+    ime_commit { pub text: String },
+    ime_end,
+    command { pub id: u32 },
+    files_dropped { pub x: i32, pub y: i32, pub paths: ArrayList<String> },
+}
+
+@target::os("windows")
+c struct Point {
+    x: i32;
+    y: i32;
+}
+
+@target::os("windows")
+c struct Rect {
+    left: i32;
+    top: i32;
+    right: i32;
+    bottom: i32;
+}
+
+@target::os("windows")
+c struct Msg {
+    hwnd: void*?;
+    message: u32;
+    w_param: usize;
+    l_param: isize;
+    time: u32;
+    pt: Point;
+}
+
+@target::os("windows")
+c struct WndClassExW {
+    cb_size: u32;
+    style: u32;
+    lpfn_wnd_proc: WndProcFn;
+    cb_cls_extra: i32;
+    cb_wnd_extra: i32;
+    h_instance: void*?;
+    h_icon: void*?;
+    h_cursor: void*?;
+    h_br_background: void*?;
+    lpsz_menu_name: (const u16*)?;
+    lpsz_class_name: (const u16*)?;
+    h_icon_sm: void*?;
+}
+
+@target::os("windows")
+c struct CreateStructW {
+    lp_create_params: void*?;
+}
+
+@target::os("windows")
+c struct CompositionForm {
+    dw_style: u32;
+    pt_current_pos: Point;
+    rc_area: Rect;
+}
+
+@target::os("windows")
+type WndProcFn = extern C fn(void*?, u32, usize, isize): isize;
+@target::os("windows")
+type FnGetModuleHandleW = extern C fn((const u16*)?): void*?;
+@target::os("windows")
+type FnRegisterClassExW = extern C fn(const WndClassExW*): u16;
+@target::os("windows")
+type FnUnregisterClassW = extern C fn(const u16*, void*?): i32;
+@target::os("windows")
+type FnCreateWindowExW = extern C fn(
+    u32, const u16*, const u16*, u32, i32, i32, i32, i32,
+    void*?, void*?, void*?, void*?
+): void*?;
+@target::os("windows")
+type FnDestroyWindow = extern C fn(void*?): i32;
+@target::os("windows")
+type FnPeekMessageW = extern C fn(Msg*, void*?, u32, u32, u32): i32;
+@target::os("windows")
+type FnTranslateMessage = extern C fn(const Msg*): i32;
+@target::os("windows")
+type FnDispatchMessageW = extern C fn(const Msg*): isize;
+@target::os("windows")
+type FnDefWindowProcW = extern C fn(void*?, u32, usize, isize): isize;
+@target::os("windows")
+type FnSetWindowLongPtrW = extern C fn(void*?, i32, isize): isize;
+@target::os("windows")
+type FnGetWindowLongPtrW = extern C fn(void*?, i32): isize;
+@target::os("windows")
+type FnAdjustWindowRectEx = extern C fn(Rect*, u32, i32, u32): i32;
+@target::os("windows")
+type FnSetWindowPos = extern C fn(void*?, void*?, i32, i32, i32, i32, u32): i32;
+@target::os("windows")
+type FnShowWindow = extern C fn(void*?, i32): i32;
+@target::os("windows")
+const SW_SHOW: i32 = 5;
+@target::os("windows")
+type FnMsgWaitForMultipleObjects = extern C fn(u32, (const void*)?, i32, u32, u32): u32;
+@target::os("windows")
+const QS_ALLINPUT: u32 = 0x04FF;
+@target::os("windows")
+type FnPostMessageW = extern C fn(void*?, u32, usize, isize): i32;
+@target::os("windows")
+type FnSendMessageW = extern C fn(void*?, u32, usize, isize): isize;
+@target::os("windows")
+type FnSetWindowTextW = extern C fn(void*?, const u16*): i32;
+@target::os("windows")
+type FnGetWindowRect = extern C fn(void*?, Rect*): i32;
+@target::os("windows")
+type FnGetDpiForWindow = extern C fn(void*?): u32;
+@target::os("windows")
+type FnLoadCursorW = extern C fn(void*?, (const u16*)?): void*?;
+@target::os("windows")
+type FnSetCursor = extern C fn(void*?): void*?;
+@target::os("windows")
+type FnImmGetContext = extern C fn(void*?): void*?;
+@target::os("windows")
+type FnImmReleaseContext = extern C fn(void*?, void*?): i32;
+@target::os("windows")
+type FnImmGetCompositionStringW = extern C fn(void*?, u32, void*?, u32): i32;
+@target::os("windows")
+type FnImmSetCompositionWindow = extern C fn(void*?, const CompositionForm*): i32;
+@target::os("windows")
+type FnOpenClipboard = extern C fn(void*?): i32;
+@target::os("windows")
+type FnEmptyClipboard = extern C fn(): i32;
+@target::os("windows")
+type FnSetClipboardData = extern C fn(u32, void*?): void*?;
+@target::os("windows")
+type FnGetClipboardData = extern C fn(u32): void*?;
+@target::os("windows")
+type FnCloseClipboard = extern C fn(): i32;
+@target::os("windows")
+type FnGlobalAlloc = extern C fn(u32, usize): void*?;
+@target::os("windows")
+type FnGlobalLock = extern C fn(void*?): void*?;
+@target::os("windows")
+type FnGlobalUnlock = extern C fn(void*?): i32;
+@target::os("windows")
+type FnDragAcceptFiles = extern C fn(void*?, i32);
+@target::os("windows")
+type FnDragQueryFileW = extern C fn(void*?, u32, u16*?, u32): u32;
+@target::os("windows")
+type FnDragQueryPoint = extern C fn(void*?, Point*): i32;
+@target::os("windows")
+type FnDragFinish = extern C fn(void*?);
+
+@target::os("windows")
+pub type GetObjectHandlerFn = extern C fn(void*?, usize, isize, void*?): isize;
+
+@target::os("windows")
+struct Win32State {
+    width: u32;
+    height: u32;
+    dpi: u32;
+    chrome: ChromeConfig;
+    events: ArrayList<Win32Event>;
+    get_object_cb: GetObjectHandlerFn?;
+    get_object_ctx: void*?;
+    cursor_handle: usize;
+}
+
+@target::os("windows")
+fn Win32State.new(w: u32, h: u32, dpi: u32, chrome: ChromeConfig): Win32State {
+    return {
+        width: w,
+        height: h,
+        dpi: dpi,
+        chrome: chrome,
+        events: ArrayList<Win32Event>.new(),
+        get_object_cb: null,
+        get_object_ctx: null,
+        cursor_handle: 0,
+    };
+}
+
+// Atomic DLL symbol slots used inside WndProc C callback (Rhift F-028 pattern).
+@target::os("windows")
+static G_DEF_WND_PROC: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_GET_LONG_PTR: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_SET_LONG_PTR: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_GET_WIN_RECT: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_IMM_GET_CTX: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_IMM_REL_CTX: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_IMM_GET_STR: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_SET_CURSOR: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_DRAG_QUERY_FILE: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_DRAG_QUERY_PT: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_DRAG_FINISH: Atomic<usize> = Atomic<usize>.new(0);
+@target::os("windows")
+static G_NEXT_CLASS_ID: Atomic<u64> = Atomic<u64>.new(1);
+
+@target::os("windows")
+fn open_dll(name: StringView): Library fails Win32Error {
+    var out_res: Library? = null;
+    unsafe {
+        match Library.open(name) {
+            ok(lib) => { out_res = move lib; },
+            err(_) => {},
+        };
+    }
+    if let lib = move out_res {
+        return ok(move lib);
+    }
+    return err(.library_load_failed);
+}
+
+@target::os("windows")
+fn load_sym<F>(lib: &Library, name: StringView): F fails Win32Error {
+    unsafe {
+        match lib.symbol<F>(name) {
+            ok(s) => { return ok(s.get()); },
+            err(_) => { return err(.symbol_lookup_failed); },
+        };
+    }
+}
+
+@target::os("windows")
+fn try_load_sym<F>(lib: &Library, name: StringView): F? {
+    unsafe {
+        match lib.symbol<F>(name) {
+            ok(s) => { return s.get(); },
+            err(_) => { return null; },
+        };
+    }
+}
+
+@target::os("windows")
+fn sign_extend_i16(v: usize): i32 {
+    let raw = (v & 0xFFFF) as i32;
+    if ((raw & 0x8000) != 0) {
+        return raw - 0x10000;
+    }
+    return raw;
+}
+
+@target::os("windows")
+pub fn utf16_units_to_string(units: Slice<u16>): String {
+    var bytes = ArrayList<u8>.new();
+    match utf16::to_wtf8(units, &mut bytes) {
+        ok() => {},
+        err(_) => { return String.new(); },
+    };
+    return String.from_utf8_lossy(bytes.as_slice());
+}
+
+@target::os("windows")
+fn read_imm_string(himc: void*?, gcs_flag: u32): String {
+    let fn_addr = G_IMM_GET_STR.load();
+    if (fn_addr == 0) { return String.new(); }
+    var bytes_len: i32 = 0;
+    unsafe {
+        let get_str = memory::transmute<FnImmGetCompositionStringW>(fn_addr);
+        bytes_len = get_str(himc, gcs_flag, null, 0);
+        if (bytes_len <= 0 || bytes_len > 65536) { return String.new(); }
+        let unit_cnt = (bytes_len as usize) / 2;
+        var units = ArrayList<u16>.new();
+        for (var i: usize = 0; i < unit_cnt; i += 1) { units.push(0); }
+        let got = get_str(himc, gcs_flag, units.as_mut_slice().as_mut_ptr().cast<void>(), bytes_len as u32);
+        if (got <= 0) { return String.new(); }
+        let valid_units = (got as usize) / 2;
+        return utf16_units_to_string(units.as_slice()[0..valid_units]);
+    }
+}
+
+@target::os("windows")
+fn hit_test_custom_chrome(chrome: ChromeConfig, wr: Rect, sx: i32, sy: i32): isize {
+    let b = chrome.resize_border;
+    let on_left = sx >= wr.left && sx < wr.left + b;
+    let on_right = sx <= wr.right && sx >= wr.right - b;
+    let on_top = sy >= wr.top && sy < wr.top + b;
+    let on_bottom = sy <= wr.bottom && sy >= wr.bottom - b;
+
+    if (on_top && on_left) { return HTTOPLEFT; }
+    if (on_top && on_right) { return HTTOPRIGHT; }
+    if (on_bottom && on_left) { return HTBOTTOMLEFT; }
+    if (on_bottom && on_right) { return HTBOTTOMRIGHT; }
+    if (on_left) { return HTLEFT; }
+    if (on_right) { return HTRIGHT; }
+    if (on_top) { return HTTOP; }
+    if (on_bottom) { return HTBOTTOM; }
+
+    let lx = sx - wr.left;
+    let ly = sy - wr.top;
+    if (chrome.max_button_w > 0 && chrome.max_button_h > 0) {
+        if (lx >= chrome.max_button_x && lx < chrome.max_button_x + chrome.max_button_w
+            && ly >= chrome.max_button_y && ly < chrome.max_button_y + chrome.max_button_h) {
+            return HTMAXBUTTON;
+        }
+    }
+    if (ly >= 0 && ly < chrome.titlebar_height) {
+        return HTCAPTION;
+    }
+    return HTCLIENT;
+}
+
+@target::os("windows")
+export C fn veyl_win32_wnd_proc(hwnd: void*?, msg: u32, w_param: usize, l_param: isize): isize {
+    unsafe {
+        if (msg == WM_NCCREATE) {
+            let cs_addr = l_param as usize;
+            if (cs_addr != 0) {
+                let cs = memory::with_exposed_provenance<CreateStructW>(cs_addr);
+                if let state_ptr = (*cs).lp_create_params {
+                    let set_addr = G_SET_LONG_PTR.load();
+                    if (set_addr != 0) {
+                        let set_fn = memory::transmute<FnSetWindowLongPtrW>(set_addr);
+                        let state_addr = memory::transmute<usize>(state_ptr);
+                        discard set_fn(hwnd, GWLP_USERDATA, state_addr as isize);
+                    }
+                }
+            }
+        }
+
+        let get_addr = G_GET_LONG_PTR.load();
+        if (get_addr != 0) {
+            let get_fn = memory::transmute<FnGetWindowLongPtrW>(get_addr);
+            let raw_state = get_fn(hwnd, GWLP_USERDATA) as usize;
+            if (raw_state != 0) {
+                let st = memory::with_exposed_provenance<Win32State>(raw_state);
+                if (msg == WM_NCCALCSIZE && (*st).chrome.enabled && w_param != 0) {
+                    return 0;
+                }
+                if (msg == WM_NCHITTEST && (*st).chrome.enabled) {
+                    let rect_addr = G_GET_WIN_RECT.load();
+                    if (rect_addr != 0) {
+                        let rect_fn = memory::transmute<FnGetWindowRect>(rect_addr);
+                        var wr = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+                        if (rect_fn(hwnd, &raw mut wr) != 0) {
+                            let lp = l_param as usize;
+                            let sx = sign_extend_i16(lp);
+                            let sy = sign_extend_i16(lp >> 16);
+                            return hit_test_custom_chrome((*st).chrome, wr, sx, sy);
+                        }
+                    }
+                }
+                if (msg == WM_SIZE) {
+                    let lp = l_param as usize;
+                    let w = (lp & 0xFFFF) as u32;
+                    let h = ((lp >> 16) & 0xFFFF) as u32;
+                    (*st).width = w;
+                    (*st).height = h;
+                    (*st).events.push(.resized { width: w, height: h });
+                    return 0;
+                }
+                if (msg == WM_CLOSE) {
+                    (*st).events.push(.close_requested);
+                    return 0;
+                }
+                if (msg == WM_GETOBJECT) {
+                    if let cb = (*st).get_object_cb {
+                        let handled = cb(hwnd, w_param, l_param, (*st).get_object_ctx);
+                        if (handled != 0) {
+                            return handled;
+                        }
+                    }
+                }
+                if (msg == WM_DPICHANGED) {
+                    let dpi = (w_param & 0xFFFF) as u32;
+                    (*st).dpi = dpi;
+                    (*st).events.push(.dpi_changed { dpi: dpi });
+                    return 0;
+                }
+                if (msg == WM_SETFOCUS) {
+                    (*st).events.push(.focus_gained);
+                    return 0;
+                }
+                if (msg == WM_KILLFOCUS) {
+                    (*st).events.push(.focus_lost);
+                    return 0;
+                }
+                if (msg == WM_SETCURSOR) {
+                    if ((l_param & 0xFFFF) == HTCLIENT && (*st).cursor_handle != 0) {
+                        let sc_addr = G_SET_CURSOR.load();
+                        if (sc_addr != 0) {
+                            let set_cursor_fn = memory::transmute<FnSetCursor>(sc_addr);
+                            discard set_cursor_fn(memory::with_exposed_provenance<void>((*st).cursor_handle));
+                            return 1;
+                        }
+                    }
+                }
+                if (msg == WM_MOUSEMOVE) {
+                    let lp = l_param as usize;
+                    (*st).events.push(.pointer_move { x: sign_extend_i16(lp), y: sign_extend_i16(lp >> 16) });
+                    return 0;
+                }
+                if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN) {
+                    let lp = l_param as usize;
+                    var btn: u8 = 0;
+                    if (msg == WM_RBUTTONDOWN) { btn = 1; }
+                    (*st).events.push(.pointer_down { x: sign_extend_i16(lp), y: sign_extend_i16(lp >> 16), button: btn });
+                    return 0;
+                }
+                if (msg == WM_LBUTTONUP || msg == WM_RBUTTONUP) {
+                    let lp = l_param as usize;
+                    var btn: u8 = 0;
+                    if (msg == WM_RBUTTONUP) { btn = 1; }
+                    (*st).events.push(.pointer_up { x: sign_extend_i16(lp), y: sign_extend_i16(lp >> 16), button: btn });
+                    return 0;
+                }
+                if (msg == WM_MOUSEWHEEL) {
+                    let dz = sign_extend_i16(w_param >> 16);
+                    (*st).events.push(.mouse_wheel { delta_y: dz });
+                    return 0;
+                }
+                if (msg == WM_KEYDOWN) {
+                    (*st).events.push(.key_down { vk: w_param as u32 });
+                    return 0;
+                }
+                if (msg == WM_KEYUP) {
+                    (*st).events.push(.key_up { vk: w_param as u32 });
+                    return 0;
+                }
+                if (msg == WM_CHAR) {
+                    let unit = (w_param & 0xFFFF) as u16;
+                    var buf: u16[1] = [unit];
+                    let txt = utf16_units_to_string(&buf);
+                    (*st).events.push(.char_input { text: move txt });
+                    return 0;
+                }
+                if (msg == WM_IME_STARTCOMPOSITION) {
+                    (*st).events.push(.ime_start);
+                    return 0;
+                }
+                if (msg == WM_IME_ENDCOMPOSITION) {
+                    (*st).events.push(.ime_end);
+                    return 0;
+                }
+                if (msg == WM_IME_COMPOSITION) {
+                    let lp_u = l_param as u32;
+                    let gctx_a = G_IMM_GET_CTX.load();
+                    let rctx_a = G_IMM_REL_CTX.load();
+                    if (gctx_a != 0 && rctx_a != 0) {
+                        let gctx = memory::transmute<FnImmGetContext>(gctx_a);
+                        let rctx = memory::transmute<FnImmReleaseContext>(rctx_a);
+                        if let himc = gctx(hwnd) {
+                            if ((lp_u & GCS_RESULTSTR) != 0) {
+                                let res_s = read_imm_string(himc, GCS_RESULTSTR);
+                                (*st).events.push(.ime_commit { text: move res_s });
+                            }
+                            if ((lp_u & GCS_COMPSTR) != 0) {
+                                let comp_s = read_imm_string(himc, GCS_COMPSTR);
+                                var cur: usize = 0;
+                                let gs_a = G_IMM_GET_STR.load();
+                                if (gs_a != 0 && (lp_u & GCS_CURSORPOS) != 0) {
+                                    let get_str = memory::transmute<FnImmGetCompositionStringW>(gs_a);
+                                    let pos_i = get_str(himc, GCS_CURSORPOS, null, 0);
+                                    if (pos_i > 0) { cur = pos_i as usize; }
+                                }
+                                (*st).events.push(.ime_preedit { text: move comp_s, cursor: cur });
+                            }
+                            discard rctx(hwnd, himc);
+                        }
+                    }
+                    return 0;
+                }
+                if (msg == WM_COMMAND) {
+                    (*st).events.push(.command { id: (w_param & 0xFFFF) as u32 });
+                    return 0;
+                }
+                if (msg == WM_DROPFILES) {
+                    let hdrop = memory::with_exposed_provenance<void>(w_param);
+                    var pt = Point { x: 0, y: 0 };
+                    let qpt_a = G_DRAG_QUERY_PT.load();
+                    if (qpt_a != 0) {
+                        let qpt = memory::transmute<FnDragQueryPoint>(qpt_a);
+                        discard qpt(hdrop, &raw mut pt);
+                    }
+                    var paths = ArrayList<String>.new();
+                    let qf_a = G_DRAG_QUERY_FILE.load();
+                    if (qf_a != 0) {
+                        let qf = memory::transmute<FnDragQueryFileW>(qf_a);
+                        let cnt = qf(hdrop, 0xFFFF_FFFF, null, 0);
+                        var fi: u32 = 0;
+                        while (fi < cnt && fi < 64) {
+                            let nch = qf(hdrop, fi, null, 0);
+                            if (nch > 0 && nch < 4096) {
+                                var buf = ArrayList<u16>.new();
+                                for (var k: u32 = 0; k <= nch; k += 1) { buf.push(0); }
+                                let got = qf(hdrop, fi, buf.as_mut_slice().as_mut_ptr(), nch + 1);
+                                if (got > 0) {
+                                    paths.push(utf16_units_to_string(buf.as_slice()[0..(got as usize)]));
+                                }
+                            }
+                            fi += 1;
+                        }
+                    }
+                    let fin_a = G_DRAG_FINISH.load();
+                    if (fin_a != 0) {
+                        let fin = memory::transmute<FnDragFinish>(fin_a);
+                        fin(hdrop);
+                    }
+                    (*st).events.push(.files_dropped { x: pt.x, y: pt.y, paths: move paths });
+                    return 0;
+                }
+            }
+        }
+
+        let def_addr = G_DEF_WND_PROC.load();
+        if (def_addr != 0) {
+            let def_fn = memory::transmute<FnDefWindowProcW>(def_addr);
+            return def_fn(hwnd, msg, w_param, l_param);
+        }
+        return 0;
+    }
+}
+
+@target::os("windows")
+fn to_wide_nul_vec(text: StringView): ArrayList<u16> fails Win32Error {
+    match utf16::to_wide_nul(text.bytes(), memory::AllocRef.heap()) {
+        ok(wide) => { return ok(move wide); },
+        err(_) => { return err(.out_of_memory); },
+    };
+}
+
+@target::os("windows")
+fn make_class_name(id: u64): ArrayList<u16> {
+    var out = ArrayList<u16>.new();
+    let prefix = "VeylWin_".bytes();
+    for (var i: usize = 0; i < prefix.len(); i += 1) {
+        out.push(prefix[i] as u16);
+    }
+    var digits: u16[24] = [0; 24];
+    var cnt: usize = 0;
+    var v = id;
+    if (v == 0) {
+        out.push(48);
+    } else {
+        while (v > 0 && cnt < 24) {
+            digits[cnt] = (48 + (v % 10)) as u16;
+            v = v / 10;
+            cnt += 1;
+        }
+        while (cnt > 0) {
+            cnt -= 1;
+            out.push(digits[cnt]);
+        }
+    }
+    out.push(0);
+    return move out;
+}
+
+/// Owned real Win32 HWND window with message pump, custom chrome hit-test, and IMM32 IME hooks.
+@target::os("windows")
+pub struct Win32Window {
+    user32: Library;
+    kernel32: Library;
+    imm32: Library;
+    shell32: Library?;
+    hwnd: void*;
+    hinstance: void*?;
+    state: Win32State*;
+    class_name: ArrayList<u16>;
+    fn_destroy: FnDestroyWindow;
+    fn_unregister: FnUnregisterClassW;
+    fn_peek: FnPeekMessageW;
+    fn_translate: FnTranslateMessage;
+    fn_dispatch: FnDispatchMessageW;
+    fn_post_msg: FnPostMessageW;
+    fn_send_msg: FnSendMessageW;
+    fn_set_long: FnSetWindowLongPtrW;
+    fn_set_text: FnSetWindowTextW;
+    fn_set_pos: FnSetWindowPos;
+    fn_show: FnShowWindow;
+    fn_msg_wait: FnMsgWaitForMultipleObjects;
+    fn_get_dpi: FnGetDpiForWindow?;
+    fn_imm_get_ctx: FnImmGetContext?;
+    fn_imm_rel_ctx: FnImmReleaseContext?;
+    fn_imm_set_comp: FnImmSetCompositionWindow?;
+    fn_open_cb: FnOpenClipboard;
+    fn_empty_cb: FnEmptyClipboard;
+    fn_set_cb: FnSetClipboardData;
+    fn_get_cb: FnGetClipboardData;
+    fn_close_cb: FnCloseClipboard;
+    fn_galloc: FnGlobalAlloc;
+    fn_glock: FnGlobalLock;
+    fn_gunlock: FnGlobalUnlock;
+    fn_load_cursor: FnLoadCursorW;
+    fn_set_cursor: FnSetCursor;
+    cursor_kind: u8;
+}
+
+@target::os("windows")
+drop fn Win32Window(self: &mut Win32Window) {
+    unsafe {
+        discard (self.fn_set_long)(self.hwnd, GWLP_USERDATA, 0);
+        discard (self.fn_destroy)(self.hwnd);
+        discard (self.fn_unregister)(self.class_name.as_slice().as_ptr(), self.hinstance);
+        let dropped_state = self.state.read();
+        discard move dropped_state;
+        memory::free(self.state.cast<u8>(), memory::size_of<Win32State>(), 8);
+    }
+}
+
+@target::os("windows")
+pub fn Win32Window.create(
+    title: StringView,
+    width: u32,
+    height: u32,
+    visible: bool,
+    chrome: ChromeConfig,
+): Win32Window fails Win32Error {
+    let user32 = try open_dll("user32.dll");
+    let kernel32 = try open_dll("kernel32.dll");
+    let imm32 = try open_dll("imm32.dll");
+    var shell32: Library? = null;
+    unsafe {
+        match Library.open("shell32.dll") {
+            ok(lib) => { shell32 = move lib; },
+            err(_) => {},
+        };
+    }
+
+    let get_mod = try load_sym<FnGetModuleHandleW>(&kernel32, "GetModuleHandleW");
+    let reg_cls = try load_sym<FnRegisterClassExW>(&user32, "RegisterClassExW");
+    let unreg_cls = try load_sym<FnUnregisterClassW>(&user32, "UnregisterClassW");
+    let create_win = try load_sym<FnCreateWindowExW>(&user32, "CreateWindowExW");
+    let destroy_win = try load_sym<FnDestroyWindow>(&user32, "DestroyWindow");
+    let peek_msg = try load_sym<FnPeekMessageW>(&user32, "PeekMessageW");
+    let translate_msg = try load_sym<FnTranslateMessage>(&user32, "TranslateMessage");
+    let dispatch_msg = try load_sym<FnDispatchMessageW>(&user32, "DispatchMessageW");
+    let def_proc = try load_sym<FnDefWindowProcW>(&user32, "DefWindowProcW");
+    let set_long = try load_sym<FnSetWindowLongPtrW>(&user32, "SetWindowLongPtrW");
+    let get_long = try load_sym<FnGetWindowLongPtrW>(&user32, "GetWindowLongPtrW");
+    let post_msg = try load_sym<FnPostMessageW>(&user32, "PostMessageW");
+    let send_msg = try load_sym<FnSendMessageW>(&user32, "SendMessageW");
+    let set_text = try load_sym<FnSetWindowTextW>(&user32, "SetWindowTextW");
+    let set_pos = try load_sym<FnSetWindowPos>(&user32, "SetWindowPos");
+    let show_win = try load_sym<FnShowWindow>(&user32, "ShowWindow");
+    let msg_wait = try load_sym<FnMsgWaitForMultipleObjects>(&user32, "MsgWaitForMultipleObjects");
+    let adj_rect = try load_sym<FnAdjustWindowRectEx>(&user32, "AdjustWindowRectEx");
+    let get_win_rect = try load_sym<FnGetWindowRect>(&user32, "GetWindowRect");
+    let load_cursor = try load_sym<FnLoadCursorW>(&user32, "LoadCursorW");
+    let set_cursor = try load_sym<FnSetCursor>(&user32, "SetCursor");
+    let get_dpi = try_load_sym<FnGetDpiForWindow>(&user32, "GetDpiForWindow");
+
+    let imm_gctx = try_load_sym<FnImmGetContext>(&imm32, "ImmGetContext");
+    let imm_rctx = try_load_sym<FnImmReleaseContext>(&imm32, "ImmReleaseContext");
+    let imm_gstr = try_load_sym<FnImmGetCompositionStringW>(&imm32, "ImmGetCompositionStringW");
+    let imm_scomp = try_load_sym<FnImmSetCompositionWindow>(&imm32, "ImmSetCompositionWindow");
+    var drag_accept: FnDragAcceptFiles? = null;
+    var drag_qf: FnDragQueryFileW? = null;
+    var drag_qp: FnDragQueryPoint? = null;
+    var drag_fin: FnDragFinish? = null;
+    if let sh = &shell32 {
+        drag_accept = try_load_sym<FnDragAcceptFiles>(sh, "DragAcceptFiles");
+        drag_qf = try_load_sym<FnDragQueryFileW>(sh, "DragQueryFileW");
+        drag_qp = try_load_sym<FnDragQueryPoint>(sh, "DragQueryPoint");
+        drag_fin = try_load_sym<FnDragFinish>(sh, "DragFinish");
+    }
+
+    let open_cb = try load_sym<FnOpenClipboard>(&user32, "OpenClipboard");
+    let empty_cb = try load_sym<FnEmptyClipboard>(&user32, "EmptyClipboard");
+    let set_cb = try load_sym<FnSetClipboardData>(&user32, "SetClipboardData");
+    let get_cb = try load_sym<FnGetClipboardData>(&user32, "GetClipboardData");
+    let close_cb = try load_sym<FnCloseClipboard>(&user32, "CloseClipboard");
+    let galloc = try load_sym<FnGlobalAlloc>(&kernel32, "GlobalAlloc");
+    let glock = try load_sym<FnGlobalLock>(&kernel32, "GlobalLock");
+    let gunlock = try load_sym<FnGlobalUnlock>(&kernel32, "GlobalUnlock");
+
+    unsafe {
+        G_DEF_WND_PROC.store(memory::transmute<usize>(def_proc));
+        G_GET_LONG_PTR.store(memory::transmute<usize>(get_long));
+        G_SET_LONG_PTR.store(memory::transmute<usize>(set_long));
+        G_GET_WIN_RECT.store(memory::transmute<usize>(get_win_rect));
+        G_SET_CURSOR.store(memory::transmute<usize>(set_cursor));
+        if let f = imm_gctx { G_IMM_GET_CTX.store(memory::transmute<usize>(f)); }
+        if let f = imm_rctx { G_IMM_REL_CTX.store(memory::transmute<usize>(f)); }
+        if let f = imm_gstr { G_IMM_GET_STR.store(memory::transmute<usize>(f)); }
+        if let f = drag_qf { G_DRAG_QUERY_FILE.store(memory::transmute<usize>(f)); }
+        if let f = drag_qp { G_DRAG_QUERY_PT.store(memory::transmute<usize>(f)); }
+        if let f = drag_fin { G_DRAG_FINISH.store(memory::transmute<usize>(f)); }
+    }
+
+    let cls_id = G_NEXT_CLASS_ID.fetch_add_wrapping(1);
+    let cls_name = make_class_name(cls_id);
+    let title_w = try to_wide_nul_vec(title);
+
+    var hinst: void*? = null;
+    var cursor: void*? = null;
+    unsafe {
+        hinst = get_mod(null);
+        cursor = load_cursor(null, memory::with_exposed_provenance<u16>(IDC_ARROW));
+    }
+
+    let wc = WndClassExW {
+        cb_size: memory::size_of<WndClassExW>() as u32,
+        style: 0,
+        lpfn_wnd_proc: veyl_win32_wnd_proc,
+        cb_cls_extra: 0,
+        cb_wnd_extra: 0,
+        h_instance: hinst,
+        h_icon: null,
+        h_cursor: cursor,
+        h_br_background: null,
+        lpsz_menu_name: null,
+        lpsz_class_name: cls_name.as_slice().as_ptr(),
+        h_icon_sm: null,
+    };
+
+    var atom: u16 = 0;
+    unsafe { atom = reg_cls(&raw wc); }
+    if (atom == 0) {
+        return err(.window_create_failed);
+    }
+
+    var raw_bytes: u8*? = null;
+    unsafe { raw_bytes = memory::alloc(memory::size_of<Win32State>(), 8); }
+    var st_ptr: Win32State*? = null;
+    if let p = raw_bytes {
+        let sp = p.cast<Win32State>();
+        unsafe { sp.write(Win32State.new(width, height, 96, chrome)); }
+        st_ptr = sp;
+    } else {
+        unsafe { discard unreg_cls(cls_name.as_slice().as_ptr(), hinst); }
+        return err(.out_of_memory);
+    }
+    if let st_ptr = st_ptr {
+
+    var style = WS_OVERLAPPEDWINDOW;
+    if (visible) { style |= WS_VISIBLE; }
+
+    var win_w = width as i32;
+    var win_h = height as i32;
+    if (!chrome.enabled) {
+        var r = Rect { left: 0, top: 0, right: width as i32, bottom: height as i32 };
+        unsafe {
+            if (adj_rect(&raw mut r, style, 0, 0) != 0) {
+                win_w = r.right - r.left;
+                win_h = r.bottom - r.top;
+            }
+        }
+    }
+
+    var created: void*? = null;
+    unsafe {
+        created = create_win(
+            0,
+            cls_name.as_slice().as_ptr(),
+            title_w.as_slice().as_ptr(),
+            style,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            win_w,
+            win_h,
+            null,
+            null,
+            hinst,
+            st_ptr.cast<void>(),
+        );
+    }
+
+    if (created == null) {
+        unsafe {
+            let dead = st_ptr.read();
+            discard move dead;
+            memory::free(st_ptr.cast<u8>(), memory::size_of<Win32State>(), 8);
+            discard unreg_cls(cls_name.as_slice().as_ptr(), hinst);
+        }
+        return err(.window_create_failed);
+    }
+
+    if let hwnd = created {
+        if let dpifn = get_dpi {
+            var d: u32 = 96;
+            unsafe { d = dpifn(hwnd); }
+            if (d >= 96) {
+                unsafe { (*st_ptr).dpi = d; }
+            }
+        }
+        if (chrome.enabled) {
+            unsafe { discard set_pos(hwnd, null, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED); }
+        }
+        if let daf = drag_accept {
+            unsafe { daf(hwnd, 1); }
+        }
+        if let c = cursor {
+            unsafe { (*st_ptr).cursor_handle = c.expose_provenance(); }
+        }
+
+        return ok(Win32Window {
+            user32: move user32,
+            kernel32: move kernel32,
+            imm32: move imm32,
+            shell32: move shell32,
+            hwnd: hwnd,
+            hinstance: hinst,
+            state: st_ptr,
+            class_name: move cls_name,
+            fn_destroy: destroy_win,
+            fn_unregister: unreg_cls,
+            fn_peek: peek_msg,
+            fn_translate: translate_msg,
+            fn_dispatch: dispatch_msg,
+            fn_post_msg: post_msg,
+            fn_send_msg: send_msg,
+            fn_set_long: set_long,
+            fn_set_text: set_text,
+            fn_set_pos: set_pos,
+            fn_show: show_win,
+            fn_msg_wait: msg_wait,
+            fn_get_dpi: get_dpi,
+            fn_imm_get_ctx: imm_gctx,
+            fn_imm_rel_ctx: imm_rctx,
+            fn_imm_set_comp: imm_scomp,
+            fn_open_cb: open_cb,
+            fn_empty_cb: empty_cb,
+            fn_set_cb: set_cb,
+            fn_get_cb: get_cb,
+            fn_close_cb: close_cb,
+            fn_galloc: galloc,
+            fn_glock: glock,
+            fn_gunlock: gunlock,
+            fn_load_cursor: load_cursor,
+            fn_set_cursor: set_cursor,
+            cursor_kind: 0,
+        });
+    }
+    }
+    return err(.window_create_failed);
+}
+
+@target::os("windows")
+pub fn Win32Window.show(self: &Win32Window) {
+    unsafe { discard (self.fn_show)(self.hwnd, SW_SHOW); }
+}
+
+/// Blocks up to `timeout_ms` until Win32 window messages/input arrive or the timeout expires.
+@target::os("windows")
+pub fn Win32Window.wait_events_timeout(self: &Win32Window, timeout_ms: u32) {
+    unsafe {
+        discard (self.fn_msg_wait)(0, null, 0, timeout_ms, QS_ALLINPUT);
+    }
+}
+
+@target::os("windows")
+pub fn Win32Window.set_cursor_kind(self: &mut Win32Window, kind: u8) {
+    if (kind == self.cursor_kind) { return; }
+    self.cursor_kind = kind;
+    var idc = IDC_ARROW;
+    if (kind == 1) { idc = IDC_HAND; }
+    else if (kind == 2) { idc = IDC_IBEAM; }
+    else if (kind == 3) { idc = IDC_NO; }
+    else if (kind == 4 || kind == 5) { idc = IDC_SIZEALL; }
+    else if (kind == 6) { idc = IDC_SIZEWE; }
+    else if (kind == 7) { idc = IDC_SIZENS; }
+    unsafe {
+        if let h = (self.fn_load_cursor)(null, memory::with_exposed_provenance<u16>(idc)) {
+            (*self.state).cursor_handle = h.expose_provenance();
+            discard (self.fn_set_cursor)(h);
+        }
+    }
+}
+
+@target::os("windows")
+pub fn Win32Window.hwnd_raw(self: &Win32Window): void* => self.hwnd;
+
+@target::os("windows")
+pub fn Win32Window.native_hwnd(self: &Win32Window): usize {
+    unsafe { return self.hwnd.expose_provenance(); }
+}
+
+@target::os("windows")
+pub fn Win32Window.native_hinstance(self: &Win32Window): usize {
+    if let hi = self.hinstance {
+        unsafe { return hi.expose_provenance(); }
+    }
+    return 0;
+}
+
+/// Installs or clears the `WM_GETOBJECT` callback used by the Windows UIA provider.
+@target::os("windows")
+pub fn Win32Window.set_get_object_handler(
+    self: &mut Win32Window,
+    cb: GetObjectHandlerFn?,
+    ctx: void*?,
+) {
+    unsafe {
+        (*self.state).get_object_cb = cb;
+        (*self.state).get_object_ctx = ctx;
+    }
+}
+
+@target::os("windows")
+pub fn Win32Window.dpi(self: &Win32Window): u32 {
+    unsafe { return (*self.state).dpi; }
+}
+
+@target::os("windows")
+pub fn Win32Window.width(self: &Win32Window): u32 {
+    unsafe { return (*self.state).width; }
+}
+
+@target::os("windows")
+pub fn Win32Window.height(self: &Win32Window): u32 {
+    unsafe { return (*self.state).height; }
+}
+
+@target::os("windows")
+pub fn Win32Window.set_title(self: &Win32Window, title: StringView): bool {
+    match to_wide_nul_vec(title) {
+        ok(w) => {
+            unsafe { return (self.fn_set_text)(self.hwnd, w.as_slice().as_ptr()) != 0; }
+        },
+        err(_) => { return false; },
+    };
+    return false;
+}
+
+@target::os("windows")
+pub fn Win32Window.post_message(self: &Win32Window, msg: u32, w_param: usize, l_param: isize): bool {
+    unsafe { return (self.fn_post_msg)(self.hwnd, msg, w_param, l_param) != 0; }
+}
+
+@target::os("windows")
+pub fn Win32Window.send_message(self: &Win32Window, msg: u32, w_param: usize, l_param: isize): isize {
+    unsafe { return (self.fn_send_msg)(self.hwnd, msg, w_param, l_param); }
+}
+
+@target::os("windows")
+pub fn Win32Window.screen_rect(self: &Win32Window): i32[4] {
+    let rect_addr = G_GET_WIN_RECT.load();
+    if (rect_addr != 0) {
+        unsafe {
+            let rect_fn = memory::transmute<FnGetWindowRect>(rect_addr);
+            var wr = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+            if (rect_fn(self.hwnd, &raw mut wr) != 0) {
+                return [wr.left, wr.top, wr.right, wr.bottom];
+            }
+        }
+    }
+    return [0, 0, 0, 0];
+}
+
+@target::os("windows")
+pub fn Win32Window.poll_events(self: &mut Win32Window, out: &mut ArrayList<Win32Event>) {
+    var m = Msg { hwnd: null, message: 0, w_param: 0, l_param: 0, time: 0, pt: Point { x: 0, y: 0 } };
+    unsafe {
+        while ((self.fn_peek)(&raw mut m, self.hwnd, 0, 0, PM_REMOVE) != 0) {
+            discard (self.fn_translate)(&raw m);
+            discard (self.fn_dispatch)(&raw m);
+        }
+        let st = self.state;
+        (*st).events.as_mut_slice().reverse();
+        while let ev = (*st).events.pop() {
+            out.push(move ev);
+        }
+    }
+}
+
+@target::os("windows")
+pub fn Win32Window.set_ime_caret_rect(self: &Win32Window, x: i32, y: i32, h: i32): bool {
+    discard h;
+    if let gctx = self.fn_imm_get_ctx {
+        if let rctx = self.fn_imm_rel_ctx {
+            if let scomp = self.fn_imm_set_comp {
+                unsafe {
+                    if let himc = gctx(self.hwnd) {
+                        let cf = CompositionForm {
+                            dw_style: CFS_POINT,
+                            pt_current_pos: Point { x: x, y: y },
+                            rc_area: Rect { left: 0, top: 0, right: 0, bottom: 0 },
+                        };
+                        let res = scomp(himc, &raw cf) != 0;
+                        discard rctx(self.hwnd, himc);
+                        return res;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+@target::os("windows")
+pub fn Win32Window.clipboard_set_text(self: &Win32Window, text: StringView): bool {
+    var wide = ArrayList<u16>.new();
+    match to_wide_nul_vec(text) {
+        ok(w) => { wide = move w; },
+        err(_) => { return false; },
+    };
+    let byte_len = wide.len() * 2;
+    unsafe {
+        if ((self.fn_open_cb)(self.hwnd) == 0) { return false; }
+        discard (self.fn_empty_cb)();
+        if let hmem = (self.fn_galloc)(GMEM_MOVEABLE, byte_len) {
+            if let dst = (self.fn_glock)(hmem) {
+                let d16 = dst.cast<u16>();
+                for (var i: usize = 0; i < wide.len(); i += 1) {
+                    *(d16.add(i)) = wide[i];
+                }
+                discard (self.fn_gunlock)(hmem);
+                let res = (self.fn_set_cb)(CF_UNICODETEXT, hmem);
+                discard (self.fn_close_cb)();
+                return res != null;
+            }
+        }
+        discard (self.fn_close_cb)();
+    }
+    return false;
+}
+
+@target::os("windows")
+pub fn Win32Window.clipboard_get_text(self: &Win32Window): String? {
+    unsafe {
+        if ((self.fn_open_cb)(self.hwnd) == 0) { return null; }
+        var res_str: String? = null;
+        if let hmem = (self.fn_get_cb)(CF_UNICODETEXT) {
+            if let src = (self.fn_glock)(hmem) {
+                let ptr = src.cast<u16>();
+                var len: usize = 0;
+                while (len < 1_048_576 && *(ptr.add(len)) != 0) {
+                    len += 1;
+                }
+                var units = ArrayList<u16>.new();
+                for (var i: usize = 0; i < len; i += 1) {
+                    units.push(*(ptr.add(i)));
+                }
+                res_str = utf16_units_to_string(units.as_slice());
+                discard (self.fn_gunlock)(hmem);
+            }
+        }
+        discard (self.fn_close_cb)();
+        return move res_str;
+    }
+    return null;
+}

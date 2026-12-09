@@ -1,0 +1,147 @@
+@ui 1
+@component material.MdChip
+@prop string label = "Filter"
+@prop bool selected = false
+@prop string variant = "filter"
+@prop bool elevated = false
+@prop bool dismissible = false
+@prop bool disabled = false
+@event toggle()
+@event dismiss()
+
+@derived bool is_assist = variant == "assist"
+@derived bool is_input = variant == "input"
+@derived bool show_check = selected && !is_assist
+@derived bool pad_start_tight = show_check || is_assist
+
+<row
+  class="md-chip"
+  class:is-selected="selected"
+  class:is-elevated="elevated"
+  class:pad-tight="pad_start_tight"
+  class:is-disabled="disabled">
+  <button
+    class="md-chip-hit"
+    aria-label="@label"
+    on:click="if (!disabled) { emit toggle() }">
+    @if (show_check) {
+      <svg class="md-chip-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+        <path d="M5 12.5 9.5 17 19 7"/>
+      </svg>
+    } else {
+      @if (is_assist) {
+        <svg class="md-chip-lead" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <path d="M12 3v3"/>
+          <path d="M12 18v3"/>
+          <path d="M3 12h3"/>
+          <path d="M18 12h3"/>
+          <path d="M7.5 12a4.5 4.5 0 1 1 9 0 4.5 4.5 0 0 1-9 0z"/>
+        </svg>
+      }
+    }
+    <text class="md-chip-label" class:is-selected="selected" class:is-disabled="disabled">@label</text>
+  </button>
+  @if (dismissible || is_input) {
+    <button
+      class="md-chip-close"
+      aria-label="Remove chip"
+      on:click="if (!disabled) { emit dismiss() }">
+      <svg class="md-chip-x" class:is-selected="selected" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M7 7l10 10"/>
+        <path d="M17 7 7 17"/>
+      </svg>
+    </button>
+  }
+</row>
+
+<style>
+.md-chip {
+  height: 32px;
+  padding: 0px 14px;
+  gap: 6px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-sm);
+  border: 1px solid var(--md-outline);
+  background-color: transparent;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+.md-chip.pad-tight {
+  padding: 0px 12px 0px 8px;
+}
+.md-chip.is-elevated {
+  background-color: var(--md-surface-container-low);
+  border-color: transparent;
+  box-shadow: 0 1px 3px var(--md-shadow-1);
+}
+.md-chip:hover {
+  background-color: var(--md-surface-hover);
+}
+.md-chip.is-selected {
+  background-color: var(--md-secondary-container);
+  border-color: transparent;
+}
+.md-chip.is-selected:hover {
+  background-color: var(--md-tonal-hover);
+}
+.md-chip.is-disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+.md-chip-hit {
+  height: 30px;
+  gap: 6px;
+  background-color: transparent;
+  align-items: center;
+  justify-content: center;
+}
+.md-chip-hit:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 2px;
+}
+.md-chip-check {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--md-on-secondary-container);
+}
+.md-chip-lead {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--md-primary);
+}
+.md-chip-label {
+  font-family: var(--md-font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--md-on-surface);
+}
+.md-chip-label.is-selected {
+  color: var(--md-on-secondary-container);
+}
+.md-chip-label.is-disabled {
+  color: var(--md-disabled-fg);
+}
+.md-chip-close {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  background-color: transparent;
+  align-items: center;
+  justify-content: center;
+}
+.md-chip-close:hover {
+  background-color: var(--md-surface-pressed);
+}
+.md-chip-x {
+  width: 13px;
+  height: 13px;
+  color: var(--md-on-surface-variant);
+}
+.md-chip-x.is-selected {
+  color: var(--md-on-secondary-container);
+}
+</style>

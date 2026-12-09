@@ -1,0 +1,152 @@
+@ui 1
+@component fluent.FlBadge
+@prop string label = "New"
+@prop string appearance = "filled"
+@prop string color = "brand"
+@prop string size = "medium"
+@prop string shape = "circular"
+
+@derived bool is_tint = appearance == "tint"
+@derived bool is_outline = appearance == "outline"
+@derived bool is_ghost = appearance == "ghost"
+@derived bool is_filled = !is_tint && !is_outline && !is_ghost
+@derived bool c_success = color == "success"
+@derived bool c_warning = color == "warning"
+@derived bool c_danger = color == "danger"
+@derived bool c_subtle = color == "subtle"
+@derived bool c_info = color == "informative"
+@derived bool c_imp = color == "important"
+@derived bool c_brand = !c_success && !c_warning && !c_danger && !c_subtle && !c_info && !c_imp
+
+@derived bool fb = is_filled && c_brand
+@derived bool fs = is_filled && c_success
+@derived bool fw = is_filled && c_warning
+@derived bool fd = is_filled && c_danger
+@derived bool fi = is_filled && c_info
+@derived bool fimp = is_filled && c_imp
+@derived bool fsub = is_filled && c_subtle
+
+@derived bool tb = is_tint && c_brand
+@derived bool ts = is_tint && c_success
+@derived bool tw = is_tint && c_warning
+@derived bool td = is_tint && c_danger
+@derived bool ti = is_tint && c_info
+@derived bool timp = is_tint && c_imp
+@derived bool tsub = is_tint && c_subtle
+
+@derived bool ob = is_outline && c_brand
+@derived bool os = is_outline && c_success
+@derived bool ow = is_outline && c_warning
+@derived bool od = is_outline && c_danger
+@derived bool oi = is_outline && c_info
+@derived bool oimp = is_outline && c_imp
+@derived bool osub = is_outline && c_subtle
+
+@derived bool is_sm = size == "small"
+@derived bool is_lg = size == "large"
+@derived bool sh_rounded = shape == "rounded"
+@derived bool sh_square = shape == "square"
+
+@derived bool txt_on_brand = is_filled && (c_brand || c_success || c_warning || c_danger)
+@derived bool txt_inv = (is_filled || is_tint) && c_imp
+@derived bool txt_brand = (is_tint || is_outline || is_ghost) && c_brand
+@derived bool txt_ok = (is_tint || is_outline || is_ghost) && c_success
+@derived bool txt_warn = (is_tint || is_outline || is_ghost) && c_warning
+@derived bool txt_bad = (is_tint || is_outline || is_ghost) && c_danger
+
+<row
+  class="fl-badge"
+  class:fb="fb"
+  class:fs="fs"
+  class:fw="fw"
+  class:fd="fd"
+  class:fi="fi"
+  class:fimp="fimp"
+  class:fsub="fsub"
+  class:tb="tb"
+  class:ts="ts"
+  class:tw="tw"
+  class:td="td"
+  class:ti="ti"
+  class:timp="timp"
+  class:tsub="tsub"
+  class:ob="ob"
+  class:os="os"
+  class:ow="ow"
+  class:od="od"
+  class:oi="oi"
+  class:oimp="oimp"
+  class:osub="osub"
+  class:is-ghost="is_ghost"
+  class:sz-sm="is_sm"
+  class:sz-lg="is_lg"
+  class:sh-rounded="sh_rounded"
+  class:sh-square="sh_square">
+  <text
+    class="fl-badge-txt"
+    class:t-on-brand="txt_on_brand"
+    class:t-inv="txt_inv"
+    class:t-brand="txt_brand"
+    class:t-ok="txt_ok"
+    class:t-warn="txt_warn"
+    class:t-bad="txt_bad"
+    class:sz-sm="is_sm"
+    class:sz-lg="is_lg">@label</text>
+</row>
+
+<style>
+.fl-badge {
+  height: 20px;
+  padding: 0px 8px;
+  flex-shrink: 0;
+  border-radius: var(--fl-radius-pill);
+  border: 1px solid transparent;
+  align-items: center;
+  justify-content: center;
+}
+.fl-badge.sz-sm { height: 16px; padding: 0px 6px; }
+.fl-badge.sz-lg { height: 24px; padding: 0px 10px; }
+.fl-badge.sh-rounded { border-radius: var(--fl-radius-md); }
+.fl-badge.sh-square { border-radius: var(--fl-radius-none); }
+
+.fl-badge.fb { background-color: var(--fl-brand-bg); }
+.fl-badge.fs { background-color: var(--fl-success-bg-solid); }
+.fl-badge.fw { background-color: var(--fl-warning-bg-solid); }
+.fl-badge.fd { background-color: var(--fl-danger-bg-solid); }
+.fl-badge.fi { background-color: var(--fl-bg-5); }
+.fl-badge.fimp { background-color: var(--fl-bg-inverted); }
+.fl-badge.fsub { background-color: var(--fl-bg-1); border-color: var(--fl-stroke-1); }
+
+.fl-badge.tb { background-color: var(--fl-brand-bg-2); border-color: var(--fl-brand-stroke-2); }
+.fl-badge.ts { background-color: var(--fl-success-bg); border-color: var(--fl-success-border); }
+.fl-badge.tw { background-color: var(--fl-warning-bg); border-color: var(--fl-warning-border); }
+.fl-badge.td { background-color: var(--fl-danger-bg); border-color: var(--fl-danger-border); }
+.fl-badge.ti { background-color: var(--fl-bg-4); border-color: var(--fl-stroke-1); }
+.fl-badge.timp { background-color: var(--fl-bg-inverted); }
+.fl-badge.tsub { background-color: var(--fl-bg-4); border-color: var(--fl-stroke-2); }
+
+.fl-badge.ob { background-color: transparent; border-color: var(--fl-brand-stroke-1); }
+.fl-badge.os { background-color: transparent; border-color: var(--fl-success-border); }
+.fl-badge.ow { background-color: transparent; border-color: var(--fl-warning-border); }
+.fl-badge.od { background-color: transparent; border-color: var(--fl-danger-border); }
+.fl-badge.oi { background-color: transparent; border-color: var(--fl-stroke-accessible); }
+.fl-badge.oimp { background-color: transparent; border-color: var(--fl-fg-1); }
+.fl-badge.osub { background-color: transparent; border-color: var(--fl-stroke-1); }
+
+.fl-badge.is-ghost { background-color: transparent; border-color: transparent; }
+
+.fl-badge-txt {
+  font-family: var(--fl-font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fl-fg-2);
+}
+.fl-badge-txt.sz-sm { font-size: 10px; }
+.fl-badge-txt.sz-lg { font-size: 12px; }
+.fl-badge-txt.t-on-brand { color: var(--fl-fg-on-brand); }
+.fl-badge-txt.t-inv { color: var(--fl-fg-inverted); }
+.fl-badge-txt.t-brand { color: var(--fl-brand-fg-1); }
+.fl-badge-txt.t-ok { color: var(--fl-success-fg); }
+.fl-badge-txt.t-warn { color: var(--fl-warning-fg); }
+.fl-badge-txt.t-bad { color: var(--fl-danger-fg); }
+</style>

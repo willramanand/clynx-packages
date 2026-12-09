@@ -1,0 +1,90 @@
+@ui 1
+@component fluent.FlSpinButton
+@prop string label = "SpinButton"
+@prop string value_text = "16"
+@prop bool disabled = false
+@event decrement()
+@event increment()
+
+<column class="fl-spin" class:is-disabled="disabled">
+  @if (!empty(label)) {
+    <text class="fl-spin-label">@label</text>
+  }
+  <row class="fl-spin-box">
+    <text class="fl-spin-val">@value_text</text>
+    <row class="fl-spin-btns">
+      <button class="fl-spin-btn" aria-label="Decrement" on:click="if (!disabled) { emit decrement() }">
+        <svg class="fl-spin-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M6 12h12"/>
+        </svg>
+      </button>
+      <box class="fl-spin-sep"/>
+      <button class="fl-spin-btn" aria-label="Increment" on:click="if (!disabled) { emit increment() }">
+        <svg class="fl-spin-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M12 6v12"/>
+          <path d="M6 12h12"/>
+        </svg>
+      </button>
+    </row>
+  </row>
+</column>
+
+<style>
+.fl-spin {
+  gap: 4px;
+  align-items: stretch;
+}
+.fl-spin.is-disabled {
+  opacity: 0.45;
+}
+.fl-spin-label {
+  font-family: var(--fl-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fl-fg-1);
+}
+.fl-spin-box {
+  height: 32px;
+  padding: 0px 4px 0px 10px;
+  gap: 8px;
+  border-radius: var(--fl-radius-md);
+  background-color: var(--fl-bg-1);
+  border: 1px solid var(--fl-stroke-1);
+  box-shadow: 0 1px 0 var(--fl-stroke-bottom);
+  align-items: center;
+  justify-content: space-between;
+}
+.fl-spin-val {
+  flex-grow: 1;
+  font-family: var(--fl-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: var(--fl-fg-1);
+}
+.fl-spin-btns {
+  gap: 2px;
+  align-items: center;
+}
+.fl-spin-btn {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: var(--fl-radius-sm);
+  background-color: transparent;
+  align-items: center;
+  justify-content: center;
+}
+.fl-spin-btn:hover {
+  background-color: var(--fl-bg-subtle-hover);
+}
+.fl-spin-sep {
+  width: 1px;
+  height: 16px;
+  background-color: var(--fl-stroke-2);
+}
+.fl-spin-svg {
+  width: 13px;
+  height: 13px;
+  color: var(--fl-fg-2);
+}
+</style>

@@ -1,0 +1,584 @@
+module text::atlas;
+
+import std::collection::ArrayList;
+import std::collection::Map;
+import std::hash::Hash;
+import std::hash::SipHash13;
+import std::ops::Eq;
+import text::backend::RasterizedGlyph;
+
+pub const ATLAS_FMT_A8: u8 = 0;
+pub const ATLAS_FMT_SUBPIXEL_RGB: u8 = 1;
+pub const ATLAS_FMT_COLOR_RGBA: u8 = 2;
+
+pub struct GlyphKey impl Hash, Eq {
+    pub font_id: u32;
+    pub glyph_id: u32;
+    pub size_q16: u32;
+    pub subpixel_bin: u8;
+    pub format: u8;
+}
+
+pub fn GlyphKey.hash(self: &GlyphKey, state: &mut SipHash13) {
+    state.write_u32(self.font_id);
+    state.write_u32(self.glyph_id);
+    state.write_u32(self.size_q16);
+    state.write_u8(self.subpixel_bin);
+    state.write_u8(self.format);
+}
+
+pub fn GlyphKey.eq(self: &GlyphKey, other: &GlyphKey): bool {
+    return self.font_id == other.font_id
+        && self.glyph_id == other.glyph_id
+        && self.size_q16 == other.size_q16
+        && self.subpixel_bin == other.subpixel_bin
+        && self.format == other.format;
+}
+
+pub struct AtlasRect {
+    pub page: u16;
+    pub x: u16;
+    pub y: u16;
+    pub w: u16;
+    pub h: u16;
+    pub epoch: u32;
+}
+
+pub struct AtlasGlyph {
+    pub rect: AtlasRect;
+    pub bearing_x: i16;
+    pub bearing_y: i16;
+    pub advance_x: f32;
+}
+
+pub struct AtlasDirtyRect {
+    pub x: u16;
+    pub y: u16;
+    pub w: u16;
+    pub h: u16;
+}
+
+struct Shelf {
+    y: u16;
+    height: u16;
+    cursor_x: u16;
+}
+
+struct AtlasPage {
+    width: u16;
+    height: u16;
+    next_y: u16;
+    dirty: bool;
+    needs_full_upload: bool;
+    shelves: ArrayList<Shelf>;
+    pixels_a8: ArrayList<u8>;
+    dirty_rects: ArrayList<AtlasDirtyRect>;
+}
+
+struct ColorAtlasPage {
+    width: u16;
+    height: u16;
+    next_y: u16;
+    dirty: bool;
+    needs_full_upload: bool;
+    shelves: ArrayList<Shelf>;
+    pixels_rgba: ArrayList<u8>;
+    dirty_rects: ArrayList<AtlasDirtyRect>;
+}
+
+fn ColorAtlasPage.new(width: u16, height: u16): ColorAtlasPage {
+    var px = ArrayList<u8>.new();
+    let total = (width as usize) * (height as usize) * 4;
+    discard px.try_resize_zeroed(total);
+    return {
+        width: width,
+        height: height,
+        next_y: 0,
+        dirty: total > 0,
+        needs_full_upload: true,
+        shelves: ArrayList<Shelf>.new(),
+        pixels_rgba: move px,
+        dirty_rects: ArrayList<AtlasDirtyRect>.new(),
+    };
+}
+
+fn alloc_from_shelves(shelves: &mut ArrayList<Shelf>, next_y: &mut u16, page_w: u16, page_h: u16, w: u16, h: u16, pad: u16): u16[2]? {
+    let pw = w + pad;
+    let ph = h + pad;
+    if (pw > page_w || ph > page_h) { return null; }
+    var best_idx: usize = shelves.len();
+    var best_waste: u16 = 0xFFFF;
+    for (var i: usize = 0; i < shelves.len(); i += 1) {
+        let s = (*shelves)[i];
+        if (s.height >= ph && (s.height - ph) <= 8 && s.cursor_x + pw <= page_w) {
+            let waste = s.height - ph;
+            if (waste < best_waste) {
+                best_waste = waste;
+                best_idx = i;
+            }
+        }
+    }
+    if (best_idx < shelves.len()) {
+        let x = (*shelves)[best_idx].cursor_x;
+        let y = (*shelves)[best_idx].y;
+        (*shelves)[best_idx].cursor_x += pw;
+        return [x, y];
+    }
+    if (*next_y + ph <= page_h) {
+        let y = *next_y;
+        *next_y += ph;
+        shelves.push(Shelf { y: y, height: ph, cursor_x: pw });
+        return [0, y];
+    }
+    return null;
+}
+
+fn ColorAtlasPage.alloc(self: &mut ColorAtlasPage, w: u16, h: u16, pad: u16): u16[2]? {
+    return alloc_from_shelves(&mut self.shelves, &mut self.next_y, self.width, self.height, w, h, pad);
+}
+
+fn AtlasPage.new(width: u16, height: u16): AtlasPage {
+    var px = ArrayList<u8>.new();
+    let total = (width as usize) * (height as usize);
+    discard px.try_resize_zeroed(total);
+    return {
+        width: width,
+        height: height,
+        next_y: 0,
+        dirty: total > 0,
+        needs_full_upload: true,
+        shelves: ArrayList<Shelf>.new(),
+        pixels_a8: move px,
+        dirty_rects: ArrayList<AtlasDirtyRect>.new(),
+    };
+}
+
+fn AtlasPage.alloc(self: &mut AtlasPage, w: u16, h: u16, pad: u16): u16[2]? {
+    let pw = w + pad;
+    let ph = h + pad;
+    if (pw > self.width || ph > self.height) {
+        return null;
+    }
+
+    // Best-fit existing shelf with height in [ph, ph + 8].
+    var best_idx: usize = self.shelves.len();
+    var best_waste: u16 = 0xFFFF;
+    for (var i: usize = 0; i < self.shelves.len(); i += 1) {
+        let s = self.shelves[i];
+        if (s.height >= ph && (s.height - ph) <= 8 && s.cursor_x + pw <= self.width) {
+            let waste = s.height - ph;
+            if (waste < best_waste) {
+                best_waste = waste;
+                best_idx = i;
+            }
+        }
+    }
+    if (best_idx < self.shelves.len()) {
+        let x = self.shelves[best_idx].cursor_x;
+        let y = self.shelves[best_idx].y;
+        self.shelves[best_idx].cursor_x += pw;
+        return [x, y];
+    }
+
+    // Start a new shelf.
+    if (self.next_y + ph <= self.height) {
+        let y = self.next_y;
+        self.next_y += ph;
+        self.shelves.push(Shelf { y: y, height: ph, cursor_x: pw });
+        return [0, y];
+    }
+
+    return null;
+}
+
+/// Growable shelf-packed glyph atlas starting small (saves idle memory vs C3's eager 3.4 MiB)
+/// with automatic epoch reset on full (never fails with TEXT_FULL).
+pub struct GlyphAtlas {
+    pub page_width: u16;
+    pub page_height: u16;
+    pub max_pages: u16;
+    pub padding: u16;
+    pub epoch: u32;
+    pub resets: u32;
+    pub subpixel_lcd: bool;
+    pages: ArrayList<AtlasPage>;
+    color_pages: ArrayList<ColorAtlasPage>;
+    entries: Map<GlyphKey, AtlasRect>;
+    glyphs: Map<GlyphKey, AtlasGlyph>;
+}
+
+pub fn GlyphAtlas.new(page_width: u16, page_height: u16, max_pages: u16): GlyphAtlas {
+    var safe_max = max_pages;
+    if (safe_max == 0) { safe_max = 1; }
+    return {
+        page_width: page_width,
+        page_height: page_height,
+        max_pages: safe_max,
+        padding: 1,
+        epoch: 1,
+        resets: 0,
+        subpixel_lcd: false,
+        pages: ArrayList<AtlasPage>.new(),
+        color_pages: ArrayList<ColorAtlasPage>.new(),
+        entries: Map<GlyphKey, AtlasRect>.new(),
+        glyphs: Map<GlyphKey, AtlasGlyph>.new(),
+    };
+}
+
+pub fn GlyphAtlas.reset_pages(self: &mut GlyphAtlas) {
+    self.epoch += 1;
+    self.resets += 1;
+    self.entries.clear();
+    self.glyphs.clear();
+    self.pages.clear();
+    self.color_pages.clear();
+}
+
+pub fn GlyphAtlas.page_count(self: &GlyphAtlas): usize => self.pages.len();
+pub fn GlyphAtlas.color_page_count(self: &GlyphAtlas): usize => self.color_pages.len();
+pub fn GlyphAtlas.glyph_count(self: &GlyphAtlas): usize => self.entries.len();
+
+pub fn GlyphAtlas.get(self: &GlyphAtlas, key: &GlyphKey): AtlasRect? {
+    if let r = self.entries.get(key) {
+        return *r;
+    }
+    return null;
+}
+
+pub fn GlyphAtlas.get_glyph(self: &GlyphAtlas, key: &GlyphKey): AtlasGlyph? {
+    if let g = self.glyphs.get(key) {
+        return *g;
+    }
+    return null;
+}
+
+pub fn GlyphAtlas.page_pixels_a8(self: &GlyphAtlas, page: usize): Slice<u8> {
+    return self.pages[page].pixels_a8.as_slice();
+}
+
+pub fn GlyphAtlas.page_is_dirty(self: &GlyphAtlas, page: usize): bool {
+    if (page >= self.pages.len()) { return false; }
+    return self.pages[page].dirty;
+}
+
+pub fn GlyphAtlas.page_needs_full_upload(self: &GlyphAtlas, page: usize): bool {
+    if (page >= self.pages.len()) { return false; }
+    return self.pages[page].needs_full_upload;
+}
+
+pub fn GlyphAtlas.page_dirty_rects(self: &GlyphAtlas, page: usize): Slice<AtlasDirtyRect> {
+    return self.pages[page].dirty_rects.as_slice();
+}
+
+pub fn GlyphAtlas.mark_page_clean(self: &mut GlyphAtlas, page: usize) {
+    if (page < self.pages.len()) {
+        self.pages[page].dirty = false;
+        self.pages[page].needs_full_upload = false;
+        self.pages[page].dirty_rects.clear();
+    }
+}
+
+pub fn GlyphAtlas.color_page_pixels_rgba(self: &GlyphAtlas, page: usize): Slice<u8> {
+    return self.color_pages[page].pixels_rgba.as_slice();
+}
+
+pub fn GlyphAtlas.color_page_is_dirty(self: &GlyphAtlas, page: usize): bool {
+    if (page >= self.color_pages.len()) { return false; }
+    return self.color_pages[page].dirty;
+}
+
+pub fn GlyphAtlas.color_page_dirty_rects(self: &GlyphAtlas, page: usize): Slice<AtlasDirtyRect> {
+    return self.color_pages[page].dirty_rects.as_slice();
+}
+
+pub fn GlyphAtlas.mark_color_page_clean(self: &mut GlyphAtlas, page: usize) {
+    if (page < self.color_pages.len()) {
+        self.color_pages[page].dirty = false;
+        self.color_pages[page].needs_full_upload = false;
+        self.color_pages[page].dirty_rects.clear();
+    }
+}
+
+/// Inserts a rasterized RGBA8 color glyph bitmap (COLRv1/CBDT/PNG emoji) into dedicated RGBA pages.
+pub fn GlyphAtlas.insert_rgba_pixels(
+    self: &mut GlyphAtlas,
+    key: GlyphKey,
+    width: u32,
+    height: u32,
+    bearing_x: i32,
+    bearing_y: i32,
+    advance_x: f32,
+    rgba: Slice<u8>,
+): AtlasGlyph? {
+    if let existing = self.glyphs.get(&key) {
+        return *existing;
+    }
+    if (width + (self.padding as u32) > (self.page_width as u32)
+        || height + (self.padding as u32) > (self.page_height as u32))
+    {
+        return null;
+    }
+    var alloc_page: usize = 0;
+    var alloc_pos: u16[2] = [0, 0];
+    var found = false;
+    for (var p: usize = 0; p < self.color_pages.len(); p += 1) {
+        if let pos = self.color_pages[p].alloc(width as u16, height as u16, self.padding) {
+            alloc_page = p;
+            alloc_pos = pos;
+            found = true;
+            break;
+        }
+    }
+    if (!found && self.color_pages.len() < (self.max_pages as usize)) {
+        var page = ColorAtlasPage.new(self.page_width, self.page_height);
+        if let pos = page.alloc(width as u16, height as u16, self.padding) {
+            alloc_page = self.color_pages.len();
+            self.color_pages.push(move page);
+            alloc_pos = pos;
+            found = true;
+        }
+    }
+    if (!found) {
+        self.epoch += 1;
+        self.resets += 1;
+        self.entries.clear();
+        self.glyphs.clear();
+        self.pages.clear();
+        self.color_pages.clear();
+        var fresh = ColorAtlasPage.new(self.page_width, self.page_height);
+        if let pos = fresh.alloc(width as u16, height as u16, self.padding) {
+            alloc_page = 0;
+            self.color_pages.push(move fresh);
+            alloc_pos = pos;
+            found = true;
+        }
+    }
+    if (!found) { return null; }
+
+    let rect = AtlasRect {
+        page: alloc_page as u16,
+        x: alloc_pos[0],
+        y: alloc_pos[1],
+        w: width as u16,
+        h: height as u16,
+        epoch: self.epoch,
+    };
+    let gw = width as usize;
+    let gh = height as usize;
+    if (gw > 0 && gh > 0 && rgba.len() >= gw * gh * 4) {
+        let pw = self.color_pages[alloc_page].width as usize;
+        let dst = self.color_pages[alloc_page].pixels_rgba.as_mut_slice();
+        for (var row: usize = 0; row < gh; row += 1) {
+            let dy = (rect.y as usize) + row;
+            let dst_off = (dy * pw + (rect.x as usize)) * 4;
+            let src_off = row * gw * 4;
+            for (var col4: usize = 0; col4 < gw * 4; col4 += 1) {
+                dst[dst_off + col4] = rgba[src_off + col4];
+            }
+        }
+        self.color_pages[alloc_page].dirty = true;
+        self.color_pages[alloc_page].dirty_rects.push(AtlasDirtyRect {
+            x: rect.x,
+            y: rect.y,
+            w: rect.w,
+            h: rect.h,
+        });
+    }
+    discard self.entries.insert(key, rect);
+    let ag = AtlasGlyph {
+        rect: rect,
+        bearing_x: bearing_x as i16,
+        bearing_y: bearing_y as i16,
+        advance_x: advance_x,
+    };
+    discard self.glyphs.insert(key, ag);
+    return ag;
+}
+
+/// Looks up or allocates space for `key` with pixel dimensions `(w, h)`.
+/// Returns `null` only if the single glyph exceeds the page dimensions.
+pub fn GlyphAtlas.get_or_alloc(self: &mut GlyphAtlas, key: GlyphKey, w: u16, h: u16): AtlasRect? {
+    if let existing = self.entries.get(&key) {
+        return *existing;
+    }
+    if (w + self.padding > self.page_width || h + self.padding > self.page_height) {
+        return null;
+    }
+
+    // Try existing pages.
+    for (var p: usize = 0; p < self.pages.len(); p += 1) {
+        if let pos = self.pages[p].alloc(w, h, self.padding) {
+            let rect = AtlasRect { page: p as u16, x: pos[0], y: pos[1], w: w, h: h, epoch: self.epoch };
+            discard self.entries.insert(key, rect);
+            return rect;
+        }
+    }
+
+    // Grow a new page lazily if under max_pages.
+    if (self.pages.len() < (self.max_pages as usize)) {
+        var page = AtlasPage.new(self.page_width, self.page_height);
+        if let pos = page.alloc(w, h, self.padding) {
+            let p_idx = self.pages.len() as u16;
+            self.pages.push(move page);
+            let rect = AtlasRect { page: p_idx, x: pos[0], y: pos[1], w: w, h: h, epoch: self.epoch };
+            discard self.entries.insert(key, rect);
+            return rect;
+        }
+    }
+
+    // Full: bump epoch and reset all pages gracefully (never fails with TEXT_FULL).
+    self.epoch += 1;
+    self.resets += 1;
+    self.entries.clear();
+    self.glyphs.clear();
+    self.pages.clear();
+    var fresh = AtlasPage.new(self.page_width, self.page_height);
+    if let pos = fresh.alloc(w, h, self.padding) {
+        self.pages.push(move fresh);
+        let rect = AtlasRect { page: 0, x: pos[0], y: pos[1], w: w, h: h, epoch: self.epoch };
+        discard self.entries.insert(key, rect);
+        return rect;
+    }
+    return null;
+}
+
+/// Inserts a rasterized A8 glyph bitmap into the CPU page buffer (marking page dirty for GPU sync).
+pub fn GlyphAtlas.insert_a8(self: &mut GlyphAtlas, key: GlyphKey, g: &RasterizedGlyph): AtlasGlyph? {
+    if let existing = self.glyphs.get(&key) {
+        return *existing;
+    }
+    if (g.width > (self.page_width as u32) || g.height > (self.page_height as u32)) {
+        return null;
+    }
+    let rect_opt = self.get_or_alloc(key, g.width as u16, g.height as u16);
+    if let rect = rect_opt {
+        let p = rect.page as usize;
+        let gw = g.width as usize;
+        let gh = g.height as usize;
+        if (p < self.pages.len() && gw > 0 && gh > 0 && g.alpha_a8.len() >= gw * gh) {
+            let pw = self.pages[p].width as usize;
+            let dst = self.pages[p].pixels_a8.as_mut_slice();
+            let src = g.alpha_a8.as_slice();
+            for (var row: usize = 0; row < gh; row += 1) {
+                let dy = (rect.y as usize) + row;
+                let dst_off = dy * pw + (rect.x as usize);
+                let src_off = row * gw;
+                for (var col: usize = 0; col < gw; col += 1) {
+                    dst[dst_off + col] = src[src_off + col];
+                }
+            }
+            self.pages[p].dirty = true;
+            var rx = rect.x;
+            var ry = rect.y;
+            var rw = rect.w + 1;
+            var rh = rect.h + 1;
+            if (rx + rw > self.pages[p].width) { rw = self.pages[p].width - rx; }
+            if (ry + rh > self.pages[p].height) { rh = self.pages[p].height - ry; }
+            if (rw > 0 && rh > 0) {
+                self.pages[p].dirty_rects.push(AtlasDirtyRect { x: rx, y: ry, w: rw, h: rh });
+            }
+        }
+        let ag = AtlasGlyph {
+            rect: rect,
+            bearing_x: g.bearing_x as i16,
+            bearing_y: g.bearing_y as i16,
+            advance_x: g.advance_x,
+        };
+        discard self.glyphs.insert(key, ag);
+        return ag;
+    }
+    return null;
+}
+
+test "glyph_atlas_lazy_growth_cache_and_epoch_reset" {
+    var atlas = GlyphAtlas.new(64, 64, 2);
+    assert(atlas.page_count() == 0, "lazy: 0 pages before first glyph");
+
+    let k1 = GlyphKey { font_id: 1, glyph_id: 65, size_q16: 14 << 16, subpixel_bin: 0, format: ATLAS_FMT_A8 };
+    let r1 = atlas.get_or_alloc(k1, 20, 20);
+    if let rect = r1 {
+        assert(rect.page == 0 && rect.x == 0 && rect.y == 0 && rect.epoch == 1, "first glyph at 0,0");
+    } else {
+        assert(false, "expected allocation");
+    }
+    assert(atlas.page_count() == 1, "1 page lazily created");
+
+    // Cache hit returns identical rect.
+    if let r1_again = atlas.get_or_alloc(k1, 20, 20) {
+        assert(r1_again.x == 0 && r1_again.y == 0 && atlas.glyph_count() == 1, "cache hit");
+    } else {
+        assert(false, "expected cache hit");
+    }
+
+    // Fill 2 pages with 30x30 glyphs (4 per 64x64 page -> 8 glyphs fill 2 pages, 9th triggers epoch reset!).
+    for (var i: u32 = 1; i <= 12; i += 1) {
+        let ki = GlyphKey { font_id: 1, glyph_id: 100 + i, size_q16: 14 << 16, subpixel_bin: 0, format: ATLAS_FMT_A8 };
+        if let rect = atlas.get_or_alloc(ki, 30, 30) {
+            discard rect;
+        } else {
+            assert(false, "epoch reset must keep allocating cleanly");
+        }
+    }
+    assert(atlas.resets >= 1 && atlas.epoch >= 2, "atlas reset gracefully instead of failing");
+}
+
+test "glyph_atlas_a8_pixel_blit_dirty_and_whitespace" {
+    var atlas = GlyphAtlas.new(32, 32, 1);
+    assert(!atlas.page_is_dirty(0), "no pages dirty before alloc");
+
+    var alpha = ArrayList<u8>.new();
+    alpha.push(10); alpha.push(20); alpha.push(30);
+    alpha.push(40); alpha.push(255); alpha.push(60);
+    let rg = RasterizedGlyph {
+        glyph_id: 42, width: 3, height: 2, bearing_x: 1, bearing_y: 8, advance_x: 7.5, alpha_a8: move alpha,
+    };
+    let k = GlyphKey { font_id: 1, glyph_id: 42, size_q16: 16 << 16, subpixel_bin: 0, format: ATLAS_FMT_A8 };
+    let ag = atlas.insert_a8(k, &rg);
+    assert(ag != null && atlas.page_is_dirty(0), "insert marks page dirty");
+    let px = atlas.page_pixels_a8(0);
+    assert(px[0] == 10 && px[2] == 30 && px[32] == 40 && px[33] == 255, "alpha pixels blitted into page row stride");
+    assert(atlas.page_needs_full_upload(0) && atlas.page_dirty_rects(0).len() == 1, "first page dirty tracking");
+    atlas.mark_page_clean(0);
+    assert(!atlas.page_is_dirty(0) && !atlas.page_needs_full_upload(0) && atlas.page_dirty_rects(0).len() == 0, "page marked clean after GPU upload");
+
+    // Insert a second glyph -> tracks only incremental sub-rect without full upload
+    var alpha2 = ArrayList<u8>.new();
+    alpha2.push(99); alpha2.push(200);
+    let rg2 = RasterizedGlyph {
+        glyph_id: 43, width: 2, height: 1, bearing_x: 0, bearing_y: 8, advance_x: 6.0, alpha_a8: move alpha2,
+    };
+    let k2 = GlyphKey { font_id: 1, glyph_id: 43, size_q16: 16 << 16, subpixel_bin: 0, format: ATLAS_FMT_A8 };
+    assert(atlas.insert_a8(k2, &rg2) != null, "insert second glyph");
+    assert(atlas.page_is_dirty(0) && !atlas.page_needs_full_upload(0) && atlas.page_dirty_rects(0).len() == 1, "incremental sub-rect dirty tracked");
+    atlas.mark_page_clean(0);
+
+    // Whitespace 0x0 glyph inserts cleanly
+    let ws = RasterizedGlyph {
+        glyph_id: 3, width: 0, height: 0, bearing_x: 0, bearing_y: 0, advance_x: 4.5, alpha_a8: ArrayList<u8>.new(),
+    };
+    let kw = GlyphKey { font_id: 1, glyph_id: 3, size_q16: 16 << 16, subpixel_bin: 0, format: ATLAS_FMT_A8 };
+    if let aw = atlas.insert_a8(kw, &ws) {
+        assert(aw.advance_x == 4.5 && aw.rect.w == 0 && aw.rect.h == 0, "whitespace glyph metrics preserved");
+    } else {
+        assert(false, "expected whitespace insert");
+    }
+}
+
+test "glyph_atlas_rgba_color_emoji_packing_and_subpixel_flag" {
+    var atlas = GlyphAtlas.new(32, 32, 2);
+    atlas.subpixel_lcd = true;
+    var rgba = ArrayList<u8>.new();
+    // 2x2 emoji pixel block: red, green, blue, yellow
+    rgba.push(255); rgba.push(0); rgba.push(0); rgba.push(255);
+    rgba.push(0); rgba.push(255); rgba.push(0); rgba.push(255);
+    rgba.push(0); rgba.push(0); rgba.push(255); rgba.push(255);
+    rgba.push(255); rgba.push(255); rgba.push(0); rgba.push(255);
+    let ek = GlyphKey { font_id: 2, glyph_id: 0x1F680, size_q16: 24 << 16, subpixel_bin: 0, format: ATLAS_FMT_COLOR_RGBA };
+    let inserted = atlas.insert_rgba_pixels(ek, 2, 2, 0, 18, 22.0, rgba.as_slice());
+    assert(inserted != null && atlas.color_page_count() == 1 && atlas.color_page_is_dirty(0), "RGBA color emoji packed");
+    let cpx = atlas.color_page_pixels_rgba(0);
+    assert(cpx[0] == 255 && cpx[5] == 255 && cpx[32 * 4 + 2] == 255 && cpx[32 * 4 + 4] == 255, "RGBA pixels blitted cleanly");
+    assert(atlas.color_page_dirty_rects(0).len() == 1, "dirty sub-rect tracked for RGBA page");
+    atlas.mark_color_page_clean(0);
+    assert(!atlas.color_page_is_dirty(0) && atlas.color_page_dirty_rects(0).len() == 0, "RGBA page cleaned");
+}

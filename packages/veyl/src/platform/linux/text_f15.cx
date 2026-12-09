@@ -1,0 +1,1069 @@
+@target::os("linux")
+module platform::linux::text_f15;
+
+import std::collection::ArrayList;
+@target::os("linux")
+import std::dylib::Library;
+import std::memory;
+import std::string::String;
+import std::string::StringView;
+import text::atlas::ATLAS_FMT_A8;
+import text::atlas::GlyphAtlas;
+import text::atlas::GlyphKey;
+import text::backend::FontId;
+import text::backend::ParagraphReq;
+pub import text::backend::RasterizedGlyph;
+import text::backend::ShapedGlyph;
+import text::backend::ShapedLine;
+import text::backend::ShapedParagraph;
+import text::backend::TextBackend;
+
+@target::os("linux")
+pub enum TextF15Error {
+    library_load_failed,
+    symbol_lookup_failed,
+    font_not_found,
+    freetype_failed,
+    harfbuzz_failed,
+}
+
+@target::os("linux")
+pub struct BidiRun {
+    pub logical_start_u16: u32;
+    pub length_u16: u32;
+    pub is_rtl: bool;
+}
+
+// ============================================================================
+// Verified Linux x86-64 C Structs & Library Function Signatures
+// ============================================================================
+
+@target::os("linux")
+const HB_DIRECTION_LTR: i32 = 4;
+@target::os("linux")
+const HB_DIRECTION_RTL: i32 = 5;
+@target::os("linux")
+const FT_LOAD_RENDER: i32 = 4;
+@target::os("linux")
+const UBRK_LINE: i32 = 2;
+@target::os("linux")
+const UBIDI_DEFAULT_LTR: u8 = 0xFE;
+
+// Verified FreeType x86-64 FT_FaceRec & FT_GlyphSlotRec byte offsets
+@target::os("linux")
+const FT_FACE_GLYPH_OFFSET: usize = 152;
+@target::os("linux")
+const FT_SLOT_ADVANCE_X_OFFSET: usize = 128;
+@target::os("linux")
+const FT_SLOT_BITMAP_ROWS_OFFSET: usize = 152;
+@target::os("linux")
+const FT_SLOT_BITMAP_WIDTH_OFFSET: usize = 156;
+@target::os("linux")
+const FT_SLOT_BITMAP_PITCH_OFFSET: usize = 160;
+@target::os("linux")
+const FT_SLOT_BITMAP_BUF_OFFSET: usize = 168;
+@target::os("linux")
+const FT_SLOT_BITMAP_LEFT_OFFSET: usize = 192;
+@target::os("linux")
+const FT_SLOT_BITMAP_TOP_OFFSET: usize = 196;
+
+@target::os("linux")
+c struct HbGlyphInfo {
+    codepoint: u32;
+    mask: u32;
+    cluster: u32;
+    var1: u32;
+    var2: u32;
+}
+
+@target::os("linux")
+static_assert(memory::size_of<HbGlyphInfo>() == 20, "hb_glyph_info_t must be 20 bytes");
+
+@target::os("linux")
+c struct HbGlyphPosition {
+    x_advance: i32;
+    y_advance: i32;
+    x_offset: i32;
+    y_offset: i32;
+    var1: u32;
+}
+
+@target::os("linux")
+static_assert(memory::size_of<HbGlyphPosition>() == 20, "hb_glyph_position_t must be 20 bytes");
+
+@target::os("linux")
+c struct HbFontExtents {
+    ascender: i32;
+    descender: i32;
+    line_gap: i32;
+    reserved: i32[9];
+}
+
+@target::os("linux")
+static_assert(memory::size_of<HbFontExtents>() == 48, "hb_font_extents_t must be 48 bytes");
+
+// Fontconfig
+@target::os("linux")
+type FnFcInitLoadConfigAndFonts = extern C fn(): void*?;
+@target::os("linux")
+type FnFcNameParse = extern C fn(const u8*): void*?;
+@target::os("linux")
+type FnFcConfigSubstitute = extern C fn(void*?, void*, i32): i32;
+@target::os("linux")
+type FnFcDefaultSubstitute = extern C fn(void*);
+@target::os("linux")
+type FnFcFontMatch = extern C fn(void*?, void*, i32*): void*?;
+@target::os("linux")
+type FnFcPatternGetString = extern C fn(void*, const u8*, i32, void*): i32;
+@target::os("linux")
+type FnFcPatternDestroy = extern C fn(void*);
+@target::os("linux")
+type FnFcConfigDestroy = extern C fn(void*);
+
+// HarfBuzz
+@target::os("linux")
+type FnHbBlobCreateFromFile = extern C fn(const u8*): void*?;
+@target::os("linux")
+type FnHbFaceCreate = extern C fn(void*, u32): void*?;
+@target::os("linux")
+type FnHbFontCreate = extern C fn(void*): void*?;
+@target::os("linux")
+type FnHbFontSetScale = extern C fn(void*, i32, i32);
+@target::os("linux")
+type FnHbFontGetHExtents = extern C fn(void*, HbFontExtents*): i32;
+@target::os("linux")
+type FnHbBufferCreate = extern C fn(): void*?;
+@target::os("linux")
+type FnHbBufferAddUtf8 = extern C fn(void*, const u8*, i32, u32, i32);
+@target::os("linux")
+type FnHbBufferGuessProps = extern C fn(void*);
+@target::os("linux")
+type FnHbBufferSetDir = extern C fn(void*, i32);
+@target::os("linux")
+type FnHbShape = extern C fn(void*, void*, void*?, u32);
+@target::os("linux")
+type FnHbBufferGetInfos = extern C fn(void*, u32*): HbGlyphInfo*?;
+@target::os("linux")
+type FnHbBufferGetPositions = extern C fn(void*, u32*): HbGlyphPosition*?;
+@target::os("linux")
+type FnHbDestroy = extern C fn(void*);
+
+// FreeType
+@target::os("linux")
+type FnFtInit = extern C fn(void**): i32;
+@target::os("linux")
+type FnFtDone = extern C fn(void*): i32;
+@target::os("linux")
+type FnFtNewFace = extern C fn(void*, const u8*, i64, void**): i32;
+@target::os("linux")
+type FnFtDoneFace = extern C fn(void*): i32;
+@target::os("linux")
+type FnFtSetPixelSizes = extern C fn(void*, u32, u32): i32;
+@target::os("linux")
+type FnFtLoadGlyph = extern C fn(void*, u32, i32): i32;
+
+// ICU (bidi + UAX #14 line breaking)
+@target::os("linux")
+type FnUbidiOpen = extern C fn(): void*?;
+@target::os("linux")
+type FnUbidiClose = extern C fn(void*);
+@target::os("linux")
+type FnUbidiSetPara = extern C fn(void*, const u16*, i32, u8, u8*?, i32*);
+@target::os("linux")
+type FnUbidiCountRuns = extern C fn(void*, i32*): i32;
+@target::os("linux")
+type FnUbidiGetVisualRun = extern C fn(void*, i32, i32*, i32*): i32;
+@target::os("linux")
+type FnUbrkOpen = extern C fn(i32, const u8*, const u16*, i32, i32*): void*?;
+@target::os("linux")
+type FnUbrkClose = extern C fn(void*);
+@target::os("linux")
+type FnUbrkFirst = extern C fn(void*): i32;
+@target::os("linux")
+type FnUbrkNext = extern C fn(void*): i32;
+
+@target::os("linux")
+fn to_c_str(s: StringView): ArrayList<u8> {
+    var out = ArrayList<u8>.new();
+    let b = s.bytes();
+    for (var i: usize = 0; i < b.len(); i += 1) {
+        out.push(b[i]);
+    }
+    out.push(0);
+    return move out;
+}
+
+@target::os("linux")
+unsafe fn out_slot_null(slot: void**) {
+    unsafe { *(slot.cast<usize>()) = 0; }
+}
+
+@target::os("linux")
+fn load_icu_sym<F>(lib: &Library, stem: StringView): F? {
+    let s74 = String.from(stem);
+    var n74 = String.from(s74.view()); n74.push_str("_74");
+    var n75 = String.from(s74.view()); n75.push_str("_75");
+    var n76 = String.from(s74.view()); n76.push_str("_76");
+    var n73 = String.from(s74.view()); n73.push_str("_73");
+    var n72 = String.from(s74.view()); n72.push_str("_72");
+    unsafe {
+        match lib.symbol<F>(n74.view()) { ok(s) => { return s.get(); }, err(_) => {}, };
+        match lib.symbol<F>(n75.view()) { ok(s) => { return s.get(); }, err(_) => {}, };
+        match lib.symbol<F>(n76.view()) { ok(s) => { return s.get(); }, err(_) => {}, };
+        match lib.symbol<F>(n73.view()) { ok(s) => { return s.get(); }, err(_) => {}, };
+        match lib.symbol<F>(n72.view()) { ok(s) => { return s.get(); }, err(_) => {}, };
+        match lib.symbol<F>(stem) { ok(s) => { return s.get(); }, err(_) => {}, };
+    }
+    return null;
+}
+
+@target::os("linux")
+fn resolve_font_path_fc(family: StringView): String? {
+    var fc_opt: Library? = null;
+    unsafe {
+        match Library.open("libfontconfig.so.1") { ok(l) => { fc_opt = move l; }, err(_) => {}, };
+        if (fc_opt == null) {
+            match Library.open("libfontconfig.so") { ok(l) => { fc_opt = move l; }, err(_) => {}, };
+        }
+    }
+    if let fc = move fc_opt {
+        var init_cfg: FnFcInitLoadConfigAndFonts? = null;
+        var name_parse: FnFcNameParse? = null;
+        var cfg_sub: FnFcConfigSubstitute? = null;
+        var def_sub: FnFcDefaultSubstitute? = null;
+        var font_match: FnFcFontMatch? = null;
+        var pat_get: FnFcPatternGetString? = null;
+        var pat_destroy: FnFcPatternDestroy? = null;
+        var cfg_destroy: FnFcConfigDestroy? = null;
+        unsafe {
+            match fc.symbol<FnFcInitLoadConfigAndFonts>("FcInitLoadConfigAndFonts") { ok(s) => { init_cfg = s.get(); }, err(_) => {}, };
+            match fc.symbol<FnFcNameParse>("FcNameParse") { ok(s) => { name_parse = s.get(); }, err(_) => {}, };
+            match fc.symbol<FnFcConfigSubstitute>("FcConfigSubstitute") { ok(s) => { cfg_sub = s.get(); }, err(_) => {}, };
+            match fc.symbol<FnFcDefaultSubstitute>("FcDefaultSubstitute") { ok(s) => { def_sub = s.get(); }, err(_) => {}, };
+            match fc.symbol<FnFcFontMatch>("FcFontMatch") { ok(s) => { font_match = s.get(); }, err(_) => {}, };
+            match fc.symbol<FnFcPatternGetString>("FcPatternGetString") { ok(s) => { pat_get = s.get(); }, err(_) => {}, };
+            match fc.symbol<FnFcPatternDestroy>("FcPatternDestroy") { ok(s) => { pat_destroy = s.get(); }, err(_) => {}, };
+            match fc.symbol<FnFcConfigDestroy>("FcConfigDestroy") { ok(s) => { cfg_destroy = s.get(); }, err(_) => {}, };
+        }
+        if let f_init = init_cfg {
+        if let f_parse = name_parse {
+        if let f_csub = cfg_sub {
+        if let f_dsub = def_sub {
+        if let f_match = font_match {
+        if let f_get = pat_get {
+        if let f_pdest = pat_destroy {
+        if let f_cdest = cfg_destroy {
+            unsafe {
+                if let cfg = f_init() {
+                    let q = to_c_str(family);
+                    if let pat = f_parse(q.as_slice().as_ptr()) {
+                        discard f_csub(cfg, pat, 0);
+                        f_dsub(pat);
+                        var res: i32 = 0;
+                        if let matched = f_match(cfg, pat, &raw mut res) {
+                            let file_key = to_c_str("file");
+                            var str_addr: usize = 0;
+                            var out_path: String? = null;
+                            if (f_get(matched, file_key.as_slice().as_ptr(), 0, (&raw mut str_addr).cast<void>()) == 0) {
+                                if (str_addr != 0) {
+                                    let sp = memory::with_exposed_provenance<u8>(str_addr);
+                                    var bytes = ArrayList<u8>.new();
+                                    var k: usize = 0;
+                                    while (k < 4096 && *(sp.add(k)) != 0) {
+                                        bytes.push(*(sp.add(k)));
+                                        k += 1;
+                                    }
+                                    if (bytes.len() > 0) {
+                                        out_path = String.from_utf8_lossy(bytes.as_slice());
+                                    }
+                                }
+                            }
+                            f_pdest(matched);
+                            f_pdest(pat);
+                            f_cdest(cfg);
+                            return move out_path;
+                        }
+                        f_pdest(pat);
+                    }
+                    f_cdest(cfg);
+                }
+            }
+        } } } } } } } }
+    }
+    return null;
+}
+
+@target::os("linux")
+fn encode_utf16_with_utf8_map(text: StringView, u16_out: &mut ArrayList<u16>, map_out: &mut ArrayList<usize>) {
+    u16_out.clear();
+    map_out.clear();
+    let bytes = text.bytes();
+    var pos: usize = 0;
+    while (pos < bytes.len()) {
+        let b0 = bytes[pos] as u32;
+        var cp: u32 = b0;
+        var blen: usize = 1;
+        if (b0 < 0x80) {
+            blen = 1;
+        } else if ((b0 & 0xE0) == 0xC0 && pos + 1 < bytes.len()) {
+            cp = ((b0 & 0x1F) << 6) | ((bytes[pos + 1] as u32) & 0x3F);
+            blen = 2;
+        } else if ((b0 & 0xF0) == 0xE0 && pos + 2 < bytes.len()) {
+            cp = ((b0 & 0x0F) << 12) | (((bytes[pos + 1] as u32) & 0x3F) << 6) | ((bytes[pos + 2] as u32) & 0x3F);
+            blen = 3;
+        } else if ((b0 & 0xF8) == 0xF0 && pos + 3 < bytes.len()) {
+            cp = ((b0 & 0x07) << 18) | (((bytes[pos + 1] as u32) & 0x3F) << 12) | (((bytes[pos + 2] as u32) & 0x3F) << 6) | ((bytes[pos + 3] as u32) & 0x3F);
+            blen = 4;
+        }
+        if (cp <= 0xFFFF) {
+            map_out.push(pos);
+            u16_out.push(cp as u16);
+        } else {
+            let v = cp - 0x1_0000;
+            map_out.push(pos);
+            u16_out.push((0xD800 + (v >> 10)) as u16);
+            map_out.push(pos);
+            u16_out.push((0xDC00 + (v & 0x3FF)) as u16);
+        }
+        pos += blen;
+    }
+    map_out.push(bytes.len());
+}
+
+/// Portable F15 TextBackend (HarfBuzz shaping + Fontconfig resolution + FreeType A8 + ICU bidi/breaks).
+@target::os("linux")
+pub struct PortableTextBackend impl TextBackend {
+    hb_dll: Library;
+    ft_dll: Library;
+    icu_dll: Library?;
+
+    resolved_font_path: String;
+    hb_blob: void*?;
+    hb_face: void*?;
+    hb_font: void*?;
+    ft_lib: void*?;
+    ft_face: void*?;
+
+    fn_hb_font_set_scale: FnHbFontSetScale;
+    fn_hb_font_get_h_extents: FnHbFontGetHExtents;
+    fn_hb_buffer_create: FnHbBufferCreate;
+    fn_hb_buffer_add_utf8: FnHbBufferAddUtf8;
+    fn_hb_buffer_guess_props: FnHbBufferGuessProps;
+    fn_hb_buffer_set_dir: FnHbBufferSetDir;
+    fn_hb_shape: FnHbShape;
+    fn_hb_buffer_get_infos: FnHbBufferGetInfos;
+    fn_hb_buffer_get_positions: FnHbBufferGetPositions;
+    fn_hb_buffer_destroy: FnHbDestroy;
+    fn_hb_font_destroy: FnHbDestroy;
+    fn_hb_face_destroy: FnHbDestroy;
+    fn_hb_blob_destroy: FnHbDestroy;
+
+    fn_ft_done: FnFtDone;
+    fn_ft_done_face: FnFtDoneFace;
+    fn_ft_set_pixel_sizes: FnFtSetPixelSizes;
+    fn_ft_load_glyph: FnFtLoadGlyph;
+
+    fn_ubidi_open: FnUbidiOpen?;
+    fn_ubidi_close: FnUbidiClose?;
+    fn_ubidi_set_para: FnUbidiSetPara?;
+    fn_ubidi_count_runs: FnUbidiCountRuns?;
+    fn_ubidi_get_visual_run: FnUbidiGetVisualRun?;
+    fn_ubrk_open: FnUbrkOpen?;
+    fn_ubrk_close: FnUbrkClose?;
+    fn_ubrk_first: FnUbrkFirst?;
+    fn_ubrk_next: FnUbrkNext?;
+}
+
+@target::os("linux")
+drop fn PortableTextBackend(self: &mut PortableTextBackend) {
+    unsafe {
+        if let f = self.hb_font { (self.fn_hb_font_destroy)(f); self.hb_font = null; }
+        if let fc = self.hb_face { (self.fn_hb_face_destroy)(fc); self.hb_face = null; }
+        if let bl = self.hb_blob { (self.fn_hb_blob_destroy)(bl); self.hb_blob = null; }
+        if let ff = self.ft_face { discard (self.fn_ft_done_face)(ff); self.ft_face = null; }
+        if let fl = self.ft_lib { discard (self.fn_ft_done)(fl); self.ft_lib = null; }
+    }
+}
+
+@target::os("linux")
+pub fn PortableTextBackend.new(default_family: StringView): PortableTextBackend fails TextF15Error {
+    var path_opt = resolve_font_path_fc(default_family);
+    if (path_opt == null) {
+        path_opt = resolve_font_path_fc("sans-serif");
+    }
+    var font_path = String.new();
+    if let p = move path_opt {
+        font_path = move p;
+    } else {
+        return err(.font_not_found);
+    }
+
+    var hb_opt: Library? = null;
+    var ft_opt: Library? = null;
+    var icu_opt: Library? = null;
+    unsafe {
+        match Library.open("libharfbuzz.so.0") { ok(l) => { hb_opt = move l; }, err(_) => {}, };
+        if (hb_opt == null) { match Library.open("libharfbuzz.so") { ok(l) => { hb_opt = move l; }, err(_) => {}, }; }
+        match Library.open("libfreetype.so.6") { ok(l) => { ft_opt = move l; }, err(_) => {}, };
+        if (ft_opt == null) { match Library.open("libfreetype.so") { ok(l) => { ft_opt = move l; }, err(_) => {}, }; }
+        match Library.open("libicuuc.so.74") { ok(l) => { icu_opt = move l; }, err(_) => {}, };
+        if (icu_opt == null) { match Library.open("libicuuc.so") { ok(l) => { icu_opt = move l; }, err(_) => {}, }; }
+    }
+    if let hb = move hb_opt {
+    if let ft = move ft_opt {
+        var f_blob: FnHbBlobCreateFromFile? = null;
+        var f_face: FnHbFaceCreate? = null;
+        var f_font: FnHbFontCreate? = null;
+        var f_scale: FnHbFontSetScale? = null;
+        var f_ext: FnHbFontGetHExtents? = null;
+        var f_bcreate: FnHbBufferCreate? = null;
+        var f_badd: FnHbBufferAddUtf8? = null;
+        var f_bguess: FnHbBufferGuessProps? = null;
+        var f_bdir: FnHbBufferSetDir? = null;
+        var f_shape: FnHbShape? = null;
+        var f_binfos: FnHbBufferGetInfos? = null;
+        var f_bpos: FnHbBufferGetPositions? = null;
+        var f_bdest: FnHbDestroy? = null;
+        var f_fdest: FnHbDestroy? = null;
+        var f_fcdest: FnHbDestroy? = null;
+        var f_bldest: FnHbDestroy? = null;
+
+        var f_ft_init: FnFtInit? = null;
+        var f_ft_done: FnFtDone? = null;
+        var f_ft_new_face: FnFtNewFace? = null;
+        var f_ft_done_face: FnFtDoneFace? = null;
+        var f_ft_set_px: FnFtSetPixelSizes? = null;
+        var f_ft_load: FnFtLoadGlyph? = null;
+
+        unsafe {
+            match hb.symbol<FnHbBlobCreateFromFile>("hb_blob_create_from_file") { ok(s) => { f_blob = s.get(); }, err(_) => {}, };
+            match hb.symbol<FnHbFaceCreate>("hb_face_create") { ok(s) => { f_face = s.get(); }, err(_) => {}, };
+            match hb.symbol<FnHbFontCreate>("hb_font_create") { ok(s) => { f_font = s.get(); }, err(_) => {}, };
+            match hb.symbol<FnHbFontSetScale>("hb_font_set_scale") { ok(s) => { f_scale = s.get(); }, err(_) => {}, };
+            match hb.symbol<FnHbFontGetHExtents>("hb_font_get_h_extents") { ok(s) => { f_ext = s.get(); }, err(_) => {}, };
+            match hb.symbol<FnHbBufferCreate>("hb_buffer_create") { ok(s) => { f_bcreate = s.get(); }, err(_) => {}, };
+            match hb.symbol<FnHbBufferAddUtf8>("hb_buffer_add_utf8") { ok(s) => { f_badd = s.get(); }, err(_) => {}, };
+            match hb.symbol<FnHbBufferGuessProps>("hb_buffer_guess_segment_properties") { ok(s) => { f_bguess = s.get(); }, err(_) => {}, };
+            match hb.symbol<FnHbBufferSetDir>("hb_buffer_set_direction") { ok(s) => { f_bdir = s.get(); }, err(_) => {}, };
+            match hb.symbol<FnHbShape>("hb_shape") { ok(s) => { f_shape = s.get(); }, err(_) => {}, };
+            match hb.symbol<FnHbBufferGetInfos>("hb_buffer_get_glyph_infos") { ok(s) => { f_binfos = s.get(); }, err(_) => {}, };
+            match hb.symbol<FnHbBufferGetPositions>("hb_buffer_get_glyph_positions") { ok(s) => { f_bpos = s.get(); }, err(_) => {}, };
+            match hb.symbol<FnHbDestroy>("hb_buffer_destroy") { ok(s) => { f_bdest = s.get(); }, err(_) => {}, };
+            match hb.symbol<FnHbDestroy>("hb_font_destroy") { ok(s) => { f_fdest = s.get(); }, err(_) => {}, };
+            match hb.symbol<FnHbDestroy>("hb_face_destroy") { ok(s) => { f_fcdest = s.get(); }, err(_) => {}, };
+            match hb.symbol<FnHbDestroy>("hb_blob_destroy") { ok(s) => { f_bldest = s.get(); }, err(_) => {}, };
+
+            match ft.symbol<FnFtInit>("FT_Init_FreeType") { ok(s) => { f_ft_init = s.get(); }, err(_) => {}, };
+            match ft.symbol<FnFtDone>("FT_Done_FreeType") { ok(s) => { f_ft_done = s.get(); }, err(_) => {}, };
+            match ft.symbol<FnFtNewFace>("FT_New_Face") { ok(s) => { f_ft_new_face = s.get(); }, err(_) => {}, };
+            match ft.symbol<FnFtDoneFace>("FT_Done_FreeType") { ok(_) => {}, err(_) => {}, };
+            match ft.symbol<FnFtDoneFace>("FT_Done_Face") { ok(s) => { f_ft_done_face = s.get(); }, err(_) => {}, };
+            match ft.symbol<FnFtSetPixelSizes>("FT_Set_Pixel_Sizes") { ok(s) => { f_ft_set_px = s.get(); }, err(_) => {}, };
+            match ft.symbol<FnFtLoadGlyph>("FT_Load_Glyph") { ok(s) => { f_ft_load = s.get(); }, err(_) => {}, };
+        }
+
+        if let blob_fn = f_blob {
+        if let face_fn = f_face {
+        if let font_fn = f_font {
+        if let scale_fn = f_scale {
+        if let ext_fn = f_ext {
+        if let bcreate_fn = f_bcreate {
+        if let badd_fn = f_badd {
+        if let bguess_fn = f_bguess {
+        if let bdir_fn = f_bdir {
+        if let shape_fn = f_shape {
+        if let binfos_fn = f_binfos {
+        if let bpos_fn = f_bpos {
+        if let bdest_fn = f_bdest {
+        if let fdest_fn = f_fdest {
+        if let fcdest_fn = f_fcdest {
+        if let bldest_fn = f_bldest {
+        if let ft_init = f_ft_init {
+        if let ft_done = f_ft_done {
+        if let ft_new_face = f_ft_new_face {
+        if let ft_done_face = f_ft_done_face {
+        if let ft_set_px = f_ft_set_px {
+        if let ft_load = f_ft_load {
+            var fn_ubidi_open: FnUbidiOpen? = null;
+            var fn_ubidi_close: FnUbidiClose? = null;
+            var fn_ubidi_set_para: FnUbidiSetPara? = null;
+            var fn_ubidi_count_runs: FnUbidiCountRuns? = null;
+            var fn_ubidi_get_run: FnUbidiGetVisualRun? = null;
+            var fn_ubrk_open: FnUbrkOpen? = null;
+            var fn_ubrk_close: FnUbrkClose? = null;
+            var fn_ubrk_first: FnUbrkFirst? = null;
+            var fn_ubrk_next: FnUbrkNext? = null;
+            if let ref_icu = &icu_opt {
+                fn_ubidi_open = load_icu_sym<FnUbidiOpen>(ref_icu, "ubidi_open");
+                fn_ubidi_close = load_icu_sym<FnUbidiClose>(ref_icu, "ubidi_close");
+                fn_ubidi_set_para = load_icu_sym<FnUbidiSetPara>(ref_icu, "ubidi_setPara");
+                fn_ubidi_count_runs = load_icu_sym<FnUbidiCountRuns>(ref_icu, "ubidi_countRuns");
+                fn_ubidi_get_run = load_icu_sym<FnUbidiGetVisualRun>(ref_icu, "ubidi_getVisualRun");
+                fn_ubrk_open = load_icu_sym<FnUbrkOpen>(ref_icu, "ubrk_open");
+                fn_ubrk_close = load_icu_sym<FnUbrkClose>(ref_icu, "ubrk_close");
+                fn_ubrk_first = load_icu_sym<FnUbrkFirst>(ref_icu, "ubrk_first");
+                fn_ubrk_next = load_icu_sym<FnUbrkNext>(ref_icu, "ubrk_next");
+            }
+
+            let c_path = to_c_str(font_path.view());
+            var blob_opt: void*? = null;
+            var face_opt: void*? = null;
+            var hb_font_opt: void*? = null;
+            unsafe {
+                blob_opt = blob_fn(c_path.as_slice().as_ptr());
+                if let bl = blob_opt {
+                    face_opt = face_fn(bl, 0);
+                    if let fc = face_opt {
+                        hb_font_opt = font_fn(fc);
+                    }
+                }
+            }
+            if (hb_font_opt == null) {
+                unsafe {
+                    if let fc = face_opt { fcdest_fn(fc); }
+                    if let bl = blob_opt { bldest_fn(bl); }
+                }
+                return err(.harfbuzz_failed);
+            }
+
+            var ft_lib_raw: usize = 0;
+            var ft_face_raw: usize = 0;
+            var ft_err: i32 = -1;
+            unsafe {
+                ft_err = ft_init((&raw mut ft_lib_raw).cast<void*>());
+                if (ft_err == 0 && ft_lib_raw != 0) {
+                    let fl = memory::with_exposed_provenance<void>(ft_lib_raw);
+                    ft_err = ft_new_face(fl, c_path.as_slice().as_ptr(), 0, (&raw mut ft_face_raw).cast<void*>());
+                    if (ft_err != 0 || ft_face_raw == 0) {
+                        discard ft_done(fl);
+                        ft_lib_raw = 0;
+                    }
+                }
+            }
+            if (ft_err != 0 || ft_face_raw == 0) {
+                unsafe {
+                    if let hbf = hb_font_opt { fdest_fn(hbf); }
+                    if let fc = face_opt { fcdest_fn(fc); }
+                    if let bl = blob_opt { bldest_fn(bl); }
+                }
+                return err(.freetype_failed);
+            }
+
+            var ft_lib_opt: void*? = null;
+            var ft_face_opt: void*? = null;
+            unsafe {
+                ft_lib_opt = memory::with_exposed_provenance<void>(ft_lib_raw);
+                ft_face_opt = memory::with_exposed_provenance<void>(ft_face_raw);
+            }
+
+            return ok(PortableTextBackend {
+                hb_dll: move hb,
+                ft_dll: move ft,
+                icu_dll: move icu_opt,
+                resolved_font_path: move font_path,
+                hb_blob: blob_opt,
+                hb_face: face_opt,
+                hb_font: hb_font_opt,
+                ft_lib: ft_lib_opt,
+                ft_face: ft_face_opt,
+                fn_hb_font_set_scale: scale_fn,
+                fn_hb_font_get_h_extents: ext_fn,
+                fn_hb_buffer_create: bcreate_fn,
+                fn_hb_buffer_add_utf8: badd_fn,
+                fn_hb_buffer_guess_props: bguess_fn,
+                fn_hb_buffer_set_dir: bdir_fn,
+                fn_hb_shape: shape_fn,
+                fn_hb_buffer_get_infos: binfos_fn,
+                fn_hb_buffer_get_positions: bpos_fn,
+                fn_hb_buffer_destroy: bdest_fn,
+                fn_hb_font_destroy: fdest_fn,
+                fn_hb_face_destroy: fcdest_fn,
+                fn_hb_blob_destroy: bldest_fn,
+                fn_ft_done: ft_done,
+                fn_ft_done_face: ft_done_face,
+                fn_ft_set_pixel_sizes: ft_set_px,
+                fn_ft_load_glyph: ft_load,
+                fn_ubidi_open: fn_ubidi_open,
+                fn_ubidi_close: fn_ubidi_close,
+                fn_ubidi_set_para: fn_ubidi_set_para,
+                fn_ubidi_count_runs: fn_ubidi_count_runs,
+                fn_ubidi_get_visual_run: fn_ubidi_get_run,
+                fn_ubrk_open: fn_ubrk_open,
+                fn_ubrk_close: fn_ubrk_close,
+                fn_ubrk_first: fn_ubrk_first,
+                fn_ubrk_next: fn_ubrk_next,
+            });
+        } } } } } } } } } } } } } } } } } } } } } }
+        return err(.symbol_lookup_failed);
+    } }
+    return err(.library_load_failed);
+}
+
+@target::os("linux")
+pub fn PortableTextBackend.font_path(self: &PortableTextBackend): StringView => self.resolved_font_path.view();
+
+/// Computes visual BiDi runs using ICU `ubidi_*`, falling back to single LTR run.
+@target::os("linux")
+pub fn PortableTextBackend.bidi_runs(
+    self: &PortableTextBackend,
+    text: StringView,
+    out: &mut ArrayList<BidiRun>,
+) {
+    out.clear();
+    if (text.bytes().len() == 0) { return; }
+
+    var u16_units = ArrayList<u16>.new();
+    var map_b = ArrayList<usize>.new();
+    encode_utf16_with_utf8_map(text, &mut u16_units, &mut map_b);
+    if (u16_units.len() == 0) { return; }
+
+    if let open_fn = self.fn_ubidi_open {
+    if let close_fn = self.fn_ubidi_close {
+    if let set_fn = self.fn_ubidi_set_para {
+    if let cnt_fn = self.fn_ubidi_count_runs {
+    if let get_fn = self.fn_ubidi_get_visual_run {
+        unsafe {
+            if let bd = open_fn() {
+                var uerr: i32 = 0;
+                set_fn(bd, u16_units.as_slice().as_ptr(), u16_units.len() as i32, UBIDI_DEFAULT_LTR, null, &raw mut uerr);
+                if (uerr <= 0) {
+                    var rc = cnt_fn(bd, &raw mut uerr);
+                    if (uerr <= 0 && rc > 0) {
+                        for (var i: i32 = 0; i < rc; i += 1) {
+                            var ls: i32 = 0;
+                            var ln: i32 = 0;
+                            let dir = get_fn(bd, i, &raw mut ls, &raw mut ln);
+                            if (ln > 0) {
+                                out.push(BidiRun {
+                                    logical_start_u16: ls as u32,
+                                    length_u16: ln as u32,
+                                    is_rtl: dir != 0,
+                                });
+                            }
+                        }
+                        close_fn(bd);
+                        if (out.len() > 0) { return; }
+                    }
+                }
+                close_fn(bd);
+            }
+        }
+    } } } } }
+
+    out.push(BidiRun { logical_start_u16: 0, length_u16: u16_units.len() as u32, is_rtl: false });
+}
+
+/// Computes sorted UTF-8 line break candidate offsets via ICU UAX #14 (`UBRK_LINE`).
+@target::os("linux")
+pub fn PortableTextBackend.line_break_offsets_utf8(
+    self: &PortableTextBackend,
+    text: StringView,
+    out: &mut ArrayList<usize>,
+) {
+    out.clear();
+    let total_b = text.bytes().len();
+    if (total_b == 0) {
+        out.push(0);
+        return;
+    }
+
+    var u16_units = ArrayList<u16>.new();
+    var map_b = ArrayList<usize>.new();
+    encode_utf16_with_utf8_map(text, &mut u16_units, &mut map_b);
+
+    if let open_fn = self.fn_ubrk_open {
+    if let close_fn = self.fn_ubrk_close {
+    if let first_fn = self.fn_ubrk_first {
+    if let next_fn = self.fn_ubrk_next {
+        let loc = to_c_str("en_US");
+        var uerr: i32 = 0;
+        unsafe {
+            if let brk = open_fn(UBRK_LINE, loc.as_slice().as_ptr(), u16_units.as_slice().as_ptr(), u16_units.len() as i32, &raw mut uerr) {
+                if (uerr <= 0) {
+                    var pos = first_fn(brk);
+                    while (pos >= 0) {
+                        var ui = pos as usize;
+                        if (ui >= map_b.len()) { ui = map_b.len() - 1; }
+                        let boff = map_b[ui];
+                        if (out.len() == 0 || out[out.len() - 1] != boff) {
+                            out.push(boff);
+                        }
+                        pos = next_fn(brk);
+                    }
+                    close_fn(brk);
+                    if (out.len() > 0) { return; }
+                } else {
+                    close_fn(brk);
+                }
+            }
+        }
+    } } } }
+
+    // Fallback whitespace break candidates
+    let bytes = text.bytes();
+    out.push(0);
+    for (var i: usize = 0; i < bytes.len(); i += 1) {
+        if (bytes[i] == 32 && i + 1 <= bytes.len()) {
+            out.push(i + 1);
+        }
+    }
+    if (out[out.len() - 1] != total_b) {
+        out.push(total_b);
+    }
+}
+
+@target::os("linux")
+fn PortableTextBackend.measure_slice_width(
+    self: &PortableTextBackend,
+    bytes: Slice<u8>,
+    start_b: usize,
+    end_b: usize,
+    font_size: f32,
+): f32 {
+    if (end_b <= start_b) { return 0.0; }
+    if let hbf = self.hb_font {
+        let scale_px = (font_size * 64.0) as i32;
+        unsafe {
+            (self.fn_hb_font_set_scale)(hbf, scale_px, scale_px);
+            if let buf = (self.fn_hb_buffer_create)() {
+                let slice_len = (end_b - start_b) as i32;
+                (self.fn_hb_buffer_add_utf8)(buf, bytes.as_ptr().add(start_b), slice_len, 0, slice_len);
+                (self.fn_hb_buffer_guess_props)(buf);
+                (self.fn_hb_shape)(hbf, buf, null, 0);
+                var count: u32 = 0;
+                if let pos_ptr = (self.fn_hb_buffer_get_positions)(buf, &raw mut count) {
+                    var sum: f32 = 0.0;
+                    for (var i: usize = 0; i < (count as usize); i += 1) {
+                        sum += ((*(pos_ptr.add(i))).x_advance as f32) / 64.0;
+                    }
+                    (self.fn_hb_buffer_destroy)(buf);
+                    return sum;
+                }
+                (self.fn_hb_buffer_destroy)(buf);
+            }
+        }
+    }
+    return ((end_b - start_b) as f32) * (font_size * 0.55);
+}
+
+@target::os("linux")
+fn PortableTextBackend.shape_line_span(
+    self: &PortableTextBackend,
+    req: &ParagraphReq,
+    line_start_b: usize,
+    line_end_b: usize,
+    ascent: f32,
+    descent: f32,
+    line_h: f32,
+    out: &mut ShapedParagraph,
+) {
+    let g_start = out.glyphs.len() as u32;
+    var line_w: f32 = 0.0;
+
+    if (line_end_b > line_start_b) {
+        if let hbf = self.hb_font {
+            let full_bytes = req.text.bytes();
+            let scale_px = (req.font_size * 64.0) as i32;
+            unsafe { (self.fn_hb_font_set_scale)(hbf, scale_px, scale_px); }
+
+            // Use visual bidi runs on the line slice!
+            let line_sv = String.from_utf8_lossy(full_bytes[line_start_b..line_end_b]);
+            var u16_units = ArrayList<u16>.new();
+            var map_b = ArrayList<usize>.new();
+            encode_utf16_with_utf8_map(line_sv.view(), &mut u16_units, &mut map_b);
+            var runs = ArrayList<BidiRun>.new();
+            self.bidi_runs(line_sv.view(), &mut runs);
+            if (runs.len() == 0) {
+                runs.push(BidiRun { logical_start_u16: 0, length_u16: u16_units.len() as u32, is_rtl: false });
+            }
+
+            for (var r: usize = 0; r < runs.len(); r += 1) {
+                let run = &runs[r];
+                var u0 = run.logical_start_u16 as usize;
+                var u1 = (run.logical_start_u16 + run.length_u16) as usize;
+                if (u0 >= map_b.len()) { u0 = map_b.len() - 1; }
+                if (u1 >= map_b.len()) { u1 = map_b.len() - 1; }
+                if (u1 <= u0) { continue; }
+                let run_b0 = line_start_b + map_b[u0];
+                let run_b1 = line_start_b + map_b[u1];
+                if (run_b1 <= run_b0) { continue; }
+
+                unsafe {
+                    if let buf = (self.fn_hb_buffer_create)() {
+                        let slen = (run_b1 - run_b0) as i32;
+                        (self.fn_hb_buffer_add_utf8)(buf, full_bytes.as_ptr().add(run_b0), slen, 0, slen);
+                        (self.fn_hb_buffer_guess_props)(buf);
+                        var hb_dir = HB_DIRECTION_LTR;
+                        if (run.is_rtl) { hb_dir = HB_DIRECTION_RTL; }
+                        (self.fn_hb_buffer_set_dir)(buf, hb_dir);
+                        (self.fn_hb_shape)(hbf, buf, null, 0);
+
+                        var n_info: u32 = 0;
+                        var n_pos: u32 = 0;
+                        let infos_opt = (self.fn_hb_buffer_get_infos)(buf, &raw mut n_info);
+                        let pos_opt = (self.fn_hb_buffer_get_positions)(buf, &raw mut n_pos);
+                        if let infos = infos_opt {
+                        if let positions = pos_opt {
+                            var cnt = n_info;
+                            if (n_pos < cnt) { cnt = n_pos; }
+                            for (var gi: usize = 0; gi < (cnt as usize); gi += 1) {
+                                let info = *(infos.add(gi));
+                                let pos = *(positions.add(gi));
+                                let adv = (pos.x_advance as f32) / 64.0;
+                                if (info.codepoint == 0) {
+                                    out.missing_glyphs += 1;
+                                }
+                                out.glyphs.push(ShapedGlyph {
+                                    glyph_id: info.codepoint,
+                                    font_id: req.font_id,
+                                    cluster: (run_b0 as u32) + info.cluster,
+                                    x_offset: (pos.x_offset as f32) / 64.0,
+                                    y_offset: (pos.y_offset as f32) / 64.0,
+                                    x_advance: adv,
+                                    is_color: false,
+                                });
+                                line_w += adv;
+                            }
+                        } }
+                        (self.fn_hb_buffer_destroy)(buf);
+                    }
+                }
+            }
+        }
+    }
+
+    let g_cnt = (out.glyphs.len() as u32) - g_start;
+    if (out.first_baseline < 0.0) { out.first_baseline = ascent; }
+    if (line_w > out.width) { out.width = line_w; }
+    out.height += line_h;
+    out.lines.push(ShapedLine {
+        byte_start: line_start_b as u32,
+        byte_end: line_end_b as u32,
+        glyph_start: g_start,
+        glyph_count: g_cnt,
+        width: line_w,
+        ascent: ascent,
+        descent: descent,
+        line_height: line_h,
+    });
+}
+
+@target::os("linux")
+pub fn PortableTextBackend.shape_paragraph(
+    self: &mut PortableTextBackend,
+    req: &ParagraphReq,
+    out: &mut ShapedParagraph,
+) {
+    out.clear();
+    var font_size = req.font_size;
+    if (font_size < 1.0) { font_size = 14.0; }
+
+    var ascent = font_size * 0.8;
+    var descent = font_size * 0.2;
+    if let hbf = self.hb_font {
+        let scale_px = (font_size * 64.0) as i32;
+        var ext = HbFontExtents { ascender: 0, descender: 0, line_gap: 0, reserved: [0; 9] };
+        unsafe {
+            (self.fn_hb_font_set_scale)(hbf, scale_px, scale_px);
+            if ((self.fn_hb_font_get_h_extents)(hbf, &raw mut ext) != 0 && ext.ascender > 0) {
+                ascent = (ext.ascender as f32) / 64.0;
+                descent = (-(ext.descender) as f32) / 64.0;
+                if (descent < 0.0) { descent = font_size * 0.2; }
+            }
+        }
+    }
+    var line_h = ascent + descent;
+    if (req.line_height > line_h) { line_h = req.line_height; }
+
+    let bytes = req.text.bytes();
+    let total_len = bytes.len();
+    if (total_len == 0) {
+        self.shape_line_span(req, 0, 0, ascent, descent, line_h, out);
+        return;
+    }
+
+    // Split on hard newlines first, then apply ICU UAX #14 greedy line wrapping when max_width is set.
+    var para_start: usize = 0;
+    while (para_start <= total_len) {
+        var para_end = para_start;
+        while (para_end < total_len && bytes[para_end] != 10) {
+            para_end += 1;
+        }
+        var trim_end = para_end;
+        if (trim_end > para_start && bytes[trim_end - 1] == 13) {
+            trim_end -= 1;
+        }
+
+        if (req.nowrap || req.max_width == null || trim_end == para_start) {
+            self.shape_line_span(req, para_start, trim_end, ascent, descent, line_h, out);
+        } else if let max_w = req.max_width {
+            let sub_sv = String.from_utf8_lossy(bytes[para_start..trim_end]);
+            var brks = ArrayList<usize>.new();
+            self.line_break_offsets_utf8(sub_sv.view(), &mut brks);
+
+            var cur = para_start;
+            while (cur < trim_end) {
+                var best = cur;
+                var prev_fit = cur;
+                var found_any = false;
+                for (var bi: usize = 0; bi < brks.len(); bi += 1) {
+                    let cand = para_start + brks[bi];
+                    if (cand <= cur) { continue; }
+                    let w = self.measure_slice_width(bytes, cur, cand, font_size);
+                    if (w <= max_w || !found_any) {
+                        prev_fit = cand;
+                        found_any = true;
+                        best = cand;
+                    } else {
+                        break;
+                    }
+                }
+                if (best <= cur) { best = trim_end; }
+                discard prev_fit;
+                self.shape_line_span(req, cur, best, ascent, descent, line_h, out);
+                cur = best;
+            }
+        }
+
+        if (para_end >= total_len) { break; }
+        para_start = para_end + 1;
+    }
+}
+
+/// Maps paragraph-local `(x, y)` coordinates to the nearest UTF-8 byte offset.
+@target::os("linux")
+pub fn PortableTextBackend.hit_test_point(
+    self: &mut PortableTextBackend,
+    req: &ParagraphReq,
+    x: f32,
+    y: f32,
+): usize {
+    var para = ShapedParagraph.new();
+    self.shape_paragraph(req, &mut para);
+    if (para.lines.len() == 0) { return 0; }
+
+    var line_idx: usize = 0;
+    var acc_y: f32 = 0.0;
+    for (var i: usize = 0; i < para.lines.len(); i += 1) {
+        let lh = para.lines[i].line_height;
+        if (y <= acc_y + lh || i + 1 == para.lines.len()) {
+            line_idx = i;
+            break;
+        }
+        acc_y += lh;
+    }
+
+    let line = &para.lines[line_idx];
+    if (x <= 0.0 || line.glyph_count == 0) {
+        return line.byte_start as usize;
+    }
+
+    var cursor_x: f32 = 0.0;
+    let gs = line.glyph_start as usize;
+    let ge = gs + (line.glyph_count as usize);
+    for (var gi: usize = gs; gi < ge; gi += 1) {
+        let g = &para.glyphs[gi];
+        let mid = cursor_x + (g.x_advance * 0.5);
+        if (x < mid) {
+            return g.cluster as usize;
+        }
+        cursor_x += g.x_advance;
+    }
+    return line.byte_end as usize;
+}
+
+/// Rasterizes a shaped FreeType glyph ID into an owned 8-bit A8 coverage bitmap.
+@target::os("linux")
+pub fn PortableTextBackend.rasterize_glyph(
+    self: &PortableTextBackend,
+    glyph_id: u32,
+    font_size: f32,
+): RasterizedGlyph? {
+    if let face = self.ft_face {
+        var px_u = font_size as u32;
+        if (px_u < 1) { px_u = 14; }
+        unsafe {
+            if ((self.fn_ft_set_pixel_sizes)(face, 0, px_u) != 0) { return null; }
+            if ((self.fn_ft_load_glyph)(face, glyph_id, FT_LOAD_RENDER) != 0) { return null; }
+
+            let face_addr = memory::transmute<usize>(face);
+            let slot_addr = *(memory::with_exposed_provenance<usize>(face_addr + FT_FACE_GLYPH_OFFSET));
+            if (slot_addr == 0) { return null; }
+
+            let adv_26_6 = *(memory::with_exposed_provenance<i64>(slot_addr + FT_SLOT_ADVANCE_X_OFFSET));
+            let rows = *(memory::with_exposed_provenance<u32>(slot_addr + FT_SLOT_BITMAP_ROWS_OFFSET));
+            let width = *(memory::with_exposed_provenance<u32>(slot_addr + FT_SLOT_BITMAP_WIDTH_OFFSET));
+            let pitch = *(memory::with_exposed_provenance<i32>(slot_addr + FT_SLOT_BITMAP_PITCH_OFFSET));
+            let buf_addr = *(memory::with_exposed_provenance<usize>(slot_addr + FT_SLOT_BITMAP_BUF_OFFSET));
+            let b_left = *(memory::with_exposed_provenance<i32>(slot_addr + FT_SLOT_BITMAP_LEFT_OFFSET));
+            let b_top = *(memory::with_exposed_provenance<i32>(slot_addr + FT_SLOT_BITMAP_TOP_OFFSET));
+
+            var alpha = ArrayList<u8>.new();
+            if (rows > 0 && width > 0 && buf_addr != 0) {
+                var abs_pitch = pitch as usize;
+                if (pitch < 0) { abs_pitch = (-pitch) as usize; }
+                let base_ptr = memory::with_exposed_provenance<u8>(buf_addr);
+                for (var ry: usize = 0; ry < (rows as usize); ry += 1) {
+                    var src_row = ry;
+                    if (pitch < 0) { src_row = (rows as usize) - 1 - ry; }
+                    let row_off = src_row * abs_pitch;
+                    for (var rx: usize = 0; rx < (width as usize); rx += 1) {
+                        alpha.push(*(base_ptr.add(row_off + rx)));
+                    }
+                }
+            }
+            return RasterizedGlyph {
+                glyph_id: glyph_id,
+                width: width,
+                height: rows,
+                bearing_x: b_left,
+                bearing_y: b_top,
+                advance_x: (adv_26_6 as f32) / 64.0,
+                alpha_a8: move alpha,
+            };
+        }
+    }
+    return null;
+}
+
+/// Rasterizes all missing shaped glyphs in `para` into `atlas` using FreeType A8.
+@target::os("linux")
+pub fn PortableTextBackend.rasterize_paragraph_into_atlas_at(
+    self: &PortableTextBackend,
+    para: &ShapedParagraph,
+    font_size: f32,
+    dpi_scale: f32,
+    origin_x: f32,
+    atlas: &mut GlyphAtlas,
+) {
+    discard origin_x;
+    var dpr = dpi_scale;
+    if (dpr < 0.5) { dpr = 1.0; }
+    let eff_px = font_size * dpr;
+    let size_q16 = (eff_px * 65536.0) as u32;
+    for (var i: usize = 0; i < para.glyphs.len(); i += 1) {
+        let sg = &para.glyphs[i];
+        let key = GlyphKey {
+            font_id: sg.font_id.raw(),
+            glyph_id: sg.glyph_id,
+            size_q16: size_q16,
+            subpixel_bin: 0,
+            format: ATLAS_FMT_A8,
+        };
+        if (atlas.get_glyph(&key) != null) { continue; }
+        if let rg = self.rasterize_glyph(sg.glyph_id, eff_px) {
+            discard atlas.insert_a8(key, &rg);
+        }
+    }
+}
+
+/// Rasterizes all missing shaped glyphs in `para` into `atlas` using FreeType A8.
+@target::os("linux")
+pub fn PortableTextBackend.rasterize_paragraph_into_atlas(
+    self: &PortableTextBackend,
+    para: &ShapedParagraph,
+    font_size: f32,
+    atlas: &mut GlyphAtlas,
+) {
+    self.rasterize_paragraph_into_atlas_at(para, font_size, 1.0, 0.0, atlas);
+}

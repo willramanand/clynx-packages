@@ -1,0 +1,2322 @@
+module uix::parser;
+
+import bundle::format::BIND_POLICY_QUEUE;
+import bundle::format::BIND_POLICY_REJECT;
+import bundle::format::NONE_U32;
+import bundle::format::SLOT_DERIVED;
+import bundle::format::SLOT_PROP;
+import bundle::format::SLOT_STATE;
+import std::collection::ArrayList;
+import std::string::String;
+import std::string::StringView;
+import uix::ast::ATTR_BIND;
+import uix::ast::ATTR_CLASS_TOGGLE;
+import uix::ast::ATTR_EVENT;
+import uix::ast::ATTR_EXPR;
+import uix::ast::ATTR_STATIC;
+import uix::ast::ATTR_STYLE_BIND;
+import uix::ast::AttrNode;
+import uix::ast::ContentSlotDecl;
+import uix::ast::ImportDecl;
+import uix::ast::BIN_ADD;
+import uix::ast::BIN_AND;
+import uix::ast::BIN_COAL;
+import uix::ast::BIN_DIV;
+import uix::ast::BIN_EQ;
+import uix::ast::BIN_GE;
+import uix::ast::BIN_GT;
+import uix::ast::BIN_LE;
+import uix::ast::BIN_LT;
+import uix::ast::BIN_MOD;
+import uix::ast::BIN_MUL;
+import uix::ast::BIN_NE;
+import uix::ast::BIN_OR;
+import uix::ast::BIN_SUB;
+import uix::ast::CssDecl;
+import uix::ast::CssRule;
+import uix::ast::EXPR_BIN;
+import uix::ast::EXPR_BOOL;
+import uix::ast::EXPR_CALL;
+import uix::ast::EXPR_F64;
+import uix::ast::EXPR_FIELD;
+import uix::ast::EXPR_I64;
+import uix::ast::EXPR_IDENT;
+import uix::ast::EXPR_NEG;
+import uix::ast::EXPR_NONE;
+import uix::ast::EXPR_NOT;
+import uix::ast::EXPR_OPT_FIELD;
+import uix::ast::EXPR_STR;
+import uix::ast::EXPR_TERNARY;
+import uix::ast::EventDecl;
+import uix::ast::ExprNode;
+import uix::ast::RecordDecl;
+import uix::ast::RecordField;
+import uix::ast::STMT_ASSIGN;
+import uix::ast::STMT_EMIT;
+import uix::ast::STMT_IF;
+import uix::ast::SlotDecl;
+import uix::ast::StmtNode;
+import uix::ast::TPL_EACH;
+import uix::ast::TPL_ELEM;
+import uix::ast::TPL_IF;
+import uix::ast::TPL_TEXT_INTERP;
+import uix::ast::TPL_TEXT_LIT;
+import uix::ast::TemplateNode;
+import uix::ast::UixFile;
+import uix::ast::make_expr;
+import uix::diag::DiagBag;
+import uix::diag::Span;
+import uix::diag::line_col_at;
+import uix::diag::sv_slice;
+
+pub struct ParseResult {
+    pub file: UixFile;
+    pub diags: DiagBag;
+}
+
+struct IndexRange {
+    first: u32;
+    count: u32;
+}
+
+struct TypeParse {
+    base: String;
+    inner: String;
+    optional: bool;
+}
+
+fn is_ws(c: u8): bool => c == 32 || c == 9 || c == 10 || c == 13;
+fn is_digit(c: u8): bool => c >= 48 && c <= 57;
+fn is_hex(c: u8): bool => is_digit(c) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70);
+fn is_alpha(c: u8): bool => (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95;
+fn is_alnum(c: u8): bool => is_alpha(c) || is_digit(c);
+
+pub fn parse_f64_lit(raw: StringView): f64? {
+    let b = raw.bytes();
+    if (b.is_empty()) {
+        return null;
+    }
+    var i: usize = 0;
+    var neg = false;
+    if (b[i] == 45) {
+        neg = true;
+        i += 1;
+    } else if (b[i] == 43) {
+        i += 1;
+    }
+    if (i >= b.len()) {
+        return null;
+    }
+
+    var int_part: f64 = 0.0;
+    var any_digit = false;
+    while (i < b.len() && (is_digit(b[i]) || b[i] == 95)) {
+        if (b[i] != 95) {
+            any_digit = true;
+            int_part = int_part * 10.0 + ((b[i] - 48) as f64);
+        }
+        i += 1;
+    }
+    var frac_scale: f64 = 1.0;
+    if (i < b.len() && b[i] == 46) {
+        i += 1;
+        while (i < b.len() && (is_digit(b[i]) || b[i] == 95)) {
+            if (b[i] != 95) {
+                any_digit = true;
+                frac_scale = frac_scale * 0.1;
+                int_part = int_part + ((b[i] - 48) as f64) * frac_scale;
+            }
+            i += 1;
+        }
+    }
+    if (!any_digit) {
+        return null;
+    }
+    var exp_val: i32 = 0;
+    var exp_neg = false;
+    if (i < b.len() && (b[i] == 101 || b[i] == 69)) {
+        i += 1;
+        if (i < b.len() && b[i] == 45) {
+            exp_neg = true;
+            i += 1;
+        } else if (i < b.len() && b[i] == 43) {
+            i += 1;
+        }
+        var has_exp = false;
+        while (i < b.len() && is_digit(b[i])) {
+            has_exp = true;
+            exp_val = exp_val * 10 + ((b[i] - 48) as i32);
+            if (exp_val > 300) {
+                exp_val = 300;
+            }
+            i += 1;
+        }
+        if (!has_exp) {
+            return null;
+        }
+    }
+    if (i < b.len()) {
+        return null;
+    }
+    var res = int_part;
+    for (var k: i32 = 0; k < exp_val; k += 1) {
+        if (exp_neg) {
+            res = res * 0.1;
+        } else {
+            res = res * 10.0;
+        }
+    }
+    if (neg) {
+        res = 0.0 - res;
+    }
+    return res;
+}
+
+fn trim_sv(s: StringView): StringView {
+    let b = s.bytes();
+    var start: usize = 0;
+    var end = b.len();
+    while (start < end && is_ws(b[start])) {
+        start += 1;
+    }
+    while (end > start && is_ws(b[end - 1])) {
+        end -= 1;
+    }
+    return sv_slice(s, start, end);
+}
+
+fn trim_trailing_sv(s: StringView): StringView {
+    let b = s.bytes();
+    var end = b.len();
+    while (end > 0 && is_ws(b[end - 1])) {
+        end -= 1;
+    }
+    return sv_slice(s, 0, end);
+}
+
+fn push_utf8_cp(out: &mut String, cp: u32) {
+    var buf: u8[4] = [0; 4];
+    if (cp < 0x80) {
+        buf[0] = cp as u8;
+        out.push_utf8_lossy(buf[0..1]);
+    } else if (cp < 0x800) {
+        buf[0] = (0xC0 | (cp >> 6)) as u8;
+        buf[1] = (0x80 | (cp & 0x3F)) as u8;
+        out.push_utf8_lossy(buf[0..2]);
+    } else if (cp < 0x10000) {
+        buf[0] = (0xE0 | (cp >> 12)) as u8;
+        buf[1] = (0x80 | ((cp >> 6) & 0x3F)) as u8;
+        buf[2] = (0x80 | (cp & 0x3F)) as u8;
+        out.push_utf8_lossy(buf[0..3]);
+    } else if (cp <= 0x10FFFF) {
+        buf[0] = (0xF0 | (cp >> 18)) as u8;
+        buf[1] = (0x80 | ((cp >> 12) & 0x3F)) as u8;
+        buf[2] = (0x80 | ((cp >> 6) & 0x3F)) as u8;
+        buf[3] = (0x80 | (cp & 0x3F)) as u8;
+        out.push_utf8_lossy(buf[0..4]);
+    }
+}
+
+fn parse_entity_codepoint(ent: StringView): u32? {
+    let eb = ent.bytes();
+    if (eb.len() == 3 && eb[0] == 97 && eb[1] == 109 && eb[2] == 112) {
+        return 38;
+    } // amp
+    if (eb.len() == 2 && eb[0] == 108 && eb[1] == 116) {
+        return 60;
+    } // lt
+    if (eb.len() == 2 && eb[0] == 103 && eb[1] == 116) {
+        return 62;
+    } // gt
+    if (eb.len() == 4 && eb[0] == 113 && eb[1] == 117 && eb[2] == 111 && eb[3] == 116) {
+        return 34;
+    } // quot
+    if (eb.len() == 4 && eb[0] == 97 && eb[1] == 112 && eb[2] == 111 && eb[3] == 115) {
+        return 39;
+    } // apos
+    if (eb.len() >= 2 && eb[0] == 35) { // '#'
+        var cp: u32 = 0;
+        if (eb[1] == 120 || eb[1] == 88) { // 'x' or 'X'
+            if (eb.len() < 3) {
+                return null;
+            }
+            for (var j: usize = 2; j < eb.len(); j += 1) {
+                let c = eb[j];
+                var d: u32 = 0;
+                if (c >= 48 && c <= 57) {
+                    d = (c - 48) as u32;
+                } else if (c >= 97 && c <= 102) {
+                    d = (c - 97 + 10) as u32;
+                } else if (c >= 65 && c <= 70) {
+                    d = (c - 65 + 10) as u32;
+                } else {
+                    return null;
+                }
+                if (cp > 0x10FFFF) {
+                    return null;
+                }
+                cp = (cp << 4) | d;
+            }
+        } else {
+            for (var j: usize = 1; j < eb.len(); j += 1) {
+                let c = eb[j];
+                if (c < 48 || c > 57) {
+                    return null;
+                }
+                if (cp > 0x10FFFF) {
+                    return null;
+                }
+                cp = cp * 10 + ((c - 48) as u32);
+            }
+        }
+        if (cp >= 1 && cp <= 0x10FFFF && !(cp >= 0xD800 && cp <= 0xDFFF)) {
+            return cp;
+        }
+    }
+    return null;
+}
+
+/// Decodes standard XML/HTML character entities (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`,
+/// `&#NNN;`, `&#xHHH;`), leaving any unrecognized `&...` sequences intact.
+pub fn decode_xml_entities(s: StringView): String {
+    let b = s.bytes();
+    var has_amp = false;
+    for (var i: usize = 0; i < b.len(); i += 1) {
+        if (b[i] == 38) {
+            has_amp = true;
+            break;
+        }
+    }
+    if (!has_amp) {
+        return String.from(s);
+    }
+
+    var out = String.new();
+    var i: usize = 0;
+    var chunk_start: usize = 0;
+    while (i < b.len()) {
+        if (b[i] != 38) {
+            i += 1;
+            continue;
+        }
+        var semi = i + 1;
+        let max_end = i + 16;
+        while (semi < b.len() && semi < max_end && b[semi] != 59 && b[semi] != 38 && !is_ws(
+            b[semi]
+        )) {
+            semi += 1;
+        }
+        if (semi < b.len() && b[semi] == 59 && semi > i + 1) {
+            let ent = sv_slice(s, i + 1, semi);
+            if let cp = parse_entity_codepoint(ent) {
+                if (i > chunk_start) {
+                    out.push_str(sv_slice(s, chunk_start, i));
+                }
+                push_utf8_cp(&mut out, cp);
+                i = semi + 1;
+                chunk_start = i;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    if (chunk_start < b.len()) {
+        out.push_str(sv_slice(s, chunk_start, b.len()));
+    }
+    return move out;
+}
+
+struct Parser {
+    src: String;
+    pos: usize;
+    file: UixFile;
+    diags: DiagBag;
+}
+
+fn Parser.new(src: StringView): Parser {
+    return {
+        src: String.from(src),
+        pos: 0,
+        file: UixFile.new(),
+        diags: DiagBag.new(),
+    };
+}
+
+fn Parser.len(self: &Parser): usize => self.src.view().bytes().len();
+fn Parser.eof(self: &Parser): bool => self.pos >= self.len();
+
+fn Parser.peek(self: &Parser): u8 {
+    let b = self.src.view().bytes();
+    if (self.pos >= b.len()) {
+        return 0;
+    }
+    return b[self.pos];
+}
+
+fn Parser.peek_at(self: &Parser, off: usize): u8 {
+    let b = self.src.view().bytes();
+    let idx = self.pos + off;
+    if (idx >= b.len()) {
+        return 0;
+    }
+    return b[idx];
+}
+
+fn Parser.span_here(self: &Parser): Span {
+    return line_col_at(self.src.view(), self.pos);
+}
+
+fn Parser.err_here(self: &mut Parser, code: StringView, msg: StringView) {
+    let sp = line_col_at(self.src.view(), self.pos);
+    self.diags.push_error(code, sp, msg);
+}
+
+fn Parser.starts_with(self: &Parser, kw: StringView): bool {
+    let b = self.src.view().bytes();
+    let kb = kw.bytes();
+    if (self.pos + kb.len() > b.len()) {
+        return false;
+    }
+    for (var i: usize = 0; i < kb.len(); i += 1) {
+        if (b[self.pos + i] != kb[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn Parser.skip_ws(self: &mut Parser) {
+    while (!self.eof() && is_ws(self.peek())) {
+        self.pos += 1;
+    }
+}
+
+fn Parser.skip_ws_comments(self: &mut Parser) {
+    while (!self.eof()) {
+        if (is_ws(self.peek())) {
+            self.pos += 1;
+        } else if (self.peek() == 47 && self.peek_at(1) == 47) {
+            self.pos += 2;
+            while (!self.eof() && self.peek() != 10) {
+                self.pos += 1;
+            }
+        } else if (self.peek() == 47 && self.peek_at(1) == 42) {
+            self.pos += 2;
+            while (!self.eof()) {
+                if (self.peek() == 42 && self.peek_at(1) == 47) {
+                    self.pos += 2;
+                    break;
+                }
+                self.pos += 1;
+            }
+        } else if (self.peek() == 64 && self.peek_at(1) == 42) {
+            self.pos += 2;
+            while (!self.eof()) {
+                if (self.peek() == 42 && self.peek_at(1) == 64) {
+                    self.pos += 2;
+                    break;
+                }
+                self.pos += 1;
+            }
+        } else {
+            break;
+        }
+    }
+}
+
+fn Parser.read_ident(self: &mut Parser): String {
+    let start = self.pos;
+    let b = self.src.view().bytes();
+    if (start < b.len() && is_alpha(b[start])) {
+        self.pos += 1;
+        while (self.pos < b.len() && is_alnum(b[self.pos])) {
+            self.pos += 1;
+        }
+    }
+    return String.from(sv_slice(self.src.view(), start, self.pos));
+}
+
+fn Parser.read_tag_name(self: &mut Parser): String {
+    let start = self.pos;
+    let b = self.src.view().bytes();
+    if (start < b.len() && is_alpha(b[start])) {
+        self.pos += 1;
+        while (self.pos < b.len() && (is_alnum(b[self.pos]) || b[self.pos] == 45 || b[self.pos] == 46)) {
+            self.pos += 1;
+        }
+    }
+    return String.from(sv_slice(self.src.view(), start, self.pos));
+}
+
+fn Parser.read_kebab_name(self: &mut Parser): String {
+    let start = self.pos;
+    let b = self.src.view().bytes();
+    if (start < b.len() && is_alpha(b[start])) {
+        self.pos += 1;
+        while (self.pos < b.len() && (is_alnum(b[self.pos]) || b[self.pos] == 45)) {
+            self.pos += 1;
+        }
+    }
+    return String.from(sv_slice(self.src.view(), start, self.pos));
+}
+
+fn Parser.read_qname(self: &mut Parser): String {
+    let start = self.pos;
+    let b = self.src.view().bytes();
+    while (self.pos < b.len() && (is_alnum(b[self.pos]) || b[self.pos] == 46)) {
+        self.pos += 1;
+    }
+    return String.from(sv_slice(self.src.view(), start, self.pos));
+}
+
+fn utf8_seq_len(b0: u8): usize {
+    if (b0 >= 0xF0) {
+        return 4;
+    }
+    if (b0 >= 0xE0) {
+        return 3;
+    }
+    if (b0 >= 0xC0) {
+        return 2;
+    }
+    return 1;
+}
+
+fn Parser.read_quoted_raw(self: &mut Parser): String {
+    if (self.peek() != 34) {
+        self.err_here("UI1003", "expected '\"'");
+        return String.new();
+    }
+    self.pos += 1;
+    var out = String.new();
+    while (!self.eof()) {
+        let ch = self.peek();
+        if (ch == 92) {
+            self.pos += 1;
+            if (self.eof()) {
+                break;
+            }
+            let esc = self.peek();
+            self.pos += 1;
+            if (esc == 110) {
+                out.push('\n');
+            } else if (esc == 116) {
+                out.push('\t');
+            } else if (esc == 34) {
+                out.push('"');
+            } else if (esc == 92) {
+                out.push('\\');
+            } else {
+                let blen = utf8_seq_len(esc);
+                self.pos -= 1;
+                out.push_str(sv_slice(self.src.view(), self.pos, self.pos + blen));
+                self.pos += blen;
+            }
+        } else if (ch == 34) {
+            self.pos += 1;
+            return move out;
+        } else {
+            let blen = utf8_seq_len(ch);
+            out.push_str(sv_slice(self.src.view(), self.pos, self.pos + blen));
+            self.pos += blen;
+        }
+    }
+    self.err_here("UI1003", "unterminated string literal");
+    return move out;
+}
+
+// Read template attr `"..."` handling inner Razor string literals and balanced parens
+fn Parser.read_attr_raw(self: &mut Parser): String {
+    if (self.peek() != 34) {
+        self.err_here("UI1003", "expected '\"' for attribute value");
+        return String.new();
+    }
+    self.pos += 1;
+    let start = self.pos;
+    var paren_depth: i32 = 0;
+    while (!self.eof()) {
+        let ch = self.peek();
+        if (ch == 92) {
+            self.pos += 2;
+        } else if (ch == 34 && paren_depth == 0) {
+            let val = String.from(sv_slice(self.src.view(), start, self.pos));
+            self.pos += 1;
+            return move val;
+        } else {
+            if (ch == 40) {
+                paren_depth += 1;
+            } else if (ch == 41 && paren_depth > 0) {
+                paren_depth -= 1;
+            }
+            self.pos += 1;
+        }
+    }
+    self.err_here("UI1003", "unterminated attribute string");
+    return String.from(sv_slice(self.src.view(), start, self.len()));
+}
+
+// ---------- Expressions (directly into `self.file`) ----------
+
+fn Parser.push_expr(self: &mut Parser, e: ExprNode): u32 {
+    let id = self.file.exprs.len() as u32;
+    self.file.exprs.push(move e);
+    return id;
+}
+
+fn Parser.parse_expr(self: &mut Parser): u32 {
+    self.skip_ws_comments();
+    return self.parse_ternary();
+}
+
+fn Parser.parse_ternary(self: &mut Parser): u32 {
+    let cond = self.parse_coalesce();
+    let save_pos = self.pos;
+    self.skip_ws_comments();
+    if (self.peek() == 63 && self.peek_at(1) != 63 && self.peek_at(1) != 46) {
+        let sp = self.span_here();
+        self.pos += 1;
+        let t_e = self.parse_ternary();
+        self.skip_ws_comments();
+        if (self.peek() == 58) {
+            self.pos += 1;
+        } else {
+            self.err_here("UI1005", "expected ':' in ternary expression");
+        }
+        let f_e = self.parse_ternary();
+        var node = make_expr(EXPR_TERNARY, sp);
+        node.a = cond;
+        node.b = t_e;
+        node.c = f_e;
+        return self.push_expr(move node);
+    }
+    self.pos = save_pos;
+    return cond;
+}
+
+fn Parser.parse_coalesce(self: &mut Parser): u32 {
+    var lhs = self.parse_or();
+    while (true) {
+        let save_pos = self.pos;
+        self.skip_ws_comments();
+        if (self.peek() == 63 && self.peek_at(1) == 63) {
+            let sp = self.span_here();
+            self.pos += 2;
+            let rhs = self.parse_coalesce();
+            var node = make_expr(EXPR_BIN, sp);
+            node.op = BIN_COAL;
+            node.a = lhs;
+            node.b = rhs;
+            lhs = self.push_expr(move node);
+        } else {
+            self.pos = save_pos;
+            break;
+        }
+    }
+    return lhs;
+}
+
+fn Parser.parse_or(self: &mut Parser): u32 {
+    var lhs = self.parse_and();
+    while (true) {
+        let save_pos = self.pos;
+        self.skip_ws_comments();
+        if (self.peek() == 124 && self.peek_at(1) == 124) {
+            let sp = self.span_here();
+            self.pos += 2;
+            let rhs = self.parse_and();
+            var node = make_expr(EXPR_BIN, sp);
+            node.op = BIN_OR;
+            node.a = lhs;
+            node.b = rhs;
+            lhs = self.push_expr(move node);
+        } else {
+            self.pos = save_pos;
+            break;
+        }
+    }
+    return lhs;
+}
+
+fn Parser.parse_and(self: &mut Parser): u32 {
+    var lhs = self.parse_eq();
+    while (true) {
+        let save_pos = self.pos;
+        self.skip_ws_comments();
+        if (self.peek() == 38 && self.peek_at(1) == 38) {
+            let sp = self.span_here();
+            self.pos += 2;
+            let rhs = self.parse_eq();
+            var node = make_expr(EXPR_BIN, sp);
+            node.op = BIN_AND;
+            node.a = lhs;
+            node.b = rhs;
+            lhs = self.push_expr(move node);
+        } else {
+            self.pos = save_pos;
+            break;
+        }
+    }
+    return lhs;
+}
+
+fn Parser.parse_eq(self: &mut Parser): u32 {
+    var lhs = self.parse_rel();
+    while (true) {
+        let save_pos = self.pos;
+        self.skip_ws_comments();
+        if (self.peek() == 61 && self.peek_at(1) == 61) {
+            let sp = self.span_here();
+            self.pos += 2;
+            let rhs = self.parse_rel();
+            var node = make_expr(EXPR_BIN, sp);
+            node.op = BIN_EQ;
+            node.a = lhs;
+            node.b = rhs;
+            lhs = self.push_expr(move node);
+        } else if (self.peek() == 33 && self.peek_at(1) == 61) {
+            let sp = self.span_here();
+            self.pos += 2;
+            let rhs = self.parse_rel();
+            var node = make_expr(EXPR_BIN, sp);
+            node.op = BIN_NE;
+            node.a = lhs;
+            node.b = rhs;
+            lhs = self.push_expr(move node);
+        } else {
+            self.pos = save_pos;
+            break;
+        }
+    }
+    return lhs;
+}
+
+fn Parser.has_newline_between(self: &Parser, a: usize, b: usize): bool {
+    let bytes = self.src.view().bytes();
+    var lim = b;
+    if (lim > bytes.len()) {
+        lim = bytes.len();
+    }
+    for (var i = a; i < lim; i += 1) {
+        if (bytes[i] == 10) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn Parser.parse_rel(self: &mut Parser): u32 {
+    var lhs = self.parse_add();
+    while (true) {
+        let save_pos = self.pos;
+        self.skip_ws_comments();
+        let sp = self.span_here();
+        if (self.peek() == 60 && self.peek_at(1) == 61) {
+            self.pos += 2;
+            let rhs = self.parse_add();
+            var node = make_expr(EXPR_BIN, sp);
+            node.op = BIN_LE;
+            node.a = lhs;
+            node.b = rhs;
+            lhs = self.push_expr(move node);
+        } else if (self.peek() == 62 && self.peek_at(1) == 61) {
+            self.pos += 2;
+            let rhs = self.parse_add();
+            var node = make_expr(EXPR_BIN, sp);
+            node.op = BIN_GE;
+            node.a = lhs;
+            node.b = rhs;
+            lhs = self.push_expr(move node);
+        } else if (self.peek() == 60) {
+            // Do not consume `<tag` starting on a new line as less-than operator.
+            if (is_alpha(self.peek_at(1)) && self.has_newline_between(save_pos, self.pos)) {
+                self.pos = save_pos;
+                break;
+            }
+            self.pos += 1;
+            let rhs = self.parse_add();
+            var node = make_expr(EXPR_BIN, sp);
+            node.op = BIN_LT;
+            node.a = lhs;
+            node.b = rhs;
+            lhs = self.push_expr(move node);
+        } else if (self.peek() == 62) {
+            self.pos += 1;
+            let rhs = self.parse_add();
+            var node = make_expr(EXPR_BIN, sp);
+            node.op = BIN_GT;
+            node.a = lhs;
+            node.b = rhs;
+            lhs = self.push_expr(move node);
+        } else {
+            self.pos = save_pos;
+            break;
+        }
+    }
+    return lhs;
+}
+
+fn Parser.parse_add(self: &mut Parser): u32 {
+    var lhs = self.parse_mul();
+    while (true) {
+        let save_pos = self.pos;
+        self.skip_ws_comments();
+        let sp = self.span_here();
+        if (self.peek() == 43) {
+            self.pos += 1;
+            let rhs = self.parse_mul();
+            var node = make_expr(EXPR_BIN, sp);
+            node.op = BIN_ADD;
+            node.a = lhs;
+            node.b = rhs;
+            lhs = self.push_expr(move node);
+        } else if (self.peek() == 45) {
+            self.pos += 1;
+            let rhs = self.parse_mul();
+            var node = make_expr(EXPR_BIN, sp);
+            node.op = BIN_SUB;
+            node.a = lhs;
+            node.b = rhs;
+            lhs = self.push_expr(move node);
+        } else {
+            self.pos = save_pos;
+            break;
+        }
+    }
+    return lhs;
+}
+
+fn Parser.parse_mul(self: &mut Parser): u32 {
+    var lhs = self.parse_unary();
+    while (true) {
+        let save_pos = self.pos;
+        self.skip_ws_comments();
+        let sp = self.span_here();
+        if (self.peek() == 42) {
+            self.pos += 1;
+            let rhs = self.parse_unary();
+            var node = make_expr(EXPR_BIN, sp);
+            node.op = BIN_MUL;
+            node.a = lhs;
+            node.b = rhs;
+            lhs = self.push_expr(move node);
+        } else if (self.peek() == 47) {
+            self.pos += 1;
+            let rhs = self.parse_unary();
+            var node = make_expr(EXPR_BIN, sp);
+            node.op = BIN_DIV;
+            node.a = lhs;
+            node.b = rhs;
+            lhs = self.push_expr(move node);
+        } else if (self.peek() == 37) {
+            self.pos += 1;
+            let rhs = self.parse_unary();
+            var node = make_expr(EXPR_BIN, sp);
+            node.op = BIN_MOD;
+            node.a = lhs;
+            node.b = rhs;
+            lhs = self.push_expr(move node);
+        } else {
+            self.pos = save_pos;
+            break;
+        }
+    }
+    return lhs;
+}
+
+fn Parser.parse_unary(self: &mut Parser): u32 {
+    self.skip_ws_comments();
+    let sp = self.span_here();
+    if (self.peek() == 33) {
+        self.pos += 1;
+        let sub = self.parse_unary();
+        var node = make_expr(EXPR_NOT, sp);
+        node.a = sub;
+        return self.push_expr(move node);
+    }
+    if (self.peek() == 45 && !is_digit(self.peek_at(1))) {
+        self.pos += 1;
+        let sub = self.parse_unary();
+        var node = make_expr(EXPR_NEG, sp);
+        node.a = sub;
+        return self.push_expr(move node);
+    }
+    return self.parse_postfix();
+}
+
+fn Parser.parse_postfix(self: &mut Parser): u32 {
+    var base = self.parse_primary();
+    while (true) {
+        let sp = self.span_here();
+        if (self.peek() == 63 && self.peek_at(1) == 46) {
+            self.pos += 2;
+            let fld = self.read_ident();
+            var node = make_expr(EXPR_OPT_FIELD, sp);
+            node.a = base;
+            node.text = move fld;
+            base = self.push_expr(move node);
+        } else if (self.peek() == 46 && is_alpha(self.peek_at(1))) {
+            self.pos += 1;
+            let fld = self.read_ident();
+            var node = make_expr(EXPR_FIELD, sp);
+            node.a = base;
+            node.text = move fld;
+            base = self.push_expr(move node);
+        } else {
+            break;
+        }
+    }
+    return base;
+}
+
+fn parse_i64_literal(raw: StringView): i64 {
+    let b = raw.bytes();
+    if (b.len() > 2 && b[0] == 48 && (b[1] == 120 || b[1] == 88)) {
+        var v: i64 = 0;
+        for (var i: usize = 2; i < b.len(); i += 1) {
+            let c = b[i];
+            if (c == 95) {
+                continue;
+            }
+            var d: i64 = 0;
+            if (is_digit(c)) {
+                d = (c - 48) as i64;
+            } else if (c >= 97 && c <= 102) {
+                d = (c - 97 + 10) as i64;
+            } else if (c >= 65 && c <= 70) {
+                d = (c - 65 + 10) as i64;
+            }
+            v = (v *% 16) +% d;
+        }
+        return v;
+    }
+    var v: i64 = 0;
+    for (var i: usize = 0; i < b.len(); i += 1) {
+        if (b[i] == 95) {
+            continue;
+        }
+        v = (v *% 10) +% ((b[i] - 48) as i64);
+    }
+    return v;
+}
+
+fn Parser.parse_primary(self: &mut Parser): u32 {
+    self.skip_ws_comments();
+    let sp = self.span_here();
+    let ch = self.peek();
+
+    if (ch == 40) {
+        self.pos += 1;
+        let inner = self.parse_expr();
+        self.skip_ws_comments();
+        if (self.peek() == 41) {
+            self.pos += 1;
+        } else {
+            self.err_here("UI1006", "expected ')' in expression");
+        }
+        return inner;
+    }
+
+    if (ch == 34) {
+        let s = self.read_quoted_raw();
+        var node = make_expr(EXPR_STR, sp);
+        node.text = move s;
+        return self.push_expr(move node);
+    }
+
+    if (ch == 45 || is_digit(ch)) {
+        let start = self.pos;
+        if (ch == 45) {
+            self.pos += 1;
+        }
+        var is_float = false;
+        if (self.peek() == 48 && (self.peek_at(1) == 120 || self.peek_at(1) == 88)) {
+            self.pos += 2;
+            while (!self.eof() && (is_hex(self.peek()) || self.peek() == 95)) {
+                self.pos += 1;
+            }
+        } else {
+            while (!self.eof() && (is_digit(self.peek()) || self.peek() == 95)) {
+                self.pos += 1;
+            }
+            if (self.peek() == 46 && is_digit(self.peek_at(1))) {
+                is_float = true;
+                self.pos += 1;
+                while (!self.eof() && (is_digit(self.peek()) || self.peek() == 95)) {
+                    self.pos += 1;
+                }
+            }
+            if (self.peek() == 101 || self.peek() == 69) {
+                is_float = true;
+                self.pos += 1;
+                if (self.peek() == 43 || self.peek() == 45) {
+                    self.pos += 1;
+                }
+                while (!self.eof() && is_digit(self.peek())) {
+                    self.pos += 1;
+                }
+            }
+        }
+        let lit = sv_slice(self.src.view(), start, self.pos);
+        if (is_float) {
+            var node = make_expr(EXPR_F64, sp);
+            node.text = String.from(lit);
+            if let fv = parse_f64_lit(lit) {
+                node.f64_val = fv;
+            } else {
+                self.diags.push_error("UI1007", sp, "invalid f64 literal");
+            }
+            return self.push_expr(move node);
+        } else {
+            var node = make_expr(EXPR_I64, sp);
+            if (ch == 45) {
+                node.i64_val = 0 -% parse_i64_literal(
+                    sv_slice(self.src.view(), start + 1, self.pos)
+                );
+            } else {
+                node.i64_val = parse_i64_literal(lit);
+            }
+            return self.push_expr(move node);
+        }
+    }
+
+    if (is_alpha(ch)) {
+        let name = self.read_ident();
+        if (name == "true" || name == "false") {
+            var node = make_expr(EXPR_BOOL, sp);
+            node.bool_val = (name == "true");
+            return self.push_expr(move node);
+        }
+        if (name == "none") {
+            return self.push_expr(make_expr(EXPR_NONE, sp));
+        }
+        let call_save = self.pos;
+        self.skip_ws_comments();
+        if (self.peek() == 40) {
+            self.pos += 1;
+            var args = ArrayList<u32>.new();
+            self.skip_ws_comments();
+            while (!self.eof() && self.peek() != 41) {
+                args.push(self.parse_expr());
+                self.skip_ws_comments();
+                if (self.peek() == 44) {
+                    self.pos += 1;
+                } else {
+                    break;
+                }
+                self.skip_ws_comments();
+            }
+            if (self.peek() == 41) {
+                self.pos += 1;
+            } else {
+                self.err_here("UI1006", "expected ')' after call arguments");
+            }
+            let first = self.file.arg_exprs.len() as u32;
+            for (var i: usize = 0; i < args.len(); i += 1) {
+                self.file.arg_exprs.push(args[i]);
+            }
+            var node = make_expr(EXPR_CALL, sp);
+            node.text = move name;
+            node.a = first;
+            node.b = args.len() as u32;
+            return self.push_expr(move node);
+        }
+        self.pos = call_save;
+        var node = make_expr(EXPR_IDENT, sp);
+        node.text = move name;
+        return self.push_expr(move node);
+    }
+
+    self.diags.push_error("UI1008", sp, "expected expression");
+    if (!self.eof()) {
+        self.pos += 1;
+    }
+    return self.push_expr(make_expr(EXPR_I64, sp));
+}
+
+// ---------- Sub-string parsing helper preserving outer arena ----------
+
+fn Parser.transfer_sub_expr(self: &mut Parser, sub_src: StringView): u32 {
+    var sub = Parser.new(sub_src);
+    let root = sub.parse_expr();
+    let e_off = self.file.exprs.len() as u32;
+    let a_off = self.file.arg_exprs.len() as u32;
+    for (var i: usize = 0; i < sub.file.arg_exprs.len(); i += 1) {
+        self.file.arg_exprs.push(sub.file.arg_exprs[i] + e_off);
+    }
+    sub.file.exprs.as_mut_slice().reverse();
+    while let e0 = sub.file.exprs.pop() {
+        var e = move e0;
+        if (e.kind == EXPR_CALL) {
+            if (e.a != NONE_U32) {
+                e.a = e.a + a_off;
+            }
+        } else {
+            if (e.a != NONE_U32) {
+                e.a = e.a + e_off;
+            }
+            if (e.b != NONE_U32) {
+                e.b = e.b + e_off;
+            }
+            if (e.c != NONE_U32) {
+                e.c = e.c + e_off;
+            }
+        }
+        self.file.exprs.push(move e);
+    }
+    for (var i: usize = 0; i < sub.diags.items.len(); i += 1) {
+        let d = &sub.diags.items[i];
+        let is_err = match &d.severity {
+            .error => true,
+            .warning => false,
+        };
+        if (is_err) {
+            self.diags.push_error(d.code.view(), d.span, d.message.view());
+        } else {
+            self.diags.push_warning(d.code.view(), d.span, d.message.view());
+        }
+    }
+    return root + e_off;
+}
+
+fn Parser.parse_stmt_list_on(self: &mut Parser, stop_brace: bool): IndexRange {
+    var ids = ArrayList<u32>.new();
+    while (!self.eof()) {
+        self.skip_ws_comments();
+        if (self.eof()) {
+            break;
+        }
+        if (stop_brace && self.peek() == 125) {
+            self.pos += 1;
+            break;
+        }
+        if (self.peek() == 59) {
+            self.pos += 1;
+            continue;
+        }
+        let sp = self.span_here();
+        if (self.starts_with("if") && !is_alnum(self.peek_at(2))) {
+            self.pos += 2;
+            self.skip_ws_comments();
+            if (self.peek() == 40) {
+                self.pos += 1;
+            }
+            let cond = self.parse_expr();
+            self.skip_ws_comments();
+            if (self.peek() == 41) {
+                self.pos += 1;
+            }
+            self.skip_ws_comments();
+            if (self.peek() == 123) {
+                self.pos += 1;
+            }
+            let then_r = self.parse_stmt_list_on(true);
+            var else_first: u32 = 0;
+            var else_count: u32 = 0;
+            self.skip_ws_comments();
+            if (self.starts_with("else") && !is_alnum(self.peek_at(4))) {
+                self.pos += 4;
+                self.skip_ws_comments();
+                if (self.peek() == 123) {
+                    self.pos += 1;
+                    let er = self.parse_stmt_list_on(true);
+                    else_first = er.first;
+                    else_count = er.count;
+                }
+            }
+            let sid = self.file.stmts.len() as u32;
+            self.file.stmts.push(
+                StmtNode {
+                    kind: STMT_IF,
+                    target: String.new(),
+                    expr_id: cond,
+                    a: then_r.first,
+                    b: then_r.count,
+                    c: else_first,
+                    d: else_count,
+                    span: sp,
+                }
+            );
+            ids.push(sid);
+        } else if (self.starts_with("emit") && !is_alnum(self.peek_at(4))) {
+            self.pos += 4;
+            self.skip_ws_comments();
+            let ev_name = self.read_ident();
+            self.skip_ws_comments();
+            var args = ArrayList<u32>.new();
+            if (self.peek() == 40) {
+                self.pos += 1;
+                self.skip_ws_comments();
+                while (!self.eof() && self.peek() != 41) {
+                    args.push(self.parse_expr());
+                    self.skip_ws_comments();
+                    if (self.peek() == 44) {
+                        self.pos += 1;
+                    } else {
+                        break;
+                    }
+                    self.skip_ws_comments();
+                }
+                if (self.peek() == 41) {
+                    self.pos += 1;
+                }
+            }
+            let arg_first = self.file.arg_exprs.len() as u32;
+            for (var ai: usize = 0; ai < args.len(); ai += 1) {
+                self.file.arg_exprs.push(args[ai]);
+            }
+            let sid = self.file.stmts.len() as u32;
+            self.file.stmts.push(
+                StmtNode {
+                    kind: STMT_EMIT,
+                    target: move ev_name,
+                    expr_id: NONE_U32,
+                    a: arg_first,
+                    b: args.len() as u32,
+                    c: 0,
+                    d: 0,
+                    span: sp,
+                }
+            );
+            ids.push(sid);
+        } else if (is_alpha(self.peek())) {
+            let ident = self.read_ident();
+            self.skip_ws_comments();
+            if (self.peek() == 61 && self.peek_at(1) != 61) {
+                self.pos += 1;
+                let rhs = self.parse_expr();
+                let sid = self.file.stmts.len() as u32;
+                self.file.stmts.push(
+                    StmtNode {
+                        kind: STMT_ASSIGN,
+                        target: move ident,
+                        expr_id: rhs,
+                        a: 0,
+                        b: 0,
+                        c: 0,
+                        d: 0,
+                        span: sp,
+                    }
+                );
+                ids.push(sid);
+            } else {
+                let sid = self.file.stmts.len() as u32;
+                self.file.stmts.push(
+                    StmtNode {
+                        kind: STMT_EMIT,
+                        target: move ident,
+                        expr_id: NONE_U32,
+                        a: 0,
+                        b: 0,
+                        c: 0,
+                        d: 0,
+                        span: sp,
+                    }
+                );
+                ids.push(sid);
+            }
+        } else {
+            self.diags.push_error("UI1201", sp, "invalid handler statement");
+            self.pos += 1;
+        }
+        self.skip_ws_comments();
+        if (self.peek() == 59) {
+            self.pos += 1;
+        }
+    }
+    if (ids.len() > 32) {
+        let sp0 = line_col_at(self.src.view(), 0);
+        self.diags.push_error("UI1201", sp0, "handler exceeds 32 statement cap");
+    }
+    let first = self.file.stmt_lists.len() as u32;
+    for (var i: usize = 0; i < ids.len(); i += 1) {
+        self.file.stmt_lists.push(ids[i]);
+    }
+    return { first: first, count: ids.len() as u32 };
+}
+
+fn Parser.parse_handler_slice(self: &mut Parser, sub_src: StringView): IndexRange {
+    var sub = Parser.new(sub_src);
+    let r = sub.parse_stmt_list_on(false);
+    let e_off = self.file.exprs.len() as u32;
+    let a_off = self.file.arg_exprs.len() as u32;
+    let s_off = self.file.stmts.len() as u32;
+    for (var i: usize = 0; i < sub.file.arg_exprs.len(); i += 1) {
+        self.file.arg_exprs.push(sub.file.arg_exprs[i] + e_off);
+    }
+    sub.file.exprs.as_mut_slice().reverse();
+    while let e0 = sub.file.exprs.pop() {
+        var e = move e0;
+        if (e.kind == EXPR_CALL) {
+            if (e.a != NONE_U32) {
+                e.a = e.a + a_off;
+            }
+        } else {
+            if (e.a != NONE_U32) {
+                e.a = e.a + e_off;
+            }
+            if (e.b != NONE_U32) {
+                e.b = e.b + e_off;
+            }
+            if (e.c != NONE_U32) {
+                e.c = e.c + e_off;
+            }
+        }
+        self.file.exprs.push(move e);
+    }
+    let sl_off = self.file.stmt_lists.len() as u32;
+    for (var i: usize = 0; i < sub.file.stmt_lists.len(); i += 1) {
+        self.file.stmt_lists.push(sub.file.stmt_lists[i] + s_off);
+    }
+    sub.file.stmts.as_mut_slice().reverse();
+    while let st0 = sub.file.stmts.pop() {
+        var st = move st0;
+        if (st.expr_id != NONE_U32) {
+            st.expr_id = st.expr_id + e_off;
+        }
+        if (st.kind == STMT_EMIT && st.b > 0) {
+            st.a = st.a + a_off;
+        }
+        if (st.kind == STMT_IF) {
+            st.a = st.a + sl_off;
+            st.c = st.c + sl_off;
+        }
+        self.file.stmts.push(move st);
+    }
+    for (var i: usize = 0; i < sub.diags.items.len(); i += 1) {
+        let d = &sub.diags.items[i];
+        let is_err = match &d.severity {
+            .error => true,
+            .warning => false,
+        };
+        if (is_err) {
+            self.diags.push_error(d.code.view(), d.span, d.message.view());
+        } else {
+            self.diags.push_warning(d.code.view(), d.span, d.message.view());
+        }
+    }
+    return { first: sl_off + r.first, count: r.count };
+}
+
+// ---------- Header declarations ----------
+
+fn Parser.parse_type(self: &mut Parser): TypeParse {
+    self.skip_ws_comments();
+    var base = self.read_ident();
+    var inner = String.new();
+    self.skip_ws_comments();
+    if (self.peek() == 60) {
+        self.pos += 1;
+        self.skip_ws_comments();
+        inner = self.read_ident();
+        self.skip_ws_comments();
+        if (self.peek() == 62) {
+            self.pos += 1;
+        }
+    }
+    self.skip_ws_comments();
+    var opt = false;
+    if (self.peek() == 63) {
+        opt = true;
+        self.pos += 1;
+    }
+    return { base: move base, inner: move inner, optional: opt };
+}
+
+fn Parser.parse_headers(self: &mut Parser) {
+    self.skip_ws_comments();
+    let sp0 = self.span_here();
+    if (!self.starts_with("@ui")) {
+        self.diags.push_error("UI1001", sp0, "missing '@ui 1' pragma at start of .uix file");
+    } else {
+        self.pos += 3;
+        self.skip_ws_comments();
+        if (self.peek() == 49 && !is_digit(self.peek_at(1))) {
+            self.pos += 1;
+            self.file.version = 1;
+        } else {
+            self.err_here("UI1001", "expected '@ui 1'");
+            while (!self.eof() && self.peek() != 10) {
+                self.pos += 1;
+            }
+        }
+    }
+
+    while (!self.eof()) {
+        self.skip_ws_comments();
+        if (self.eof() || self.peek() != 64) {
+            break;
+        }
+        // Stop header scan when template directives start
+        if (self.starts_with("@if") && !is_alnum(self.peek_at(3))) {
+            break;
+        }
+        if (self.starts_with("@foreach") && !is_alnum(self.peek_at(8))) {
+            break;
+        }
+        if (self.peek_at(1) == 40) {
+            break;
+        }
+
+        let sp = self.span_here();
+        self.pos += 1; // '@'
+        let kw = self.read_ident();
+        if (kw == "component") {
+            self.skip_ws_comments();
+            self.file.component_span = self.span_here();
+            self.file.component = self.read_qname();
+        } else if (kw == "import") {
+            self.skip_ws_comments();
+            if (self.starts_with("plugin") && !is_alnum(self.peek_at(6))) {
+                self.pos += 6;
+                self.skip_ws_comments();
+                let pname = self.read_qname();
+                if (pname.is_empty()) {
+                    self.err_here(
+                        "UI1012",
+                        "expected plugin qualified name after '@import plugin'"
+                    );
+                }
+                self.skip_ws_comments();
+                var phash: u64 = 0;
+                if (self.peek() == 48 && (self.peek_at(1) == 120 || self.peek_at(1) == 88)) {
+                    self.pos += 2;
+                    while (!self.eof()) {
+                        let ch = self.peek();
+                        var d: u64 = 99;
+                        if (ch >= 48 && ch <= 57) {
+                            d = (ch - 48) as u64;
+                        } else if (ch >= 97 && ch <= 102) {
+                            d = (ch - 97 + 10) as u64;
+                        } else if (ch >= 65 && ch <= 70) {
+                            d = (ch - 65 + 10) as u64;
+                        }
+                        if (d > 15) {
+                            break;
+                        }
+                        phash = (phash << 4) | d;
+                        self.pos += 1;
+                    }
+                    self.skip_ws_comments();
+                }
+                var palias = String.from(pname.view());
+                if (self.starts_with("as") && !is_alnum(self.peek_at(2))) {
+                    self.pos += 2;
+                    self.skip_ws_comments();
+                    palias = self.read_qname();
+                }
+                self.file.imports.push(
+                    ImportDecl {
+                        path: move pname,
+                        alias: move palias,
+                        is_plugin: true,
+                        plugin_hash: phash,
+                        span: sp,
+                    }
+                );
+            } else {
+                let imp_path = self.read_quoted_raw();
+                self.skip_ws_comments();
+                var alias = String.new();
+                if (self.starts_with("as") && !is_alnum(self.peek_at(2))) {
+                    self.pos += 2;
+                    self.skip_ws_comments();
+                    alias = self.read_ident();
+                }
+                self.file.imports.push(
+                    ImportDecl {
+                        path: move imp_path,
+                        alias: move alias,
+                        is_plugin: false,
+                        plugin_hash: 0,
+                        span: sp,
+                    }
+                );
+            }
+        } else if (kw == "slot") {
+            self.skip_ws_comments();
+            var sname = self.read_ident();
+            if (sname.is_empty()) {
+                sname = String.from("default");
+            }
+            self.file.content_slots.push(ContentSlotDecl { name: move sname, span: sp });
+        } else if (kw == "state" || kw == "prop" || kw == "derived") {
+            let tp = self.parse_type();
+            self.skip_ws_comments();
+            let sname = self.read_ident();
+            var def_expr = NONE_U32;
+            var bind_pol: u8 = BIND_POLICY_QUEUE;
+            self.skip_ws_comments();
+            if (self.peek() == 61 && self.peek_at(1) != 61) {
+                self.pos += 1;
+                def_expr = self.parse_expr();
+            } else if (kw == "derived") {
+                self.err_here("UI1010", "@derived requires '= expr'");
+            }
+            self.skip_ws_comments();
+            if (kw == "state" && self.starts_with("bind") && !is_alnum(self.peek_at(4))) {
+                self.pos += 4;
+                self.skip_ws_comments();
+                if (self.peek() == 40) {
+                    self.pos += 1;
+                    self.skip_ws_comments();
+                    let pol = self.read_ident();
+                    if (pol == "reject") {
+                        bind_pol = BIND_POLICY_REJECT;
+                    }
+                    self.skip_ws_comments();
+                    if (self.peek() == 41) {
+                        self.pos += 1;
+                    }
+                }
+            }
+            var sk: u8 = SLOT_STATE;
+            if (kw == "prop") {
+                sk = SLOT_PROP;
+            } else if (kw == "derived") {
+                sk = SLOT_DERIVED;
+            }
+            self.file.slots.push(
+                SlotDecl {
+                    kind: sk,
+                    type_name: move tp.base,
+                    inner_type: move tp.inner,
+                    optional: tp.optional,
+                    name: move sname,
+                    default_expr: def_expr,
+                    bind_policy: bind_pol,
+                    span: sp,
+                }
+            );
+        } else if (kw == "event") {
+            self.skip_ws_comments();
+            let ename = self.read_ident();
+            var anames = ArrayList<String>.new();
+            var atypes = ArrayList<String>.new();
+            self.skip_ws_comments();
+            if (self.peek() == 40) {
+                self.pos += 1;
+                self.skip_ws_comments();
+                while (!self.eof() && self.peek() != 41) {
+                    let atp = self.parse_type();
+                    self.skip_ws_comments();
+                    let aname = self.read_ident();
+                    atypes.push(move atp.base);
+                    anames.push(move aname);
+                    self.skip_ws_comments();
+                    if (self.peek() == 44) {
+                        self.pos += 1;
+                    } else {
+                        break;
+                    }
+                    self.skip_ws_comments();
+                }
+                if (self.peek() == 41) {
+                    self.pos += 1;
+                }
+            }
+            self.file.events.push(
+                EventDecl {
+                    name: move ename,
+                    arg_names: move anames,
+                    arg_types: move atypes,
+                    span: sp,
+                }
+            );
+        } else if (kw == "record") {
+            self.skip_ws_comments();
+            let rname = self.read_ident();
+            self.skip_ws_comments();
+            var fields = ArrayList<RecordField>.new();
+            if (self.peek() == 123) {
+                self.pos += 1;
+                while (!self.eof() && self.peek() != 125) {
+                    self.skip_ws_comments();
+                    if (self.peek() == 125) {
+                        break;
+                    }
+                    let fname = self.read_ident();
+                    self.skip_ws_comments();
+                    if (self.peek() == 58) {
+                        self.pos += 1;
+                    }
+                    let ftp = self.parse_type();
+                    self.skip_ws_comments();
+                    if (self.peek() == 59) {
+                        self.pos += 1;
+                    }
+                    fields.push(
+                        RecordField {
+                            name: move fname,
+                            type_name: move ftp.base,
+                            optional: ftp.optional
+                        }
+                    );
+                }
+                if (self.peek() == 125) {
+                    self.pos += 1;
+                }
+            }
+            self.file.records.push(
+                RecordDecl { name: move rname, fields: move fields, span: sp }
+            );
+        } else {
+            // Treat unknown `@...` in template position by rewinding before `@`
+            self.pos = sp.start as usize;
+            break;
+        }
+    }
+}
+
+// ---------- Template parsing ----------
+
+fn Parser.store_child_list(self: &mut Parser, ids: &ArrayList<u32>): IndexRange {
+    let first = self.file.child_lists.len() as u32;
+    for (var i: usize = 0; i < ids.len(); i += 1) {
+        self.file.child_lists.push(ids[i]);
+    }
+    return { first: first, count: ids.len() as u32 };
+}
+
+fn Parser.parse_element(self: &mut Parser, depth: usize): u32 {
+    let sp = self.span_here();
+    self.pos += 1; // '<'
+    let tag = self.read_tag_name();
+    var attr_list = ArrayList<AttrNode>.new();
+
+    while (!self.eof()) {
+        self.skip_ws_comments();
+        if (self.eof()) {
+            break;
+        }
+        if (self.peek() == 62 || (self.peek() == 47 && self.peek_at(1) == 62)) {
+            break;
+        }
+        let asp = self.span_here();
+        if (self.peek() == 64 && self.starts_with("@bind:")) {
+            self.pos += 6;
+            let prop = self.read_kebab_name();
+            self.skip_ws_comments();
+            var slot_name = String.new();
+            if (self.peek() == 61) {
+                self.pos += 1;
+                self.skip_ws_comments();
+                slot_name = self.read_attr_raw();
+            }
+            attr_list.push(
+                AttrNode {
+                    kind: ATTR_BIND,
+                    name: move prop,
+                    str_val: move slot_name,
+                    expr_id: NONE_U32,
+                    stmt_first: 0,
+                    stmt_count: 0,
+                    span: asp,
+                }
+            );
+            continue;
+        }
+
+        let aname = self.read_kebab_name();
+        if (aname.is_empty()) {
+            self.diags.push_error("UI1004", asp, "expected attribute name in tag");
+            self.pos += 1;
+            continue;
+        }
+        var kind: u8 = ATTR_STATIC;
+        var sub_name = String.from(aname.view());
+        if (self.peek() == 58) {
+            self.pos += 1;
+            var rhs_name = String.new();
+            if (aname == "on") {
+                rhs_name = self.read_qname();
+            } else {
+                rhs_name = self.read_kebab_name();
+            }
+            if (aname == "class") {
+                kind = ATTR_CLASS_TOGGLE;
+            } else if (aname == "style") {
+                kind = ATTR_STYLE_BIND;
+            } else if (aname == "on") {
+                kind = ATTR_EVENT;
+            }
+            sub_name = move rhs_name;
+        }
+
+        self.skip_ws_comments();
+        var raw_val = String.new();
+        var has_val = false;
+        if (self.peek() == 61) {
+            self.pos += 1;
+            self.skip_ws_comments();
+            raw_val = self.read_attr_raw();
+            has_val = true;
+        } else {
+            raw_val = String.from("true");
+        }
+
+        if (kind == ATTR_EVENT) {
+            let sr = self.parse_handler_slice(raw_val.view());
+            attr_list.push(
+                AttrNode {
+                    kind: ATTR_EVENT,
+                    name: move sub_name,
+                    str_val: move raw_val,
+                    expr_id: NONE_U32,
+                    stmt_first: sr.first,
+                    stmt_count: sr.count,
+                    span: asp,
+                }
+            );
+        } else if (kind == ATTR_CLASS_TOGGLE || kind == ATTR_STYLE_BIND) {
+            var inner = raw_val.view();
+            let vb = inner.bytes();
+            if (vb.len() >= 2 && vb[0] == 64 && vb[1] != 64) {
+                if (vb.len() >= 3 && vb[1] == 40 && vb[vb.len() - 1] == 41) {
+                    inner = sv_slice(inner, 2, vb.len() - 1);
+                } else {
+                    inner = sv_slice(inner, 1, vb.len());
+                }
+            }
+            let eid = self.transfer_sub_expr(inner);
+            attr_list.push(
+                AttrNode {
+                    kind: kind,
+                    name: move sub_name,
+                    str_val: move raw_val,
+                    expr_id: eid,
+                    stmt_first: 0,
+                    stmt_count: 0,
+                    span: asp,
+                }
+            );
+        } else if (has_val && raw_val.view().bytes().len() >= 2 && raw_val.view().bytes()[0] == 64 && raw_val.view().bytes()[1] != 64) {
+            let vb = raw_val.view().bytes();
+            var inner = sv_slice(raw_val.view(), 1, vb.len());
+            if (vb[1] == 40 && vb[vb.len() - 1] == 41) {
+                inner = sv_slice(raw_val.view(), 2, vb.len() - 1);
+            }
+            let eid = self.transfer_sub_expr(inner);
+            attr_list.push(
+                AttrNode {
+                    kind: ATTR_EXPR,
+                    name: move sub_name,
+                    str_val: move raw_val,
+                    expr_id: eid,
+                    stmt_first: 0,
+                    stmt_count: 0,
+                    span: asp,
+                }
+            );
+        } else {
+            let decoded_val = decode_xml_entities(raw_val.view());
+            attr_list.push(
+                AttrNode {
+                    kind: ATTR_STATIC,
+                    name: move sub_name,
+                    str_val: move decoded_val,
+                    expr_id: NONE_U32,
+                    stmt_first: 0,
+                    stmt_count: 0,
+                    span: asp,
+                }
+            );
+        }
+    }
+
+    let attr_first = self.file.attrs.len() as u32;
+    let attr_count = attr_list.len() as u32;
+    attr_list.as_mut_slice().reverse();
+    while let at = attr_list.pop() {
+        self.file.attrs.push(move at);
+    }
+
+    var children = ArrayList<u32>.new();
+    if (self.peek() == 47 && self.peek_at(1) == 62) {
+        self.pos += 2;
+    } else if (self.peek() == 62) {
+        self.pos += 1;
+        children = self.parse_template_list(false, tag.view(), depth + 1);
+        if (self.peek() == 60 && self.peek_at(1) == 47) {
+            self.pos += 2;
+            let close_tag = self.read_tag_name();
+            self.skip_ws();
+            if (self.peek() == 62) {
+                self.pos += 1;
+            }
+            if (close_tag != tag.view()) {
+                self.err_here("UI1004", "mismatched closing tag");
+            }
+        } else {
+            self.diags.push_error("UI1004", sp, "unclosed tag");
+        }
+    } else {
+        self.err_here("UI1004", "expected '>' or '/>'");
+    }
+
+    let cr = self.store_child_list(&children);
+    let nid = self.file.nodes.len() as u32;
+    self.file.nodes.push(
+        TemplateNode {
+            kind: TPL_ELEM,
+            tag: move tag,
+            text: String.new(),
+            expr_id: NONE_U32,
+            item_var: String.new(),
+            coll_slot: String.new(),
+            key_field: String.new(),
+            attr_first: attr_first,
+            attr_count: attr_count,
+            child_first: cr.first,
+            child_count: cr.count,
+            else_first: 0,
+            else_count: 0,
+            span: sp,
+        }
+    );
+    return nid;
+}
+
+fn Parser.flush_text_lit(
+    self: &mut Parser,
+    result: &mut ArrayList<u32>,
+    text_buf: &mut String,
+    span: Span,
+    trim_lead: bool,
+    trim_trail: bool,
+) {
+    var sv = text_buf.view();
+    if (trim_lead && trim_trail) {
+        sv = trim_sv(sv);
+    } else if (trim_trail) {
+        sv = trim_trailing_sv(sv);
+    }
+    var decoded = decode_xml_entities(sv);
+    if (!decoded.is_empty()) {
+        let lid = self.file.nodes.len() as u32;
+        self.file.nodes.push(
+            TemplateNode {
+                kind: TPL_TEXT_LIT,
+                tag: String.new(),
+                text: move decoded,
+                expr_id: NONE_U32,
+                item_var: String.new(),
+                coll_slot: String.new(),
+                key_field: String.new(),
+                attr_first: 0,
+                attr_count: 0,
+                child_first: 0,
+                child_count: 0,
+                else_first: 0,
+                else_count: 0,
+                span: span,
+            }
+        );
+        result.push(lid);
+    }
+    *text_buf = String.new();
+}
+
+fn Parser.parse_template_list(
+    self: &mut Parser,
+    stop_brace: bool,
+    stop_tag: StringView,
+    depth: usize
+): ArrayList<u32> {
+    var result = ArrayList<u32>.new();
+    if (depth > 64) {
+        self.err_here("UI1009", "template nesting exceeds limit 64");
+        return move result;
+    }
+
+    var text_buf = String.new();
+    var text_span = self.span_here();
+    var prev_ws = false;
+    var after_interp = false;
+    var preserve_lead_ws = false;
+
+    while (!self.eof()) {
+        if (stop_brace && self.peek() == 125) {
+            break;
+        }
+        if (self.peek() == 60 && self.peek_at(1) == 47) {
+            // Check closing tag
+            break;
+        }
+        if (!stop_brace && stop_tag.bytes().is_empty() && self.starts_with("<style")) {
+            break;
+        }
+
+        // Template comment `@* ... *@`
+        if (self.peek() == 64 && self.peek_at(1) == 42) {
+            self.pos += 2;
+            while (!self.eof()) {
+                if (self.peek() == 42 && self.peek_at(1) == 64) {
+                    self.pos += 2;
+                    break;
+                }
+                self.pos += 1;
+            }
+            continue;
+        }
+
+        // Tag start `<tag...`
+        if (self.peek() == 60 && is_alpha(self.peek_at(1))) {
+            self.flush_text_lit(
+                &mut result,
+                &mut text_buf,
+                text_span,
+                !preserve_lead_ws,
+                true
+            );
+            prev_ws = false;
+            after_interp = false;
+            preserve_lead_ws = false;
+            result.push(self.parse_element(depth));
+            text_span = self.span_here();
+            continue;
+        }
+
+        // `@if (...) { ... }` or `@foreach (...) { ... }` or `@(...)` or `@ident`
+        if (self.peek() == 64) {
+            if (self.peek_at(1) == 64) {
+                text_buf.push('@');
+                prev_ws = false;
+                after_interp = false;
+                self.pos += 2;
+                continue;
+            }
+            if (self.starts_with("@if") && !is_alnum(self.peek_at(3))) {
+                self.flush_text_lit(
+                    &mut result,
+                    &mut text_buf,
+                    text_span,
+                    !preserve_lead_ws,
+                    true
+                );
+                prev_ws = false;
+                after_interp = false;
+                preserve_lead_ws = false;
+                let sp = self.span_here();
+                self.pos += 3;
+                self.skip_ws_comments();
+                if (self.peek() == 40) {
+                    self.pos += 1;
+                }
+                let cond = self.parse_expr();
+                self.skip_ws_comments();
+                if (self.peek() == 41) {
+                    self.pos += 1;
+                }
+                self.skip_ws_comments();
+                if (self.peek() == 123) {
+                    self.pos += 1;
+                }
+                let then_nodes = self.parse_template_list(true, "", depth + 1);
+                if (self.peek() == 125) {
+                    self.pos += 1;
+                }
+                var else_nodes = ArrayList<u32>.new();
+                self.skip_ws_comments();
+                if (self.starts_with("else") && !is_alnum(self.peek_at(4))) {
+                    self.pos += 4;
+                    self.skip_ws_comments();
+                    if (self.peek() == 123) {
+                        self.pos += 1;
+                        else_nodes = self.parse_template_list(true, "", depth + 1);
+                        if (self.peek() == 125) {
+                            self.pos += 1;
+                        }
+                    }
+                }
+                let tr = self.store_child_list(&then_nodes);
+                let er = self.store_child_list(&else_nodes);
+                let nid = self.file.nodes.len() as u32;
+                self.file.nodes.push(
+                    TemplateNode {
+                        kind: TPL_IF,
+                        tag: String.new(),
+                        text: String.new(),
+                        expr_id: cond,
+                        item_var: String.new(),
+                        coll_slot: String.new(),
+                        key_field: String.new(),
+                        attr_first: 0,
+                        attr_count: 0,
+                        child_first: tr.first,
+                        child_count: tr.count,
+                        else_first: er.first,
+                        else_count: er.count,
+                        span: sp,
+                    }
+                );
+                result.push(nid);
+                text_span = self.span_here();
+                continue;
+            }
+            if (self.starts_with("@foreach") && !is_alnum(self.peek_at(8))) {
+                self.flush_text_lit(
+                    &mut result,
+                    &mut text_buf,
+                    text_span,
+                    !preserve_lead_ws,
+                    true
+                );
+                prev_ws = false;
+                after_interp = false;
+                preserve_lead_ws = false;
+                let sp = self.span_here();
+                self.pos += 8;
+                self.skip_ws_comments();
+                if (self.peek() == 40) {
+                    self.pos += 1;
+                }
+                self.skip_ws_comments();
+                let item_var = self.read_ident();
+                self.skip_ws_comments();
+                let in_kw = self.read_ident();
+                if (in_kw != "in") {
+                    self.diags.push_error("UI1011", sp, "expected 'in' in @foreach");
+                }
+                self.skip_ws_comments();
+                let coll_slot = self.read_ident();
+                self.skip_ws_comments();
+                var key_field = String.new();
+                if (self.starts_with("key") && !is_alnum(self.peek_at(3))) {
+                    self.pos += 3;
+                    self.skip_ws_comments();
+                    let kpath = self.read_qname();
+                    // Take last field segment after '.'
+                    let kb = kpath.view().bytes();
+                    var dot_pos: usize = kb.len();
+                    for (var ki: usize = 0; ki < kb.len(); ki += 1) {
+                        if (kb[ki] == 46) {
+                            dot_pos = ki;
+                        }
+                    }
+                    if (dot_pos < kb.len()) {
+                        key_field = String.from(
+                            sv_slice(kpath.view(), dot_pos + 1, kb.len())
+                        );
+                    } else {
+                        key_field = move kpath;
+                    }
+                }
+                self.skip_ws_comments();
+                if (self.peek() == 41) {
+                    self.pos += 1;
+                }
+                self.skip_ws_comments();
+                if (self.peek() == 123) {
+                    self.pos += 1;
+                }
+                let body = self.parse_template_list(true, "", depth + 1);
+                if (self.peek() == 125) {
+                    self.pos += 1;
+                }
+                let br = self.store_child_list(&body);
+                let nid = self.file.nodes.len() as u32;
+                self.file.nodes.push(
+                    TemplateNode {
+                        kind: TPL_EACH,
+                        tag: String.new(),
+                        text: String.new(),
+                        expr_id: NONE_U32,
+                        item_var: move item_var,
+                        coll_slot: move coll_slot,
+                        key_field: move key_field,
+                        attr_first: 0,
+                        attr_count: 0,
+                        child_first: br.first,
+                        child_count: br.count,
+                        else_first: 0,
+                        else_count: 0,
+                        span: sp,
+                    }
+                );
+                result.push(nid);
+                text_span = self.span_here();
+                continue;
+            }
+            if (self.peek_at(1) == 40 || is_alpha(self.peek_at(1))) {
+                // Flush literal text BEFORE interpolation (do NOT trim trailing space unless empty!)
+                if (!text_buf.is_empty()) {
+                    self.flush_text_lit(
+                        &mut result,
+                        &mut text_buf,
+                        text_span,
+                        !preserve_lead_ws,
+                        false
+                    );
+                }
+                prev_ws = false;
+                preserve_lead_ws = false;
+                let sp = self.span_here();
+                self.pos += 1; // '@'
+                var eid = NONE_U32;
+                if (self.peek() == 40) {
+                    self.pos += 1;
+                    eid = self.parse_expr();
+                    self.skip_ws_comments();
+                    if (self.peek() == 41) {
+                        self.pos += 1;
+                    } else {
+                        self.err_here("UI1006", "expected ')' closing @(expr)");
+                    }
+                } else {
+                    eid = self.parse_postfix();
+                }
+                let iid = self.file.nodes.len() as u32;
+                self.file.nodes.push(
+                    TemplateNode {
+                        kind: TPL_TEXT_INTERP,
+                        tag: String.new(),
+                        text: String.new(),
+                        expr_id: eid,
+                        item_var: String.new(),
+                        coll_slot: String.new(),
+                        key_field: String.new(),
+                        attr_first: 0,
+                        attr_count: 0,
+                        child_first: 0,
+                        child_count: 0,
+                        else_first: 0,
+                        else_count: 0,
+                        span: sp,
+                    }
+                );
+                result.push(iid);
+                after_interp = true;
+                text_span = self.span_here();
+                continue;
+            }
+        }
+
+        let ch = self.peek();
+        if (is_ws(ch)) {
+            if (!prev_ws && (!text_buf.is_empty() || after_interp)) {
+                if (after_interp && text_buf.is_empty()) {
+                    preserve_lead_ws = true;
+                }
+                text_buf.push(' ');
+                prev_ws = true;
+            }
+            after_interp = false;
+            self.pos += 1;
+        } else {
+            prev_ws = false;
+            after_interp = false;
+            let blen = utf8_seq_len(ch);
+            text_buf.push_str(sv_slice(self.src.view(), self.pos, self.pos + blen));
+            self.pos += blen;
+        }
+    }
+
+    self.flush_text_lit(&mut result, &mut text_buf, text_span, !preserve_lead_ws, true);
+    return move result;
+}
+
+// ---------- Style block parsing ----------
+
+fn Parser.parse_style_block(self: &mut Parser) {
+    self.pos += 6; // "<style"
+    while (!self.eof() && self.peek() != 62) {
+        self.pos += 1;
+    }
+    if (self.peek() == 62) {
+        self.pos += 1;
+    }
+
+    while (!self.eof()) {
+        self.skip_ws_comments();
+        if (self.starts_with("</style")) {
+            self.pos += 7;
+            while (!self.eof() && self.peek() != 62) {
+                self.pos += 1;
+            }
+            if (self.peek() == 62) {
+                self.pos += 1;
+            }
+            break;
+        }
+        let sp = self.span_here();
+        let sel_start = self.pos;
+        while (!self.eof() && self.peek() != 123 && !self.starts_with("</style")) {
+            self.pos += 1;
+        }
+        if (self.starts_with("</style") || self.eof()) {
+            break;
+        }
+        let sel_sv = trim_sv(sv_slice(self.src.view(), sel_start, self.pos));
+        let is_keyframes = sel_sv.bytes().len() >= 10 && String.from(sv_slice(sel_sv, 0, 10)) == "@keyframes";
+        let is_container = sel_sv.bytes().len() >= 10 && String.from(sv_slice(sel_sv, 0, 10)) == "@container";
+        let selector = String.from(sel_sv);
+        if (self.peek() == 123) {
+            self.pos += 1;
+        }
+        if (is_keyframes) {
+            var depth: i32 = 1;
+            while (!self.eof() && depth > 0) {
+                let c = self.peek();
+                if (c == 123) {
+                    depth += 1;
+                } else if (c == 125) {
+                    depth -= 1;
+                }
+                self.pos += 1;
+            }
+            continue;
+        }
+        if (is_container) {
+            // Parse @container (min-width: Xpx) { .sel { decls... } ... }
+            var cq_min_w: f32 = 0.0;
+            let sb = sel_sv.bytes();
+            var k: usize = 0;
+            while (k < sb.len() && (sb[k] < 48 || sb[k] > 57)) {
+                k += 1;
+            }
+            while (k < sb.len() && sb[k] >= 48 && sb[k] <= 57) {
+                cq_min_w = cq_min_w * 10.0 + ((sb[k] - 48) as f32);
+                k += 1;
+            }
+            while (!self.eof()) {
+                self.skip_ws_comments();
+                if (self.peek() == 125) {
+                    self.pos += 1;
+                    break;
+                }
+                if (self.starts_with("</style") || self.eof()) {
+                    break;
+                }
+                let isp = self.span_here();
+                let isel_s = self.pos;
+                while (!self.eof() && self.peek() != 123 && self.peek() != 125) {
+                    self.pos += 1;
+                }
+                if (self.peek() != 123) {
+                    break;
+                }
+                let isel = String.from(
+                    trim_sv(sv_slice(self.src.view(), isel_s, self.pos))
+                );
+                self.pos += 1;
+                var idecls = ArrayList<CssDecl>.new();
+                while (!self.eof() && self.peek() != 125) {
+                    self.skip_ws_comments();
+                    if (self.peek() == 125 || self.eof()) {
+                        break;
+                    }
+                    let dsp = self.span_here();
+                    let p_s = self.pos;
+                    while (!self.eof() && self.peek() != 58 && self.peek() != 125 && self.peek() != 59) {
+                        self.pos += 1;
+                    }
+                    let iprop = String.from(
+                        trim_sv(sv_slice(self.src.view(), p_s, self.pos))
+                    );
+                    if (self.peek() == 58) {
+                        self.pos += 1;
+                    }
+                    let v_s = self.pos;
+                    while (!self.eof() && self.peek() != 59 && self.peek() != 125) {
+                        self.pos += 1;
+                    }
+                    let ival = trim_sv(sv_slice(self.src.view(), v_s, self.pos));
+                    if (self.peek() == 59) {
+                        self.pos += 1;
+                    }
+                    if (!iprop.is_empty()) {
+                        idecls.push(
+                            CssDecl {
+                                prop: move iprop,
+                                val: String.from(ival),
+                                important: false,
+                                span: dsp
+                            }
+                        );
+                    }
+                }
+                if (self.peek() == 125) {
+                    self.pos += 1;
+                }
+                if (!isel.is_empty()) {
+                    self.file.rules.push(
+                        CssRule {
+                            selector: move isel,
+                            decls: move idecls,
+                            container_min_w: cq_min_w,
+                            span: isp
+                        }
+                    );
+                }
+            }
+            continue;
+        }
+        var decls = ArrayList<CssDecl>.new();
+        while (!self.eof() && self.peek() != 125) {
+            self.skip_ws_comments();
+            if (self.peek() == 125 || self.eof()) {
+                break;
+            }
+            let dsp = self.span_here();
+            let p_start = self.pos;
+            while (!self.eof() && self.peek() != 58 && self.peek() != 125 && self.peek() != 59) {
+                self.pos += 1;
+            }
+            let prop = String.from(
+                trim_sv(sv_slice(self.src.view(), p_start, self.pos))
+            );
+            if (self.peek() == 58) {
+                self.pos += 1;
+            }
+            let v_start = self.pos;
+            while (!self.eof() && self.peek() != 59 && self.peek() != 125) {
+                self.pos += 1;
+            }
+            let raw_val = trim_sv(sv_slice(self.src.view(), v_start, self.pos));
+            var imp = false;
+            var clean_val = String.from(raw_val);
+            // Detect !important suffix
+            let rvb = raw_val.bytes();
+            for (var k: usize = 0; k < rvb.len(); k += 1) {
+                if (rvb[k] == 33) {
+                    imp = true;
+                    clean_val = String.from(trim_sv(sv_slice(raw_val, 0, k)));
+                    break;
+                }
+            }
+            if (self.peek() == 59) {
+                self.pos += 1;
+            }
+            if (!prop.is_empty()) {
+                decls.push(
+                    CssDecl {
+                        prop: move prop,
+                        val: move clean_val,
+                        important: imp,
+                        span: dsp
+                    }
+                );
+            }
+        }
+        if (self.peek() == 125) {
+            self.pos += 1;
+        }
+        if (!selector.is_empty()) {
+            self.file.rules.push(
+                CssRule { selector: move selector, decls: move decls, span: sp }
+            );
+        }
+    }
+}
+
+/// Parses a `.uix` source string into a flat `UixFile` AST + `DiagBag`.
+pub fn parse_uix(src: StringView): ParseResult {
+    var p = Parser.new(src);
+    p.parse_headers();
+    p.file.root_children = p.parse_template_list(false, "", 0);
+    p.skip_ws_comments();
+    if (p.starts_with("<style")) {
+        p.parse_style_block();
+    }
+    return { file: move p.file, diags: move p.diags };
+}

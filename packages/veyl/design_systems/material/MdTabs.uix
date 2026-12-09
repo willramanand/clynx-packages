@@ -1,0 +1,120 @@
+@ui 1
+@component material.MdTabs
+@prop i64 active = 0
+@prop i64 count = 3
+@prop string variant = "primary"
+@prop string tab0 = "For you"
+@prop string tab1 = "Explore"
+@prop string tab2 = "Library"
+@prop string tab3 = "Settings"
+@prop string tab4 = "Lists"
+@prop string tab5 = "Overlays"
+@event select0()
+@event select1()
+@event select2()
+@event select3()
+@event select4()
+@event select5()
+
+@derived bool is_secondary = variant == "secondary"
+@derived bool b0_p = active == 0 && !is_secondary
+@derived bool b0_s = active == 0 && is_secondary
+@derived bool b1_p = active == 1 && !is_secondary
+@derived bool b1_s = active == 1 && is_secondary
+@derived bool b2_p = active == 2 && !is_secondary
+@derived bool b2_s = active == 2 && is_secondary
+@derived bool b3_p = active == 3 && !is_secondary
+@derived bool b3_s = active == 3 && is_secondary
+@derived bool b4_p = active == 4 && !is_secondary
+@derived bool b4_s = active == 4 && is_secondary
+@derived bool b5_p = active == 5 && !is_secondary
+@derived bool b5_s = active == 5 && is_secondary
+
+<row class="md-tabs">
+  <button class="md-tab" aria-label="@tab0" on:click="emit select0()">
+    <column class="md-tab-mid"><text class="md-tab-txt" class:is-active="active == 0">@tab0</text></column>
+    <box class="md-tab-bar" class:bar-prim="b0_p" class:bar-sec="b0_s"/>
+  </button>
+  <button class="md-tab" aria-label="@tab1" on:click="emit select1()">
+    <column class="md-tab-mid"><text class="md-tab-txt" class:is-active="active == 1">@tab1</text></column>
+    <box class="md-tab-bar" class:bar-prim="b1_p" class:bar-sec="b1_s"/>
+  </button>
+  @if (count >= 3) {
+    <button class="md-tab" aria-label="@tab2" on:click="emit select2()">
+      <column class="md-tab-mid"><text class="md-tab-txt" class:is-active="active == 2">@tab2</text></column>
+      <box class="md-tab-bar" class:bar-prim="b2_p" class:bar-sec="b2_s"/>
+    </button>
+  }
+  @if (count >= 4) {
+    <button class="md-tab" aria-label="@tab3" on:click="emit select3()">
+      <column class="md-tab-mid"><text class="md-tab-txt" class:is-active="active == 3">@tab3</text></column>
+      <box class="md-tab-bar" class:bar-prim="b3_p" class:bar-sec="b3_s"/>
+    </button>
+  }
+  @if (count >= 5) {
+    <button class="md-tab" aria-label="@tab4" on:click="emit select4()">
+      <column class="md-tab-mid"><text class="md-tab-txt" class:is-active="active == 4">@tab4</text></column>
+      <box class="md-tab-bar" class:bar-prim="b4_p" class:bar-sec="b4_s"/>
+    </button>
+  }
+  @if (count >= 6) {
+    <button class="md-tab" aria-label="@tab5" on:click="emit select5()">
+      <column class="md-tab-mid"><text class="md-tab-txt" class:is-active="active == 5">@tab5</text></column>
+      <box class="md-tab-bar" class:bar-prim="b5_p" class:bar-sec="b5_s"/>
+    </button>
+  }
+</row>
+
+<style>
+.md-tabs {
+  height: 48px;
+  flex-shrink: 0;
+  background-color: var(--md-surface);
+  border-bottom: 1px solid var(--md-surface-container-highest);
+  align-items: stretch;
+}
+.md-tab {
+  min-width: 84px;
+  height: 48px;
+  padding: 0px 16px;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  background-color: transparent;
+  transition: background-color 120ms ease-out;
+}
+.md-tab:hover { background-color: var(--md-surface-hover); }
+.md-tab:focus-visible { outline: 2px solid var(--md-primary); outline-offset: -2px; }
+.md-tab-mid {
+  flex-grow: 1;
+  justify-content: center;
+  align-items: center;
+}
+.md-tab-txt {
+  font-family: var(--md-font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--md-on-surface-variant);
+}
+.md-tab-txt.is-active {
+  font-weight: 600;
+  color: var(--md-primary);
+}
+.md-tab-bar {
+  width: 36px;
+  height: 3px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  background-color: transparent;
+}
+.md-tab-bar.bar-prim {
+  width: 36px;
+  height: 3px;
+  background-color: var(--md-primary);
+}
+.md-tab-bar.bar-sec {
+  width: 72px;
+  height: 2px;
+  background-color: var(--md-primary);
+}
+</style>

@@ -1,0 +1,414 @@
+module lib;
+
+pub import a11y::tree::A11yRegistry;
+import abi::abi_fuzz_test::p2_abi_fuzz_gate_marker;
+import abi::abi_test::p2_abi_gate_marker;
+pub import abi::runtime::veyl_get_api;
+pub import a11y::tree::A11ySnapshot;
+pub import a11y::tree::A11ySpec;
+pub import a11y::tree::dump_text;
+import behavior::behavior_test::p4_behavior_gate_marker;
+pub import behavior::dnd::DragDropManager;
+pub import behavior::dnd::DragPayload;
+pub import behavior::dnd::DropTargetSpec;
+pub import behavior::overlay::FocusScopeBehavior;
+pub import behavior::overlay::Placement;
+pub import behavior::overlay::PopoverBehavior;
+pub import behavior::overlay::PopoverConfig;
+pub import behavior::overlay::TooltipBehavior;
+pub import behavior::plugin::BehaviorPlugin;
+pub import behavior::plugin::BehaviorPluginRegistry;
+pub import behavior::plugin::CBehaviorPluginDesc;
+pub import behavior::plugin::PluginEvent;
+pub import behavior::plugin::PluginOutcome;
+pub import behavior::scroll::RectF;
+pub import behavior::scroll::ScrollState;
+pub import behavior::scroll::VirtualListBehavior;
+pub import behavior::text_input::TextInputBehavior;
+pub import bundle::format::Bundle;
+pub import bundle::format::LoadDiag;
+pub import bundle::format::LoadStatus;
+pub import bundle::format::empty_bundle;
+pub import bundle::writer::BundleWriter;
+pub import bundle::writer::CodeBuilder;
+pub import cli::bindgen::generate_veneer;
+import cli::cli_test::p4_cli_gate_marker;
+pub import cli::driver::run_cli;
+pub import cli::driver::run_cli_process;
+pub import cli::lsp::lsp_handle_message;
+import controls::controls_test::p4_controls_gate_marker;
+pub import controls::enterprise::ColorPickerControl;
+pub import controls::enterprise::ComboboxControl;
+pub import controls::enterprise::ContextMenuControl;
+pub import controls::enterprise::ContextMenuItem;
+pub import controls::enterprise::DataGridColumn;
+pub import controls::enterprise::DataGridControl;
+pub import controls::enterprise::DatePickerControl;
+pub import controls::enterprise::DateVal;
+pub import controls::enterprise::DockDropZone;
+pub import controls::enterprise::DockTab;
+pub import controls::enterprise::DockTabsControl;
+pub import controls::enterprise::SortDir;
+pub import controls::enterprise::SplitPaneControl;
+pub import controls::enterprise::TreeNodeEntry;
+pub import controls::enterprise::TreeViewControl;
+pub import controls::primitives::ButtonControl;
+pub import controls::primitives::CheckboxControl;
+pub import controls::primitives::CompassControl;
+pub import controls::primitives::CompassMarkLayout;
+pub import controls::primitives::CompassMarker;
+pub import controls::primitives::CompassMarkerLayout;
+pub import controls::primitives::ControlMenuItem;
+pub import controls::primitives::DialogControl;
+pub import controls::primitives::DisclosureControl;
+pub import controls::primitives::GridControl;
+pub import controls::primitives::MenuControl;
+pub import controls::primitives::NumberStepperControl;
+pub import controls::primitives::ProgressControl;
+pub import controls::primitives::RadioGroupControl;
+pub import controls::primitives::ScrollListControl;
+pub import controls::primitives::SliderControl;
+pub import controls::primitives::SlotControl;
+pub import controls::primitives::StepTrackControl;
+pub import controls::primitives::SwitchControl;
+pub import controls::primitives::TableControl;
+pub import controls::primitives::TabsControl;
+pub import controls::primitives::TextFieldControl;
+pub import controls::primitives::ToastItem;
+pub import controls::primitives::ToastQueueControl;
+pub import controls::primitives::TooltipControl;
+pub import controls::primitives::bar_fraction;
+pub import controls::primitives::compass_cardinal_label;
+pub import controls::primitives::compass_fade;
+pub import controls::primitives::compass_heading;
+pub import controls::primitives::compass_x;
+pub import controls::primitives::group_thousands;
+pub import controls::state::CheckState;
+pub import controls::state::ControlTone;
+pub import controls::state::InteractionState;
+pub import controls::state::Orientation;
+pub import controls::state::RovingIndex;
+pub import controls::state::ValidationStatus;
+import framework::slice_test::p1_slice_gate_marker;
+pub import framework::store::BatchTxn;
+pub import framework::store::ComponentInstance;
+pub import framework::store::KeyedList;
+pub import framework::store::StoreError;
+pub import framework::store::VirtualModel;
+pub import framework::store::VirtualWindow;
+pub import framework::vm::EvalBudget;
+pub import framework::vm::HandlerEffect;
+pub import framework::vm::RecordRow;
+pub import framework::vm::UiList;
+pub import framework::vm::UiListPatch;
+pub import framework::vm::UiRecord;
+pub import framework::vm::UiRecordField;
+pub import framework::vm::Value;
+pub import framework::vm::VmError;
+import framework::workbench_test::p4_workbench_gate_marker;
+pub import core::app::App;
+pub import core::app::AppDesc;
+pub import core::app::AppError;
+pub import core::app::Window;
+pub import core::app::WindowDesc;
+pub import core::app::WindowId;
+pub import core::clock::Clock;
+pub import core::clock::DurationNs;
+pub import core::clock::FakeClock;
+pub import core::clock::Instant;
+pub import core::clock::monotonic_ms;
+pub import core::clock::monotonic_us;
+pub import core::scale::Scale;
+pub import core::scheduler::CompletedTask;
+pub import core::scheduler::TaskId;
+pub import core::scheduler::TaskScheduler;
+pub import core::scheduler::TaskScopeId;
+pub import core::scheduler::TaskStatus;
+pub import core::timers::FiredTimer;
+pub import core::timers::TimerError;
+pub import core::timers::TimerHeap;
+pub import core::timers::TimerId;
+pub import input::router::ActionId;
+pub import input::router::ContextStack;
+pub import input::router::FocusManager;
+pub import input::router::InputEvent;
+pub import input::router::InputQueue;
+pub import input::router::KeyMatch;
+pub import input::router::KeyStroke;
+pub import input::router::Keymap;
+pub import input::router::hit_test;
+pub import input::router::surface_hit;
+pub import layout::engine::AvailableSpace;
+pub import layout::engine::LayoutEngine;
+@target::os("linux")
+pub import platform::linux::atspi::AtspiAction;
+@target::os("linux")
+pub import platform::linux::atspi::AtspiAdapter;
+@target::os("linux")
+pub import platform::linux::atspi::AtspiError;
+@target::os("linux")
+pub import platform::linux::atspi::AtspiTextState;
+@target::os("linux")
+pub import platform::linux::atspi::role_to_atspi;
+@target::os("linux")
+pub import platform::linux::text_f15::BidiRun;
+@target::os("linux")
+pub import platform::linux::text_f15::PortableTextBackend;
+@target::os("linux")
+pub import platform::linux::text_f15::TextF15Error;
+@target::os("linux")
+pub import platform::linux::window::LinuxEvent;
+@target::os("linux")
+pub import platform::linux::window::LinuxWindow;
+@target::os("linux")
+pub import platform::linux::window::LinuxWindowError;
+@target::os("linux")
+pub import platform::linux::window::SurfaceRole;
+@target::os("linux")
+pub import platform::linux::window::WaylandGlobals;
+@target::os("linux")
+pub import platform::linux::window::WaylandImeState;
+@target::os("linux")
+pub import platform::linux::window::WaylandSession;
+@target::os("linux")
+pub import platform::linux::window::WaylandSurface;
+@target::os("linux")
+pub import platform::linux::window::XkbState;
+@target::os("linux")
+pub import platform::linux::window::is_wayland_available;
+@target::os("windows")
+pub import platform::win32::desktop::DesktopError;
+@target::os("windows")
+pub import platform::win32::desktop::DwmBackdrop;
+@target::os("windows")
+pub import platform::win32::desktop::FileDialog;
+@target::os("windows")
+pub import platform::win32::desktop::FileDialogFilter;
+@target::os("windows")
+pub import platform::win32::desktop::FileDialogKind;
+@target::os("windows")
+pub import platform::win32::desktop::MenuGroupSpec;
+@target::os("windows")
+pub import platform::win32::desktop::MenuItemSpec;
+@target::os("windows")
+pub import platform::win32::desktop::NativeMenuBar;
+@target::os("windows")
+pub import platform::win32::desktop::OsPreferences;
+@target::os("windows")
+pub import platform::win32::desktop::TrayIcon;
+@target::os("windows")
+pub import platform::win32::desktop::TrayNotificationKind;
+@target::os("windows")
+pub import platform::win32::desktop::is_shell_tray_available;
+@target::os("windows")
+pub import platform::win32::desktop::query_os_preferences;
+@target::os("windows")
+pub import platform::win32::desktop::set_window_backdrop;
+@target::os("windows")
+pub import platform::win32::desktop::set_window_corner_preference;
+@target::os("windows")
+pub import platform::win32::desktop::set_window_dark_mode;
+@target::os("windows")
+pub import platform::win32::dwrite::DirectWriteBackend;
+@target::os("windows")
+pub import platform::win32::uia::UiaAction;
+@target::os("windows")
+pub import platform::win32::uia::UiaAdapter;
+@target::os("windows")
+pub import platform::win32::uia::UiaError;
+@target::os("windows")
+pub import platform::win32::uia::UiaTextState;
+@target::os("windows")
+pub import platform::win32::window::ChromeConfig;
+@target::os("windows")
+pub import platform::win32::window::Win32Event;
+@target::os("windows")
+pub import platform::win32::window::Win32Window;
+@target::os("windows")
+pub import platform::win32::wic::WicDecoder;
+@target::os("windows")
+pub import platform::win32::wic::decode_image_wic;
+@target::os("windows")
+import platform::win32::win32_test::p3_win32_gate_marker;
+pub import layout::engine::LayoutStats;
+pub import layout::engine::LeafMeasurer;
+pub import layout::engine::MeasuredSize;
+pub import layout::engine::NoopMeasurer;
+pub import render::backend::BackdropOp;
+pub import render::backend::DamageRect;
+pub import render::backend::FrameReport;
+pub import render::backend::LayerOp;
+pub import render::backend::NullRenderer;
+pub import render::backend::PaintList;
+pub import render::backend::PaintWord;
+pub import render::backend::QUAD_KIND_SOLID;
+pub import render::backend::PathSource;
+pub import render::backend::NoopPathSource;
+pub import render::backend::QuadInstance;
+pub import render::backend::RenderBackend;
+pub import render::backend::RenderError;
+pub import render::backend::SurfaceDesc;
+pub import render::backend::SurfaceId;
+pub import render::backend::DamageTracker;
+pub import render::backend::GradientStop;
+pub import render::backend::ShadowDesc;
+pub import render::desktop_host::DesktopHostError;
+pub import render::desktop_host::HotReloadReport;
+pub import render::desktop_host::SceneHost;
+pub import render::desktop_host::UiEmittedEvent;
+pub import render::desktop_host::UiStatePatch;
+import render::desktop_host_test::desktop_host_test_gate_marker;
+pub import render::embedded_host::EmbeddedHost;
+@target::os("linux")
+pub import render::linux_host::LinuxEmbeddedHost;
+@target::os("windows")
+pub import render::win32_host::Win32EmbeddedHost;
+pub import render::scene_text_paint::TextSyncSink;
+pub import render::scene_text_paint::host_demo_uix;
+pub import render::scene_text_paint::measure_text_with_backend;
+pub import render::scene_text_paint::measure_text_with_backend_dpi;
+pub import render::scene_text_paint::prepare_scene_with_text;
+pub import render::inspector::DevToolsInspector;
+pub import render::multi_window::MultiWindowEntry;
+pub import render::multi_window::MultiWindowHub;
+@target::os("windows")
+pub import render::win32_host::Win32DesktopHost;
+@target::os("windows")
+pub import render::multi_window::Win32MultiWindowHost;
+@target::os("linux")
+pub import render::linux_host::LinuxDesktopHost;
+@target::os("linux")
+pub import render::linux_host::LinuxHostWindow;
+@target::os("linux")
+pub import render::linux_host::LinuxWindowBackend;
+pub import render::image::AnimatedImage;
+pub import render::image::DecodedImage;
+pub import render::image::GifFrame;
+pub import render::image::ImageCache;
+pub import render::image::ImageError;
+pub import render::image::ImageId;
+pub import render::image::decode_gif;
+pub import render::image::decode_image_auto;
+pub import render::image::decode_png;
+pub import render::image::decode_qoi;
+pub import render::image::encode_qoi;
+pub import render::motion::EASE_EASE;
+pub import render::motion::EASE_IN;
+pub import render::motion::EASE_IN_OUT;
+pub import render::motion::EASE_LINEAR;
+pub import render::motion::EASE_OUT;
+pub import render::motion::EASE_SPRING;
+pub import render::motion::MotionEngine;
+pub import render::motion::eval_easing;
+pub import render::motion::lerp_rgba;
+pub import render::path::PathBuilder;
+pub import render::path::PathError;
+pub import render::path::PathMesh;
+pub import render::path::PathMeshTable;
+pub import render::path::PathTile;
+pub import render::path::QuadCurve;
+pub import render::path::compile_svg_icon_mesh;
+pub import render::rhift_cache::TransientBgPool;
+pub import render::rhift_renderer::AdoptedTarget;
+pub import render::rhift_renderer::RecordedUiFrame;
+pub import render::rhift_renderer::RhiftRenderer;
+pub import render::rhift_resources::GpuTelemetry;
+pub import render::rhift_resources::RenderFrameResult;
+pub import render::rhift_resources::RendererConfig;
+pub import render::rhift_swapchain::SwapchainSurface;
+pub import render::shaders::blur_down_ps_dxil;
+pub import render::shaders::blur_down_ps_spv;
+pub import render::shaders::blur_down_vs_dxil;
+pub import render::shaders::blur_down_vs_spv;
+pub import render::shaders::blur_up_ps_dxil;
+pub import render::shaders::blur_up_ps_spv;
+pub import render::shaders::blur_up_vs_dxil;
+pub import render::shaders::blur_up_vs_spv;
+pub import render::shaders::composite_ps_dxil;
+pub import render::shaders::composite_ps_spv;
+pub import render::shaders::composite_vs_dxil;
+pub import render::shaders::composite_vs_spv;
+pub import render::shaders::path_slug_ps_dxil;
+pub import render::shaders::path_slug_ps_spv;
+pub import render::shaders::path_slug_vs_dxil;
+pub import render::shaders::path_slug_vs_spv;
+pub import render::shaders::quad_ps_dxil;
+pub import render::shaders::quad_ps_spv;
+pub import render::shaders::quad_vs_dxil;
+pub import render::shaders::quad_vs_spv;
+pub import text::atlas::ATLAS_FMT_A8;
+pub import text::atlas::ATLAS_FMT_COLOR_RGBA;
+pub import text::atlas::ATLAS_FMT_SUBPIXEL_RGB;
+pub import text::atlas::AtlasDirtyRect;
+pub import text::atlas::AtlasGlyph;
+pub import text::atlas::AtlasRect;
+pub import text::atlas::GlyphAtlas;
+pub import text::atlas::GlyphKey;
+pub import text::backend::FontId;
+pub import text::backend::MockTextBackend;
+pub import text::backend::ParagraphReq;
+pub import text::backend::RasterizedGlyph;
+pub import text::backend::ShapedGlyph;
+pub import text::backend::ShapedLine;
+pub import text::backend::ShapedParagraph;
+pub import text::backend::TextBackend;
+pub import text::document::TextDocument;
+pub import text::document::TokenSpan;
+pub import text::edit::BindPolicy;
+pub import text::edit::BindWriteOutcome;
+pub import text::edit::EditController;
+pub import text::edit::WriteOrigin;
+pub import text::rich::AXIS_ITAL;
+pub import text::rich::AXIS_OPSZ;
+pub import text::rich::AXIS_SLNT;
+pub import text::rich::AXIS_WDTH;
+pub import text::rich::AXIS_WGHT;
+pub import text::rich::FontAxis;
+pub import text::rich::FontVariationSet;
+pub import text::rich::RichBidiRun;
+pub import text::rich::RichSpan;
+pub import text::rich::RichTextDoc;
+pub import text::rich::TextDirection;
+pub import text::rich::resolve_bidi_runs;
+pub import tree::node_store::ExtHandles;
+pub import tree::node_store::GridStyle;
+pub import tree::node_store::GridTrack;
+pub import tree::node_store::LayoutBox;
+pub import tree::node_store::NodeId;
+pub import tree::node_store::NodeKey;
+pub import tree::node_store::NodeStore;
+pub import tree::node_store::NodeStyle;
+pub import tree::node_store::PaintExt;
+pub import tree::node_store::TextExt;
+pub import tree::node_store::TreeError;
+pub import tree::node_store::TreeLink;
+pub import uix::compiler::CompileOutput;
+pub import uix::compiler::ProjectCompileOutput;
+pub import uix::compiler::UixSource;
+pub import uix::compiler::compile_uix;
+pub import uix::compiler::compile_uix_project;
+pub import uix::diag::UiCompileDiag;
+pub import uix::diag::UiCompileResult;
+pub import uix::diag::UiDiagSeverity;
+import uix::uix_test::p4_uix_gate_marker;
+
+pub const VERSION_MAJOR: u32 = 0;
+pub const VERSION_MINOR: u32 = 1;
+pub const VERSION_PATCH: u32 = 0;
+
+pub fn version_packed(): u32 {
+    return (VERSION_MAJOR << 16) | (VERSION_MINOR << 8) | VERSION_PATCH;
+}
+
+test "veyl_version_packed" {
+    assert(version_packed() == 0x0000_0100, "unexpected packed version");
+    assert(
+        p1_slice_gate_marker() == 1 && p2_abi_gate_marker() == 1 && p2_abi_fuzz_gate_marker() == 1 && p4_behavior_gate_marker() == 1 && p4_cli_gate_marker() == 1 && p4_controls_gate_marker() == 1 && p4_uix_gate_marker() == 1 && p4_workbench_gate_marker() == 1 && desktop_host_test_gate_marker() == 1,
+        "gate markers linked",
+    );
+}
+
+@target::os("windows")
+test "veyl_win32_gate_marker_linked" {
+    assert(p3_win32_gate_marker() == 1, "win32 gate marker linked");
+}

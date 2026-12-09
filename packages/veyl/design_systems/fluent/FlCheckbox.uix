@@ -1,0 +1,99 @@
+@ui 1
+@component fluent.FlCheckbox
+@prop string label = "Option"
+@prop bool checked = false
+@prop bool indeterminate = false
+@prop string shape = "square"
+@prop bool disabled = false
+@event toggled()
+
+@derived bool is_filled = checked || indeterminate
+@derived bool is_circular = shape == "circular"
+
+<button
+  class="fl-chk-row"
+  class:is-disabled="disabled"
+  aria-label="@label"
+  on:click="if (!disabled) { emit toggled() }">
+  <box class="fl-chk-box" class:is-checked="is_filled" class:is-circ="is_circular" class:is-disabled="disabled">
+    @if (indeterminate) {
+      <box class="fl-chk-indet" class:is-disabled="disabled"/>
+    } else {
+      @if (checked) {
+        <svg class="fl-chk-svg" class:is-disabled="disabled" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true">
+          <path d="M5 12.5 9.5 17 19 7"/>
+        </svg>
+      }
+    }
+  </box>
+  @if (!empty(label)) {
+    <text class="fl-chk-label" class:is-disabled="disabled">@label</text>
+  }
+</button>
+
+<style>
+.fl-chk-row {
+  min-height: 28px;
+  gap: 8px;
+  padding: 0px 4px;
+  border-radius: var(--fl-radius-md);
+  align-items: center;
+  background-color: transparent;
+}
+.fl-chk-row:hover {
+  background-color: var(--fl-bg-subtle-hover);
+}
+.fl-chk-row:focus-visible {
+  outline: 2px solid var(--fl-stroke-focus);
+  outline-offset: 2px;
+}
+.fl-chk-row.is-disabled {
+  cursor: not-allowed;
+}
+.fl-chk-box {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border-radius: var(--fl-radius-sm);
+  border: 1px solid var(--fl-stroke-accessible);
+  background-color: var(--fl-bg-1);
+  justify-content: center;
+  align-items: center;
+}
+.fl-chk-box.is-circ {
+  border-radius: var(--fl-radius-pill);
+}
+.fl-chk-box.is-checked {
+  background-color: var(--fl-compound-brand-bg);
+  border-color: var(--fl-compound-brand-bg);
+}
+.fl-chk-box.is-disabled {
+  border-color: var(--fl-stroke-disabled);
+  background-color: var(--fl-bg-disabled);
+}
+.fl-chk-indet {
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  background-color: var(--fl-compound-brand-fg-on);
+}
+.fl-chk-indet.is-disabled {
+  background-color: var(--fl-fg-disabled);
+}
+.fl-chk-svg {
+  width: 11px;
+  height: 11px;
+  color: var(--fl-compound-brand-fg-on);
+}
+.fl-chk-svg.is-disabled {
+  color: var(--fl-fg-disabled);
+}
+.fl-chk-label {
+  font-family: var(--fl-font-sans);
+  font-size: 14px;
+  color: var(--fl-fg-1);
+}
+.fl-chk-label.is-disabled {
+  color: var(--fl-fg-disabled);
+}
+</style>

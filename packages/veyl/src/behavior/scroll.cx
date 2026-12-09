@@ -1,0 +1,478 @@
+module behavior::scroll;
+
+import a11y::tree::A11yRegistry;
+import framework::store::StoreError;
+import framework::store::VirtualModel;
+import framework::store::VirtualWindow;
+import tree::node_store::NodeId;
+import tree::node_store::NodeStore;
+
+pub struct RectF {
+    pub x: f32;
+    pub y: f32;
+    pub w: f32;
+    pub h: f32;
+}
+
+pub fn RectF.contains(self: RectF, px: f32, py: f32): bool {
+    return px >= self.x && px < self.x + self.w && py >= self.y && py < self.y + self.h;
+}
+
+pub enum ScrollAxis {
+    vertical,
+    horizontal,
+    both,
+}
+
+pub struct ThumbMetrics {
+    pub offset: f32;
+    pub size: f32;
+    pub scrollable: bool;
+}
+
+fn clamp_f32(v: f32, lo: f32, hi: f32): f32 {
+    if (v < lo) {
+        return lo;
+    }
+    if (v > hi) {
+        return hi;
+    }
+    return v;
+}
+
+fn abs_f32(v: f32): f32 {
+    if (v < 0.0) {
+        return 0.0 - v;
+    }
+    return v;
+}
+
+/// F11 scrollable viewport state with clamping, wheel delta, thumb geometry, drag, and inertia.
+pub struct ScrollState {
+    pub axis: ScrollAxis;
+    pub offset_x: f32;
+    pub offset_y: f32;
+    pub content_w: f32;
+    pub content_h: f32;
+    pub viewport_w: f32;
+    pub viewport_h: f32;
+    pub wheel_step: f32;
+    pub velocity_x: f32;
+    pub velocity_y: f32;
+    pub dragging_v: bool;
+    drag_start_pos: f32;
+    drag_start_offset: f32;
+}
+
+pub fn ScrollState.new(axis: ScrollAxis): ScrollState {
+    return {
+        axis: axis,
+        offset_x: 0.0,
+        offset_y: 0.0,
+        content_w: 0.0,
+        content_h: 0.0,
+        viewport_w: 0.0,
+        viewport_h: 0.0,
+        wheel_step: 48.0,
+        velocity_x: 0.0,
+        velocity_y: 0.0,
+        dragging_v: false,
+        drag_start_pos: 0.0,
+        drag_start_offset: 0.0,
+    };
+}
+
+pub fn ScrollState.max_x(self: &ScrollState): f32 {
+    if (self.content_w <= self.viewport_w) {
+        return 0.0;
+    }
+    return self.content_w - self.viewport_w;
+}
+
+pub fn ScrollState.max_y(self: &ScrollState): f32 {
+    if (self.content_h <= self.viewport_h) {
+        return 0.0;
+    }
+    return self.content_h - self.viewport_h;
+}
+
+pub fn ScrollState.clamp_offsets(self: &mut ScrollState) {
+    let allow_x = match self.axis {
+        .horizontal => true,
+        .both => true,
+        .vertical => false,
+    };
+    let allow_y = match self.axis {
+        .vertical => true,
+        .both => true,
+        .horizontal => false,
+    };
+    if (allow_x) {
+        self.offset_x = clamp_f32(self.offset_x, 0.0, self.max_x());
+    } else {
+        self.offset_x = 0.0;
+    }
+    if (allow_y) {
+        self.offset_y = clamp_f32(self.offset_y, 0.0, self.max_y());
+    } else {
+        self.offset_y = 0.0;
+    }
+}
+
+pub fn ScrollState.set_metrics(
+    self: &mut ScrollState,
+    content_w: f32,
+    content_h: f32,
+    viewport_w: f32,
+    viewport_h: f32
+) {
+    self.content_w = content_w;
+    self.content_h = content_h;
+    self.viewport_w = viewport_w;
+    self.viewport_h = viewport_h;
+    self.clamp_offsets();
+}
+
+pub fn ScrollState.scroll_to(self: &mut ScrollState, x: f32, y: f32) {
+    self.offset_x = x;
+    self.offset_y = y;
+    self.clamp_offsets();
+}
+
+pub fn ScrollState.scroll_by(self: &mut ScrollState, dx: f32, dy: f32): bool {
+    let px = self.offset_x;
+    let py = self.offset_y;
+    self.offset_x += dx;
+    self.offset_y += dy;
+    self.clamp_offsets();
+    return self.offset_x != px || self.offset_y != py;
+}
+
+pub fn ScrollState.wheel(self: &mut ScrollState, delta_x: f32, delta_y: f32): bool {
+    let ws = self.wheel_step;
+    return self.scroll_by(delta_x * ws, delta_y * ws);
+}
+
+pub fn ScrollState.scroll_rect_into_view(self: &mut ScrollState, r: RectF): bool {
+    let px = self.offset_x;
+    let py = self.offset_y;
+    if (r.x < self.offset_x) {
+        self.offset_x = r.x;
+    } else if (r.x + r.w > self.offset_x + self.viewport_w && self.viewport_w > 0.0) {
+        self.offset_x = r.x + r.w - self.viewport_w;
+    }
+    if (r.y < self.offset_y) {
+        self.offset_y = r.y;
+    } else if (r.y + r.h > self.offset_y + self.viewport_h && self.viewport_h > 0.0) {
+        self.offset_y = r.y + r.h - self.viewport_h;
+    }
+    self.clamp_offsets();
+    return self.offset_x != px || self.offset_y != py;
+}
+
+pub fn ScrollState.thumb_metrics_v(self: &ScrollState, track_len: f32, min_thumb: f32): ThumbMetrics {
+    let my = self.max_y();
+    if (my <= 0.0 || track_len <= 0.0 || self.content_h <= 0.0) {
+        return { offset: 0.0, size: track_len, scrollable: false };
+    }
+    var sz = track_len * (self.viewport_h / self.content_h);
+    if (sz < min_thumb) {
+        sz = min_thumb;
+    }
+    if (sz > track_len) {
+        sz = track_len;
+    }
+    let travel = track_len - sz;
+    let frac = self.offset_y / my;
+    return { offset: travel * frac, size: sz, scrollable: true };
+}
+
+pub fn ScrollState.drag_v_begin(self: &mut ScrollState, track_pos: f32) {
+    self.dragging_v = true;
+    self.drag_start_pos = track_pos;
+    self.drag_start_offset = self.offset_y;
+    self.velocity_y = 0.0;
+}
+
+pub fn ScrollState.drag_v_move(
+    self: &mut ScrollState,
+    track_pos: f32,
+    track_len: f32,
+    min_thumb: f32
+) {
+    if (!self.dragging_v) {
+        return;
+    }
+    let m = self.thumb_metrics_v(track_len, min_thumb);
+    let travel = track_len - m.size;
+    if (!m.scrollable || travel <= 0.0) {
+        return;
+    }
+    let delta_track = track_pos - self.drag_start_pos;
+    let ratio = self.max_y() / travel;
+    self.offset_y = self.drag_start_offset + delta_track * ratio;
+    self.clamp_offsets();
+}
+
+pub fn ScrollState.drag_v_end(self: &mut ScrollState) {
+    self.dragging_v = false;
+}
+
+pub fn ScrollState.impulse(self: &mut ScrollState, vx: f32, vy: f32) {
+    self.velocity_x = vx;
+    self.velocity_y = vy;
+}
+
+/// Advances inertial scrolling; returns `true` while moving and `false` once settled at rest.
+pub fn ScrollState.tick_inertia(self: &mut ScrollState, dt_ms: u64): bool {
+    if (self.velocity_x == 0.0 && self.velocity_y == 0.0) {
+        return false;
+    }
+    if (dt_ms == 0) {
+        return true;
+    }
+    let dt_s = (dt_ms as f32) / 1000.0;
+    let vx = self.velocity_x;
+    let vy = self.velocity_y;
+    let moved = self.scroll_by(vx * dt_s, vy * dt_s);
+    // Exponential damping in ~16ms steps
+    var steps = (dt_ms / 16) as usize;
+    if (steps == 0) {
+        steps = 1;
+    }
+    if (steps > 60) {
+        steps = 60;
+    }
+    for (var s: usize = 0; s < steps; s += 1) {
+        self.velocity_x *= 0.88;
+        self.velocity_y *= 0.88;
+    }
+    if (self.offset_x == 0.0 || self.offset_x >= self.max_x()) {
+        self.velocity_x = 0.0;
+    }
+    if (self.offset_y == 0.0 || self.offset_y >= self.max_y()) {
+        self.velocity_y = 0.0;
+    }
+    if (abs_f32(self.velocity_x) < 5.0) {
+        self.velocity_x = 0.0;
+    }
+    if (abs_f32(self.velocity_y) < 5.0) {
+        self.velocity_y = 0.0;
+    }
+    return moved || self.velocity_x != 0.0 || self.velocity_y != 0.0;
+}
+
+/// F11 virtualized list behavior unifying `ScrollState`, `VirtualWindow`, and keyboard selection/focus.
+pub struct VirtualListBehavior {
+    pub scroll: ScrollState;
+    pub window: VirtualWindow;
+    pub row_height: f32;
+    pub selected_index: u64?;
+    pub focused_index: u64?;
+}
+
+pub fn VirtualListBehavior.new(row_height: f32, overscan: u64): VirtualListBehavior {
+    var rh = row_height;
+    if (rh < 1.0) {
+        rh = 1.0;
+    }
+    return {
+        scroll: ScrollState.new(.vertical),
+        window: VirtualWindow.new(10, overscan),
+        row_height: rh,
+        selected_index: null,
+        focused_index: null,
+    };
+}
+
+pub fn VirtualListBehavior.update_window_bounds(
+    self: &mut VirtualListBehavior,
+    total_rows: u64
+) {
+    let ch = (total_rows as f32) * self.row_height;
+    let cw = self.scroll.viewport_w;
+    let vw = self.scroll.viewport_w;
+    let vh = self.scroll.viewport_h;
+    self.scroll.set_metrics(cw, ch, vw, vh);
+
+    var first = (self.scroll.offset_y / self.row_height) as u64;
+    if (first > total_rows) {
+        first = total_rows;
+    }
+    var visible = ((self.scroll.viewport_h / self.row_height) as u64) + 1;
+    if (self.scroll.viewport_h <= 0.0) {
+        visible = 0;
+    }
+    self.window.viewport_first = first;
+    self.window.viewport_count = visible;
+    self.window.pinned_focus_index = self.focused_index;
+}
+
+pub fn VirtualListBehavior.set_viewport(
+    self: &mut VirtualListBehavior,
+    w: f32,
+    h: f32,
+    total_rows: u64
+) {
+    self.scroll.viewport_w = w;
+    self.scroll.viewport_h = h;
+    self.update_window_bounds(total_rows);
+}
+
+pub fn VirtualListBehavior.scroll_by(
+    self: &mut VirtualListBehavior,
+    dy: f32,
+    total_rows: u64
+): bool {
+    let moved = self.scroll.scroll_by(0.0, dy);
+    self.update_window_bounds(total_rows);
+    return moved;
+}
+
+pub fn VirtualListBehavior.select(self: &mut VirtualListBehavior, idx: u64, total_rows: u64) {
+    if (total_rows == 0 || idx >= total_rows) {
+        return;
+    }
+    self.selected_index = idx;
+    self.focused_index = idx;
+    let vw = self.scroll.viewport_w;
+    let rh = self.row_height;
+    discard self.scroll.scroll_rect_into_view(
+        RectF { x: 0.0, y: (idx as f32) * rh, w: vw, h: rh, }
+    );
+    self.update_window_bounds(total_rows);
+}
+
+pub fn VirtualListBehavior.move_focus(
+    self: &mut VirtualListBehavior,
+    delta: i64,
+    total_rows: u64
+): u64? {
+    if (total_rows == 0) {
+        self.focused_index = null;
+        return null;
+    }
+    var cur: i64 = 0;
+    if let fi = self.focused_index {
+        cur = fi as i64;
+    } else if let si = self.selected_index {
+        cur = si as i64;
+    }
+    var nxt = cur + delta;
+    if (nxt < 0) {
+        nxt = 0;
+    }
+    let max_i = (total_rows - 1) as i64;
+    if (nxt > max_i) {
+        nxt = max_i;
+    }
+    let res = nxt as u64;
+    self.focused_index = res;
+    let vw = self.scroll.viewport_w;
+    let rh = self.row_height;
+    discard self.scroll.scroll_rect_into_view(
+        RectF { x: 0.0, y: (res as f32) * rh, w: vw, h: rh, }
+    );
+    self.update_window_bounds(total_rows);
+    return res;
+}
+
+pub fn VirtualListBehavior.page_move(
+    self: &mut VirtualListBehavior,
+    dir: i64,
+    total_rows: u64
+): u64? {
+    var rows_per_page = (self.scroll.viewport_h / self.row_height) as i64;
+    if (rows_per_page < 1) {
+        rows_per_page = 1;
+    }
+    return self.move_focus(dir * rows_per_page, total_rows);
+}
+
+pub fn VirtualListBehavior.home(self: &mut VirtualListBehavior, total_rows: u64): u64? {
+    if (total_rows == 0) {
+        return null;
+    }
+    return self.move_focus(0 - (total_rows as i64), total_rows);
+}
+
+pub fn VirtualListBehavior.end(self: &mut VirtualListBehavior, total_rows: u64): u64? {
+    if (total_rows == 0) {
+        return null;
+    }
+    return self.move_focus(total_rows as i64, total_rows);
+}
+
+pub fn VirtualListBehavior.sync<M: VirtualModel>(
+    self: &mut VirtualListBehavior,
+    model: &mut M,
+    parent: NodeId,
+    store: &mut NodeStore,
+    a11y: &mut A11yRegistry,
+) fails StoreError {
+    self.update_window_bounds(model.row_count());
+    let rh = self.row_height;
+    return self.window.sync(model, parent, rh, store, a11y);
+}
+
+pub fn VirtualListBehavior.visible_range(self: &VirtualListBehavior, total_rows: u64): u64[2] {
+    if (total_rows == 0 || self.scroll.viewport_h <= 0.0 || self.row_height <= 0.0) {
+        return [0, 0];
+    }
+    var first = (self.scroll.offset_y / self.row_height) as u64;
+    if (first > total_rows) {
+        first = total_rows;
+    }
+    var end = first + self.window.viewport_count + self.window.overscan;
+    if (end > total_rows) {
+        end = total_rows;
+    }
+    return [first, end];
+}
+
+pub fn VirtualListBehavior.scroll_wheel(
+    self: &mut VirtualListBehavior,
+    delta_y: f32,
+    total_rows: u64
+): bool {
+    let moved = self.scroll.wheel(0.0, delta_y);
+    self.update_window_bounds(total_rows);
+    return moved;
+}
+
+pub fn VirtualListBehavior.on_key(
+    self: &mut VirtualListBehavior,
+    keysym: u32,
+    total_rows: u64
+): bool {
+    if (total_rows == 0) {
+        return false;
+    }
+    if (keysym == 38) { // KEY_UP
+        return self.move_focus(-1, total_rows) != null;
+    }
+    if (keysym == 40) { // KEY_DOWN
+        return self.move_focus(1, total_rows) != null;
+    }
+    if (keysym == 33) { // KEY_PAGE_UP
+        return self.page_move(-1, total_rows) != null;
+    }
+    if (keysym == 34) { // KEY_PAGE_DOWN
+        return self.page_move(1, total_rows) != null;
+    }
+    if (keysym == 36) { // KEY_HOME
+        return self.home(total_rows) != null;
+    }
+    if (keysym == 35) { // KEY_END
+        return self.end(total_rows) != null;
+    }
+    if (keysym == 13 || keysym == 32) { // KEY_ENTER / KEY_SPACE
+        if let fi = self.focused_index {
+            self.select(fi, total_rows);
+            return true;
+        }
+        self.select(0, total_rows);
+        return true;
+    }
+    return false;
+}

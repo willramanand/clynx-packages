@@ -1,0 +1,647 @@
+/// External Crux C-ABI veneer over veyl_get_api.
+/// Imports ONLY std::* and C ABI types matching include/veyl/{veyl.h,veyl_framework.h}.
+/// Zero imports from Veyl engine internals (`src/`).
+module veyl;
+
+import std::collection::ArrayList;
+import std::memory;
+import std::string::String;
+import std::string::StringView;
+import std::string::utf8;
+
+pub const VEYL_ENGINE_ABI_MAJOR: u32 = 1;
+pub const VEYL_FRAMEWORK_ABI_MAJOR: u32 = 1;
+pub const VEYL_PLUGIN_ABI_VERSION: u32 = 1;
+
+pub c enum ApiKind: u32 {
+    engine = 1,
+    framework = 2,
+    debug = 3,
+}
+
+pub c enum VeylStatus: i32 {
+    ok = 0,
+    queued = 1,
+    invalid_argument = -1,
+    stale_handle = -2,
+    wrong_thread = -3,
+    version_unsupported = -4,
+    schema_mismatch = -5,
+    type_mismatch = -6,
+    read_only = -7,
+    missing_import = -8,
+    unsupported = -9,
+    budget_exhausted = -10,
+    callback_failed = -11,
+    vm_failed = -12,
+    reentrant = -13,
+    buffer_too_small = -14,
+    not_found = -15,
+    busy = -16,
+    edit_active = -17,
+    model_inconsistent = -18,
+    duplicate_key = -19,
+    invalid_utf8 = -20,
+    non_finite = -21,
+    bundle_invalid = -22,
+    app_closed = -23,
+    out_of_memory = -24,
+    internal = -25,
+}
+
+pub c enum AppFlags: u32 {
+    none = 0,
+    host_driven = 1,
+}
+
+pub c enum WindowFlags: u32 {
+    none = 0,
+    hidden = 1,
+    close_manual = 2,
+    external = 4,
+}
+
+pub c enum ReloadFlags: u32 {
+    none = 0,
+    allow_interface_change = 1,
+}
+
+pub c enum ModeFlags: u8 {
+    none = 0,
+    dark = 1,
+    high_contrast = 2,
+    reduced_motion = 4,
+    reduce_transparency = 8,
+}
+
+pub c enum WaitKind: u32 {
+    handle = 1,
+    fd = 2,
+}
+
+pub c enum WaitFlags: u32 {
+    none = 0,
+    needs_msg_wait = 1,
+}
+
+pub c enum ValueKind: u32 {
+    none = 0,
+    bool_val = 1,
+    i64_val = 2,
+    f64_val = 3,
+    string_val = 4,
+    handle_val = 5,
+}
+
+pub c enum EventOrigin: u32 {
+    host = 0,
+    user = 1,
+}
+
+pub type VeylHandle = u64;
+
+pub c struct VeylApiHeader {
+    pub struct_size: u32;
+    pub major: u32;
+    pub minor: u32;
+    pub reserved: u32;
+    pub caps: u64;
+}
+
+pub c struct VeylStr {
+    pub ptr: (const c_char*)?;
+    pub len: usize;
+}
+
+pub c struct VeylBytes {
+    pub ptr: (const u8*)?;
+    pub len: usize;
+}
+
+pub c struct VeylDiag {
+    pub struct_size: u32;
+    pub status: VeylStatus;
+    pub code: u32;
+    pub source_index: u32;
+    pub serial: u64;
+    pub line: u32;
+    pub col: u32;
+}
+
+pub c struct VeylAppDesc {
+    pub struct_size: u32;
+    pub backend: u32;
+    pub flags: AppFlags;
+    pub max_nodes_per_window: u32;
+    pub max_windows: u32;
+    pub max_timers: u32;
+}
+
+pub c struct VeylWindowDesc {
+    pub struct_size: u32;
+    pub width: u32;
+    pub height: u32;
+    pub scale_num: u32;
+    pub scale_den: u32;
+    pub flags: WindowFlags;
+    pub role: u32;
+    pub reserved: u32;
+    pub title: VeylStr;
+}
+
+pub c struct VeylWaitSource {
+    pub struct_size: u32;
+    pub kind: WaitKind;
+    pub value: u64;
+    pub deadline_ms: u32;
+    pub flags: WaitFlags;
+}
+
+pub c struct VeylMountDesc {
+    pub struct_size: u32;
+    pub theme_index: u32;
+    pub mode_bits: ModeFlags;
+    pub pad0: u8;
+    pub pad1: u16;
+    pub reserved: u32;
+}
+
+pub c struct VeylReloadReport {
+    pub struct_size: u32;
+    pub preserved_slots: u32;
+    pub reset_slots: u32;
+    pub dropped_slots: u32;
+    pub new_interface_hash: u64;
+}
+
+pub type VeylCallbackFn = (extern C fn(void*?, void*?, (const void*)?): VeylStatus)?;
+pub type VeylDropFn = (extern C fn(void*?, void*?))?;
+pub type VeylPostFn = (extern C fn(void*?, void*?))?;
+
+pub c struct VeylCallback {
+    pub struct_size: u32;
+    pub reserved: u32;
+    pub fn_ptr: VeylCallbackFn;
+    pub ud1: void*?;
+    pub ud2: void*?;
+    pub drop_ptr: VeylDropFn;
+}
+
+pub c struct VeylPluginEvent {
+    pub kind: u32;
+    pub pad0: u32;
+    pub node_raw: u64;
+    pub a: i64;
+    pub b: i64;
+    pub f0: f32;
+    pub f1: f32;
+}
+
+pub c struct VeylPluginOutcome {
+    pub handled: u8;
+    pub pad0: u8;
+    pub pad1: u16;
+    pub emit_slot: i32;
+    pub emit_i64: i64;
+}
+
+pub type VeylPluginAttachFn = (extern C fn(void*?, u64))?;
+pub type VeylPluginEventFn = (extern C fn(void*?, const VeylPluginEvent*): VeylPluginOutcome)?;
+pub type VeylPluginDetachFn = (extern C fn(void*?, u64))?;
+
+pub c struct VeylPluginDesc {
+    pub struct_size: u32;
+    pub abi_version: u32;
+    pub user_data: void*?;
+    pub on_attach: VeylPluginAttachFn;
+    pub on_event: VeylPluginEventFn;
+    pub on_detach: VeylPluginDetachFn;
+}
+
+pub c struct VeylEngineApi {
+    pub header: VeylApiHeader;
+    pub status_name: extern C fn(VeylStatus): const c_char*;
+    pub handle_release: extern C fn(VeylHandle): VeylStatus;
+    pub handle_clone: extern C fn(VeylHandle, (VeylHandle*)?): VeylStatus;
+    pub diag_get: extern C fn(u64, (VeylDiag*)?, c_char*?, usize, (usize*)?): VeylStatus;
+    pub app_create: extern C fn((const VeylAppDesc*)?, (VeylHandle*)?): VeylStatus;
+    pub app_pump: extern C fn(VeylHandle, u32, (u32*)?): VeylStatus;
+    pub app_quit: extern C fn(VeylHandle): VeylStatus;
+    pub app_wait_source: extern C fn(VeylHandle, (VeylWaitSource*)?): VeylStatus;
+    pub window_create: extern C fn(VeylHandle, (const VeylWindowDesc*)?, (VeylHandle*)?): VeylStatus;
+    pub window_close: extern C fn(VeylHandle): VeylStatus;
+    pub poster_create: extern C fn(VeylHandle, (VeylHandle*)?): VeylStatus;
+    pub post: extern C fn(VeylHandle, VeylPostFn, void*?, void*?, VeylDropFn): VeylStatus;
+    pub poster_release: extern C fn(VeylHandle): VeylStatus;
+    pub debug_a11y_dump: extern C fn(VeylHandle, u32, c_char*?, usize, (usize*)?): VeylStatus;
+}
+
+pub c struct VeylFrameworkApi {
+    pub header: VeylApiHeader;
+    pub bundle_load: extern C fn(VeylHandle, VeylBytes, (VeylHandle*)?): VeylStatus;
+    pub bundle_reload: extern C fn(VeylHandle, VeylHandle, VeylBytes, ReloadFlags, (VeylReloadReport*)?): VeylStatus;
+    pub component_find: extern C fn(VeylHandle, VeylStr, u64, (VeylHandle*)?): VeylStatus;
+    pub mount: extern C fn(VeylHandle, VeylHandle, (const VeylMountDesc*)?, (VeylHandle*)?): VeylStatus;
+    pub unmount: extern C fn(VeylHandle): VeylStatus;
+    pub batch_begin: extern C fn(VeylHandle): VeylStatus;
+    pub batch_commit: extern C fn(VeylHandle): VeylStatus;
+    pub batch_abort: extern C fn(VeylHandle): VeylStatus;
+    pub set_bool: extern C fn(VeylHandle, u32, u8, (u64*)?): VeylStatus;
+    pub get_bool: extern C fn(VeylHandle, u32, (u8*)?, (u64*)?): VeylStatus;
+    pub set_i64: extern C fn(VeylHandle, u32, i64, (u64*)?): VeylStatus;
+    pub get_i64: extern C fn(VeylHandle, u32, (i64*)?, (u64*)?): VeylStatus;
+    pub set_f64: extern C fn(VeylHandle, u32, f64, (u64*)?): VeylStatus;
+    pub get_f64: extern C fn(VeylHandle, u32, (f64*)?, (u64*)?): VeylStatus;
+    pub set_string: extern C fn(VeylHandle, u32, VeylStr, (u64*)?): VeylStatus;
+    pub get_string: extern C fn(VeylHandle, u32, c_char*?, usize, (usize*)?, (u64*)?): VeylStatus;
+    pub on: extern C fn(VeylHandle, u32, (const VeylCallback*)?, (VeylHandle*)?): VeylStatus;
+    pub on_change: extern C fn(VeylHandle, u32, (const VeylCallback*)?, (VeylHandle*)?): VeylStatus;
+    pub off: extern C fn(VeylHandle): VeylStatus;
+    pub set_theme: extern C fn(VeylHandle, u32, ModeFlags): VeylStatus;
+    pub plugin_register: extern C fn(VeylHandle, VeylStr, (const VeylPluginDesc*)?, (VeylHandle*)?): VeylStatus;
+}
+
+static_assert(memory::size_of<VeylApiHeader>() == 24, "VeylApiHeader == 24");
+static_assert(memory::size_of<VeylPluginEvent>() == 40, "VeylPluginEvent == 40");
+static_assert(memory::size_of<VeylPluginOutcome>() == 16, "VeylPluginOutcome == 16");
+static_assert(memory::size_of<VeylPluginDesc>() == 40, "VeylPluginDesc == 40");
+static_assert(memory::size_of<VeylEngineApi>() == 136, "VeylEngineApi == 136");
+static_assert(memory::size_of<VeylFrameworkApi>() == 192, "VeylFrameworkApi == 192");
+
+pub enum VeylError {
+    invalid_argument,
+    stale_handle,
+    wrong_thread,
+    version_unsupported,
+    schema_mismatch,
+    type_mismatch,
+    read_only,
+    missing_import,
+    unsupported,
+    budget_exhausted,
+    callback_failed,
+    vm_failed,
+    reentrant,
+    buffer_too_small,
+    not_found,
+    busy,
+    edit_active,
+    model_inconsistent,
+    duplicate_key,
+    invalid_utf8,
+    non_finite,
+    bundle_invalid,
+    app_closed,
+    out_of_memory,
+    internal,
+    unknown { status: i32 },
+}
+
+pub fn status_to_error(st: VeylStatus): VeylError {
+    return match st {
+        .invalid_argument => .invalid_argument,
+        .stale_handle => .stale_handle,
+        .wrong_thread => .wrong_thread,
+        .version_unsupported => .version_unsupported,
+        .schema_mismatch => .schema_mismatch,
+        .type_mismatch => .type_mismatch,
+        .read_only => .read_only,
+        .missing_import => .missing_import,
+        .unsupported => .unsupported,
+        .budget_exhausted => .budget_exhausted,
+        .callback_failed => .callback_failed,
+        .vm_failed => .vm_failed,
+        .reentrant => .reentrant,
+        .buffer_too_small => .buffer_too_small,
+        .not_found => .not_found,
+        .busy => .busy,
+        .edit_active => .edit_active,
+        .model_inconsistent => .model_inconsistent,
+        .duplicate_key => .duplicate_key,
+        .invalid_utf8 => .invalid_utf8,
+        .non_finite => .non_finite,
+        .bundle_invalid => .bundle_invalid,
+        .app_closed => .app_closed,
+        .out_of_memory => .out_of_memory,
+        .internal => .internal,
+        _ => .unknown { status: st.raw() },
+    };
+}
+
+pub fn error_to_status(e: VeylError): VeylStatus {
+    return match e {
+        .invalid_argument => .invalid_argument,
+        .stale_handle => .stale_handle,
+        .wrong_thread => .wrong_thread,
+        .version_unsupported => .version_unsupported,
+        .schema_mismatch => .schema_mismatch,
+        .type_mismatch => .type_mismatch,
+        .read_only => .read_only,
+        .missing_import => .missing_import,
+        .unsupported => .unsupported,
+        .budget_exhausted => .budget_exhausted,
+        .callback_failed => .callback_failed,
+        .vm_failed => .vm_failed,
+        .reentrant => .reentrant,
+        .buffer_too_small => .buffer_too_small,
+        .not_found => .not_found,
+        .busy => .busy,
+        .edit_active => .edit_active,
+        .model_inconsistent => .model_inconsistent,
+        .duplicate_key => .duplicate_key,
+        .invalid_utf8 => .invalid_utf8,
+        .non_finite => .non_finite,
+        .bundle_invalid => .bundle_invalid,
+        .app_closed => .app_closed,
+        .out_of_memory => .out_of_memory,
+        .internal => .internal,
+        .unknown { status } => VeylStatus.from_raw(status),
+    };
+}
+
+pub type GetApiFn = extern C fn(ApiKind, u32, u32, (((const void*)?)*)?): VeylStatus;
+
+pub struct Api {
+    eng: const VeylEngineApi*;
+    fw: const VeylFrameworkApi*;
+}
+
+pub fn Api.discover(get_api: GetApiFn): Api fails VeylError {
+    unsafe {
+        var raw_eng: (const void*)? = null;
+        let st1 = get_api(.engine, VEYL_ENGINE_ABI_MAJOR, memory::size_of<VeylEngineApi>() as u32, &raw mut raw_eng);
+        if (st1 != VeylStatus.ok) { return err(status_to_error(st1)); }
+        var eng: const VeylEngineApi* = memory::without_provenance<VeylEngineApi>(1);
+        if let p = raw_eng { eng = p.cast<VeylEngineApi>(); }
+        else { return err(.internal); }
+
+        var raw_fw: (const void*)? = null;
+        let st2 = get_api(.framework, VEYL_FRAMEWORK_ABI_MAJOR, memory::size_of<VeylFrameworkApi>() as u32, &raw mut raw_fw);
+        if (st2 != VeylStatus.ok) { return err(status_to_error(st2)); }
+        var fw: const VeylFrameworkApi* = memory::without_provenance<VeylFrameworkApi>(1);
+        if let p = raw_fw { fw = p.cast<VeylFrameworkApi>(); }
+        else { return err(.internal); }
+
+        return ok(Api { eng: eng, fw: fw });
+    }
+}
+
+fn release_handle_raw(eng: const VeylEngineApi*, h: &mut VeylHandle) fails VeylError {
+    let raw = *h;
+    *h = 0;
+    if (raw == 0) { return ok(); }
+    unsafe {
+        let st = ((*eng).handle_release)(raw);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok();
+    }
+}
+
+fn drop_handle_raw(eng: const VeylEngineApi*, h: &mut VeylHandle) {
+    let raw = *h;
+    *h = 0;
+    if (raw != 0) {
+        unsafe { discard ((*eng).handle_release)(raw); }
+    }
+}
+
+pub struct App { api: Api; pub handle: VeylHandle; }
+pub struct Window { api: Api; pub handle: VeylHandle; }
+pub struct Bundle { api: Api; pub handle: VeylHandle; }
+pub struct Component { api: Api; pub handle: VeylHandle; }
+pub struct Instance { api: Api; pub handle: VeylHandle; }
+pub struct Subscription { api: Api; pub handle: VeylHandle; }
+pub struct Plugin { api: Api; pub handle: VeylHandle; }
+
+drop fn App(self: &mut App) { drop_handle_raw(self.api.eng, &mut self.handle); }
+drop fn Window(self: &mut Window) { drop_handle_raw(self.api.eng, &mut self.handle); }
+drop fn Bundle(self: &mut Bundle) { drop_handle_raw(self.api.eng, &mut self.handle); }
+drop fn Component(self: &mut Component) { drop_handle_raw(self.api.eng, &mut self.handle); }
+drop fn Instance(self: &mut Instance) { drop_handle_raw(self.api.eng, &mut self.handle); }
+drop fn Plugin(self: &mut Plugin) { drop_handle_raw(self.api.eng, &mut self.handle); }
+
+drop fn Subscription(self: &mut Subscription) {
+    let raw = self.handle;
+    self.handle = 0;
+    if (raw != 0) {
+        unsafe { discard ((*self.api.fw).off)(raw); }
+    }
+}
+
+pub fn Api.app_create(self: &Self, desc: (const VeylAppDesc*)?): App fails VeylError {
+    unsafe {
+        var h: VeylHandle = 0;
+        let st = ((*self.eng).app_create)(desc, &raw mut h);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok(App { api: *self, handle: h });
+    }
+}
+
+pub fn App.window_create(self: &Self, desc: (const VeylWindowDesc*)?): Window fails VeylError {
+    unsafe {
+        var h: VeylHandle = 0;
+        let st = ((*self.api.eng).window_create)(self.handle, desc, &raw mut h);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok(Window { api: self.api, handle: h });
+    }
+}
+
+pub fn App.bundle_load(self: &Self, bytes: Slice<u8>): Bundle fails VeylError {
+    unsafe {
+        var h: VeylHandle = 0;
+        let pb = VeylBytes { ptr: bytes.as_ptr(), len: bytes.len() };
+        let st = ((*self.api.fw).bundle_load)(self.handle, pb, &raw mut h);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok(Bundle { api: self.api, handle: h });
+    }
+}
+
+pub fn App.plugin_register(self: &Self, qname: StringView, desc: &VeylPluginDesc): Plugin fails VeylError {
+    unsafe {
+        var h: VeylHandle = 0;
+        let qb = qname.bytes();
+        let ps = VeylStr { ptr: qb.as_ptr().cast<c_char>(), len: qb.len() };
+        let st = ((*self.api.fw).plugin_register)(self.handle, ps, &raw *desc, &raw mut h);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok(Plugin { api: self.api, handle: h });
+    }
+}
+
+pub fn App.pump(self: &Self, timeout_ms: u32): u32 fails VeylError {
+    unsafe {
+        var flags: u32 = 0;
+        let st = ((*self.api.eng).app_pump)(self.handle, timeout_ms, &raw mut flags);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok(flags);
+    }
+}
+
+pub fn App.quit(self: &Self) fails VeylError {
+    unsafe {
+        let st = ((*self.api.eng).app_quit)(self.handle);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok();
+    }
+}
+
+pub fn Bundle.component_find(self: &Self, qname: StringView, interface_hash: u64): Component fails VeylError {
+    unsafe {
+        var h: VeylHandle = 0;
+        let qb = qname.bytes();
+        let ps = VeylStr { ptr: qb.as_ptr().cast<c_char>(), len: qb.len() };
+        let st = ((*self.api.fw).component_find)(self.handle, ps, interface_hash, &raw mut h);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok(Component { api: self.api, handle: h });
+    }
+}
+
+pub fn Window.mount(self: &Self, comp: &Component, desc: (const VeylMountDesc*)?): Instance fails VeylError {
+    unsafe {
+        var h: VeylHandle = 0;
+        let st = ((*self.api.fw).mount)(self.handle, comp.handle, desc, &raw mut h);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok(Instance { api: self.api, handle: h });
+    }
+}
+
+pub fn App.release(self: Self) fails VeylError {
+    var s = move self;
+    return release_handle_raw(s.api.eng, &mut s.handle);
+}
+
+pub fn Window.release(self: Self) fails VeylError {
+    var s = move self;
+    return release_handle_raw(s.api.eng, &mut s.handle);
+}
+
+pub fn Bundle.release(self: Self) fails VeylError {
+    var s = move self;
+    return release_handle_raw(s.api.eng, &mut s.handle);
+}
+
+pub fn Component.release(self: Self) fails VeylError {
+    var s = move self;
+    return release_handle_raw(s.api.eng, &mut s.handle);
+}
+
+pub fn Instance.release(self: Self) fails VeylError {
+    var s = move self;
+    return release_handle_raw(s.api.eng, &mut s.handle);
+}
+
+pub fn Plugin.release(self: Self) fails VeylError {
+    var s = move self;
+    return release_handle_raw(s.api.eng, &mut s.handle);
+}
+
+pub fn Subscription.off(self: Self) fails VeylError {
+    var s = move self;
+    let raw = s.handle;
+    s.handle = 0;
+    if (raw == 0) { return ok(); }
+    unsafe {
+        let st = ((*s.api.fw).off)(raw);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok();
+    }
+}
+
+pub fn Instance.set_bool(self: &Self, slot: u32, v: bool) fails VeylError {
+    unsafe {
+        var b: u8 = 0;
+        if (v) { b = 1; }
+        let st = ((*self.api.fw).set_bool)(self.handle, slot, b, null);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok();
+    }
+}
+
+pub fn Instance.get_bool(self: &Self, slot: u32): bool fails VeylError {
+    unsafe {
+        var b: u8 = 0;
+        let st = ((*self.api.fw).get_bool)(self.handle, slot, &raw mut b, null);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok(b != 0);
+    }
+}
+
+pub fn Instance.set_i64(self: &Self, slot: u32, v: i64) fails VeylError {
+    unsafe {
+        let st = ((*self.api.fw).set_i64)(self.handle, slot, v, null);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok();
+    }
+}
+
+pub fn Instance.get_i64(self: &Self, slot: u32): i64 fails VeylError {
+    unsafe {
+        var v: i64 = 0;
+        let st = ((*self.api.fw).get_i64)(self.handle, slot, &raw mut v, null);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok(v);
+    }
+}
+
+pub fn Instance.set_f64(self: &Self, slot: u32, v: f64) fails VeylError {
+    unsafe {
+        let st = ((*self.api.fw).set_f64)(self.handle, slot, v, null);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok();
+    }
+}
+
+pub fn Instance.get_f64(self: &Self, slot: u32): f64 fails VeylError {
+    unsafe {
+        var v: f64 = 0.0;
+        let st = ((*self.api.fw).get_f64)(self.handle, slot, &raw mut v, null);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok(v);
+    }
+}
+
+pub fn Instance.set_string(self: &Self, slot: u32, v: StringView) fails VeylError {
+    unsafe {
+        let vb = v.bytes();
+        let ps = VeylStr { ptr: vb.as_ptr().cast<c_char>(), len: vb.len() };
+        let st = ((*self.api.fw).set_string)(self.handle, slot, ps, null);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok();
+    }
+}
+
+pub fn Instance.get_string(self: &Self, slot: u32): String fails VeylError {
+    unsafe {
+        var needed: usize = 0;
+        let st1 = ((*self.api.fw).get_string)(self.handle, slot, null, 0, &raw mut needed, null);
+        if (st1 == VeylStatus.ok && needed == 0) {
+            return ok(String.new());
+        }
+        if (st1 != VeylStatus.buffer_too_small && st1 != VeylStatus.ok) {
+            return err(status_to_error(st1));
+        }
+        var buf = ArrayList<u8>.new();
+        for (var i: usize = 0; i < needed; i += 1) {
+            buf.push(0);
+        }
+        if (needed > 0) {
+            let st2 = ((*self.api.fw).get_string)(self.handle, slot, (&raw mut buf[0]).cast<c_char>(), needed, &raw mut needed, null);
+            if (st2 != VeylStatus.ok) {
+                return err(status_to_error(st2));
+            }
+        }
+        if (!utf8::validate(buf.as_slice())) {
+            return err(.invalid_utf8);
+        }
+        let vr = utf8::view(buf.as_slice());
+        let sv = match vr { ok(view) => view, err(_) => "", };
+        return ok(String.from(sv));
+    }
+}
+
+pub fn Instance.set_theme(self: &Self, theme_index: u32, modes: ModeFlags) fails VeylError {
+    unsafe {
+        let st = ((*self.api.fw).set_theme)(self.handle, theme_index, modes);
+        if (st != VeylStatus.ok) { return err(status_to_error(st)); }
+        return ok();
+    }
+}

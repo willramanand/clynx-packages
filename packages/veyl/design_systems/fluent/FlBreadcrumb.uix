@@ -1,0 +1,80 @@
+@ui 1
+@component fluent.FlBreadcrumb
+@prop i64 count = 3
+@prop string item0 = "Home"
+@prop string item1 = "Packages"
+@prop string item2 = "Fluent 2"
+@prop string item3 = "Buttons"
+@event select0()
+@event select1()
+@event select2()
+
+<row class="fl-bc">
+  <button class="fl-bc-item" class:is-cur="count == 1" aria-label="@item0" on:click="emit select0()">
+    <text class="fl-bc-txt" class:is-cur="count == 1">@item0</text>
+  </button>
+  @if (count >= 2) {
+    <svg class="fl-bc-sep" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path d="M9 6l6 6-6 6"/>
+    </svg>
+    <button class="fl-bc-item" class:is-cur="count == 2" aria-label="@item1" on:click="emit select1()">
+      <text class="fl-bc-txt" class:is-cur="count == 2">@item1</text>
+    </button>
+  }
+  @if (count >= 3) {
+    <svg class="fl-bc-sep" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path d="M9 6l6 6-6 6"/>
+    </svg>
+    <button class="fl-bc-item" class:is-cur="count == 3" aria-label="@item2" on:click="emit select2()">
+      <text class="fl-bc-txt" class:is-cur="count == 3">@item2</text>
+    </button>
+  }
+  @if (count >= 4) {
+    <svg class="fl-bc-sep" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path d="M9 6l6 6-6 6"/>
+    </svg>
+    <row class="fl-bc-cur">
+      <text class="fl-bc-txt is-cur">@item3</text>
+    </row>
+  }
+</row>
+
+<style>
+.fl-bc {
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.fl-bc-item {
+  height: 28px;
+  padding: 0px 8px;
+  border-radius: var(--fl-radius-md);
+  background-color: transparent;
+  align-items: center;
+  justify-content: center;
+}
+.fl-bc-item:hover {
+  background-color: var(--fl-bg-subtle-hover);
+}
+.fl-bc-cur {
+  height: 28px;
+  padding: 0px 8px;
+  align-items: center;
+}
+.fl-bc-txt {
+  font-family: var(--fl-font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--fl-fg-2);
+}
+.fl-bc-txt.is-cur {
+  font-weight: 600;
+  color: var(--fl-fg-1);
+}
+.fl-bc-sep {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--fl-fg-4);
+}
+</style>

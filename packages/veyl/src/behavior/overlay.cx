@@ -1,0 +1,414 @@
+module behavior::overlay;
+
+import behavior::scroll::RectF;
+import input::router::FocusManager;
+import tree::node_store::NodeId;
+import tree::node_store::NodeStore;
+
+pub enum Placement {
+    bottom_start,
+    bottom_end,
+    top_start,
+    top_end,
+    right_start,
+    left_start,
+}
+
+fn clamp_f32(v: f32, lo: f32, hi: f32): f32 {
+    if (hi < lo) {
+        return lo;
+    }
+    if (v < lo) {
+        return lo;
+    }
+    if (v > hi) {
+        return hi;
+    }
+    return v;
+}
+
+fn place_for(anchor: RectF, pw: f32, ph: f32, p: Placement, gap: f32): RectF {
+    return match p {
+        .bottom_start => RectF {
+            x: anchor.x,
+            y: anchor.y + anchor.h + gap,
+            w: pw,
+            h: ph
+        },
+        .bottom_end => RectF {
+            x: anchor.x + anchor.w - pw,
+            y: anchor.y + anchor.h + gap,
+            w: pw,
+            h: ph
+        },
+        .top_start => RectF { x: anchor.x, y: anchor.y - gap - ph, w: pw, h: ph },
+        .top_end => RectF {
+            x: anchor.x + anchor.w - pw,
+            y: anchor.y - gap - ph,
+            w: pw,
+            h: ph
+        },
+        .right_start => RectF {
+            x: anchor.x + anchor.w + gap,
+            y: anchor.y,
+            w: pw,
+            h: ph
+        },
+        .left_start => RectF { x: anchor.x - gap - pw, y: anchor.y, w: pw, h: ph },
+    };
+}
+
+fn flip_placement(p: Placement): Placement {
+    return match p {
+        .bottom_start => .top_start,
+        .bottom_end => .top_end,
+        .top_start => .bottom_start,
+        .top_end => .bottom_end,
+        .right_start => .left_start,
+        .left_start => .right_start,
+    };
+}
+
+/// Computes anchor-relative floating placement with flip-on-overflow and viewport clamping.
+pub fn compute_anchored_rect(
+    anchor: RectF,
+    pop_w: f32,
+    pop_h: f32,
+    viewport: RectF,
+    preferred: Placement,
+    gap: f32,
+): RectF {
+    var r = place_for(anchor, pop_w, pop_h, preferred, gap);
+    let flipped = flip_placement(preferred);
+    let cand = place_for(anchor, pop_w, pop_h, flipped, gap);
+
+    let overflow_y = (r.y < viewport.y) || (r.y + r.h > viewport.y + viewport.h);
+    let overflow_x = (r.x < viewport.x) || (r.x + r.w > viewport.x + viewport.w);
+    let cand_fits_y = (cand.y >= viewport.y) && (cand.y + cand.h <= viewport.y + viewport.h);
+    let cand_fits_x = (cand.x >= viewport.x) && (cand.x + cand.w <= viewport.x + viewport.w);
+
+    let is_horiz = match preferred {
+        .right_start => true,
+        .left_start => true,
+        _ => false,
+    };
+    if (is_horiz && overflow_x && cand_fits_x) {
+        r = cand;
+    } else if (!is_horiz && overflow_y && cand_fits_y) {
+        r = cand;
+    }
+
+    r.x = clamp_f32(r.x, viewport.x, viewport.x + viewport.w - pop_w);
+    r.y = clamp_f32(r.y, viewport.y, viewport.y + viewport.h - pop_h);
+    return r;
+}
+
+pub struct PopoverConfig {
+    pub preferred: Placement;
+    pub gap: f32;
+    pub trap_focus: bool;
+    pub dismiss_on_escape: bool;
+    pub dismiss_on_outside_click: bool;
+}
+
+pub fn PopoverConfig.default(): PopoverConfig {
+    return {
+        preferred: .bottom_start,
+        gap: 4.0,
+        trap_focus: true,
+        dismiss_on_escape: true,
+        dismiss_on_outside_click: true,
+    };
+}
+
+/// F11 popover behavior: anchor placement, collision flip/clamp, outside-click/Escape dismiss, focus scope.
+pub struct PopoverBehavior {
+    pub open_flag: bool;
+    pub config: PopoverConfig;
+    pub anchor_rect: RectF;
+    pub placed_rect: RectF;
+    pub popup_root: NodeId;
+    scope_pushed: bool;
+}
+
+pub fn PopoverBehavior.new(config: PopoverConfig): PopoverBehavior {
+    return {
+        open_flag: false,
+        config: config,
+        anchor_rect: RectF { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
+        placed_rect: RectF { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
+        popup_root: NodeId.invalid(),
+        scope_pushed: false,
+    };
+}
+
+pub fn PopoverBehavior.open(
+    self: &mut PopoverBehavior,
+    anchor: RectF,
+    pop_w: f32,
+    pop_h: f32,
+    viewport: RectF,
+    fm: &mut FocusManager,
+    pop_root: NodeId,
+) {
+    self.anchor_rect = anchor;
+    self.placed_rect = compute_anchored_rect(
+        anchor,
+        pop_w,
+        pop_h,
+        viewport,
+        self.config.preferred,
+        self.config.gap
+    );
+    self.popup_root = pop_root;
+    self.open_flag = true;
+    if (!self.scope_pushed) {
+        fm.push_scope(pop_root, self.config.trap_focus);
+        self.scope_pushed = true;
+    }
+}
+
+pub fn PopoverBehavior.close(
+    self: &mut PopoverBehavior,
+    fm: &mut FocusManager,
+    store: &NodeStore
+) {
+    if (!self.open_flag) {
+        return;
+    }
+    self.open_flag = false;
+    if (self.scope_pushed) {
+        fm.pop_scope(store);
+        self.scope_pushed = false;
+    }
+}
+
+pub fn PopoverBehavior.on_escape(
+    self: &mut PopoverBehavior,
+    fm: &mut FocusManager,
+    store: &NodeStore
+): bool {
+    if (self.open_flag && self.config.dismiss_on_escape) {
+        self.close(fm, store);
+        return true;
+    }
+    return false;
+}
+
+pub fn PopoverBehavior.on_pointer_down(
+    self: &mut PopoverBehavior,
+    x: f32,
+    y: f32,
+    fm: &mut FocusManager,
+    store: &NodeStore,
+): bool {
+    if (!self.open_flag || !self.config.dismiss_on_outside_click) {
+        return false;
+    }
+    if (self.placed_rect.contains(x, y) || self.anchor_rect.contains(x, y)) {
+        return false;
+    }
+    self.close(fm, store);
+    return true;
+}
+
+pub enum TooltipPhase {
+    closed,
+    delay_open,
+    open,
+    delay_close,
+}
+
+/// F11 tooltip behavior with open/close delays, warm-up instant switch, focus trigger, and Escape dismiss.
+pub struct TooltipBehavior {
+    pub phase: TooltipPhase;
+    pub open_delay_ms: u64;
+    pub close_delay_ms: u64;
+    pub warmup_window_ms: u64;
+    pub placement: Placement;
+    pub gap: f32;
+    pub trigger_id: u64;
+    pub anchor_rect: RectF;
+    deadline_ms: u64;
+    last_closed_ms: u64;
+    has_closed_history: bool;
+}
+
+pub fn TooltipBehavior.new(): TooltipBehavior {
+    return {
+        phase: .closed,
+        open_delay_ms: 400,
+        close_delay_ms: 100,
+        warmup_window_ms: 300,
+        placement: .top_start,
+        gap: 6.0,
+        trigger_id: 0,
+        anchor_rect: RectF { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
+        deadline_ms: 0,
+        last_closed_ms: 0,
+        has_closed_history: false,
+    };
+}
+
+pub fn TooltipBehavior.is_open(self: &TooltipBehavior): bool {
+    return match self.phase {
+        .open => true,
+        .delay_close => true,
+        _ => false,
+    };
+}
+
+pub fn TooltipBehavior.on_trigger_enter(
+    self: &mut TooltipBehavior,
+    trigger_id: u64,
+    anchor: RectF,
+    now_ms: u64
+) {
+    self.trigger_id = trigger_id;
+    self.anchor_rect = anchor;
+    let already_warm = self.is_open() || (self.has_closed_history && now_ms >= self.last_closed_ms && (now_ms - self.last_closed_ms) <= self.warmup_window_ms);
+    if (already_warm) {
+        self.phase = .open;
+        self.deadline_ms = 0;
+    } else {
+        self.phase = .delay_open;
+        self.deadline_ms = now_ms + self.open_delay_ms;
+    }
+}
+
+pub fn TooltipBehavior.on_trigger_leave(self: &mut TooltipBehavior, now_ms: u64) {
+    let was_open = self.is_open();
+    if (was_open) {
+        self.phase = .delay_close;
+        self.deadline_ms = now_ms + self.close_delay_ms;
+    } else {
+        self.phase = .closed;
+        self.deadline_ms = 0;
+    }
+}
+
+pub fn TooltipBehavior.on_trigger_focus(
+    self: &mut TooltipBehavior,
+    trigger_id: u64,
+    anchor: RectF
+) {
+    self.trigger_id = trigger_id;
+    self.anchor_rect = anchor;
+    self.phase = .open;
+    self.deadline_ms = 0;
+}
+
+pub fn TooltipBehavior.on_escape(self: &mut TooltipBehavior, now_ms: u64): bool {
+    let was = !match self.phase {
+        .closed => true,
+        _ => false,
+    };
+    self.phase = .closed;
+    self.deadline_ms = 0;
+    if (was) {
+        self.last_closed_ms = now_ms;
+        self.has_closed_history = true;
+    }
+    return was;
+}
+
+/// Advances tooltip delay timers against `now_ms`; returns true if visibility changed.
+pub fn TooltipBehavior.tick(self: &mut TooltipBehavior, now_ms: u64): bool {
+    let was_open = self.is_open();
+    if (
+        match self.phase {
+            .delay_open => true,
+            _ => false,
+        } && now_ms >= self.deadline_ms
+    ) {
+        self.phase = .open;
+        self.deadline_ms = 0;
+    } else if (
+        match self.phase {
+            .delay_close => true,
+            _ => false,
+        } && now_ms >= self.deadline_ms
+    ) {
+        self.phase = .closed;
+        self.deadline_ms = 0;
+        self.last_closed_ms = now_ms;
+        self.has_closed_history = true;
+    }
+    return self.is_open() != was_open;
+}
+
+pub fn TooltipBehavior.placed_rect(
+    self: &TooltipBehavior,
+    tip_w: f32,
+    tip_h: f32,
+    viewport: RectF
+): RectF {
+    return compute_anchored_rect(
+        self.anchor_rect,
+        tip_w,
+        tip_h,
+        viewport,
+        self.placement,
+        self.gap
+    );
+}
+
+pub fn TooltipBehavior.set_delays(
+    self: &mut TooltipBehavior,
+    open_ms: u64,
+    close_ms: u64,
+    warmup_ms: u64
+) {
+    self.open_delay_ms = open_ms;
+    self.close_delay_ms = close_ms;
+    self.warmup_window_ms = warmup_ms;
+}
+
+pub fn TooltipBehavior.reset(self: &mut TooltipBehavior) {
+    self.phase = .closed;
+    self.trigger_id = 0;
+    self.deadline_ms = 0;
+    self.last_closed_ms = 0;
+    self.has_closed_history = false;
+}
+
+/// F11 reusable focus scope behavior wrapping `FocusManager` push/pop & trapped Tab cycling.
+pub struct FocusScopeBehavior {
+    pub root: NodeId;
+    pub trap: bool;
+    pub active: bool;
+}
+
+pub fn FocusScopeBehavior.new(root: NodeId, trap: bool): FocusScopeBehavior {
+    return { root: root, trap: trap, active: false };
+}
+
+pub fn FocusScopeBehavior.enter(self: &mut FocusScopeBehavior, fm: &mut FocusManager) {
+    if (self.active) {
+        return;
+    }
+    fm.push_scope(self.root, self.trap);
+    self.active = true;
+}
+
+pub fn FocusScopeBehavior.leave(
+    self: &mut FocusScopeBehavior,
+    fm: &mut FocusManager,
+    store: &NodeStore
+) {
+    if (!self.active) {
+        return;
+    }
+    fm.pop_scope(store);
+    self.active = false;
+}
+
+pub fn FocusScopeBehavior.tab(
+    self: &FocusScopeBehavior,
+    fm: &mut FocusManager,
+    store: &NodeStore,
+    tree_root: NodeId,
+    reverse: bool,
+): NodeId {
+    return fm.tab_move(store, tree_root, reverse);
+}

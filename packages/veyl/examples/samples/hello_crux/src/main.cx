@@ -1,0 +1,163 @@
+module main;
+
+import rhift::AdapterKind;
+import rhift::AlphaMode;
+import rhift::Backend;
+@target::os("windows")
+import rhift::D3d12;
+import rhift::DebugLevel;
+import rhift::Instance;
+import rhift::InstanceDesc;
+import rhift::Vulkan;
+import std::collection::ArrayList;
+import std::io;
+import std::process;
+import std::string::String;
+import std::thread;
+import std::time::Duration;
+import veyl::RendererConfig;
+@target::os("linux")
+import veyl::LinuxDesktopHost;
+@target::os("linux")
+import veyl::LinuxWindowBackend;
+@target::os("linux")
+import veyl::SurfaceRole;
+@target::os("windows")
+import veyl::Win32DesktopHost;
+import veyl::monotonic_ms;
+
+const APP_UIX: Slice<u8> = @build::embed("../ui/App.uix");
+
+fn pick_hw_adapter<B: Backend>(inst: &Instance<B>): usize {
+    let ads = inst.adapters();
+    for (var i: usize = 0; i < ads.len(); i += 1) {
+        if (ads[i].kind != AdapterKind.software) { return i; }
+    }
+    return 0;
+}
+
+@target::os("windows")
+fn run_app(): i32 {
+    var idesc = InstanceDesc { .. };
+    idesc.debug = DebugLevel.off;
+    idesc.allow_software = true;
+
+    var inst_opt: Instance<D3d12>? = null;
+    match Instance<D3d12>.create(idesc) {
+        ok(i) => { inst_opt = move i; },
+        err(_) => { discard io::eprintln("Failed to create D3D12 instance"); return 1; },
+    };
+    if let inst = move inst_opt {
+        let adapter_idx = pick_hw_adapter<D3d12>(&inst);
+        var host_opt: Win32DesktopHost<D3d12>? = null;
+        match Win32DesktopHost<D3d12>.open(&inst, adapter_idx, "Hello Veyl", 920, 580, false, true, RendererConfig.defaults()) {
+            ok(h) => { host_opt = move h; },
+            err(_) => { discard io::eprintln("Failed to open Win32DesktopHost"); return 1; },
+        };
+        if let h0 = move host_opt {
+            var host = move h0;
+            let src = String.from_utf8_lossy(APP_UIX);
+            if (!host.scene.compile_and_mount_uix(src.view())) {
+                discard io::eprintln("Failed to compile/mount ui/App.uix");
+                (move host).close();
+                return 1;
+            }
+            let bg: f32[4] = [0.957, 0.965, 0.965, 1.0];
+            match host.tick_present(bg) { ok(_) => {}, err(_) => {}, };
+            host.window.show();
+
+            var keys = ArrayList<u32>.new();
+            var is_dark = false;
+            while (!host.scene.close_requested) {
+                discard host.scene.tick_animations(monotonic_ms());
+                match host.tick_present(bg) {
+                    ok(res) => {
+                        host.scene.take_keys(&mut keys);
+                        for (var ki: usize = 0; ki < keys.len(); ki += 1) {
+                            let k = keys[ki];
+                            if (k == 27) { host.scene.close_requested = true; }
+                            else if ((k == 84 || k == 116) && !host.scene.is_text_input_focused()) {
+                                is_dark = !is_dark;
+                                if (is_dark) { discard host.scene.comp.set_theme_by_name("dark", 0, &mut host.scene.store); }
+                                else { discard host.scene.comp.set_theme_by_name("default", 0, &mut host.scene.store); }
+                                host.scene.needs_paint = true;
+                            }
+                        }
+                        if (res.skipped_idle && !host.scene.has_active_animations()) {
+                            let wait_ms = host.scene.next_wake_delay_ms(monotonic_ms()) ?? 250;
+                            if (wait_ms > 0) { host.wait_idle(wait_ms); }
+                        }
+                    },
+                    err(_) => { thread::sleep(Duration.from_millis(16)); },
+                };
+            }
+            (move host).close();
+            return 0;
+        }
+    }
+    return 1;
+}
+
+@target::os("linux")
+fn run_app(): i32 {
+    var idesc = InstanceDesc { .. };
+    idesc.debug = DebugLevel.off;
+    idesc.allow_software = true;
+
+    var inst_opt: Instance<Vulkan>? = null;
+    match Instance<Vulkan>.create(idesc) {
+        ok(i) => { inst_opt = move i; },
+        err(_) => { discard io::eprintln("Failed to create Vulkan instance"); return 1; },
+    };
+    if let inst = move inst_opt {
+        let adapter_idx = pick_hw_adapter<Vulkan>(&inst);
+        var host_opt: LinuxDesktopHost<Vulkan>? = null;
+        match LinuxDesktopHost<Vulkan>.open_with_backend(
+            &inst,
+            adapter_idx,
+            LinuxWindowBackend.auto,
+            SurfaceRole.toplevel,
+            "Hello Veyl",
+            "org.veyl.hello",
+            920,
+            580,
+            true,
+            AlphaMode.opaque,
+            true,
+            RendererConfig.defaults(),
+        ) {
+            ok(h) => { host_opt = move h; },
+            err(_) => { discard io::eprintln("Failed to open LinuxDesktopHost"); return 1; },
+        };
+        if let h0 = move host_opt {
+            var host = move h0;
+            let src = String.from_utf8_lossy(APP_UIX);
+            if (!host.scene.compile_and_mount_uix(src.view())) {
+                discard io::eprintln("Failed to compile/mount ui/App.uix");
+                (move host).close();
+                return 1;
+            }
+            let bg: f32[4] = [0.957, 0.965, 0.965, 1.0];
+            while (!host.scene.close_requested) {
+                discard host.scene.tick_animations(monotonic_ms());
+                match host.tick_present(bg) {
+                    ok(res) => {
+                        if (res.skipped_idle && !host.scene.has_active_animations()) {
+                            let wait_ms = host.scene.next_wake_delay_ms(monotonic_ms()) ?? 250;
+                            if (wait_ms > 0) { host.wait_idle(wait_ms); }
+                        }
+                    },
+                    err(_) => { thread::sleep(Duration.from_millis(16)); },
+                };
+            }
+            (move host).close();
+            return 0;
+        }
+    }
+    return 1;
+}
+
+fn main() {
+    let rc = run_app();
+    if (rc != 0) { process::exit(rc as i64); }
+}

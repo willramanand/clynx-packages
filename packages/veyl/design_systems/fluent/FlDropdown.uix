@@ -1,0 +1,164 @@
+@ui 1
+@component fluent.FlDropdown
+@prop string label = "Select option"
+@prop i64 selected = 0
+@prop bool open = false
+@prop i64 count = 3
+@prop string opt0 = "Option A"
+@prop string opt1 = "Option B"
+@prop string opt2 = "Option C"
+@prop string opt3 = "Option D"
+@event toggle()
+@event select0()
+@event select1()
+@event select2()
+@event select3()
+@event dismiss()
+
+@derived string current_label = selected == 0 ? opt0 : (selected == 1 ? opt1 : (selected == 2 ? opt2 : opt3))
+
+<column class="fl-dd">
+  @if (!empty(label)) {
+    <text class="fl-dd-label">@label</text>
+  }
+  <column class="fl-dd-rel">
+    <button class="fl-dd-trigger" class:is-open="open" aria-label="@label" on:click="emit toggle()">
+      <text class="fl-dd-val">@current_label</text>
+      <svg class="fl-dd-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M6 9l6 6 6-6"/>
+      </svg>
+    </button>
+    @if (open) {
+      <column class="fl-dd-pop" on:dismiss="emit dismiss()">
+        <button class="fl-dd-opt" class:is-sel="selected == 0" aria-label="@opt0" on:click="emit select0()">
+          <text class="fl-dd-opt-txt" class:is-sel="selected == 0">@opt0</text>
+          @if (selected == 0) {
+            <svg class="fl-dd-chk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+              <path d="M5 12.5 9.5 17 19 7"/>
+            </svg>
+          }
+        </button>
+        @if (count >= 2) {
+          <button class="fl-dd-opt" class:is-sel="selected == 1" aria-label="@opt1" on:click="emit select1()">
+            <text class="fl-dd-opt-txt" class:is-sel="selected == 1">@opt1</text>
+            @if (selected == 1) {
+              <svg class="fl-dd-chk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                <path d="M5 12.5 9.5 17 19 7"/>
+              </svg>
+            }
+          </button>
+        }
+        @if (count >= 3) {
+          <button class="fl-dd-opt" class:is-sel="selected == 2" aria-label="@opt2" on:click="emit select2()">
+            <text class="fl-dd-opt-txt" class:is-sel="selected == 2">@opt2</text>
+            @if (selected == 2) {
+              <svg class="fl-dd-chk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                <path d="M5 12.5 9.5 17 19 7"/>
+              </svg>
+            }
+          </button>
+        }
+        @if (count >= 4) {
+          <button class="fl-dd-opt" class:is-sel="selected == 3" aria-label="@opt3" on:click="emit select3()">
+            <text class="fl-dd-opt-txt" class:is-sel="selected == 3">@opt3</text>
+            @if (selected == 3) {
+              <svg class="fl-dd-chk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                <path d="M5 12.5 9.5 17 19 7"/>
+              </svg>
+            }
+          </button>
+        }
+      </column>
+    }
+  </column>
+</column>
+
+<style>
+.fl-dd {
+  gap: 4px;
+  align-items: stretch;
+}
+.fl-dd-label {
+  font-family: var(--fl-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fl-fg-1);
+}
+.fl-dd-rel {
+  position: relative;
+  align-items: stretch;
+}
+.fl-dd-trigger {
+  height: 32px;
+  padding: 0px 10px;
+  gap: 8px;
+  border-radius: var(--fl-radius-md);
+  background-color: var(--fl-bg-1);
+  border: 1px solid var(--fl-stroke-1);
+  box-shadow: 0 1px 0 var(--fl-stroke-bottom);
+  align-items: center;
+  justify-content: space-between;
+}
+.fl-dd-trigger:hover {
+  background-color: var(--fl-bg-1-hover);
+}
+.fl-dd-trigger.is-open {
+  box-shadow: 0 2px 0 var(--fl-compound-brand-bg);
+}
+.fl-dd-val {
+  flex-grow: 1;
+  font-family: var(--fl-font-sans);
+  font-size: 14px;
+  color: var(--fl-fg-1);
+}
+.fl-dd-chev {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--fl-fg-3);
+}
+.fl-dd-pop {
+  position: absolute;
+  top: 36px;
+  left: 0px;
+  right: 0px;
+  z-index: 160;
+  padding: 4px;
+  gap: 2px;
+  border-radius: var(--fl-radius-md);
+  background-color: var(--fl-bg-1);
+  border: 1px solid var(--fl-stroke-1);
+  box-shadow: 0 8px 20px var(--fl-shadow-16);
+  align-items: stretch;
+}
+.fl-dd-opt {
+  height: 32px;
+  padding: 0px 10px;
+  gap: 8px;
+  border-radius: var(--fl-radius-md);
+  background-color: transparent;
+  align-items: center;
+  justify-content: space-between;
+}
+.fl-dd-opt:hover {
+  background-color: var(--fl-bg-subtle-hover);
+}
+.fl-dd-opt.is-sel {
+  background-color: var(--fl-brand-bg-2);
+}
+.fl-dd-opt-txt {
+  font-family: var(--fl-font-sans);
+  font-size: 13px;
+  color: var(--fl-fg-1);
+}
+.fl-dd-opt-txt.is-sel {
+  font-weight: 600;
+  color: var(--fl-brand-fg-1);
+}
+.fl-dd-chk {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--fl-brand-fg-1);
+}
+</style>

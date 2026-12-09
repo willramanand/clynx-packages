@@ -1,0 +1,100 @@
+@ui 1
+@component lumen.LmBanner
+@prop string title = "Notice"
+@prop string body = ""
+@prop string tone = "info"
+@prop bool dismissible = false
+@event dismiss()
+
+@derived bool is_good = tone == "good"
+@derived bool is_warn = tone == "warn"
+@derived bool is_danger = tone == "danger"
+
+<row
+  class="lm-banner"
+  class:tone-good="is_good"
+  class:tone-warn="is_warn"
+  class:tone-danger="is_danger">
+  <column class="lm-banner-copy">
+    <text
+      class="lm-banner-title"
+      class:tone-good="is_good"
+      class:tone-warn="is_warn"
+      class:tone-danger="is_danger">@title</text>
+    @if (!empty(body)) {
+      <text class="lm-banner-body">@body</text>
+    }
+  </column>
+  @if (dismissible) {
+    <button class="lm-banner-close" aria-label="Dismiss notice" on:click="emit dismiss()">
+      <svg class="lm-banner-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M6 6l12 12"/>
+        <path d="M18 6 6 18"/>
+      </svg>
+    </button>
+  }
+</row>
+
+<style>
+.lm-banner {
+  padding: 10px 14px;
+  gap: 12px;
+  background-color: var(--lm-accent-soft);
+  border: 1px solid var(--lm-accent);
+  border-radius: var(--lm-radius-lg);
+  align-items: center;
+  justify-content: space-between;
+}
+.lm-banner.tone-good {
+  background-color: var(--lm-success-soft);
+  border-color: var(--lm-success);
+}
+.lm-banner.tone-warn {
+  background-color: var(--lm-warning-soft);
+  border-color: var(--lm-warning);
+}
+.lm-banner.tone-danger {
+  background-color: var(--lm-danger-soft);
+  border-color: var(--lm-danger);
+}
+.lm-banner-copy {
+  flex-grow: 1;
+  gap: 2px;
+}
+.lm-banner-title {
+  font-family: var(--lm-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lm-accent);
+}
+.lm-banner-title.tone-good {
+  color: var(--lm-success);
+}
+.lm-banner-title.tone-warn {
+  color: var(--lm-warning);
+}
+.lm-banner-title.tone-danger {
+  color: var(--lm-danger);
+}
+.lm-banner-body {
+  font-family: var(--lm-font-sans);
+  font-size: 12px;
+  color: var(--lm-ink);
+}
+.lm-banner-close {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--lm-radius-sm);
+  background-color: transparent;
+  justify-content: center;
+  align-items: center;
+}
+.lm-banner-close:hover {
+  background-color: var(--lm-surface-hover);
+}
+.lm-banner-svg {
+  width: 14px;
+  height: 14px;
+  color: var(--lm-ink-muted);
+}
+</style>

@@ -1,0 +1,54 @@
+{
+  "measurement_script_sha256": "f83a003694c375540c3ae374073311357ad5a417fd5e82d3845bbe462ea760ed",
+  "scope": "Hidden owned window; one initial GPU presentation, no visible/active window; not visible-compositor qualification",
+  "binary_sha256": "e57b870428e5725abad2cf0f171ca8ae262de45b9fd34adfb2a9a2daef07e512",
+  "logical_processors": 32,
+  "sample_seconds": 6.9184392,
+  "cpu_seconds": 0.015625,
+  "cpu_percent_one_core": 0.22584573699802118,
+  "cpu_percent_normalized": 0.007057679281188162,
+  "peak_sampled_working_set_bytes": 228462592,
+  "peak_sampled_private_bytes": 451338240,
+  "components": {
+    "session": 83312,
+    "app": 64344,
+    "tree_state": 2721464,
+    "scene": 5514640,
+    "text_atlas": 3399184,
+    "image_atlas": 1051184,
+    "renderer_state": 1048880,
+    "input_batch": 380192
+  },
+  "observed": {
+    "elapsed_ms": 7016,
+    "polls": 28,
+    "rapid_polls_under_5ms": 0,
+    "input_batches": 0,
+    "events": 0,
+    "redraws": 0,
+    "frames": 0,
+    "zero_waits": 0,
+    "visible": false,
+    "active": false
+  },
+  "sample_count": 64,
+  "first_sample": {
+    "elapsed_s": 0.8867149,
+    "cpu_s": 0.6875,
+    "working_set_bytes": 228081664,
+    "private_bytes": 451305472
+  },
+  "last_sample": {
+    "elapsed_s": 7.8051541,
+    "cpu_s": 0.703125,
+    "working_set_bytes": 228462592,
+    "private_bytes": 451334144
+  },
+  "build_source_count": 584,
+  "original_build_script_sha256": "8b0de5dada934b33ac42b36b4d39f3abd6ee0282eb7e80333369e0b5745e1579",
+  "build_mode": {
+    "optimization": "-O1",
+    "safety": "--safe=yes"
+  },
+  "qualification": "Hidden-window diagnostic only; T220 visible idle and memory attribution/reduction remain open"
+}

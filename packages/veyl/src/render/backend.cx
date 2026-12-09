@@ -1,0 +1,3096 @@
+module render::backend;
+
+import core::scale::Scale;
+import std::collection::ArrayList;
+import std::math;
+import std::memory;
+import tree::node_store::CLIP_PATH_CIRCLE;
+import tree::node_store::CLIP_PATH_INSET;
+import tree::node_store::CLIP_PATH_NONE;
+import tree::node_store::DIRTY_OWN_LAYOUT;
+import tree::node_store::DIRTY_OWN_PAINT;
+import tree::node_store::DIRTY_OWN_STYLE;
+import tree::node_store::DIRTY_SUBTREE_PAINT;
+import tree::node_store::DISPLAY_NONE;
+import tree::node_store::FLAG_CLIP;
+import tree::node_store::FLAG_HIDDEN;
+import tree::node_store::FLAG_VISIBLE;
+import tree::node_store::NONE_SLOT;
+import tree::node_store::NodeId;
+import tree::node_store::NodeStore;
+import tree::node_store::OVERFLOW_AUTO;
+import tree::node_store::OVERFLOW_CLIP;
+import tree::node_store::OVERFLOW_HIDDEN;
+import tree::node_store::OVERFLOW_SCROLL;
+import tree::node_store::POS_FIXED;
+import tree::node_store::POS_STICKY;
+import tree::node_store::PaintExt;
+import text::atlas::ATLAS_FMT_A8;
+import text::atlas::GlyphAtlas;
+import text::atlas::GlyphKey;
+import text::backend::ShapedParagraph;
+
+pub distinct SurfaceId: u32;
+pub fn SurfaceId.from_u32(v: u32): SurfaceId => SurfaceId.from_repr(v);
+pub fn SurfaceId.raw(self: SurfaceId): u32 => self.repr();
+
+pub const QUAD_KIND_SOLID: u32 = 0;
+pub const QUAD_KIND_BORDER: u32 = 1;
+pub const QUAD_KIND_GLYPH_A8: u32 = 2;
+pub const QUAD_KIND_GLYPH_SUBPIXEL: u32 = 3;
+pub const QUAD_KIND_IMAGE: u32 = 4;
+pub const QUAD_KIND_GRADIENT: u32 = 5;
+pub const QUAD_KIND_BACKDROP: u32 = 6;
+pub const QUAD_KIND_PATH_TILE: u32 = 7;
+pub const QUAD_KIND_SHADOW: u32 = 8;
+
+pub const QUAD_FLAG_DASHED_BORDER: u32 = 1 << 12;
+pub const QUAD_FLAG_RADIAL_GRADIENT: u32 = 1 << 12;
+
+/// W3C Compositing & Blending Level 1 blend modes for LayerOp.
+pub const BLEND_NORMAL: u8 = 0;
+pub const BLEND_MULTIPLY: u8 = 1;
+pub const BLEND_SCREEN: u8 = 2;
+pub const BLEND_OVERLAY: u8 = 3;
+pub const BLEND_DARKEN: u8 = 4;
+pub const BLEND_LIGHTEN: u8 = 5;
+pub const BLEND_COLOR_DODGE: u8 = 6;
+pub const BLEND_COLOR_BURN: u8 = 7;
+pub const BLEND_HARD_LIGHT: u8 = 8;
+pub const BLEND_SOFT_LIGHT: u8 = 9;
+pub const BLEND_DIFFERENCE: u8 = 10;
+pub const BLEND_EXCLUSION: u8 = 11;
+
+pub struct GradientStop {
+    pub offset: f32 = 0.0;
+    pub color_rgba: u32 = 0;
+}
+
+pub struct ShadowDesc {
+    pub x: f32;
+    pub y: f32;
+    pub w: f32;
+    pub h: f32;
+    pub corner_radius: f32 = 0.0;
+    pub blur_sigma: f32 = 4.0;
+    pub spread: f32 = 0.0;
+    pub offset_x: f32 = 0.0;
+    pub offset_y: f32 = 2.0;
+    pub color_rgba: u32 = 0x00000080;
+}
+
+/// Compact 64-byte GPU primitive instance (less than half of C3's 132 B Quad).
+pub struct QuadInstance {
+    pub x: f32;
+    pub y: f32;
+    pub w: f32;
+    pub h: f32;
+    pub clip_x: f32;
+    pub clip_y: f32;
+    pub clip_w: f32;
+    pub clip_h: f32;
+    pub radii_packed: u32; // 4 x u8 rounded corner radii (px, clamped 0..255)
+    pub color_rgba: u32; // 0xRRGGBBAA
+    pub border_rgba: u32; // 0xRRGGBBAA
+    pub border_w_packed: u32; // 4 x u8 TRBL border widths
+    pub uv_x: f32;
+    pub uv_y: f32;
+    pub flags: u32; // bits 0..3 = QUAD_KIND_*, bits 4..11 = opacity u8
+    pub payload_offset: u32; // index into PaintWords / PathCurves / Backdrops
+}
+
+static_assert(
+    memory::size_of<QuadInstance>() == 64,
+    "QuadInstance must be exactly 64 bytes"
+);
+
+pub struct PaintWord {
+    pub x: f32;
+    pub y: f32;
+    pub z: f32;
+    pub w: f32;
+}
+
+static_assert(memory::size_of<PaintWord>() == 16, "PaintWord must be 16 bytes");
+
+pub struct DamageRect {
+    pub x: u32;
+    pub y: u32;
+    pub w: u32;
+    pub h: u32;
+}
+
+pub const LAYER_OP_PUSH: u8 = 0;
+pub const LAYER_OP_POP: u8 = 1;
+
+pub struct LayerOp {
+    pub op: u8;
+    pub blend_mode: u8;
+    pub pad: u16;
+    pub quad_index: u32;
+    pub opacity: f32;
+}
+
+pub struct BackdropOp {
+    pub capture_quad: u32;
+    pub composite_quad: u32;
+    pub sigma: f32;
+    pub saturate: f32;
+}
+
+/// CPU-side retained display list produced from NodeStore and consumed by NullRenderer or RhiftRenderer<B>.
+pub struct PaintList {
+    pub quads: ArrayList<QuadInstance>;
+    pub paint_words: ArrayList<PaintWord>;
+    pub layers: ArrayList<LayerOp>;
+    pub backdrops: ArrayList<BackdropOp>;
+    pub damage: ArrayList<DamageRect>;
+}
+
+pub fn PaintList.new(): PaintList {
+    return {
+        quads: ArrayList<QuadInstance>.new(),
+        paint_words: ArrayList<PaintWord>.new(),
+        layers: ArrayList<LayerOp>.new(),
+        backdrops: ArrayList<BackdropOp>.new(),
+        damage: ArrayList<DamageRect>.new(),
+    };
+}
+
+pub fn PaintList.clear(self: &mut PaintList) {
+    self.quads.clear();
+    self.paint_words.clear();
+    self.layers.clear();
+    self.backdrops.clear();
+    self.damage.clear();
+}
+
+pub fn PaintList.push_solid_rect(
+    self: &mut PaintList,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    radii: u32,
+    color_rgba: u32,
+    opacity: f32,
+) {
+    if (opacity <= 0.0 || (color_rgba & 0xFF) == 0 || w <= 0.0 || h <= 0.0) {
+        return;
+    }
+    let op_byte = clamp_u8_f32(opacity * 255.0);
+    self.quads.push(
+        QuadInstance {
+            x: x,
+            y: y,
+            w: w,
+            h: h,
+            clip_x: clip_x,
+            clip_y: clip_y,
+            clip_w: clip_w,
+            clip_h: clip_h,
+            radii_packed: radii,
+            color_rgba: color_rgba,
+            border_rgba: 0,
+            border_w_packed: 0,
+            uv_x: 0.0,
+            uv_y: 0.0,
+            flags: (QUAD_KIND_SOLID & 0xF) | (op_byte << 4),
+            payload_offset: 0,
+        }
+    );
+}
+
+fn rgba_to_word(rgba: u32): PaintWord {
+    return PaintWord {
+        x: (((rgba >> 24) & 0xFF) as f32) / 255.0,
+        y: (((rgba >> 16) & 0xFF) as f32) / 255.0,
+        z: (((rgba >> 8) & 0xFF) as f32) / 255.0,
+        w: ((rgba & 0xFF) as f32) / 255.0,
+    };
+}
+
+/// Emits a rounded or dashed border quad (dash period packed in PaintWord).
+pub fn PaintList.push_dashed_border(
+    self: &mut PaintList,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    radius: f32,
+    stroke_w: f32,
+    dash_len: f32,
+    gap_len: f32,
+    border_rgba: u32,
+    opacity: f32,
+) {
+    if (opacity <= 0.0 || (border_rgba & 0xFF) == 0 || stroke_w <= 0.0) {
+        return;
+    }
+    let payload = self.paint_words.len() as u32;
+    self.paint_words.push(PaintWord { x: dash_len, y: gap_len, z: stroke_w, w: radius });
+    let op_byte = clamp_u8_f32(opacity * 255.0);
+    self.quads.push(
+        QuadInstance {
+            x: x,
+            y: y,
+            w: w,
+            h: h,
+            clip_x: clip_x,
+            clip_y: clip_y,
+            clip_w: clip_w,
+            clip_h: clip_h,
+            radii_packed: pack4_u8(radius, radius, radius, radius),
+            color_rgba: 0,
+            border_rgba: border_rgba,
+            border_w_packed: pack4_u8(stroke_w, stroke_w, stroke_w, stroke_w),
+            uv_x: dash_len,
+            uv_y: gap_len,
+            flags: (QUAD_KIND_BORDER & 0xF) | (op_byte << 4) | QUAD_FLAG_DASHED_BORDER,
+            payload_offset: payload,
+        }
+    );
+}
+
+fn PaintList.push_gradient_impl(
+    self: &mut PaintList,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    radii: u32,
+    ax: f32,
+    ay: f32,
+    bx: f32,
+    by: f32,
+    stops: Slice<GradientStop>,
+    is_radial: bool,
+    opacity: f32,
+) {
+    if (opacity <= 0.0 || stops.len() < 2) {
+        return;
+    }
+    var count = stops.len();
+    if (count > 8) {
+        count = 8;
+    }
+    let payload = self.paint_words.len() as u32;
+    // Word 0: gradient geometry (p0x, p0y, p1x, p1y) in pixels or radial center+radii.
+    self.paint_words.push(PaintWord { x: ax, y: ay, z: bx, w: by });
+    // Followed by `count` pairs of (offset word + linear-ish RGBA stop word).
+    for (var i: usize = 0; i < count; i += 1) {
+        self.paint_words.push(
+            PaintWord { x: stops[i].offset, y: (count as f32), z: 0.0, w: 0.0 }
+        );
+        self.paint_words.push(rgba_to_word(stops[i].color_rgba));
+    }
+    let op_byte = clamp_u8_f32(opacity * 255.0);
+    var extra: u32 = (count as u32) << 16;
+    if (is_radial) {
+        extra = extra | QUAD_FLAG_RADIAL_GRADIENT;
+    }
+    self.quads.push(
+        QuadInstance {
+            x: x,
+            y: y,
+            w: w,
+            h: h,
+            clip_x: clip_x,
+            clip_y: clip_y,
+            clip_w: clip_w,
+            clip_h: clip_h,
+            radii_packed: radii,
+            color_rgba: stops[0].color_rgba,
+            border_rgba: stops[count - 1].color_rgba,
+            border_w_packed: 0,
+            uv_x: 0.0,
+            uv_y: 0.0,
+            flags: (QUAD_KIND_GRADIENT & 0xF) | (op_byte << 4) | extra,
+            payload_offset: payload,
+        }
+    );
+}
+
+pub fn PaintList.push_linear_gradient(
+    self: &mut PaintList,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    radii: u32,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    stops: Slice<GradientStop>,
+    opacity: f32,
+) {
+    self.push_gradient_impl(
+        x,
+        y,
+        w,
+        h,
+        clip_x,
+        clip_y,
+        clip_w,
+        clip_h,
+        radii,
+        x0,
+        y0,
+        x1,
+        y1,
+        stops,
+        false,
+        opacity
+    );
+}
+
+pub fn PaintList.push_radial_gradient(
+    self: &mut PaintList,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    radii: u32,
+    cx: f32,
+    cy: f32,
+    r_inner: f32,
+    r_outer: f32,
+    stops: Slice<GradientStop>,
+    opacity: f32,
+) {
+    self.push_gradient_impl(
+        x,
+        y,
+        w,
+        h,
+        clip_x,
+        clip_y,
+        clip_w,
+        clip_h,
+        radii,
+        cx,
+        cy,
+        r_inner,
+        r_outer,
+        stops,
+        true,
+        opacity
+    );
+}
+
+/// Emits a Raph Levien analytic blurred rounded-box shadow quad (`QUAD_KIND_SHADOW`).
+pub fn PaintList.push_box_shadow(
+    self: &mut PaintList,
+    desc: &ShadowDesc,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    opacity: f32,
+) {
+    if (opacity <= 0.0 || (desc.color_rgba & 0xFF) == 0) {
+        return;
+    }
+    var sigma = desc.blur_sigma;
+    if (sigma < 0.0) {
+        sigma = 0.0;
+    }
+    let pad = sigma * 3.0;
+    let bx = desc.x + desc.offset_x - desc.spread;
+    let by = desc.y + desc.offset_y - desc.spread;
+    var bw = desc.w + desc.spread * 2.0;
+    var bh = desc.h + desc.spread * 2.0;
+    if (bw < 0.0) {
+        bw = 0.0;
+    }
+    if (bh < 0.0) {
+        bh = 0.0;
+    }
+
+    let payload = self.paint_words.len() as u32;
+    // Inner unpadded shadow box bounds + sigma + corner_radius for analytic erf coverage.
+    self.paint_words.push(PaintWord { x: bx, y: by, z: bw, w: bh });
+    self.paint_words.push(PaintWord { x: sigma, y: desc.corner_radius, z: 0.0, w: 0.0 });
+
+    let op_byte = clamp_u8_f32(opacity * 255.0);
+    self.quads.push(
+        QuadInstance {
+            x: bx - pad,
+            y: by - pad,
+            w: bw + pad * 2.0,
+            h: bh + pad * 2.0,
+            clip_x: clip_x,
+            clip_y: clip_y,
+            clip_w: clip_w,
+            clip_h: clip_h,
+            radii_packed: pack4_u8(
+                desc.corner_radius,
+                desc.corner_radius,
+                desc.corner_radius,
+                desc.corner_radius
+            ),
+            color_rgba: desc.color_rgba,
+            border_rgba: 0,
+            border_w_packed: 0,
+            uv_x: sigma,
+            uv_y: desc.corner_radius,
+            flags: (QUAD_KIND_SHADOW & 0xF) | (op_byte << 4),
+            payload_offset: payload,
+        }
+    );
+}
+
+/// Emits a shaped glyph quad referencing normalized atlas UVs `[u0, v0, u1, v1]`.
+pub fn PaintList.push_glyph_quad(
+    self: &mut PaintList,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    u0: f32,
+    v0: f32,
+    u1: f32,
+    v1: f32,
+    color_rgba: u32,
+    subpixel: bool,
+    opacity: f32,
+) {
+    if (opacity <= 0.0 || (color_rgba & 0xFF) == 0 || w <= 0.0 || h <= 0.0) {
+        return;
+    }
+    let payload = self.paint_words.len() as u32;
+    self.paint_words.push(PaintWord { x: u0, y: v0, z: u1, w: v1 });
+    var kind = QUAD_KIND_GLYPH_A8;
+    if (subpixel) {
+        kind = QUAD_KIND_GLYPH_SUBPIXEL;
+    }
+    let op_byte = clamp_u8_f32(opacity * 255.0);
+    self.quads.push(
+        QuadInstance {
+            x: x,
+            y: y,
+            w: w,
+            h: h,
+            clip_x: clip_x,
+            clip_y: clip_y,
+            clip_w: clip_w,
+            clip_h: clip_h,
+            radii_packed: 0,
+            color_rgba: color_rgba,
+            border_rgba: 0,
+            border_w_packed: 0,
+            uv_x: u0,
+            uv_y: v0,
+            flags: (kind & 0xF) | (op_byte << 4),
+            payload_offset: payload,
+        }
+    );
+}
+
+fn floor_f32_scalar(v: f32): f32 {
+    let i = v as i32;
+    let fi = i as f32;
+    if (fi > v) {
+        return (i - 1) as f32;
+    }
+    return fi;
+}
+
+/// Emits positioned A8 glyph quads for every line/glyph in a shaped paragraph from `atlas`,
+/// honoring `dpi_scale` and 4-bin horizontal subpixel glyph positioning.
+pub fn PaintList.push_shaped_paragraph_scaled(
+    self: &mut PaintList,
+    para: &ShapedParagraph,
+    origin_x: f32,
+    origin_y: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    font_size: f32,
+    color_rgba: u32,
+    opacity: f32,
+    dpi_scale: f32,
+    atlas: &GlyphAtlas,
+) {
+    if (opacity <= 0.0 || (color_rgba & 0xFF) == 0 || atlas.page_count() == 0) {
+        return;
+    }
+    let pw = atlas.page_width as f32;
+    let ph = atlas.page_height as f32;
+    if (pw <= 0.0 || ph <= 0.0) {
+        return;
+    }
+    var dpr = dpi_scale;
+    if (dpr < 0.5) {
+        dpr = 1.0;
+    }
+    let inv_dpr = 1.0 / dpr;
+    let size_q16 = (font_size * dpr * 65536.0) as u32;
+
+    var cur_y = origin_y;
+    for (var li: usize = 0; li < para.lines.len(); li += 1) {
+        let line = &para.lines[li];
+        let baseline_y = cur_y + line.ascent;
+        let baseline_px_y = floor_f32_scalar(baseline_y * dpr + 0.5);
+        var pen_x = origin_x;
+        let g0 = line.glyph_start as usize;
+        let g1 = g0 + (line.glyph_count as usize);
+        var gi = g0;
+        while (gi < g1 && gi < para.glyphs.len()) {
+            let sg = &para.glyphs[gi];
+            let exact_px_x = (pen_x + sg.x_offset) * dpr;
+            let floor_px_x = floor_f32_scalar(exact_px_x);
+            let frac_x = exact_px_x - floor_px_x;
+            var bin = (frac_x * 4.0) as i32;
+            if (bin < 0) {
+                bin = 0;
+            }
+            if (bin > 3) {
+                bin = 3;
+            }
+            let key = GlyphKey {
+                font_id: sg.font_id.raw(),
+                glyph_id: sg.glyph_id,
+                size_q16: size_q16,
+                subpixel_bin: bin as u8,
+                format: ATLAS_FMT_A8,
+            };
+            var ag_opt = atlas.get_glyph(&key);
+            if (ag_opt == null && bin != 0) {
+                let fallback_key = GlyphKey {
+                    font_id: sg.font_id.raw(),
+                    glyph_id: sg.glyph_id,
+                    size_q16: size_q16,
+                    subpixel_bin: 0,
+                    format: ATLAS_FMT_A8,
+                };
+                ag_opt = atlas.get_glyph(&fallback_key);
+            }
+            if let ag = ag_opt {
+                if (ag.rect.page == 0 && ag.rect.w > 0 && ag.rect.h > 0) {
+                    let gx = (floor_px_x + (ag.bearing_x as f32)) * inv_dpr;
+                    let gy = (baseline_px_y - (sg.y_offset * dpr) - (ag.bearing_y as f32)) * inv_dpr;
+                    let gw = (ag.rect.w as f32) * inv_dpr;
+                    let gh = (ag.rect.h as f32) * inv_dpr;
+                    let u0 = (ag.rect.x as f32) / pw;
+                    let v0 = (ag.rect.y as f32) / ph;
+                    let u1 = ((ag.rect.x + ag.rect.w) as f32) / pw;
+                    let v1 = ((ag.rect.y + ag.rect.h) as f32) / ph;
+                    self.push_glyph_quad(
+                        gx,
+                        gy,
+                        gw,
+                        gh,
+                        clip_x,
+                        clip_y,
+                        clip_w,
+                        clip_h,
+                        u0,
+                        v0,
+                        u1,
+                        v1,
+                        color_rgba,
+                        false,
+                        opacity
+                    );
+                }
+            }
+            pen_x += sg.x_advance;
+            gi += 1;
+        }
+        cur_y += line.line_height;
+    }
+}
+
+/// Emits positioned A8 glyph quads for every line/glyph in a shaped paragraph from `atlas`.
+pub fn PaintList.push_shaped_paragraph(
+    self: &mut PaintList,
+    para: &ShapedParagraph,
+    origin_x: f32,
+    origin_y: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    font_size: f32,
+    color_rgba: u32,
+    opacity: f32,
+    atlas: &GlyphAtlas,
+) {
+    self.push_shaped_paragraph_scaled(
+        para,
+        origin_x,
+        origin_y,
+        clip_x,
+        clip_y,
+        clip_w,
+        clip_h,
+        font_size,
+        color_rgba,
+        opacity,
+        1.0,
+        atlas,
+    );
+}
+
+/// Emits a textured image quad referencing an uploaded `ImageId` + UV rect.
+pub fn PaintList.push_image_quad(
+    self: &mut PaintList,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    radii: u32,
+    u0: f32,
+    v0: f32,
+    u1: f32,
+    v1: f32,
+    image_id: u32,
+    tint_rgba: u32,
+    opacity: f32,
+) {
+    if (opacity <= 0.0 || w <= 0.0 || h <= 0.0) {
+        return;
+    }
+    let payload = self.paint_words.len() as u32;
+    self.paint_words.push(PaintWord { x: u0, y: v0, z: u1, w: v1 });
+    let op_byte = clamp_u8_f32(opacity * 255.0);
+    self.quads.push(
+        QuadInstance {
+            x: x,
+            y: y,
+            w: w,
+            h: h,
+            clip_x: clip_x,
+            clip_y: clip_y,
+            clip_w: clip_w,
+            clip_h: clip_h,
+            radii_packed: radii,
+            color_rgba: tint_rgba,
+            border_rgba: image_id,
+            border_w_packed: 0,
+            uv_x: u0,
+            uv_y: v0,
+            flags: (QUAD_KIND_IMAGE & 0xF) | (op_byte << 4),
+            payload_offset: payload,
+        }
+    );
+}
+
+pub fn PaintList.push_layer(self: &mut PaintList, blend_mode: u8, opacity: f32) {
+    self.layers.push(
+        LayerOp {
+            op: LAYER_OP_PUSH,
+            blend_mode: blend_mode,
+            pad: 0,
+            quad_index: self.quads.len() as u32,
+            opacity: opacity,
+        }
+    );
+}
+
+pub fn PaintList.pop_layer(self: &mut PaintList, blend_mode: u8, opacity: f32) {
+    self.layers.push(
+        LayerOp {
+            op: LAYER_OP_POP,
+            blend_mode: blend_mode,
+            pad: 0,
+            quad_index: self.quads.len() as u32,
+            opacity: opacity,
+        }
+    );
+}
+
+/// Emits a translucent backdrop blur region, or falls back to a solid quad when `reduce_transparency` is enabled.
+pub fn PaintList.push_backdrop(
+    self: &mut PaintList,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    radii: u32,
+    sigma: f32,
+    saturate: f32,
+    tint_rgba: u32,
+    reduce_transparency: bool,
+    fallback_rgba: u32,
+) {
+    if (w <= 0.0 || h <= 0.0) {
+        return;
+    }
+    if (reduce_transparency) {
+        self.quads.push(
+            QuadInstance {
+                x: x,
+                y: y,
+                w: w,
+                h: h,
+                clip_x: clip_x,
+                clip_y: clip_y,
+                clip_w: clip_w,
+                clip_h: clip_h,
+                radii_packed: radii,
+                color_rgba: fallback_rgba,
+                border_rgba: 0,
+                border_w_packed: 0,
+                uv_x: 0.0,
+                uv_y: 0.0,
+                flags: (QUAD_KIND_SOLID & 0xF) | (255 << 4),
+                payload_offset: 0,
+            }
+        );
+        return;
+    }
+    let idx = self.quads.len() as u32;
+    let payload = self.paint_words.len() as u32;
+    self.paint_words.push(PaintWord { x: sigma, y: saturate, z: 0.0, w: 0.0 });
+    self.quads.push(
+        QuadInstance {
+            x: x,
+            y: y,
+            w: w,
+            h: h,
+            clip_x: clip_x,
+            clip_y: clip_y,
+            clip_w: clip_w,
+            clip_h: clip_h,
+            radii_packed: radii,
+            color_rgba: tint_rgba,
+            border_rgba: 0,
+            border_w_packed: 0,
+            uv_x: sigma,
+            uv_y: saturate,
+            flags: (QUAD_KIND_BACKDROP & 0xF) | (255 << 4),
+            payload_offset: payload,
+        }
+    );
+    self.backdrops.push(
+        BackdropOp {
+            capture_quad: idx,
+            composite_quad: idx,
+            sigma: sigma,
+            saturate: saturate,
+        }
+    );
+}
+
+// ============================================================================
+// Incremental Damage Tracker (Dirty Paint Coalescing)
+// ============================================================================
+
+pub const MAX_DAMAGE_RECTS: usize = 8;
+
+pub struct DamageTracker {
+    pub rects: ArrayList<DamageRect>;
+}
+
+pub fn DamageTracker.new(): DamageTracker {
+    return { rects: ArrayList<DamageRect>.new() };
+}
+
+pub fn DamageTracker.clear(self: &mut DamageTracker) {
+    self.rects.clear();
+}
+
+fn rects_overlap_or_touch(a: &DamageRect, b: &DamageRect): bool {
+    let ax1 = a.x + a.w;
+    let ay1 = a.y + a.h;
+    let bx1 = b.x + b.w;
+    let by1 = b.y + b.h;
+    return !(ax1 < b.x || bx1 < a.x || ay1 < b.y || by1 < a.y);
+}
+
+fn union_rect(a: DamageRect, b: DamageRect): DamageRect {
+    var x0 = a.x;
+    if (b.x < x0) {
+        x0 = b.x;
+    }
+    var y0 = a.y;
+    if (b.y < y0) {
+        y0 = b.y;
+    }
+    var x1 = a.x + a.w;
+    if (b.x + b.w > x1) {
+        x1 = b.x + b.w;
+    }
+    var y1 = a.y + a.h;
+    if (b.y + b.h > y1) {
+        y1 = b.y + b.h;
+    }
+    return DamageRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+pub fn DamageTracker.add_rect(self: &mut DamageTracker, r: DamageRect) {
+    if (r.w == 0 || r.h == 0) {
+        return;
+    }
+    var cur = r;
+    var i: usize = 0;
+    while (i < self.rects.len()) {
+        if (rects_overlap_or_touch(&cur, &self.rects[i])) {
+            cur = union_rect(cur, self.rects[i]);
+            let last = self.rects.len() - 1;
+            if (i != last) {
+                if let m = self.rects.pop() {
+                    self.rects[i] = m;
+                }
+            } else {
+                discard self.rects.pop();
+            }
+            i = 0; // Re-scan since union may now touch earlier rects
+        } else {
+            i += 1;
+        }
+    }
+    self.rects.push(cur);
+    if (self.rects.len() > MAX_DAMAGE_RECTS) {
+        var all = self.rects[0];
+        for (var j: usize = 1; j < self.rects.len(); j += 1) {
+            all = union_rect(all, self.rects[j]);
+        }
+        self.rects.clear();
+        self.rects.push(all);
+    }
+}
+
+fn floor_clamp_u32(v: f32): u32 {
+    if (v <= 0.0) {
+        return 0;
+    }
+    return v as u32;
+}
+
+fn ceil_clamp_u32(v: f32, limit: f32): u32 {
+    var c = v;
+    if (c > limit) {
+        c = limit;
+    }
+    if (c <= 0.0) {
+        return 0;
+    }
+    let i = c as u32;
+    if ((i as f32) < c) {
+        return i + 1;
+    }
+    return i;
+}
+
+/// Collects dirty-paint subtrees from NodeStore into coalesced viewport-clamped damage rects.
+pub fn DamageTracker.collect_from_store(
+    self: &mut DamageTracker,
+    store: &NodeStore,
+    root: NodeId,
+    viewport_w: f32,
+    viewport_h: f32,
+    out_damage: &mut ArrayList<DamageRect>,
+) {
+    self.clear();
+    out_damage.clear();
+    if (!store.is_alive(root)) {
+        return;
+    }
+    self.visit_dirty_slot(store, root.index(), 0.0, 0.0, viewport_w, viewport_h);
+    for (var i: usize = 0; i < self.rects.len(); i += 1) {
+        out_damage.push(self.rects[i]);
+    }
+}
+
+fn DamageTracker.visit_dirty_slot(
+    self: &mut DamageTracker,
+    store: &NodeStore,
+    slot: u32,
+    ox: f32,
+    oy: f32,
+    vw: f32,
+    vh: f32,
+) {
+    let link = store.link_at(slot);
+    if ((link.dirty & (DIRTY_OWN_PAINT | DIRTY_SUBTREE_PAINT)) == 0) {
+        return;
+    }
+    let b = store.box_at(slot);
+    let ax = ox + b.x;
+    let ay = oy + b.y;
+    if ((link.dirty & DIRTY_OWN_PAINT) != 0) {
+        let x0 = floor_clamp_u32(ax);
+        let y0 = floor_clamp_u32(ay);
+        let x1 = ceil_clamp_u32(ax + b.w, vw);
+        let y1 = ceil_clamp_u32(ay + b.h, vh);
+        if (x1 > x0 && y1 > y0) {
+            self.add_rect(DamageRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+        }
+    }
+    if ((link.dirty & DIRTY_SUBTREE_PAINT) != 0) {
+        var child = link.first_child;
+        let cox = ax - b.scroll_x;
+        let coy = ay - b.scroll_y;
+        while (child != NONE_SLOT) {
+            self.visit_dirty_slot(store, child, cox, coy, vw, vh);
+            child = store.link_at(child).next_sibling;
+        }
+    }
+}
+
+fn clamp_u8_f32(v: f32): u32 {
+    if (v <= 0.0) {
+        return 0;
+    }
+    if (v >= 255.0) {
+        return 255;
+    }
+    return v as u32;
+}
+
+fn pack4_u8(a: f32, b: f32, c: f32, d: f32): u32 {
+    return clamp_u8_f32(a) | (clamp_u8_f32(b) << 8) | (clamp_u8_f32(c) << 16) | (clamp_u8_f32(d) << 24);
+}
+
+fn scale_u8_f32(b: f32, scale: f32): f32 {
+    if (b <= 0.0) {
+        return 0.0;
+    }
+    let v = b * scale + 0.5;
+    if (v < 1.0) {
+        return 1.0;
+    }
+    return v;
+}
+
+fn scale_4u8(packed: u32, scale: f32): u32 {
+    if (packed == 0) {
+        return 0;
+    }
+    let s0 = scale_u8_f32((packed & 0xFF) as f32, scale);
+    let s1 = scale_u8_f32(((packed >> 8) & 0xFF) as f32, scale);
+    let s2 = scale_u8_f32(((packed >> 16) & 0xFF) as f32, scale);
+    let s3 = scale_u8_f32(((packed >> 24) & 0xFF) as f32, scale);
+    return pack4_u8(s0, s1, s2, s3);
+}
+
+/// Scales all logical-pixel geometry in `PaintList` into physical target pixels by `scale`.
+pub fn PaintList.scale_in_place(self: &mut PaintList, scale: f32) {
+    if (scale <= 0.0) {
+        return;
+    }
+    var diff = scale - 1.0;
+    if (diff < 0.0) {
+        diff = -diff;
+    }
+    if (diff < 0.0001) {
+        return;
+    }
+    for (var qi: usize = 0; qi < self.quads.len(); qi += 1) {
+        let q = &mut self.quads[qi];
+        q.x = q.x * scale;
+        q.y = q.y * scale;
+        q.w = q.w * scale;
+        q.h = q.h * scale;
+        q.clip_x = q.clip_x * scale;
+        q.clip_y = q.clip_y * scale;
+        q.clip_w = q.clip_w * scale;
+        q.clip_h = q.clip_h * scale;
+        q.radii_packed = scale_4u8(q.radii_packed, scale);
+        q.border_w_packed = scale_4u8(q.border_w_packed, scale);
+        let kind = q.flags & 0xF;
+        let po = q.payload_offset as usize;
+        if (kind == QUAD_KIND_BORDER) {
+            if ((q.flags & QUAD_FLAG_DASHED_BORDER) != 0 && po < self.paint_words.len()) {
+                q.uv_x = q.uv_x * scale;
+                q.uv_y = q.uv_y * scale;
+                let pw = &mut self.paint_words[po];
+                pw.x = pw.x * scale;
+                pw.y = pw.y * scale;
+                pw.z = pw.z * scale;
+                pw.w = pw.w * scale;
+            }
+        } else if (kind == QUAD_KIND_GRADIENT) {
+            if (po < self.paint_words.len()) {
+                let pw = &mut self.paint_words[po];
+                pw.x = pw.x * scale;
+                pw.y = pw.y * scale;
+                pw.z = pw.z * scale;
+                pw.w = pw.w * scale;
+            }
+        } else if (kind == QUAD_KIND_BACKDROP) {
+            q.uv_x = q.uv_x * scale;
+            if (po < self.paint_words.len()) {
+                self.paint_words[po].x = self.paint_words[po].x * scale;
+            }
+        } else if (kind == QUAD_KIND_PATH_TILE) {
+            let count = ((q.flags >> 16) & 0xFFFF) as usize;
+            for (var ci: usize = 0; ci < count; ci += 1) {
+                let w_idx = po + ci * 2;
+                if (w_idx + 1 < self.paint_words.len()) {
+                    let w0 = &mut self.paint_words[w_idx];
+                    w0.x = w0.x * scale;
+                    w0.y = w0.y * scale;
+                    w0.z = w0.z * scale;
+                    w0.w = w0.w * scale;
+                    let w1 = &mut self.paint_words[w_idx + 1];
+                    w1.x = w1.x * scale;
+                    w1.y = w1.y * scale;
+                }
+            }
+        } else if (kind == QUAD_KIND_SHADOW) {
+            q.uv_x = q.uv_x * scale;
+            q.uv_y = q.uv_y * scale;
+            if (po + 1 < self.paint_words.len()) {
+                let b0 = &mut self.paint_words[po];
+                b0.x = b0.x * scale;
+                b0.y = b0.y * scale;
+                b0.z = b0.z * scale;
+                b0.w = b0.w * scale;
+                let b1 = &mut self.paint_words[po + 1];
+                b1.x = b1.x * scale;
+                b1.y = b1.y * scale;
+            }
+        }
+    }
+    for (var bi: usize = 0; bi < self.backdrops.len(); bi += 1) {
+        self.backdrops[bi].sigma = self.backdrops[bi].sigma * scale;
+    }
+    for (var di: usize = 0; di < self.damage.len(); di += 1) {
+        let d = &mut self.damage[di];
+        let x0 = floor_f32_scalar((d.x as f32) * scale) as u32;
+        let y0 = floor_f32_scalar((d.y as f32) * scale) as u32;
+        let x1 = floor_f32_scalar(((d.x + d.w) as f32) * scale + 0.999) as u32;
+        let y1 = floor_f32_scalar(((d.y + d.h) as f32) * scale + 0.999) as u32;
+        d.x = x0;
+        d.y = y0;
+        var dw: u32 = 1;
+        if (x1 > x0) {
+            dw = x1 - x0;
+        }
+        var dh: u32 = 1;
+        if (y1 > y0) {
+            dh = y1 - y0;
+        }
+        d.w = dw;
+        d.h = dh;
+    }
+}
+
+fn intersect_clip(
+    ax: f32,
+    ay: f32,
+    aw: f32,
+    ah: f32,
+    bx: f32,
+    by: f32,
+    bw: f32,
+    bh: f32
+): f32[4] {
+    var x0 = ax;
+    if (bx > x0) {
+        x0 = bx;
+    }
+    var y0 = ay;
+    if (by > y0) {
+        y0 = by;
+    }
+    var x1 = ax + aw;
+    if (bx + bw < x1) {
+        x1 = bx + bw;
+    }
+    var y1 = ay + ah;
+    if (by + bh < y1) {
+        y1 = by + bh;
+    }
+    var w = x1 - x0;
+    if (w < 0.0) {
+        w = 0.0;
+    }
+    var h = y1 - y0;
+    if (h < 0.0) {
+        h = 0.0;
+    }
+    return [x0, y0, w, h];
+}
+
+/// Optional vector-path emitter seam implemented by `render::path::PathMeshTable` (avoids circular import).
+pub interface PathSource {
+    fn emit_path(
+        self: &Self,
+        path_id: u32,
+        list: &mut PaintList,
+        ox: f32,
+        oy: f32,
+        cx: f32,
+        cy: f32,
+        cw: f32,
+        ch: f32,
+        color_rgba: u32,
+        opacity: f32,
+    );
+}
+
+pub struct NoopPathSource impl PathSource {}
+
+pub fn NoopPathSource.emit_path(
+    self: &NoopPathSource,
+    path_id: u32,
+    list: &mut PaintList,
+    ox: f32,
+    oy: f32,
+    cx: f32,
+    cy: f32,
+    cw: f32,
+    ch: f32,
+    color_rgba: u32,
+    opacity: f32,
+) {
+    discard self;
+    discard path_id;
+    discard move list;
+    discard ox;
+    discard oy;
+    discard cx;
+    discard cy;
+    discard cw;
+    discard ch;
+    discard color_rgba;
+    discard opacity;
+}
+
+/// Builds a flat display list from the committed NodeStore geometry & hot styles only.
+pub fn PaintList.build_from_tree(
+    self: &mut PaintList,
+    store: &NodeStore,
+    root: NodeId,
+    viewport_w: f32,
+    viewport_h: f32
+) {
+    var unused = DamageTracker.new();
+    let noop = NoopPathSource {};
+    var noop_txt = NoopTextPaintSink { unused: 0 };
+    self.build_from_tree_impl<NoopPathSource, NoopTextPaintSink>(
+        store,
+        root,
+        viewport_w,
+        viewport_h,
+        &noop,
+        &mut noop_txt,
+        false,
+        &mut unused,
+        false
+    );
+}
+
+pub interface TextPaintSink {
+    fn emit_node_text(
+        self: &mut Self,
+        store: &NodeStore,
+        slot: u32,
+        ax: f32,
+        ay: f32,
+        bw: f32,
+        bh: f32,
+        cx: f32,
+        cy: f32,
+        cw: f32,
+        ch: f32,
+        eff_op: f32,
+        paint: &mut PaintList,
+    );
+}
+
+struct NoopTextPaintSink impl TextPaintSink {
+    unused: u8;
+}
+
+fn NoopTextPaintSink.emit_node_text(
+    self: &mut NoopTextPaintSink,
+    store: &NodeStore,
+    slot: u32,
+    ax: f32,
+    ay: f32,
+    bw: f32,
+    bh: f32,
+    cx: f32,
+    cy: f32,
+    cw: f32,
+    ch: f32,
+    eff_op: f32,
+    paint: &mut PaintList,
+) {
+    discard move self;
+    discard store;
+    discard slot;
+    discard ax;
+    discard ay;
+    discard bw;
+    discard bh;
+    discard cx;
+    discard cy;
+    discard cw;
+    discard ch;
+    discard eff_op;
+    discard move paint;
+}
+
+/// Builds a full display list (hot styles + cold `PaintExt` gradients, shadows, dashed borders,
+/// images, SVG paths, blend layers, backdrop blur) interleaved in strict z-order with `text_sink`.
+pub fn PaintList.build_from_tree_with_text<P: PathSource, T: TextPaintSink>(
+    self: &mut PaintList,
+    store: &NodeStore,
+    root: NodeId,
+    viewport_w: f32,
+    viewport_h: f32,
+    path_src: &P,
+    text_sink: &mut T,
+    damage: &mut DamageTracker,
+    reduce_transparency: bool,
+) {
+    self.build_from_tree_impl<P, T>(
+        store,
+        root,
+        viewport_w,
+        viewport_h,
+        path_src,
+        text_sink,
+        true,
+        damage,
+        reduce_transparency
+    );
+}
+
+/// Builds a full display list (hot styles + cold `PaintExt` gradients, shadows, dashed borders,
+/// images, SVG paths, blend layers, backdrop blur) and populates coalesced `damage` rects.
+pub fn PaintList.build_from_tree_ex<P: PathSource>(
+    self: &mut PaintList,
+    store: &NodeStore,
+    root: NodeId,
+    viewport_w: f32,
+    viewport_h: f32,
+    path_src: &P,
+    damage: &mut DamageTracker,
+    reduce_transparency: bool,
+) {
+    var noop_txt = NoopTextPaintSink { unused: 0 };
+    self.build_from_tree_impl<P, NoopTextPaintSink>(
+        store,
+        root,
+        viewport_w,
+        viewport_h,
+        path_src,
+        &mut noop_txt,
+        true,
+        damage,
+        reduce_transparency
+    );
+}
+
+struct TopLayerEntry {
+    slot: u32;
+    ox: f32;
+    oy: f32;
+    eff_op: f32;
+    z: i32;
+}
+
+struct ChildZEntry {
+    slot: u32;
+    z: i32;
+}
+
+fn PaintList.build_from_tree_impl<P: PathSource, T: TextPaintSink>(
+    self: &mut PaintList,
+    store: &NodeStore,
+    root: NodeId,
+    viewport_w: f32,
+    viewport_h: f32,
+    path_src: &P,
+    text_sink: &mut T,
+    collect_damage: bool,
+    damage: &mut DamageTracker,
+    reduce_transparency: bool,
+) {
+    self.clear();
+    if (collect_damage) {
+        damage.clear();
+    }
+    if (!store.is_alive(root)) {
+        return;
+    }
+    var top_layer = ArrayList<TopLayerEntry>.new();
+    self.emit_slot<P, T>(
+        store,
+        root.index(),
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        viewport_w,
+        viewport_h,
+        1.0,
+        viewport_w,
+        viewport_h,
+        path_src,
+        text_sink,
+        collect_damage,
+        damage,
+        reduce_transparency,
+        &mut top_layer,
+        false,
+    );
+    // Stable sort queued top-layer portals by z-index and emit unclipped at viewport bounds.
+    if (!top_layer.is_empty()) {
+        for (var i: usize = 1; i < top_layer.len(); i += 1) {
+            let key = top_layer[i];
+            var j = i;
+            while (j > 0 && top_layer[j - 1].z > key.z) {
+                top_layer[j] = top_layer[j - 1];
+                j -= 1;
+            }
+            top_layer[j] = key;
+        }
+        var dummy = ArrayList<TopLayerEntry>.new();
+        for (var i: usize = 0; i < top_layer.len(); i += 1) {
+            let tl = top_layer[i];
+            self.emit_slot<P, T>(
+                store,
+                tl.slot,
+                tl.ox,
+                tl.oy,
+                0.0,
+                0.0,
+                viewport_w,
+                viewport_h,
+                tl.eff_op,
+                viewport_w,
+                viewport_h,
+                path_src,
+                text_sink,
+                collect_damage,
+                damage,
+                reduce_transparency,
+                &mut dummy,
+                true,
+            );
+        }
+    }
+    if (collect_damage) {
+        for (var i: usize = 0; i < damage.rects.len(); i += 1) {
+            self.damage.push(damage.rects[i]);
+        }
+    }
+}
+
+fn emit_linear_gradient_angle(
+    list: &mut PaintList,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    cx: f32,
+    cy: f32,
+    cw: f32,
+    ch: f32,
+    radii: u32,
+    pe: &PaintExt,
+    eff_op: f32,
+) {
+    var cnt = pe.gradient_stop_count as usize;
+    if (cnt < 2) {
+        return;
+    }
+    if (cnt > 8) {
+        cnt = 8;
+    }
+    var stops: GradientStop[8] = [GradientStop { offset: 0.0, color_rgba: 0 }; 8];
+    for (var i: usize = 0; i < cnt; i += 1) {
+        stops[i] = GradientStop {
+            offset: pe.gradient_stops_pos[i],
+            color_rgba: pe.gradient_stops_rgba[i],
+        };
+    }
+    let stops_slice = (&stops)[0..cnt];
+    if (pe.gradient_radial) {
+        var r_outer = w;
+        if (h > r_outer) {
+            r_outer = h;
+        }
+        r_outer = r_outer * 0.5;
+        list.push_radial_gradient(
+            x,
+            y,
+            w,
+            h,
+            cx,
+            cy,
+            cw,
+            ch,
+            radii,
+            x + w * 0.5,
+            y + h * 0.5,
+            0.0,
+            r_outer,
+            stops_slice,
+            eff_op
+        );
+        return;
+    }
+    // CSS linear-gradient angle: 0deg = bottom->top, 90deg = left->right, 180deg = top->bottom.
+    let rad = ((pe.gradient_angle_deg - 90.0) as f64) * 0.017453292519943295;
+    let dx = (rad.cos() as f32) * (w * 0.5);
+    let dy = (rad.sin() as f32) * (h * 0.5);
+    let mx = x + w * 0.5;
+    let my = y + h * 0.5;
+    list.push_linear_gradient(
+        x,
+        y,
+        w,
+        h,
+        cx,
+        cy,
+        cw,
+        ch,
+        radii,
+        mx - dx,
+        my - dy,
+        mx + dx,
+        my + dy,
+        stops_slice,
+        eff_op
+    );
+}
+
+fn PaintList.push_per_side_border_quads(
+    self: &mut PaintList,
+    ax: f32,
+    ay: f32,
+    bw: f32,
+    bh: f32,
+    cx: f32,
+    cy: f32,
+    cw: f32,
+    ch: f32,
+    radii: u32,
+    op_byte: u32,
+    vis_bw: &f32[4],
+    side_col: &u32[4],
+    side_vis: &bool[4],
+) {
+    var emitted: bool[4] = [false; 4];
+    for (var si: usize = 0; si < 4; si += 1) {
+        if (!(*side_vis)[si] || emitted[si]) {
+            continue;
+        }
+        let col = (*side_col)[si];
+        var gw: f32[4] = [0.0; 4];
+        for (var sj: usize = si; sj < 4; sj += 1) {
+            if ((*side_vis)[sj] && (*side_col)[sj] == col) {
+                gw[sj] = (*vis_bw)[sj];
+                emitted[sj] = true;
+            }
+        }
+        self.quads.push(
+            QuadInstance {
+                x: ax,
+                y: ay,
+                w: bw,
+                h: bh,
+                clip_x: cx,
+                clip_y: cy,
+                clip_w: cw,
+                clip_h: ch,
+                radii_packed: radii,
+                color_rgba: 0,
+                border_rgba: col,
+                border_w_packed: pack4_u8(gw[0], gw[1], gw[2], gw[3]),
+                uv_x: 0.0,
+                uv_y: 0.0,
+                flags: (QUAD_KIND_BORDER & 0xF) | (op_byte << 4),
+                payload_offset: 0,
+            }
+        );
+    }
+}
+
+fn PaintList.emit_slot<P: PathSource, T: TextPaintSink>(
+    self: &mut PaintList,
+    store: &NodeStore,
+    slot: u32,
+    ox: f32,
+    oy: f32,
+    cx: f32,
+    cy: f32,
+    cw: f32,
+    ch: f32,
+    parent_opacity: f32,
+    vw: f32,
+    vh: f32,
+    path_src: &P,
+    text_sink: &mut T,
+    collect_damage: bool,
+    damage: &mut DamageTracker,
+    reduce_transparency: bool,
+    top_layer_queue: &mut ArrayList<TopLayerEntry>,
+    emitting_top_layer: bool,
+) {
+    let link = store.link_at(slot);
+    let st = store.style_at(slot);
+    if (st.display == DISPLAY_NONE || (link.flags & FLAG_VISIBLE) == 0 || (link.flags & FLAG_HIDDEN) != 0) {
+        return;
+    }
+    let eff_op = parent_opacity * st.opacity;
+    if (eff_op <= 0.0) {
+        return;
+    }
+
+    let b = store.box_at(slot);
+    var ax = ox + b.x;
+    var ay = oy + b.y;
+    if (st.position == POS_FIXED) {
+        ax = b.x;
+        ay = b.y;
+    } else if (st.position == POS_STICKY) {
+        let sticky_top = st.inset[0];
+        if (ay < cy + sticky_top) {
+            ay = cy + sticky_top;
+        }
+        let max_y = cy + ch - b.h;
+        if (ay > max_y) {
+            ay = max_y;
+        }
+    }
+    var bw = b.w;
+    var bh = b.h;
+    // Snap layout coordinates and non-zero box extents to whole DIP pixels before applying
+    // smooth animation transforms so fractional column heights never create 40x39 or 16x15 circles.
+    ax = floor_f32_scalar(ax + 0.5);
+    ay = floor_f32_scalar(ay + 0.5);
+    if (bw >= 1.0) {
+        bw = floor_f32_scalar(bw + 0.5);
+    }
+    if (bh >= 1.0) {
+        bh = floor_f32_scalar(bh + 0.5);
+    }
+    let pe_opt = store.paint_ext_at(slot);
+    if let pe = pe_opt {
+        if (pe.top_layer && !emitting_top_layer) {
+            top_layer_queue.push(
+                TopLayerEntry {
+                    slot: slot,
+                    ox: ax - b.x,
+                    oy: ay - b.y,
+                    eff_op: eff_op,
+                    z: pe.z_index,
+                }
+            );
+            return;
+        }
+        ax += pe.transform_tx;
+        ay += pe.transform_ty;
+        if (pe.transform_scale != 1.0 && pe.transform_scale > 0.01) {
+            let nw = bw * pe.transform_scale;
+            let nh = bh * pe.transform_scale;
+            ax += (bw - nw) * 0.5;
+            ay += (bh - nh) * 0.5;
+            bw = nw;
+            bh = nh;
+        }
+    }
+    var ncx = cx;
+    var ncy = cy;
+    var ncw = cw;
+    var nch = ch;
+    var node_radii = pack4_u8(
+        st.radii[0],
+        st.radii[1],
+        st.radii[2],
+        st.radii[3]
+    );
+    if let pe = pe_opt {
+        if (pe.clip_path_kind == CLIP_PATH_INSET) {
+            let ct = pe.clip_path_insets[0];
+            let cr = pe.clip_path_insets[1];
+            let cb = pe.clip_path_insets[2];
+            let cl = pe.clip_path_insets[3];
+            var iw = bw - cl - cr;
+            var ih = bh - ct - cb;
+            if (iw < 0.0) {
+                iw = 0.0;
+            }
+            if (ih < 0.0) {
+                ih = 0.0;
+            }
+            let ic = intersect_clip(ncx, ncy, ncw, nch, ax + cl, ay + ct, iw, ih);
+            ncx = ic[0];
+            ncy = ic[1];
+            ncw = ic[2];
+            nch = ic[3];
+            if (pe.clip_path_radius > 0.0) {
+                let rr = pe.clip_path_radius;
+                node_radii = pack4_u8(rr, rr, rr, rr);
+            }
+        } else if (pe.clip_path_kind == CLIP_PATH_CIRCLE) {
+            var rad = pe.clip_path_radius;
+            if (rad <= 0.0) {
+                rad = bw * 0.5;
+                if (bh * 0.5 < rad) {
+                    rad = bh * 0.5;
+                }
+            }
+            let cx0 = ax + bw * 0.5 - rad;
+            let cy0 = ay + bh * 0.5 - rad;
+            let ic = intersect_clip(ncx, ncy, ncw, nch, cx0, cy0, rad * 2.0, rad * 2.0);
+            ncx = ic[0];
+            ncy = ic[1];
+            ncw = ic[2];
+            nch = ic[3];
+            node_radii = pack4_u8(rad, rad, rad, rad);
+        }
+    }
+    let vis = intersect_clip(ax, ay, bw, bh, ncx, ncy, ncw, nch);
+
+    if (collect_damage && (link.dirty & (DIRTY_OWN_PAINT | DIRTY_OWN_LAYOUT | DIRTY_OWN_STYLE)) != 0) {
+        var pad_l: f32 = 0.0;
+        var pad_t: f32 = 0.0;
+        var pad_r: f32 = 0.0;
+        var pad_b: f32 = 0.0;
+        if let pe = pe_opt {
+            if (pe.has_shadow && (pe.shadow_rgba & 0xFF) != 0) {
+                let s_pad = pe.shadow_blur * 3.0 + pe.shadow_spread;
+                if (pe.shadow_dx < 0.0) {
+                    pad_l = -pe.shadow_dx + s_pad;
+                } else {
+                    pad_r = pe.shadow_dx + s_pad;
+                }
+                if (pe.shadow_dy < 0.0) {
+                    pad_t = -pe.shadow_dy + s_pad;
+                } else {
+                    pad_b = pe.shadow_dy + s_pad;
+                }
+                if (pad_l < s_pad) {
+                    pad_l = s_pad;
+                }
+                if (pad_t < s_pad) {
+                    pad_t = s_pad;
+                }
+                if (pad_r < s_pad) {
+                    pad_r = s_pad;
+                }
+                if (pad_b < s_pad) {
+                    pad_b = s_pad;
+                }
+            }
+            if (pe.has_shadow2 && (pe.shadow2_rgba & 0xFF) != 0) {
+                let s2_pad = pe.shadow2_blur * 3.0 + pe.shadow2_spread;
+                if (s2_pad > pad_l) {
+                    pad_l = s2_pad;
+                }
+                if (s2_pad > pad_t) {
+                    pad_t = s2_pad;
+                }
+                if (s2_pad > pad_r) {
+                    pad_r = s2_pad;
+                }
+                if (s2_pad > pad_b) {
+                    pad_b = s2_pad;
+                }
+            }
+            if (pe.outline_width > 0.0 && (pe.outline_rgba & 0xFF) != 0) {
+                let o_pad = pe.outline_width + pe.outline_offset + 1.0;
+                if (o_pad > pad_l) {
+                    pad_l = o_pad;
+                }
+                if (o_pad > pad_t) {
+                    pad_t = o_pad;
+                }
+                if (o_pad > pad_r) {
+                    pad_r = o_pad;
+                }
+                if (o_pad > pad_b) {
+                    pad_b = o_pad;
+                }
+            }
+        }
+        let x0 = floor_clamp_u32(ax - pad_l);
+        let y0 = floor_clamp_u32(ay - pad_t);
+        let x1 = ceil_clamp_u32(ax + bw + pad_r, vw);
+        let y1 = ceil_clamp_u32(ay + bh + pad_b, vh);
+        if (x1 > x0 && y1 > y0) {
+            damage.add_rect(DamageRect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+        }
+    }
+
+    var pushed_layer = false;
+    var layer_bm: u8 = BLEND_NORMAL;
+    var layer_op: f32 = 1.0;
+    if let pe = pe_opt {
+        if (pe.has_layer) {
+            layer_bm = (pe.layer_blend_mode & 0xFF) as u8;
+            layer_op = pe.layer_opacity * eff_op;
+            self.push_layer(layer_bm, layer_op);
+            pushed_layer = true;
+        }
+    }
+
+    let radii = node_radii;
+    let has_bg = (st.bg_rgba & 0xFF) != 0;
+    var side_col: u32[4] = [st.border_rgba; 4];
+    if let pe = pe_opt {
+        if (pe.border_side_mask != 0) {
+            for (var si: usize = 0; si < 4; si += 1) {
+                if ((pe.border_side_mask & ((1 << si) as u8)) != 0) {
+                    side_col[si] = pe.border_side_rgba[si];
+                }
+            }
+        }
+    }
+    var side_vis: bool[4] = [false; 4];
+    var vis_bw: f32[4] = [0.0; 4];
+    var has_border = false;
+    var uniform_border = true;
+    var uniform_col: u32 = st.border_rgba;
+    for (var si: usize = 0; si < 4; si += 1) {
+        if (st.border_w[si] > 0.0 && (side_col[si] & 0xFF) != 0) {
+            side_vis[si] = true;
+            vis_bw[si] = st.border_w[si];
+            if (!has_border) {
+                has_border = true;
+                uniform_col = side_col[si];
+            } else if (side_col[si] != uniform_col) {
+                uniform_border = false;
+            }
+        }
+    }
+
+    // Shadows extend beyond the node box so emit outer shadow2 first, then outer shadow1.
+    if let pe = pe_opt {
+        if (pe.has_shadow2 && (pe.shadow2_rgba & 0xFF) != 0) {
+            let sd2 = ShadowDesc {
+                x: ax,
+                y: ay,
+                w: bw,
+                h: bh,
+                corner_radius: st.radii[0],
+                blur_sigma: pe.shadow2_blur,
+                spread: pe.shadow2_spread,
+                offset_x: pe.shadow2_dx,
+                offset_y: pe.shadow2_dy,
+                color_rgba: pe.shadow2_rgba,
+            };
+            self.push_box_shadow(&sd2, ncx, ncy, ncw, nch, eff_op);
+        }
+        if (pe.has_shadow && !pe.shadow_inset && (pe.shadow_rgba & 0xFF) != 0) {
+            let sd = ShadowDesc {
+                x: ax,
+                y: ay,
+                w: bw,
+                h: bh,
+                corner_radius: st.radii[0],
+                blur_sigma: pe.shadow_blur,
+                spread: pe.shadow_spread,
+                offset_x: pe.shadow_dx,
+                offset_y: pe.shadow_dy,
+                color_rgba: pe.shadow_rgba,
+            };
+            self.push_box_shadow(&sd, ncx, ncy, ncw, nch, eff_op);
+        }
+    }
+
+    if (vis[2] > 0.0 && vis[3] > 0.0) {
+        var has_grad = false;
+        var dashed = false;
+        if let pe = pe_opt {
+            if (pe.has_backdrop_blur && pe.backdrop_blur_radius > 0.0) {
+                var fb_col = st.bg_rgba;
+                if ((fb_col & 0xFF) == 0) {
+                    fb_col = pe.backdrop_tint_rgba | 0xFF;
+                }
+                self.push_backdrop(
+                    ax,
+                    ay,
+                    bw,
+                    bh,
+                    ncx,
+                    ncy,
+                    ncw,
+                    nch,
+                    radii,
+                    pe.backdrop_blur_radius,
+                    pe.backdrop_saturate,
+                    pe.backdrop_tint_rgba,
+                    reduce_transparency,
+                    fb_col,
+                );
+            }
+            if (pe.has_gradient && pe.gradient_stop_count >= 2) {
+                has_grad = true;
+                emit_linear_gradient_angle(
+                    self,
+                    ax,
+                    ay,
+                    bw,
+                    bh,
+                    ncx,
+                    ncy,
+                    ncw,
+                    nch,
+                    radii,
+                    pe,
+                    eff_op
+                );
+            }
+            dashed = pe.dashed_border;
+        }
+
+        let op_byte = clamp_u8_f32(eff_op * 255.0);
+        if (has_grad) {
+            if (has_border) {
+                if (dashed && uniform_border) {
+                    if let pe = pe_opt {
+                        var dash_w = vis_bw[0];
+                        for (var si: usize = 1; si < 4; si += 1) {
+                            if (vis_bw[si] > dash_w) {
+                                dash_w = vis_bw[si];
+                            }
+                        }
+                        self.push_dashed_border(
+                            ax,
+                            ay,
+                            bw,
+                            bh,
+                            ncx,
+                            ncy,
+                            ncw,
+                            nch,
+                            st.radii[0],
+                            dash_w,
+                            pe.dash_len,
+                            pe.gap_len,
+                            uniform_col,
+                            eff_op,
+                        );
+                    }
+                } else if (uniform_border) {
+                    self.quads.push(
+                        QuadInstance {
+                            x: ax,
+                            y: ay,
+                            w: bw,
+                            h: bh,
+                            clip_x: ncx,
+                            clip_y: ncy,
+                            clip_w: ncw,
+                            clip_h: nch,
+                            radii_packed: radii,
+                            color_rgba: 0,
+                            border_rgba: uniform_col,
+                            border_w_packed: pack4_u8(
+                                vis_bw[0],
+                                vis_bw[1],
+                                vis_bw[2],
+                                vis_bw[3]
+                            ),
+                            uv_x: 0.0,
+                            uv_y: 0.0,
+                            flags: (QUAD_KIND_BORDER & 0xF) | (op_byte << 4),
+                            payload_offset: 0,
+                        }
+                    );
+                } else {
+                    self.push_per_side_border_quads(
+                        ax,
+                        ay,
+                        bw,
+                        bh,
+                        ncx,
+                        ncy,
+                        ncw,
+                        nch,
+                        radii,
+                        op_byte,
+                        &vis_bw,
+                        &side_col,
+                        &side_vis,
+                    );
+                }
+            }
+        } else if (dashed) {
+            if (has_bg) {
+                self.quads.push(
+                    QuadInstance {
+                        x: ax,
+                        y: ay,
+                        w: bw,
+                        h: bh,
+                        clip_x: ncx,
+                        clip_y: ncy,
+                        clip_w: ncw,
+                        clip_h: nch,
+                        radii_packed: radii,
+                        color_rgba: st.bg_rgba,
+                        border_rgba: 0,
+                        border_w_packed: 0,
+                        uv_x: 0.0,
+                        uv_y: 0.0,
+                        flags: (QUAD_KIND_SOLID & 0xF) | (op_byte << 4),
+                        payload_offset: 0,
+                    }
+                );
+            }
+            if (has_border) {
+                if (uniform_border) {
+                    if let pe = pe_opt {
+                        var dash_w = vis_bw[0];
+                        for (var si: usize = 1; si < 4; si += 1) {
+                            if (vis_bw[si] > dash_w) {
+                                dash_w = vis_bw[si];
+                            }
+                        }
+                        self.push_dashed_border(
+                            ax,
+                            ay,
+                            bw,
+                            bh,
+                            ncx,
+                            ncy,
+                            ncw,
+                            nch,
+                            st.radii[0],
+                            dash_w,
+                            pe.dash_len,
+                            pe.gap_len,
+                            uniform_col,
+                            eff_op,
+                        );
+                    }
+                } else {
+                    self.push_per_side_border_quads(
+                        ax,
+                        ay,
+                        bw,
+                        bh,
+                        ncx,
+                        ncy,
+                        ncw,
+                        nch,
+                        radii,
+                        op_byte,
+                        &vis_bw,
+                        &side_col,
+                        &side_vis,
+                    );
+                }
+            }
+        } else if (has_bg || has_border) {
+            if (!has_border || uniform_border) {
+                var kind = QUAD_KIND_SOLID;
+                if (!has_bg && has_border) {
+                    kind = QUAD_KIND_BORDER;
+                }
+                var out_border_rgba: u32 = 0;
+                if (has_border) {
+                    out_border_rgba = uniform_col;
+                }
+                self.quads.push(
+                    QuadInstance {
+                        x: ax,
+                        y: ay,
+                        w: bw,
+                        h: bh,
+                        clip_x: ncx,
+                        clip_y: ncy,
+                        clip_w: ncw,
+                        clip_h: nch,
+                        radii_packed: radii,
+                        color_rgba: st.bg_rgba,
+                        border_rgba: out_border_rgba,
+                        border_w_packed: pack4_u8(
+                            vis_bw[0],
+                            vis_bw[1],
+                            vis_bw[2],
+                            vis_bw[3]
+                        ),
+                        uv_x: 0.0,
+                        uv_y: 0.0,
+                        flags: (kind & 0xF) | (op_byte << 4),
+                        payload_offset: 0,
+                    }
+                );
+            } else {
+                if (has_bg) {
+                    self.quads.push(
+                        QuadInstance {
+                            x: ax,
+                            y: ay,
+                            w: bw,
+                            h: bh,
+                            clip_x: ncx,
+                            clip_y: ncy,
+                            clip_w: ncw,
+                            clip_h: nch,
+                            radii_packed: radii,
+                            color_rgba: st.bg_rgba,
+                            border_rgba: 0,
+                            border_w_packed: 0,
+                            uv_x: 0.0,
+                            uv_y: 0.0,
+                            flags: (QUAD_KIND_SOLID & 0xF) | (op_byte << 4),
+                            payload_offset: 0,
+                        }
+                    );
+                }
+                self.push_per_side_border_quads(
+                    ax,
+                    ay,
+                    bw,
+                    bh,
+                    ncx,
+                    ncy,
+                    ncw,
+                    nch,
+                    radii,
+                    op_byte,
+                    &vis_bw,
+                    &side_col,
+                    &side_vis,
+                );
+            }
+        }
+
+        if let pe = pe_opt {
+            if (pe.has_shadow && pe.shadow_inset && (pe.shadow_rgba & 0xFF) != 0) {
+                var ins_t = pe.shadow_blur * 0.5 + pe.shadow_spread;
+                if (ins_t < 2.0) {
+                    ins_t = 2.0;
+                }
+                let ins_clip = intersect_clip(ax, ay, bw, bh, ncx, ncy, ncw, nch);
+                let top_h = ins_t + pe.shadow_dy;
+                if (top_h > 0.0) {
+                    self.push_solid_rect(
+                        ax,
+                        ay,
+                        bw,
+                        top_h,
+                        ins_clip[0],
+                        ins_clip[1],
+                        ins_clip[2],
+                        ins_clip[3],
+                        0,
+                        pe.shadow_rgba,
+                        eff_op * 0.65
+                    );
+                }
+                let left_w = ins_t + pe.shadow_dx;
+                if (left_w > 0.0) {
+                    self.push_solid_rect(
+                        ax,
+                        ay,
+                        left_w,
+                        bh,
+                        ins_clip[0],
+                        ins_clip[1],
+                        ins_clip[2],
+                        ins_clip[3],
+                        0,
+                        pe.shadow_rgba,
+                        eff_op * 0.55
+                    );
+                }
+            }
+            if (pe.outline_width > 0.0 && (pe.outline_rgba & 0xFF) != 0) {
+                let ow = pe.outline_width;
+                let oo = pe.outline_offset;
+                let exp = ow + oo;
+                var or0 = st.radii[0];
+                if (or0 > 0.0 && exp > 0.0) {
+                    or0 += exp;
+                }
+                let oradii = pack4_u8(or0, or0, or0, or0);
+                self.quads.push(
+                    QuadInstance {
+                        x: ax - exp,
+                        y: ay - exp,
+                        w: bw + exp * 2.0,
+                        h: bh + exp * 2.0,
+                        clip_x: ncx,
+                        clip_y: ncy,
+                        clip_w: ncw,
+                        clip_h: nch,
+                        radii_packed: oradii,
+                        color_rgba: 0,
+                        border_rgba: pe.outline_rgba,
+                        border_w_packed: pack4_u8(ow, ow, ow, ow),
+                        uv_x: 0.0,
+                        uv_y: 0.0,
+                        flags: (QUAD_KIND_BORDER & 0xF) | (op_byte << 4),
+                        payload_offset: 0,
+                    }
+                );
+            }
+            if (pe.image_id != 0) {
+                self.push_image_quad(
+                    ax,
+                    ay,
+                    bw,
+                    bh,
+                    ncx,
+                    ncy,
+                    ncw,
+                    nch,
+                    radii,
+                    pe.image_uv[0],
+                    pe.image_uv[1],
+                    pe.image_uv[2],
+                    pe.image_uv[3],
+                    pe.image_id,
+                    pe.image_tint_rgba,
+                    eff_op,
+                );
+            }
+            if (pe.path_id != 0 && (pe.path_rgba & 0xFF) != 0) {
+                path_src.emit_path(
+                    pe.path_id,
+                    self,
+                    ax,
+                    ay,
+                    ncx,
+                    ncy,
+                    ncw,
+                    nch,
+                    pe.path_rgba,
+                    eff_op
+                );
+            }
+        }
+        text_sink.emit_node_text(
+            store,
+            slot,
+            ax,
+            ay,
+            bw,
+            bh,
+            ncx,
+            ncy,
+            ncw,
+            nch,
+            eff_op,
+            self
+        );
+    }
+
+    let clips = (link.flags & FLAG_CLIP) != 0 || st.overflow_x == OVERFLOW_HIDDEN || st.overflow_x == OVERFLOW_CLIP || st.overflow_x == OVERFLOW_SCROLL || st.overflow_x == OVERFLOW_AUTO || st.overflow_y == OVERFLOW_HIDDEN || st.overflow_y == OVERFLOW_CLIP || st.overflow_y == OVERFLOW_SCROLL || st.overflow_y == OVERFLOW_AUTO;
+
+    var next_cx = ncx;
+    var next_cy = ncy;
+    var next_cw = ncw;
+    var next_ch = nch;
+    var recurse = true;
+    if (clips) {
+        next_cx = vis[0];
+        next_cy = vis[1];
+        next_cw = vis[2];
+        next_ch = vis[3];
+        if (next_cw <= 0.0 || next_ch <= 0.0) {
+            recurse = false;
+        }
+    }
+
+    if (recurse) {
+        let child_ox = ax - b.scroll_x;
+        let child_oy = ay - b.scroll_y;
+        var has_z = false;
+        var scan = link.first_child;
+        while (scan != NONE_SLOT) {
+            if let cpe = store.paint_ext_at(scan) {
+                if (cpe.z_index != 0) {
+                    has_z = true;
+                    break;
+                }
+            }
+            scan = store.link_at(scan).next_sibling;
+        }
+        if (!has_z) {
+            var child = link.first_child;
+            while (child != NONE_SLOT) {
+                self.emit_slot<P, T>(
+                    store,
+                    child,
+                    child_ox,
+                    child_oy,
+                    next_cx,
+                    next_cy,
+                    next_cw,
+                    next_ch,
+                    eff_op,
+                    vw,
+                    vh,
+                    path_src,
+                    text_sink,
+                    collect_damage,
+                    damage,
+                    reduce_transparency,
+                    top_layer_queue,
+                    false,
+                );
+                child = store.link_at(child).next_sibling;
+            }
+        } else {
+            var order = ArrayList<ChildZEntry>.new();
+            var ch = link.first_child;
+            while (ch != NONE_SLOT) {
+                var cz: i32 = 0;
+                if let cpe = store.paint_ext_at(ch) {
+                    cz = cpe.z_index;
+                }
+                order.push(ChildZEntry { slot: ch, z: cz });
+                ch = store.link_at(ch).next_sibling;
+            }
+            for (var i: usize = 1; i < order.len(); i += 1) {
+                let k = order[i];
+                var j = i;
+                while (j > 0 && order[j - 1].z > k.z) {
+                    order[j] = order[j - 1];
+                    j -= 1;
+                }
+                order[j] = k;
+            }
+            for (var i: usize = 0; i < order.len(); i += 1) {
+                self.emit_slot<P, T>(
+                    store,
+                    order[i].slot,
+                    child_ox,
+                    child_oy,
+                    next_cx,
+                    next_cy,
+                    next_cw,
+                    next_ch,
+                    eff_op,
+                    vw,
+                    vh,
+                    path_src,
+                    text_sink,
+                    collect_damage,
+                    damage,
+                    reduce_transparency,
+                    top_layer_queue,
+                    false,
+                );
+            }
+        }
+    }
+
+    // Emit overlay scrollbars when overflow is scroll/auto and content exceeds box dimensions.
+    if (vis[2] > 0.0 && vis[3] > 0.0) {
+        if ((st.overflow_y == OVERFLOW_SCROLL || st.overflow_y == OVERFLOW_AUTO) && b.content_h > bh + 1.0 && bh > 12.0) {
+            let max_sy = b.content_h - bh;
+            var ratio_h = (bh / b.content_h) * (bh - 4.0);
+            if (ratio_h < 20.0) {
+                ratio_h = 20.0;
+            }
+            if (ratio_h > bh - 4.0) {
+                ratio_h = bh - 4.0;
+            }
+            var t_sy: f32 = 0.0;
+            if (max_sy > 0.0) {
+                t_sy = b.scroll_y / max_sy;
+            }
+            if (t_sy < 0.0) {
+                t_sy = 0.0;
+            }
+            if (t_sy > 1.0) {
+                t_sy = 1.0;
+            }
+            let thumb_y = ay + 2.0 + t_sy * ((bh - 4.0) - ratio_h);
+            self.push_solid_rect(
+                ax + bw - 8.0,
+                thumb_y,
+                5.0,
+                ratio_h,
+                vis[0],
+                vis[1],
+                vis[2],
+                vis[3],
+                3,
+                0x6474_8B88,
+                eff_op,
+            );
+        }
+        if ((st.overflow_x == OVERFLOW_SCROLL || st.overflow_x == OVERFLOW_AUTO) && b.content_w > bw + 1.0 && bw > 12.0) {
+            let max_sx = b.content_w - bw;
+            var ratio_w = (bw / b.content_w) * (bw - 4.0);
+            if (ratio_w < 20.0) {
+                ratio_w = 20.0;
+            }
+            if (ratio_w > bw - 4.0) {
+                ratio_w = bw - 4.0;
+            }
+            var t_sx: f32 = 0.0;
+            if (max_sx > 0.0) {
+                t_sx = b.scroll_x / max_sx;
+            }
+            if (t_sx < 0.0) {
+                t_sx = 0.0;
+            }
+            if (t_sx > 1.0) {
+                t_sx = 1.0;
+            }
+            let thumb_x = ax + 2.0 + t_sx * ((bw - 4.0) - ratio_w);
+            self.push_solid_rect(
+                thumb_x,
+                ay + bh - 8.0,
+                ratio_w,
+                5.0,
+                vis[0],
+                vis[1],
+                vis[2],
+                vis[3],
+                3,
+                0x6474_8B88,
+                eff_op,
+            );
+        }
+    }
+
+    if (pushed_layer) {
+        self.pop_layer(layer_bm, layer_op);
+    }
+}
+
+pub struct SurfaceDesc {
+    pub width: u32 = 1280;
+    pub height: u32 = 720;
+    pub scale_num: u32 = 96;
+    pub scale_den: u32 = 96;
+}
+
+pub struct FrameReport {
+    pub quads_submitted: u32;
+    pub batches: u32;
+    pub layer_depth_peak: u32;
+    pub backdrops_used: u32;
+    pub damage_rects: u32;
+}
+
+pub enum RenderError {
+    invalid_surface,
+    quad_limit_exceeded,
+    unbalanced_layers,
+    layer_depth_exceeded,
+    backdrop_limit_exceeded,
+}
+
+/// Small renderer seam (Decision D2): implemented by NullRenderer (P1-P2) and RhiftRenderer<B> (P3).
+pub interface RenderBackend {
+    fn create_surface(self: &mut Self, desc: SurfaceDesc): SurfaceId fails RenderError;
+    fn resize_surface(self: &mut Self, id: SurfaceId, w: u32, h: u32, scale: Scale) fails RenderError;
+    fn destroy_surface(self: &mut Self, id: SurfaceId);
+    fn render_frame(self: &mut Self, id: SurfaceId, list: &PaintList): FrameReport fails RenderError;
+}
+
+pub const MAX_LAYER_DEPTH: u32 = 8;
+pub const MAX_BACKDROPS: usize = 16;
+
+struct NullSurface {
+    alive: bool;
+    width: u32;
+    height: u32;
+}
+
+/// Headless validating renderer for unit tests, CI, and ABI fuzzing (zero GPU dependency).
+pub struct NullRenderer impl RenderBackend {
+    surfaces: ArrayList<NullSurface>;
+    pub max_quads: usize;
+    pub frames_rendered: u64;
+    pub total_quads: u64;
+}
+
+pub fn NullRenderer.new(max_quads: usize): NullRenderer {
+    return {
+        surfaces: ArrayList<NullSurface>.new(),
+        max_quads: max_quads,
+        frames_rendered: 0,
+        total_quads: 0,
+    };
+}
+
+pub fn NullRenderer.create_surface(self: &mut NullRenderer, desc: SurfaceDesc): SurfaceId fails RenderError {
+    self.surfaces.push(
+        NullSurface { alive: true, width: desc.width, height: desc.height }
+    );
+    return ok(SurfaceId.from_u32(self.surfaces.len() as u32));
+}
+
+pub fn NullRenderer.resize_surface(
+    self: &mut NullRenderer,
+    id: SurfaceId,
+    w: u32,
+    h: u32,
+    scale: Scale
+) fails RenderError {
+    discard scale;
+    let raw = id.raw();
+    if (raw == 0 || (raw as usize) > self.surfaces.len()) {
+        return err(.invalid_surface);
+    }
+    let idx = (raw - 1) as usize;
+    if (!self.surfaces[idx].alive) {
+        return err(.invalid_surface);
+    }
+    self.surfaces[idx].width = w;
+    self.surfaces[idx].height = h;
+    return ok();
+}
+
+pub fn NullRenderer.destroy_surface(self: &mut NullRenderer, id: SurfaceId) {
+    let raw = id.raw();
+    if (raw == 0 || (raw as usize) > self.surfaces.len()) {
+        return;
+    }
+    self.surfaces[(raw - 1) as usize].alive = false;
+}
+
+pub fn NullRenderer.render_frame(self: &mut NullRenderer, id: SurfaceId, list: &PaintList): FrameReport fails RenderError {
+    let raw = id.raw();
+    if (raw == 0 || (raw as usize) > self.surfaces.len() || !self.surfaces[(raw - 1) as usize].alive) {
+        return err(.invalid_surface);
+    }
+    if (list.quads.len() > self.max_quads) {
+        return err(.quad_limit_exceeded);
+    }
+    if (list.backdrops.len() > MAX_BACKDROPS) {
+        return err(.backdrop_limit_exceeded);
+    }
+
+    var depth: u32 = 0;
+    var peak: u32 = 0;
+    for (var i: usize = 0; i < list.layers.len(); i += 1) {
+        if (list.layers[i].op == LAYER_OP_PUSH) {
+            depth += 1;
+            if (depth > MAX_LAYER_DEPTH) {
+                return err(.layer_depth_exceeded);
+            }
+            if (depth > peak) {
+                peak = depth;
+            }
+        } else {
+            if (depth == 0) {
+                return err(.unbalanced_layers);
+            }
+            depth -= 1;
+        }
+    }
+    if (depth != 0) {
+        return err(.unbalanced_layers);
+    }
+
+    var batches: u32 = 0;
+    var prev_kind: u32 = 0xFFFF;
+    for (var i: usize = 0; i < list.quads.len(); i += 1) {
+        let kind = list.quads[i].flags & 0xF;
+        if (kind != prev_kind) {
+            batches += 1;
+            prev_kind = kind;
+        }
+    }
+
+    self.frames_rendered += 1;
+    self.total_quads += list.quads.len() as u64;
+    return ok(
+        FrameReport {
+            quads_submitted: list.quads.len() as u32,
+            batches: batches,
+            layer_depth_peak: peak,
+            backdrops_used: list.backdrops.len() as u32,
+            damage_rects: list.damage.len() as u32,
+        }
+    );
+}
+
+test "paint_list_clip_culling_and_null_renderer_validation" {
+    var store = NodeStore.new(16);
+    let root = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let visible_card = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let offscreen_card = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    discard store.append_child(root, visible_card);
+    discard store.append_child(root, offscreen_card);
+
+    store.style_mut_at(root.index()).bg_rgba = 0x101010FF;
+    store.box_mut_at(root.index()).w = 200.0;
+    store.box_mut_at(root.index()).h = 200.0;
+    discard store.set_flags(root, FLAG_VISIBLE | FLAG_CLIP);
+
+    store.style_mut_at(visible_card.index()).bg_rgba = 0xFF0000FF;
+    let bv = store.box_mut_at(visible_card.index());
+    bv.x = 10.0;
+    bv.y = 10.0;
+    bv.w = 50.0;
+    bv.h = 50.0;
+
+    store.style_mut_at(offscreen_card.index()).bg_rgba = 0x00FF00FF;
+    let bo = store.box_mut_at(offscreen_card.index());
+    bo.x = 500.0;
+    bo.y = 10.0;
+    bo.w = 50.0;
+    bo.h = 50.0; // clipped outside 200x200!
+
+    var list = PaintList.new();
+    list.build_from_tree(&store, root, 200.0, 200.0);
+    assert(list.quads.len() == 2, "offscreen quad culled by clip");
+
+    var nr = NullRenderer.new(1000);
+    let surf = match nr.create_surface(SurfaceDesc { width: 200, height: 200 }) {
+        ok(s) => s,
+        err(_) => SurfaceId.from_u32(0),
+    };
+    let rep = match nr.render_frame(surf, &list) {
+        ok(r) => r,
+        err(_) => FrameReport {
+            quads_submitted: 0,
+            batches: 0,
+            layer_depth_peak: 0,
+            backdrops_used: 0,
+            damage_rects: 0
+        },
+    };
+    assert(
+        rep.quads_submitted == 2 && rep.batches == 1 && nr.frames_rendered == 1,
+        "null renderer batched 2 solid quads"
+    );
+
+    // Unbalanced layer op must fail with unbalanced_layers.
+    list.layers.push(
+        LayerOp { op: LAYER_OP_PUSH, blend_mode: 0, pad: 0, quad_index: 0, opacity: 1.0 }
+    );
+    let bad = match nr.render_frame(surf, &list) {
+        ok(_) => false,
+        err(e) => match e {
+            .unbalanced_layers => true,
+            _ => false,
+        },
+    };
+    assert(bad, "unbalanced layer rejected");
+}
+
+test "paint_list_gradients_shadows_layers_backdrop_and_damage" {
+    var list = PaintList.new();
+    let stops: GradientStop[3] = [
+        GradientStop { offset: 0.0, color_rgba: 0xFF0000FF },
+        GradientStop { offset: 0.5, color_rgba: 0x00FF00FF },
+        GradientStop { offset: 1.0, color_rgba: 0x0000FFFF },
+    ];
+    list.push_layer(BLEND_MULTIPLY, 0.9);
+    let sh = ShadowDesc {
+        x: 20.0,
+        y: 20.0,
+        w: 100.0,
+        h: 40.0,
+        corner_radius: 8.0,
+        blur_sigma: 6.0,
+        spread: 0.0,
+        offset_x: 0.0,
+        offset_y: 4.0,
+        color_rgba: 0x00000066,
+    };
+    list.push_box_shadow(&sh, 0.0, 0.0, 800.0, 600.0, 1.0);
+    list.push_linear_gradient(
+        20.0,
+        20.0,
+        100.0,
+        40.0,
+        0.0,
+        0.0,
+        800.0,
+        600.0,
+        0,
+        20.0,
+        20.0,
+        120.0,
+        60.0,
+        &stops,
+        1.0
+    );
+    list.push_dashed_border(
+        20.0,
+        20.0,
+        100.0,
+        40.0,
+        0.0,
+        0.0,
+        800.0,
+        600.0,
+        8.0,
+        2.0,
+        6.0,
+        4.0,
+        0xFFFFFFFF,
+        1.0
+    );
+    list.push_glyph_quad(
+        28.0,
+        30.0,
+        8.0,
+        12.0,
+        0.0,
+        0.0,
+        800.0,
+        600.0,
+        0.0,
+        0.0,
+        0.1,
+        0.2,
+        0xFFFFFFFF,
+        true,
+        1.0
+    );
+    list.push_image_quad(
+        130.0,
+        20.0,
+        32.0,
+        32.0,
+        0.0,
+        0.0,
+        800.0,
+        600.0,
+        0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        7,
+        0xFFFFFFFF,
+        1.0
+    );
+    list.push_backdrop(
+        0.0,
+        0.0,
+        200.0,
+        200.0,
+        0.0,
+        0.0,
+        800.0,
+        600.0,
+        0,
+        12.0,
+        1.2,
+        0x20203080,
+        false,
+        0x202030FF
+    );
+    list.push_backdrop(
+        0.0,
+        0.0,
+        200.0,
+        200.0,
+        0.0,
+        0.0,
+        800.0,
+        600.0,
+        0,
+        12.0,
+        1.2,
+        0x20203080,
+        true,
+        0x202030FF
+    );
+    list.pop_layer(BLEND_MULTIPLY, 0.9);
+
+    assert(list.quads.len() == 7, "emitted all 7 quad variants");
+    assert((list.quads[0].flags & 0xF) == QUAD_KIND_SHADOW, "shadow quad kind");
+    assert((list.quads[1].flags & 0xF) == QUAD_KIND_GRADIENT, "gradient quad kind");
+    assert((list.quads[2].flags & QUAD_FLAG_DASHED_BORDER) != 0, "dashed border flag");
+    assert(
+        (list.quads[3].flags & 0xF) == QUAD_KIND_GLYPH_SUBPIXEL,
+        "subpixel glyph kind"
+    );
+    assert((list.quads[4].flags & 0xF) == QUAD_KIND_IMAGE, "image kind");
+    assert(
+        list.backdrops.len() == 1 && (list.quads[6].flags & 0xF) == QUAD_KIND_SOLID,
+        "reduce_transparency emits solid fallback"
+    );
+
+    var nr = NullRenderer.new(64);
+    let surf = match nr.create_surface(SurfaceDesc { width: 800, height: 600 }) {
+        ok(s) => s,
+        err(_) => SurfaceId.from_u32(0),
+    };
+    let rep = match nr.render_frame(surf, &list) {
+        ok(r) => r,
+        err(_) => FrameReport {
+            quads_submitted: 0,
+            batches: 0,
+            layer_depth_peak: 0,
+            backdrops_used: 0,
+            damage_rects: 0
+        },
+    };
+    assert(
+        rep.layer_depth_peak == 1 && rep.backdrops_used == 1,
+        "layer & backdrop accounting"
+    );
+
+    // Incremental DamageTracker coalesces touching/overlapping rects.
+    var dt = DamageTracker.new();
+    dt.add_rect(DamageRect { x: 10, y: 10, w: 20, h: 20 });
+    dt.add_rect(DamageRect { x: 25, y: 15, w: 20, h: 20 }); // overlapping -> merged to [10,10,35,25]
+    dt.add_rect(DamageRect { x: 100, y: 100, w: 10, h: 10 });
+    assert(
+        dt.rects.len() == 2 && dt.rects[0].w == 35 && dt.rects[0].h == 25,
+        "damage rects merged"
+    );
+}
+
+test "paint_list_build_from_tree_ex_cold_paint_ext_and_damage" {
+    var store = NodeStore.new(16);
+    let root = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let card = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let glass = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    discard store.append_child(root, card);
+    discard store.append_child(root, glass);
+
+    store.style_mut_at(root.index()).bg_rgba = 0x181824FF;
+    store.box_mut_at(root.index()).w = 400.0;
+    store.box_mut_at(root.index()).h = 300.0;
+
+    // Card with gradient, dashed border, shadow, blend layer, and image
+    let sc = store.style_mut_at(card.index());
+    sc.border_w = [2.0; 4];
+    sc.border_rgba = 0xFFFFFFFF;
+    sc.radii = [8.0; 4];
+    let bc = store.box_mut_at(card.index());
+    bc.x = 20.0;
+    bc.y = 20.0;
+    bc.w = 160.0;
+    bc.h = 80.0;
+    var pe_c = PaintExt.defaults();
+    pe_c.has_layer = true;
+    pe_c.layer_blend_mode = BLEND_NORMAL as u32;
+    pe_c.layer_opacity = 0.9;
+    pe_c.has_shadow = true;
+    pe_c.shadow_blur = 4.0;
+    pe_c.shadow_rgba = 0x00000080;
+    pe_c.has_gradient = true;
+    pe_c.gradient_stop_count = 2;
+    pe_c.gradient_stops_rgba[0] = 0xFF4040FF;
+    pe_c.gradient_stops_pos[0] = 0.0;
+    pe_c.gradient_stops_rgba[1] = 0x4040FFFF;
+    pe_c.gradient_stops_pos[1] = 1.0;
+    pe_c.dashed_border = true;
+    pe_c.image_id = 3;
+    discard store.set_paint_ext(card, move pe_c);
+
+    // Glass panel with backdrop blur
+    let bg = store.box_mut_at(glass.index());
+    bg.x = 40.0;
+    bg.y = 140.0;
+    bg.w = 200.0;
+    bg.h = 80.0;
+    var pe_g = PaintExt.defaults();
+    pe_g.has_backdrop_blur = true;
+    pe_g.backdrop_blur_radius = 8.0;
+    pe_g.backdrop_tint_rgba = 0xFFFFFF30;
+    discard store.set_paint_ext(glass, move pe_g);
+
+    discard store.mark_dirty(card, DIRTY_OWN_PAINT);
+
+    var list = PaintList.new();
+    var dt = DamageTracker.new();
+    let noop = NoopPathSource {};
+    list.build_from_tree_ex<NoopPathSource>(
+        &store,
+        root,
+        400.0,
+        300.0,
+        &noop,
+        &mut dt,
+        false
+    );
+
+    // Expect: root solid, card shadow + gradient + dashed border + image, glass backdrop
+    assert(list.layers.len() == 2, "push/pop layer for card");
+    assert(list.backdrops.len() == 1, "1 backdrop for glass");
+    assert(list.quads.len() == 6, "6 quads emitted in z-order");
+    assert((list.quads[1].flags & 0xF) == QUAD_KIND_SHADOW, "shadow before fill");
+    assert((list.quads[2].flags & 0xF) == QUAD_KIND_GRADIENT, "gradient fill");
+    assert(
+        (list.quads[3].flags & QUAD_FLAG_DASHED_BORDER) != 0,
+        "dashed border over fill"
+    );
+    assert((list.quads[4].flags & 0xF) == QUAD_KIND_IMAGE, "image after fill");
+    assert((list.quads[5].flags & 0xF) == QUAD_KIND_BACKDROP, "backdrop quad");
+    assert(
+        dt.rects.len() >= 1 && list.damage.len() == dt.rects.len(),
+        "coalesced damage collected"
+    );
+}
+
+test "paint_list_z_index_top_layer_inset_shadow_and_clip_path" {
+    var store = NodeStore.new(16);
+    let root = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let clip_box = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let back = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let portal = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let front = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    discard store.append_child(root, clip_box);
+    discard store.append_child(clip_box, back);
+    discard store.append_child(clip_box, portal);
+    discard store.append_child(clip_box, front);
+
+    store.style_mut_at(root.index()).bg_rgba = 0x101018FF;
+    store.box_mut_at(root.index()).w = 400.0;
+    store.box_mut_at(root.index()).h = 300.0;
+
+    let sc = store.style_mut_at(clip_box.index());
+    sc.overflow_x = OVERFLOW_HIDDEN;
+    sc.overflow_y = OVERFLOW_HIDDEN;
+    store.box_mut_at(clip_box.index()).w = 100.0;
+    store.box_mut_at(clip_box.index()).h = 100.0;
+
+    // Sibling 0: higher z-index + inset shadow + clip-path
+    store.style_mut_at(back.index()).bg_rgba = 0xFF0000FF;
+    store.box_mut_at(back.index()).w = 60.0;
+    store.box_mut_at(back.index()).h = 60.0;
+    var pe_b = PaintExt.defaults();
+    pe_b.z_index = 10;
+    pe_b.has_shadow = true;
+    pe_b.shadow_inset = true;
+    pe_b.shadow_blur = 4.0;
+    pe_b.shadow_rgba = 0x000000AA;
+    pe_b.clip_path_kind = CLIP_PATH_INSET;
+    pe_b.clip_path_insets = [5.0, 5.0, 5.0, 5.0];
+    discard store.set_paint_ext(back, move pe_b);
+
+    // Sibling 1: top-layer portal overflowing outside 100x100 clip_box!
+    store.style_mut_at(portal.index()).bg_rgba = 0x00FF00FF;
+    store.box_mut_at(portal.index()).x = 120.0;
+    store.box_mut_at(portal.index()).y = 120.0;
+    store.box_mut_at(portal.index()).w = 80.0;
+    store.box_mut_at(portal.index()).h = 40.0;
+    var pe_p = PaintExt.defaults();
+    pe_p.top_layer = true;
+    pe_p.z_index = 5;
+    discard store.set_paint_ext(portal, move pe_p);
+
+    // Sibling 2: normal z-index=0 painted before z-index=10
+    store.style_mut_at(front.index()).bg_rgba = 0x0000FFFF;
+    store.box_mut_at(front.index()).x = 10.0;
+    store.box_mut_at(front.index()).w = 40.0;
+    store.box_mut_at(front.index()).h = 40.0;
+
+    var list = PaintList.new();
+    var dt = DamageTracker.new();
+    let noop = NoopPathSource {};
+    list.build_from_tree_ex<NoopPathSource>(
+        &store,
+        root,
+        400.0,
+        300.0,
+        &noop,
+        &mut dt,
+        false
+    );
+
+    // Paint order: root(0), front z=0(1), back z=10 clipped fill(2)+inset_top(3)+inset_left(4), top-layer portal unclipped(5)
+    assert(
+        list.quads.len() == 6,
+        "all quads emitted including inset shadow and top-layer portal"
+    );
+    assert(list.quads[1].color_rgba == 0x0000FFFF, "z=0 painted before z=10");
+    assert(
+        list.quads[2].color_rgba == 0xFF0000FF && list.quads[2].clip_w == 50.0,
+        "clip-path inset tightened clip rect to 50px"
+    );
+    assert(
+        list.quads[3].color_rgba == 0x000000AA && list.quads[4].color_rgba == 0x000000AA,
+        "inset shadow quads emitted"
+    );
+    assert(
+        list.quads[5].color_rgba == 0x00FF00FF && list.quads[5].clip_w == 400.0,
+        "top-layer portal unclipped by parent overflow:hidden"
+    );
+}
+
+test "paint_list_per_side_border_colors_fast_path_and_grouped_quads" {
+    var store = NodeStore.new(16);
+    let root = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let uni = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let multi = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    let trans_top = match store.create() {
+        ok(id) => id,
+        err(_) => NodeId.invalid(),
+    };
+    discard store.append_child(root, uni);
+    discard store.append_child(root, multi);
+    discard store.append_child(root, trans_top);
+
+    store.box_mut_at(root.index()).w = 400.0;
+    store.box_mut_at(root.index()).h = 300.0;
+
+    // 1. Uniform fast-path: single quad with bg + border_rgba
+    let su = store.style_mut_at(uni.index());
+    su.bg_rgba = 0x102030FF;
+    su.border_rgba = 0xFF0000FF;
+    su.border_w = [2.0, 2.0, 2.0, 2.0];
+    store.box_mut_at(uni.index()).w = 80.0;
+    store.box_mut_at(uni.index()).h = 40.0;
+
+    // 2. Multi-color sides: top+bottom=#FF0000FF, right=#00FF00FF, left=#0000FFFF + bg
+    let sm = store.style_mut_at(multi.index());
+    sm.bg_rgba = 0x112233FF;
+    sm.border_rgba = 0xFF0000FF;
+    sm.border_w = [2.0, 3.0, 4.0, 5.0];
+    sm.radii = [6.0; 4];
+    store.box_mut_at(multi.index()).y = 50.0;
+    store.box_mut_at(multi.index()).w = 80.0;
+    store.box_mut_at(multi.index()).h = 40.0;
+    var pe_m = PaintExt.defaults();
+    pe_m.border_side_mask = 0x0A; // right (bit 1) + left (bit 3) override base red
+    pe_m.border_side_rgba[1] = 0x00FF00FF;
+    pe_m.border_side_rgba[3] = 0x0000FFFF;
+    discard store.set_paint_ext(multi, move pe_m);
+
+    // 3. Single transparent side override stays on uniform fast-path omitting top width
+    let st = store.style_mut_at(trans_top.index());
+    st.border_rgba = 0xAABBCCFF;
+    st.border_w = [2.0, 3.0, 4.0, 5.0];
+    store.box_mut_at(trans_top.index()).y = 100.0;
+    store.box_mut_at(trans_top.index()).w = 80.0;
+    store.box_mut_at(trans_top.index()).h = 40.0;
+    var pe_t = PaintExt.defaults();
+    pe_t.border_side_mask = 1;
+    pe_t.border_side_rgba[0] = 0x00000000;
+    discard store.set_paint_ext(trans_top, move pe_t);
+
+    var list = PaintList.new();
+    var dt = DamageTracker.new();
+    let noop = NoopPathSource {};
+    list.build_from_tree_ex<NoopPathSource>(
+        &store,
+        root,
+        400.0,
+        300.0,
+        &noop,
+        &mut dt,
+        false
+    );
+
+    // Expect: uni(1) + multi(bg=1 + 3 color-grouped border quads=4) + trans_top(1) = 6 quads total!
+    assert(
+        list.quads.len() == 6,
+        "per-side border emission produces exact fast-path + grouped quads"
+    );
+    assert(
+        list.quads[0].color_rgba == 0x102030FF && list.quads[0].border_rgba == 0xFF0000FF,
+        "uni fast path single quad"
+    );
+    assert(
+        list.quads[1].color_rgba == 0x112233FF && list.quads[1].border_w_packed == 0,
+        "multi emits bg solid quad first"
+    );
+    assert(
+        list.quads[2].border_rgba == 0xFF0000FF && list.quads[2].border_w_packed == pack4_u8(
+            2.0,
+            0.0,
+            4.0,
+            0.0
+        ),
+        "top+bottom red sides grouped into single border quad"
+    );
+    assert(
+        list.quads[3].border_rgba == 0x00FF00FF && list.quads[3].border_w_packed == pack4_u8(
+            0.0,
+            3.0,
+            0.0,
+            0.0
+        ),
+        "right green border quad emitted"
+    );
+    assert(
+        list.quads[4].border_rgba == 0x0000FFFF && list.quads[4].border_w_packed == pack4_u8(
+            0.0,
+            0.0,
+            0.0,
+            5.0
+        ),
+        "left blue border quad emitted"
+    );
+    assert(
+        list.quads[5].border_rgba == 0xAABBCCFF && list.quads[5].border_w_packed == pack4_u8(
+            0.0,
+            3.0,
+            4.0,
+            5.0
+        ),
+        "transparent top border side zeroed on fast path"
+    );
+}

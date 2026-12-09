@@ -1,0 +1,355 @@
+module cli::lsp;
+
+import std::collection::ArrayList;
+import std::io;
+import std::io::Read;
+import std::string::String;
+import std::string::StringView;
+import std::string::utf8;
+import uix::compiler::compile_uix;
+import uix::diag::Severity;
+import uix::diag::push_usize;
+import uix::diag::sv_eq;
+import uix::diag::sv_slice;
+
+pub struct LspAction {
+    pub has_reply: bool;
+    pub reply_json: String;
+    pub exit_requested: bool;
+}
+
+fn is_ws(c: u8): bool => c == 32 || c == 9 || c == 10 || c == 13;
+
+fn push_json_str(out: &mut String, s: StringView) {
+    out.push('"');
+    let b = s.bytes();
+    for (var i: usize = 0; i < b.len(); i += 1) {
+        let c = b[i];
+        if (c == 34) { out.push_str("\\\""); }
+        else if (c == 92) { out.push_str("\\\\"); }
+        else if (c == 10) { out.push_str("\\n"); }
+        else if (c == 13) { out.push_str("\\r"); }
+        else if (c == 9) { out.push_str("\\t"); }
+        else { out.push_str(sv_slice(s, i, i + 1)); }
+    }
+    out.push('"');
+}
+
+fn read_json_str_at(src: StringView, pos: &mut usize): String? {
+    let b = src.bytes();
+    while (*pos < b.len() && is_ws(b[*pos])) { *pos += 1; }
+    if (*pos >= b.len() || b[*pos] != 34) { return null; }
+    *pos += 1;
+    var out = String.new();
+    while (*pos < b.len()) {
+        let c = b[*pos];
+        if (c == 34) {
+            *pos += 1;
+            return move out;
+        }
+        if (c == 92) {
+            *pos += 1;
+            if (*pos >= b.len()) { return null; }
+            let esc = b[*pos];
+            *pos += 1;
+            if (esc == 34) { out.push('"'); }
+            else if (esc == 92) { out.push('\\'); }
+            else if (esc == 47) { out.push('/'); }
+            else if (esc == 110) { out.push('\n'); }
+            else if (esc == 114) { out.push('\r'); }
+            else if (esc == 116) { out.push('\t'); }
+            else { out.push_str(sv_slice(src, *pos - 1, *pos)); }
+        } else {
+            out.push_str(sv_slice(src, *pos, *pos + 1));
+            *pos += 1;
+        }
+    }
+    return null;
+}
+
+fn skip_json_ws(src: StringView, pos: &mut usize) {
+    let b = src.bytes();
+    while (*pos < b.len() && is_ws(b[*pos])) { *pos += 1; }
+}
+
+// Find a top-level string field `"key": "..."` or extract raw value inside JSON object.
+fn find_string_field(json: StringView, key: StringView): String? {
+    var needle = String.from("\"");
+    needle.push_str(key);
+    needle.push('"');
+    let nb = needle.view().bytes();
+    let jb = json.bytes();
+    if (nb.len() > jb.len()) { return null; }
+    var pos: usize = 0;
+    while (pos + nb.len() <= jb.len()) {
+        // Scan outside string values cheaply; good enough for well-formed JSON-RPC payloads
+        var matched = true;
+        for (var k: usize = 0; k < nb.len(); k += 1) {
+            if (jb[pos + k] != nb[k]) { matched = false; break; }
+        }
+        if (matched) {
+            var p = pos + nb.len();
+            skip_json_ws(json, &mut p);
+            if (p < jb.len() && jb[p] == 58) {
+                p += 1;
+                skip_json_ws(json, &mut p);
+                if (p < jb.len() && jb[p] == 34) {
+                    if let s = read_json_str_at(json, &mut p) {
+                        return move s;
+                    }
+                }
+            }
+        }
+        pos += 1;
+    }
+    return null;
+}
+
+// Finds raw JSON token for `"id"` (number or quoted string) or `"null"`.
+fn find_id_raw(json: StringView): String {
+    let jb = json.bytes();
+    let key = "\"id\"".bytes();
+    var pos: usize = 0;
+    while (pos + key.len() <= jb.len()) {
+        var matched = true;
+        for (var k: usize = 0; k < key.len(); k += 1) {
+            if (jb[pos + k] != key[k]) { matched = false; break; }
+        }
+        if (matched) {
+            var p = pos + key.len();
+            skip_json_ws(json, &mut p);
+            if (p < jb.len() && jb[p] == 58) {
+                p += 1;
+                skip_json_ws(json, &mut p);
+                let val_start = p;
+                if (p < jb.len() && jb[p] == 34) {
+                    var scan = p;
+                    if let _s = read_json_str_at(json, &mut scan) {
+                        discard move _s;
+                        return String.from(sv_slice(json, val_start, scan));
+                    }
+                }
+                while (p < jb.len() && !is_ws(jb[p]) && jb[p] != 44 && jb[p] != 125) {
+                    p += 1;
+                }
+                if (p > val_start) {
+                    return String.from(sv_slice(json, val_start, p));
+                }
+            }
+        }
+        pos += 1;
+    }
+    return String.from("null");
+}
+
+fn find_last_text_field(json: StringView): String? {
+    // Handles both `textDocument.text` (`didOpen`) and last `contentChanges[].text` (`didChange`).
+    var last: String? = null;
+    let key = "\"text\"".bytes();
+    let jb = json.bytes();
+    var pos: usize = 0;
+    while (pos + key.len() <= jb.len()) {
+        var matched = true;
+        for (var k: usize = 0; k < key.len(); k += 1) {
+            if (jb[pos + k] != key[k]) { matched = false; break; }
+        }
+        if (matched) {
+            var p = pos + key.len();
+            skip_json_ws(json, &mut p);
+            if (p < jb.len() && jb[p] == 58) {
+                p += 1;
+                skip_json_ws(json, &mut p);
+                if (p < jb.len() && jb[p] == 34) {
+                    var scan = p;
+                    if let s = read_json_str_at(json, &mut scan) {
+                        last = move s;
+                        pos = scan;
+                        continue;
+                    }
+                }
+            }
+        }
+        pos += 1;
+    }
+    return move last;
+}
+
+fn build_publish_diags(uri: StringView, src: StringView): String {
+    let out = compile_uix(src);
+    var json = String.from("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":");
+    push_json_str(&mut json, uri);
+    json.push_str(",\"diagnostics\":[");
+    for (var i: usize = 0; i < out.diags.items.len(); i += 1) {
+        if (i > 0) { json.push(','); }
+        let d = &out.diags.items[i];
+        var l0: usize = 0;
+        var c0: usize = 0;
+        if (d.span.line > 0) { l0 = (d.span.line - 1) as usize; }
+        if (d.span.col > 0) { c0 = (d.span.col - 1) as usize; }
+        let sev: usize = match d.severity { .error => 1, .warning => 2, };
+        json.push_str("{\"range\":{\"start\":{\"line\":");
+        push_usize(&mut json, l0);
+        json.push_str(",\"character\":");
+        push_usize(&mut json, c0);
+        json.push_str("},\"end\":{\"line\":");
+        push_usize(&mut json, l0);
+        json.push_str(",\"character\":");
+        push_usize(&mut json, c0 + 1);
+        json.push_str("}},\"severity\":");
+        push_usize(&mut json, sev);
+        json.push_str(",\"code\":");
+        push_json_str(&mut json, d.code.view());
+        json.push_str(",\"source\":\"veyl\",\"message\":");
+        push_json_str(&mut json, d.message.view());
+        json.push('}');
+    }
+    json.push_str("]}}");
+    return move json;
+}
+
+/// Processes a single decoded LSP JSON-RPC payload and returns any response notification.
+pub fn lsp_handle_message(payload: StringView): LspAction {
+    let method_opt = find_string_field(payload, "method");
+    if let method_s = move method_opt {
+        let m = method_s.view();
+        if (sv_eq(m, "initialize")) {
+            let id_raw = find_id_raw(payload);
+            var rep = String.from("{\"jsonrpc\":\"2.0\",\"id\":");
+            rep.push_str(id_raw.view());
+            rep.push_str(",\"result\":{\"capabilities\":{\"textDocumentSync\":1},\"serverInfo\":{\"name\":\"veyl-lsp\",\"version\":\"0.1.0\"}}}");
+            return { has_reply: true, reply_json: move rep, exit_requested: false };
+        }
+        if (sv_eq(m, "shutdown")) {
+            let id_raw = find_id_raw(payload);
+            var rep = String.from("{\"jsonrpc\":\"2.0\",\"id\":");
+            rep.push_str(id_raw.view());
+            rep.push_str(",\"result\":null}");
+            return { has_reply: true, reply_json: move rep, exit_requested: false };
+        }
+        if (sv_eq(m, "exit")) {
+            return { has_reply: false, reply_json: String.new(), exit_requested: true };
+        }
+        if (sv_eq(m, "textDocument/didOpen") || sv_eq(m, "textDocument/didChange")) {
+            if let uri_s = find_string_field(payload, "uri") {
+                if let text_s = find_last_text_field(payload) {
+                    let notif = build_publish_diags(uri_s.view(), text_s.view());
+                    return { has_reply: true, reply_json: move notif, exit_requested: false };
+                }
+            }
+        }
+    }
+    return { has_reply: false, reply_json: String.new(), exit_requested: false };
+}
+
+fn read_line_bytes(inp: &mut io::Stdin, line_out: &mut ArrayList<u8>): bool {
+    line_out.clear();
+    var b: u8[1] = [0];
+    while (true) {
+        let rr = inp.read(&mut b);
+        var got: usize = 0;
+        match rr {
+            ok(n) => { got = n; },
+            err(_) => { return false; },
+        };
+        if (got == 0) {
+            return !line_out.is_empty();
+        }
+        if (b[0] == 10) {
+            return true;
+        }
+        if (b[0] != 13) {
+            line_out.push(b[0]);
+        }
+    }
+    return false;
+}
+
+fn parse_content_length(line: Slice<u8>): usize? {
+    // Case-insensitive match for `Content-Length:`
+    let prefix = "content-length:".bytes();
+    if (line.len() < prefix.len()) { return null; }
+    for (var i: usize = 0; i < prefix.len(); i += 1) {
+        var c = line[i];
+        if (c >= 65 && c <= 90) { c += 32; }
+        if (c != prefix[i]) { return null; }
+    }
+    var i = prefix.len();
+    while (i < line.len() && is_ws(line[i])) { i += 1; }
+    var val: usize = 0;
+    var any = false;
+    while (i < line.len() && line[i] >= 48 && line[i] <= 57) {
+        any = true;
+        val = val * 10 + ((line[i] - 48) as usize);
+        i += 1;
+    }
+    if (!any) { return null; }
+    return val;
+}
+
+fn write_lsp_frame(out: &mut io::Stdout, body: StringView) {
+    var frame = String.from("Content-Length: ");
+    push_usize(&mut frame, body.bytes().len());
+    frame.push_str("\r\n\r\n");
+    frame.push_str(body);
+    discard out.write_str(frame.view());
+    discard out.flush();
+}
+
+/// Runs Content-Length framed JSON-RPC LSP server over stdin/stdout until `exit` or EOF.
+pub fn run_lsp_stdio(): i32 {
+    var inp = io::stdin();
+    var out = io::stdout();
+    var line = ArrayList<u8>.new();
+
+    while (true) {
+        var content_len: usize = 0;
+        var got_header = false;
+        while (read_line_bytes(&mut inp, &mut line)) {
+            if (line.is_empty()) {
+                break;
+            }
+            got_header = true;
+            if let cl = parse_content_length(line.as_slice()) {
+                content_len = cl;
+            }
+        }
+        if (!got_header && line.is_empty()) {
+            break;
+        }
+        if (content_len == 0) { continue; }
+        if (content_len > 16 * 1024 * 1024) { return 1; }
+
+        var body = ArrayList<u8>.new();
+        for (var zi: usize = 0; zi < content_len; zi += 1) {
+            body.push(0);
+        }
+        var read_total: usize = 0;
+        while (read_total < content_len) {
+            let chunk = body.as_mut_slice()[read_total..content_len];
+            let rr = inp.read(chunk);
+            var n: usize = 0;
+            match rr {
+                ok(got) => { n = got; },
+                err(_) => { return 1; },
+            };
+            if (n == 0) { return 0; }
+            read_total += n;
+        }
+
+        let payload_res = utf8::view(body.as_slice());
+        var payload_s = String.new();
+        match payload_res {
+            ok(v) => { payload_s = String.from(v); },
+            err(_) => { continue; },
+        };
+
+        let act = lsp_handle_message(payload_s.view());
+        if (act.has_reply) {
+            write_lsp_frame(&mut out, act.reply_json.view());
+        }
+        if (act.exit_requested) {
+            return 0;
+        }
+    }
+    return 0;
+}

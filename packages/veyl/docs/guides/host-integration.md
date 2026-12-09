@@ -1,0 +1,74 @@
+# Host & ABI Integration Guide
+
+Veyl supports two host integration models:
+1. **Crux-native hosts** (direct package dependency — ready today for desktop apps on Windows and Linux).
+2. **Versioned C ABI & generated veneers** (`veyl_get_api` for C11, C++17, Crux, and C#).
+
+---
+
+## 1. Crux-Native Desktop Host (`SceneHost` + Platform Host)
+
+Add `veyl` and `rhift` in `crux.toml` (see [examples/samples/hello_crux/](../../examples/samples/hello_crux/README.md)):
+
+```toml
+[dependencies]
+veyl = { path = "../../..", version = "0.1.0" }
+rhift = { path = "../../../../rhift", version = "0.1.0" }
+```
+
+### Key Host Types (`import veyl::*;`)
+- `SceneHost`: holds `NodeStore`, `ComponentInstance`, `A11yRegistry`, `GlyphAtlas`, `MotionEngine`, `TaskScheduler`, and `DevToolsInspector`.
+- `Win32DesktopHost<D3d12>` / `Win32DesktopHost<Vulkan>` (Windows): manages `Win32Window`, `UiaAdapter`, `DirectWriteBackend`, `RhiftRenderer<B>`, and `SwapchainSurface<B>`.
+- `LinuxDesktopHost<Vulkan>` (Linux): manages XCB / native Wayland windowing, `PortableTextBackend` (Fontconfig/HarfBuzz/FreeType/ICU), `AtspiAdapter`, and `RhiftRenderer<Vulkan>`.
+
+### Loading Single-File vs Multi-File `.uix`
+- **Single-file at runtime / hot reload:**
+  ```crux
+  discard host.scene.compile_and_mount_uix(src.view());
+  // Later on edit:
+  let rep = host.scene.hot_reload_uix(updated_src.view());
+  ```
+- **Multi-file `.uib` / `compile_uix_project`:**
+  ```crux
+  let po = compile_uix_project(sources.as_slice());
+  // Load and mount by @component name (note: topological order places root last):
+  if let bun = Bundle.load(po.uib.as_slice()) {
+      discard host.scene.mount_bundle_component(move bun, "sample.SettingsApp");
+  }
+  ```
+
+### Custom Fonts, Images & Pipeline Cache
+- **Fonts:** `host.stage_font_bytes(ttf_slice)` followed by `host.commit_fonts()` before mounting.
+- **Images (PNG / QOI / GIF / BMP / JPEG):** `host.scene.register_image_bytes("hero.png", bytes)` and reference `src="hero.png"` in `<img />`.
+- **Pipeline Cache:** Set `cfg.pipeline_cache_path` on `RendererConfig` to persist compiled GPU pipelines (`.rhpc`).
+- **Idle Loop:** Only sleep (`host.wait_idle(wait_ms)`) when `res.skipped_idle && !host.scene.has_active_animations()`, waking immediately on window events or `next_wake_delay_ms(...)` timers.
+
+---
+
+## 2. C11 / C++17 / C# Host ABI (`veyl_get_api`)
+
+> **Packaging note:** Full standalone shared library (`veyl.dll` / `.so`) and C header emission from `cruxc` await Cairn `RF2.a` / `RF2.b` (`P-005` in [docs/crux-friction.md](../crux-friction.md)). Today, non-Crux host tests compile and link against the ABI object files directly (`tests/tools/test_multihost.py`); the C ABI surface (`include/veyl/veyl.h`, `include/veyl/veyl_framework.h`) and veneers are already stable.
+
+### Bootstrap Flow
+1. Build your `.uib` and `.meta.json` with `veyl build`:
+   ```powershell
+   veyl build Counter.uix -o Counter.uib --meta Counter.meta.json
+   ```
+2. Generate typed host bindings from `.meta.json`:
+   ```powershell
+   veyl bindgen --meta Counter.meta.json --lang cpp --out Counter.hpp
+   # Supported --lang values: c | cpp | crux | csharp
+   ```
+3. Negotiate the versioned API tables without linking brittle flat symbols:
+   ```c
+   const VeylEngineApi* engine = NULL;
+   const VeylFrameworkApi* fw = NULL;
+   veyl_get_api(VEYL_API_ENGINE, VEYL_ENGINE_ABI_MAJOR, sizeof(VeylEngineApi), (const void**)&engine);
+   veyl_get_api(VEYL_API_FRAMEWORK, VEYL_FRAMEWORK_ABI_MAJOR, sizeof(VeylFrameworkApi), (const void**)&fw);
+   ```
+4. Create `VeylApp` / `VeylWindow`, load the `.uib` bytes (`bundle_load`), look up the component (`component_find` with `interface_hash`), `mount`, subscribe to events (`on`), and drive `app_pump` / `app_wait_source`.
+
+### Thread Safety & Cross-Thread Posting
+- All UI handles (`VeylApp`, `VeylWindow`, `VeylInstance`, etc.) are **main-thread-affined**. Calling API functions from another thread returns `VEYL_WRONG_THREAD` (never aborts).
+- Use `engine->poster_create(app, &poster)` + `engine->post(poster, fn, ud1, ud2, drop)` to marshal work safely from background threads onto the UI loop.
+- Generated veneers also guard `interface_hash` mismatches (`VEYL_SCHEMA_MISMATCH`) and support `bundle_reload` for state-preserving hot reload.

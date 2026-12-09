@@ -1,0 +1,133 @@
+@ui 1
+@component material.MdProgress
+@prop string label = "Syncing"
+@prop string value_text = "64%"
+@prop f64 fill_px = 154.0
+@prop string variant = "linear"
+@prop bool indeterminate = false
+
+@derived bool is_circular = variant == "circular"
+
+<column class="md-prog-root">
+  @if (is_circular) {
+    <row class="md-prog-circ-row">
+      <svg class="md-prog-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+        <path d="M12 3a9 9 0 1 1-6.36 2.64"/>
+      </svg>
+      @if (!empty(label)) {
+        <column class="md-prog-circ-copy">
+          <text class="md-prog-label">@label</text>
+          @if (!empty(value_text)) {
+            <text class="md-prog-val">@value_text</text>
+          }
+        </column>
+      }
+    </row>
+  } else {
+    <column class="md-prog">
+      @if (!empty(label) || !empty(value_text)) {
+        <row class="md-prog-head">
+          <text class="md-prog-label">@label</text>
+          <text class="md-prog-val">@value_text</text>
+        </row>
+      }
+      @if (indeterminate) {
+        <row class="md-prog-track-indet">
+          <box class="md-prog-fill is-indet"/>
+        </row>
+      } else {
+        <row class="md-prog-track">
+          <box class="md-prog-fill" style:width="fill_px"/>
+          <row class="md-prog-rest">
+            <box class="md-prog-stop"/>
+          </row>
+        </row>
+      }
+    </column>
+  }
+</column>
+
+<style>
+@keyframes md-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.md-prog-root {
+  align-items: stretch;
+}
+.md-prog {
+  gap: 6px;
+  align-items: stretch;
+}
+.md-prog-head {
+  justify-content: space-between;
+  align-items: center;
+}
+.md-prog-label {
+  font-family: var(--md-font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--md-on-surface);
+}
+.md-prog-val {
+  font-family: var(--md-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--md-on-surface-variant);
+}
+.md-prog-track {
+  min-width: 140px;
+  height: 4px;
+  gap: 4px;
+  border-radius: var(--md-shape-full);
+  align-items: center;
+}
+.md-prog-track-indet {
+  min-width: 140px;
+  height: 4px;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-secondary-container);
+  align-items: center;
+  overflow: hidden;
+}
+.md-prog-fill {
+  height: 4px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-primary);
+}
+.md-prog-fill.is-indet {
+  width: 92px;
+  margin-left: 56px;
+}
+.md-prog-rest {
+  flex-grow: 1;
+  min-width: 8px;
+  height: 4px;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-secondary-container);
+  align-items: center;
+  justify-content: flex-end;
+}
+.md-prog-stop {
+  width: 4px;
+  height: 4px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-primary);
+}
+.md-prog-circ-row {
+  gap: 10px;
+  align-items: center;
+}
+.md-prog-spinner {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  color: var(--md-primary);
+  animation: md-spin 900ms linear infinite;
+}
+.md-prog-circ-copy {
+  gap: 1px;
+}
+</style>

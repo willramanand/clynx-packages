@@ -1,0 +1,110 @@
+@ui 1
+@component fluent.FlMenu
+@prop i64 count = 4
+@prop i64 selected = -1
+@prop string item0 = "Cut"
+@prop string item1 = "Copy"
+@prop string item2 = "Paste"
+@prop string item3 = "Delete"
+@prop string kbd0 = "Ctrl+X"
+@prop string kbd1 = "Ctrl+C"
+@prop string kbd2 = "Ctrl+V"
+@prop string kbd3 = "Del"
+@prop i64 divider_after = 2
+@event select0()
+@event select1()
+@event select2()
+@event select3()
+@event dismiss()
+
+<column class="fl-menu" on:dismiss="emit dismiss()">
+  <button class="fl-menu-item" class:is-sel="selected == 0" aria-label="@item0" on:click="emit select0()">
+    <text class="fl-menu-lbl" class:is-sel="selected == 0">@item0</text>
+    @if (!empty(kbd0)) {
+      <text class="fl-menu-kbd">@kbd0</text>
+    }
+  </button>
+  @if (divider_after == 0) {
+    <box class="fl-menu-sep"/>
+  }
+  @if (count >= 2) {
+    <button class="fl-menu-item" class:is-sel="selected == 1" aria-label="@item1" on:click="emit select1()">
+      <text class="fl-menu-lbl" class:is-sel="selected == 1">@item1</text>
+      @if (!empty(kbd1)) {
+        <text class="fl-menu-kbd">@kbd1</text>
+      }
+    </button>
+    @if (divider_after == 1) {
+      <box class="fl-menu-sep"/>
+    }
+  }
+  @if (count >= 3) {
+    <button class="fl-menu-item" class:is-sel="selected == 2" aria-label="@item2" on:click="emit select2()">
+      <text class="fl-menu-lbl" class:is-sel="selected == 2">@item2</text>
+      @if (!empty(kbd2)) {
+        <text class="fl-menu-kbd">@kbd2</text>
+      }
+    </button>
+    @if (divider_after == 2) {
+      <box class="fl-menu-sep"/>
+    }
+  }
+  @if (count >= 4) {
+    <button class="fl-menu-item" class:is-sel="selected == 3" aria-label="@item3" on:click="emit select3()">
+      <text class="fl-menu-lbl is-danger">@item3</text>
+      @if (!empty(kbd3)) {
+        <text class="fl-menu-kbd">@kbd3</text>
+      }
+    </button>
+  }
+</column>
+
+<style>
+.fl-menu {
+  width: 224px;
+  padding: 4px;
+  gap: 2px;
+  border-radius: var(--fl-radius-md);
+  background-color: var(--fl-bg-1);
+  border: 1px solid var(--fl-stroke-1);
+  box-shadow: 0 8px 18px var(--fl-shadow-16);
+  align-items: stretch;
+}
+.fl-menu-item {
+  height: 32px;
+  padding: 0px 10px;
+  gap: 8px;
+  border-radius: var(--fl-radius-md);
+  background-color: transparent;
+  align-items: center;
+  justify-content: space-between;
+}
+.fl-menu-item:hover {
+  background-color: var(--fl-bg-subtle-hover);
+}
+.fl-menu-item.is-sel {
+  background-color: var(--fl-brand-bg-2);
+}
+.fl-menu-lbl {
+  font-family: var(--fl-font-sans);
+  font-size: 13px;
+  color: var(--fl-fg-1);
+}
+.fl-menu-lbl.is-sel {
+  font-weight: 600;
+  color: var(--fl-brand-fg-1);
+}
+.fl-menu-lbl.is-danger {
+  color: var(--fl-danger-fg);
+}
+.fl-menu-kbd {
+  font-family: var(--fl-font-mono);
+  font-size: 11px;
+  color: var(--fl-fg-3);
+}
+.fl-menu-sep {
+  height: 1px;
+  margin: 3px 6px;
+  background-color: var(--fl-stroke-2);
+}
+</style>

@@ -1,0 +1,77 @@
+@ui 1
+@component lumen.LmCheckbox
+@prop string label = "Option"
+@prop bool checked = false
+@prop bool indeterminate = false
+@prop bool disabled = false
+@event toggled()
+
+@derived bool filled = checked || indeterminate
+
+<button
+  class="lm-chk-row"
+  class:is-disabled="disabled"
+  aria-label="@label"
+  on:click="if (!disabled) { emit toggled() }">
+  <box class="lm-chk-box" class:is-checked="filled">
+    @if (checked) {
+      <svg class="lm-chk-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+        <path d="M5 12.5 9.5 17 19 7"/>
+      </svg>
+    } else {
+      @if (indeterminate) {
+        <box class="lm-chk-dash"/>
+      }
+    }
+  </box>
+  <text class="lm-chk-label" class:is-disabled="disabled">@label</text>
+</button>
+
+<style>
+.lm-chk-row {
+  height: 26px;
+  gap: 8px;
+  align-items: center;
+  background-color: transparent;
+}
+.lm-chk-row:focus-visible {
+  outline: 2px solid var(--lm-accent);
+  outline-offset: 2px;
+}
+.lm-chk-row.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.lm-chk-box {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--lm-radius-xs);
+  border: 1px solid var(--lm-line-strong);
+  background-color: var(--lm-surface-raised);
+  justify-content: center;
+  align-items: center;
+}
+.lm-chk-box.is-checked {
+  background-color: var(--lm-accent);
+  border-color: var(--lm-accent);
+}
+.lm-chk-svg {
+  width: 12px;
+  height: 12px;
+  color: var(--lm-on-accent);
+}
+.lm-chk-dash {
+  width: 10px;
+  height: 2px;
+  background-color: var(--lm-on-accent);
+  border-radius: 1px;
+}
+.lm-chk-label {
+  font-family: var(--lm-font-sans);
+  font-size: 13px;
+  color: var(--lm-ink);
+}
+.lm-chk-label.is-disabled {
+  color: var(--lm-ink-faint);
+}
+</style>

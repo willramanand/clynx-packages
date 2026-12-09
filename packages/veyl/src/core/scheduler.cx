@@ -1,0 +1,266 @@
+// Structured scoped async/deferred task scheduler with generational handles,
+// automatic scope cancellation, debouncing, and throttling.
+module core::scheduler;
+
+import std::collection::ArrayList;
+import std::string::String;
+import std::string::StringView;
+import uix::diag::sv_eq;
+
+/// Generational task handle (gen:32 | index:32; 0 = invalid).
+pub distinct TaskId: u64;
+
+pub fn TaskId.invalid(): TaskId => TaskId.from_repr(0);
+pub fn TaskId.from_parts(index: u32, gen: u32): TaskId => TaskId.from_repr(((gen as u64) << 32) | (index as u64));
+pub fn TaskId.is_valid(self: TaskId): bool => self.repr() != 0;
+pub fn TaskId.index(self: TaskId): u32 => (self.repr() & 0xFFFF_FFFF) as u32;
+pub fn TaskId.generation(self: TaskId): u32 => (self.repr() >> 32) as u32;
+pub fn TaskId.eq(self: TaskId, other: TaskId): bool => self.repr() == other.repr();
+
+/// Scope handle tied to a component/window lifetime.
+pub distinct TaskScopeId: u64;
+
+pub fn TaskScopeId.invalid(): TaskScopeId => TaskScopeId.from_repr(0);
+pub fn TaskScopeId.from_u64(v: u64): TaskScopeId => TaskScopeId.from_repr(v);
+pub fn TaskScopeId.is_valid(self: TaskScopeId): bool => self.repr() != 0;
+pub fn TaskScopeId.eq(self: TaskScopeId, other: TaskScopeId): bool => self.repr() == other.repr();
+
+pub enum TaskStatus {
+    pending,
+    running,
+    completed,
+    cancelled,
+}
+
+pub struct CompletedTask {
+    pub id: TaskId;
+    pub scope: TaskScopeId;
+    pub tag: String;
+    pub payload: String;
+}
+
+struct TaskEntry {
+    gen: u32;
+    scope: TaskScopeId;
+    tag: String;
+    payload: String;
+    due_ms: u64;
+    status: TaskStatus;
+}
+
+struct ThrottleStamp {
+    scope: TaskScopeId;
+    tag: String;
+    last_spawn_ms: u64;
+}
+
+/// Deterministic scoped task queue supporting due-time execution, debounce, throttle, and scope cancellation.
+pub struct TaskScheduler {
+    entries: ArrayList<TaskEntry>;
+    completed: ArrayList<CompletedTask>;
+    throttles: ArrayList<ThrottleStamp>;
+    next_scope_raw: u64 = 1;
+}
+
+pub fn TaskScheduler.new(): TaskScheduler {
+    return {
+        entries: ArrayList<TaskEntry>.new(),
+        completed: ArrayList<CompletedTask>.new(),
+        throttles: ArrayList<ThrottleStamp>.new(),
+    };
+}
+
+pub fn TaskScheduler.create_scope(self: &mut TaskScheduler): TaskScopeId {
+    let id = TaskScopeId.from_u64(self.next_scope_raw);
+    self.next_scope_raw += 1;
+    return id;
+}
+
+pub fn TaskScheduler.status(self: &TaskScheduler, id: TaskId): TaskStatus {
+    if (!id.is_valid()) { return .cancelled; }
+    let idx = id.index() as usize;
+    if (idx >= self.entries.len() || self.entries[idx].gen != id.generation()) {
+        return .cancelled;
+    }
+    return self.entries[idx].status;
+}
+
+/// Returns the earliest `due_ms` across all pending scheduled tasks, or `null` if none are pending.
+pub fn TaskScheduler.next_due_ms(self: &TaskScheduler): u64? {
+    var best: u64? = null;
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        if (match self.entries[i].status { .pending => true, _ => false, }) {
+            let d = self.entries[i].due_ms;
+            if let cur = best {
+                if (d < cur) { best = d; }
+            } else {
+                best = d;
+            }
+        }
+    }
+    return best;
+}
+
+pub fn TaskScheduler.spawn_scoped(
+    self: &mut TaskScheduler,
+    scope: TaskScopeId,
+    tag: StringView,
+    due_ms: u64,
+    payload: StringView,
+): TaskId {
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        let st = self.entries[i].status;
+        if (match st { .completed => true, .cancelled => true, _ => false, }) {
+            let next_g = self.entries[i].gen + 1;
+            self.entries[i] = TaskEntry {
+                gen: next_g,
+                scope: scope,
+                tag: String.from(tag),
+                payload: String.from(payload),
+                due_ms: due_ms,
+                status: .pending,
+            };
+            return TaskId.from_parts(i as u32, next_g);
+        }
+    }
+    let idx = self.entries.len() as u32;
+    self.entries.push(TaskEntry {
+        gen: 1,
+        scope: scope,
+        tag: String.from(tag),
+        payload: String.from(payload),
+        due_ms: due_ms,
+        status: .pending,
+    });
+    return TaskId.from_parts(idx, 1);
+}
+
+/// Cancels any earlier pending task in `(scope, tag)` and schedules a fresh task at `now_ms + delay_ms`.
+pub fn TaskScheduler.spawn_debounced(
+    self: &mut TaskScheduler,
+    scope: TaskScopeId,
+    tag: StringView,
+    now_ms: u64,
+    delay_ms: u64,
+    payload: StringView,
+): TaskId {
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        if (self.entries[i].scope.eq(scope)
+            && sv_eq(self.entries[i].tag.view(), tag)
+            && match self.entries[i].status { .pending => true, _ => false, })
+        {
+            self.entries[i].status = .cancelled;
+        }
+    }
+    return self.spawn_scoped(scope, tag, now_ms + delay_ms, payload);
+}
+
+/// Schedules a task only if `interval_ms` has elapsed since the previous spawn for `(scope, tag)`.
+pub fn TaskScheduler.spawn_throttled(
+    self: &mut TaskScheduler,
+    scope: TaskScopeId,
+    tag: StringView,
+    now_ms: u64,
+    interval_ms: u64,
+    payload: StringView,
+): TaskId? {
+    var slot: usize? = null;
+    for (var i: usize = 0; i < self.throttles.len(); i += 1) {
+        if (self.throttles[i].scope.eq(scope) && sv_eq(self.throttles[i].tag.view(), tag)) {
+            if (now_ms < self.throttles[i].last_spawn_ms + interval_ms) {
+                return null;
+            }
+            slot = i;
+            break;
+        }
+    }
+    if let si = slot {
+        self.throttles[si].last_spawn_ms = now_ms;
+    } else {
+        self.throttles.push(ThrottleStamp { scope: scope, tag: String.from(tag), last_spawn_ms: now_ms });
+    }
+    return self.spawn_scoped(scope, tag, now_ms, payload);
+}
+
+pub fn TaskScheduler.cancel_task(self: &mut TaskScheduler, id: TaskId): bool {
+    if (!id.is_valid()) { return false; }
+    let idx = id.index() as usize;
+    if (idx >= self.entries.len() || self.entries[idx].gen != id.generation()) {
+        return false;
+    }
+    if (match self.entries[idx].status { .pending => true, .running => true, _ => false, }) {
+        self.entries[idx].status = .cancelled;
+        return true;
+    }
+    return false;
+}
+
+pub fn TaskScheduler.cancel_scope(self: &mut TaskScheduler, scope: TaskScopeId): usize {
+    if (!scope.is_valid()) { return 0; }
+    var cnt: usize = 0;
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        if (self.entries[i].scope.eq(scope)
+            && match self.entries[i].status { .pending => true, .running => true, _ => false, })
+        {
+            self.entries[i].status = .cancelled;
+            cnt += 1;
+        }
+    }
+    return cnt;
+}
+
+pub fn TaskScheduler.tick(self: &mut TaskScheduler, now_ms: u64): usize {
+    var ran: usize = 0;
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        if (match self.entries[i].status { .pending => true, _ => false, } && self.entries[i].due_ms <= now_ms) {
+            self.entries[i].status = .completed;
+            let tid = TaskId.from_parts(i as u32, self.entries[i].gen);
+            self.completed.push(CompletedTask {
+                id: tid,
+                scope: self.entries[i].scope,
+                tag: String.from(self.entries[i].tag.view()),
+                payload: String.from(self.entries[i].payload.view()),
+            });
+            ran += 1;
+        }
+    }
+    return ran;
+}
+
+pub fn TaskScheduler.drain_completed(self: &mut TaskScheduler): ArrayList<CompletedTask> {
+    var out = ArrayList<CompletedTask>.new();
+    for (var i: usize = 0; i < self.completed.len(); i += 1) {
+        out.push(CompletedTask {
+            id: self.completed[i].id,
+            scope: self.completed[i].scope,
+            tag: String.from(self.completed[i].tag.view()),
+            payload: String.from(self.completed[i].payload.view()),
+        });
+    }
+    self.completed.clear();
+    return move out;
+}
+
+test "task_scheduler_scopes_cancel_debounce_and_throttle" {
+    var ts = TaskScheduler.new();
+    let sc1 = ts.create_scope();
+    let sc2 = ts.create_scope();
+
+    let t1 = ts.spawn_debounced(sc1, "search", 100, 200, "p");
+    let t2 = ts.spawn_debounced(sc1, "search", 150, 200, "veyl");
+    assert(match ts.status(t1) { .cancelled => true, _ => false, }, "debounce cancelled earlier task");
+    assert(match ts.status(t2) { .pending => true, _ => false, }, "latest debounced task stays pending");
+
+    assert(ts.tick(250) == 0, "before 350ms debounced task does not fire");
+    assert(ts.tick(350) == 1, "at 350ms debounced task completes");
+    let done = ts.drain_completed();
+    assert(done.len() == 1 && done[0].payload == "veyl", "drained completed debounced payload");
+
+    let th1 = ts.spawn_throttled(sc2, "save", 1000, 500, "v1");
+    let th2 = ts.spawn_throttled(sc2, "save", 1200, 500, "v2");
+    assert(th1 != null && th2 == null, "throttle blocks duplicate within interval");
+
+    discard ts.spawn_scoped(sc1, "bg1", 900, "a");
+    discard ts.spawn_scoped(sc1, "bg2", 900, "b");
+    assert(ts.cancel_scope(sc1) == 2, "cancel_scope cancels all active tasks in scope");
+}

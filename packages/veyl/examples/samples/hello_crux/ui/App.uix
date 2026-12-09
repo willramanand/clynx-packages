@@ -1,0 +1,107 @@
+@ui 1
+@component hello.App
+
+@state i64 count = 0
+@state string greeting = "World"
+@state bool dark = false
+
+@derived string headline = "Hello, " + (empty(trim(greeting)) ? "Veyl" : greeting) + "!"
+@derived string count_text = "Button clicks: " + str(count)
+
+<column class="app-root">
+  <column class="app-card">
+    <text class="app-title">@headline</text>
+    <text class="app-sub">@count_text</text>
+    <text-input class="app-input" @bind:value="greeting" placeholder="Enter your name" aria-label="Your name" />
+    <row class="app-actions">
+      <button class="app-btn app-btn-primary" aria-label="Increment" on:click="count = count + 1">
+        <text class="app-btn-txt-on">Increment</text>
+      </button>
+      <button class="app-btn" aria-label="Reset" on:click="count = 0">
+        <text class="app-btn-txt">Reset</text>
+      </button>
+    </row>
+  </column>
+</column>
+
+<style>
+:root {
+  --bg: #f4f6f6;
+  --card: #ffffff;
+  --border: #d5dcde;
+  --ink: #111a1c;
+  --muted: #4c5a5e;
+  --accent: #0b7a70;
+  --on-accent: #ffffff;
+}
+[data-theme="dark"] {
+  --bg: #12181a;
+  --card: #1b2326;
+  --border: #2b3538;
+  --ink: #edf3f3;
+  --muted: #a2b0b3;
+  --accent: #3fd0bc;
+  --on-accent: #03201c;
+}
+.app-root {
+  width: 100vw;
+  height: 100vh;
+  background-color: var(--bg);
+  justify-content: center;
+  align-items: center;
+}
+.app-card {
+  width: 420px;
+  padding: 24px;
+  gap: 14px;
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  align-items: stretch;
+}
+.app-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.app-sub {
+  font-size: 14px;
+  color: var(--muted);
+}
+.app-input {
+  height: 36px;
+  padding: 0px 10px;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.app-actions {
+  gap: 10px;
+  align-items: center;
+}
+.app-btn {
+  height: 34px;
+  padding: 0px 16px;
+  border-radius: 8px;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  justify-content: center;
+  align-items: center;
+}
+.app-btn-primary {
+  background-color: var(--accent);
+  border-color: var(--accent);
+}
+.app-btn-txt {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.app-btn-txt-on {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--on-accent);
+}
+</style>

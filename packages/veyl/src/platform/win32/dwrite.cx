@@ -1,0 +1,1964 @@
+@target::os("windows")
+module platform::win32::dwrite;
+
+@target::os("windows")
+import bundle::format::fnv1a_64_step;
+@target::os("windows")
+import bundle::format::fnv1a_64_u32;
+@target::os("windows")
+import bundle::format::fnv1a_64_u8;
+@target::os("windows")
+import std::collection::ArrayList;
+@target::os("windows")
+import std::dylib::Library;
+@target::os("windows")
+import std::memory;
+@target::os("windows")
+import std::os::windows::com;
+@target::os("windows")
+import std::os::windows::com::E_NOINTERFACE;
+@target::os("windows")
+import std::os::windows::com::Guid;
+@target::os("windows")
+import std::os::windows::com::S_OK;
+@target::os("windows")
+import std::string::String;
+@target::os("windows")
+import std::string::StringView;
+@target::os("windows")
+import std::string::utf16;
+@target::os("windows")
+import text::atlas::ATLAS_FMT_A8;
+@target::os("windows")
+import text::atlas::GlyphAtlas;
+@target::os("windows")
+import text::atlas::GlyphKey;
+@target::os("windows")
+import text::backend::FontId;
+@target::os("windows")
+import text::backend::ParagraphReq;
+@target::os("windows")
+import text::backend::RasterizedGlyph;
+@target::os("windows")
+import text::backend::ShapedGlyph;
+@target::os("windows")
+import text::backend::ShapedLine;
+@target::os("windows")
+import text::backend::ShapedParagraph;
+@target::os("windows")
+import text::backend::TextBackend;
+@target::os("windows")
+import text::backend::decode_utf8_at;
+
+@target::os("windows")
+pub enum DWriteError {
+    library_load_failed,
+    symbol_lookup_failed,
+    factory_failed,
+    com_error,
+}
+
+// Verified exact C structs matching Windows SDK `dwrite.h` / `dwrite_3.h`
+@target::os("windows")
+c struct DWriteTextMetrics {
+    left: f32;
+    top: f32;
+    width: f32;
+    width_including_trailing: f32;
+    height: f32;
+    layout_width: f32;
+    layout_height: f32;
+    max_bidi_depth: u32;
+    line_count: u32;
+}
+
+@target::os("windows")
+c struct DWriteLineMetrics {
+    length: u32;
+    trailing_ws_length: u32;
+    newline_length: u32;
+    height: f32;
+    baseline: f32;
+    is_trimmed: i32;
+}
+
+@target::os("windows")
+c struct DWriteClusterMetrics {
+    width: f32;
+    length: u16;
+    flags: u16;
+}
+
+@target::os("windows")
+c struct DWriteHitTestMetrics {
+    text_position: u32;
+    length: u32;
+    left: f32;
+    top: f32;
+    width: f32;
+    height: f32;
+    bidi_level: u32;
+    is_text: i32;
+    is_trimmed: i32;
+}
+
+@target::os("windows")
+c struct Win32Rect {
+    left: i32;
+    top: i32;
+    right: i32;
+    bottom: i32;
+}
+
+@target::os("windows")
+c struct DWriteFontFaceMetrics {
+    design_units_per_em: u16;
+    ascent: u16;
+    descent: u16;
+    line_gap: i16;
+    cap_height: u16;
+    x_height: u16;
+    underline_pos: i16;
+    underline_thick: u16;
+    strike_pos: i16;
+    strike_thick: u16;
+}
+
+@target::os("windows")
+c struct DWriteGlyphMetrics {
+    left_side_bearing: i32;
+    advance_width: u32;
+    right_side_bearing: i32;
+    top_side_bearing: i32;
+    advance_height: u32;
+    bottom_side_bearing: i32;
+    vertical_origin_y: i32;
+}
+
+@target::os("windows")
+c struct DWriteGlyphOffset {
+    advance_offset: f32;
+    ascender_offset: f32;
+}
+
+@target::os("windows")
+c struct DWriteGlyphRun {
+    font_face: void*;
+    font_em_size: f32;
+    glyph_count: u32;
+    glyph_indices: const u16*;
+    glyph_advances: (const f32*)?;
+    glyph_offsets: (const DWriteGlyphOffset*)?;
+    is_sideways: i32;
+    bidi_level: u32;
+}
+
+@target::os("windows")
+c struct DWriteGlyphRunDesc {
+    locale_name: (const u16*)?;
+    string: (const u16*)?;
+    string_length: u32;
+    cluster_map: (const u16*)?;
+    text_position: u32;
+}
+
+@target::os("windows")
+c struct DWriteMatrix {
+    m11: f32;
+    m12: f32;
+    m21: f32;
+    m22: f32;
+    dx: f32;
+    dy: f32;
+}
+
+@target::os("windows")
+c struct DWriteRendererVtbl {
+    qi: void*;
+    addref: void*;
+    release: void*;
+    is_pixel_snapping_disabled: void*;
+    get_current_transform: void*;
+    get_pixels_per_dip: void*;
+    draw_glyph_run: void*;
+    draw_underline: void*;
+    draw_strikethrough: void*;
+    draw_inline_object: void*;
+}
+
+@target::os("windows")
+c struct DWriteRendererCom {
+    vtbl: const DWriteRendererVtbl*;
+    dpi_scale: f32;
+    _pad: u32;
+}
+
+@target::os("windows")
+static_assert(memory::size_of<Win32Rect>() == 16, "Win32 RECT must be 16 bytes");
+@target::os("windows")
+static_assert(memory::size_of<DWriteFontFaceMetrics>() == 20, "DWRITE_FONT_METRICS must be 20 bytes");
+@target::os("windows")
+static_assert(memory::size_of<DWriteGlyphMetrics>() == 28, "DWRITE_GLYPH_METRICS must be 28 bytes");
+@target::os("windows")
+static_assert(memory::size_of<DWriteGlyphOffset>() == 8, "DWRITE_GLYPH_OFFSET must be 8 bytes");
+@target::os("windows")
+static_assert(memory::size_of<DWriteGlyphRun>() == 48, "DWRITE_GLYPH_RUN must be 48 bytes");
+@target::os("windows")
+static_assert(memory::size_of<DWriteMatrix>() == 24, "DWRITE_MATRIX must be 24 bytes");
+
+// COM vtable function types (exact slot indices verified against SDK 10.0.26100.0 `dwrite.h` / `dwrite_3.h`)
+@target::os("windows")
+type FnDWriteCreateFactory = extern C fn(u32, const Guid*, void**): i32;
+@target::os("windows")
+type FnIUnknownQi = extern C fn(void*, const Guid*, void**): i32;
+@target::os("windows")
+type FnIUnknownAddRef = extern C fn(void*): u32;
+@target::os("windows")
+type FnIUnknownRelease = extern C fn(void*): u32;
+@target::os("windows")
+type FnGetSystemFontCollection = extern C fn(void*, void**, i32): i32;
+@target::os("windows")
+type FnRegisterFontLoader = extern C fn(void*, void*): i32;
+@target::os("windows")
+type FnFindFamilyName = extern C fn(void*, const u16*, u32*, i32*): i32;
+@target::os("windows")
+type FnGetFontFamily = extern C fn(void*, u32, void**): i32;
+@target::os("windows")
+type FnGetFirstMatchingFont = extern C fn(void*, u32, u32, u32, void**): i32;
+@target::os("windows")
+type FnCreateFontFace = extern C fn(void*, void**): i32;
+@target::os("windows")
+type FnFontFaceGetMetrics = extern C fn(void*, DWriteFontFaceMetrics*);
+@target::os("windows")
+type FnGetDesignGlyphMetrics = extern C fn(void*, const u16*, u32, DWriteGlyphMetrics*, i32): i32;
+@target::os("windows")
+type FnGetGlyphIndices = extern C fn(void*, const u32*, u32, u16*): i32;
+@target::os("windows")
+type FnCreateGlyphRunAnalysis = extern C fn(
+    void*, const DWriteGlyphRun*, f32, void*?, u32, u32, f32, f32, void**
+): i32;
+@target::os("windows")
+type FnGetAlphaTextureBounds = extern C fn(void*, u32, Win32Rect*): i32;
+@target::os("windows")
+type FnCreateAlphaTexture = extern C fn(void*, u32, const Win32Rect*, u8*, u32): i32;
+@target::os("windows")
+type FnCreateTextFormat = extern C fn(
+    void*, const u16*, void*?, u32, u32, u32, f32, const u16*, void**
+): i32;
+@target::os("windows")
+type FnCreateTypography = extern C fn(void*, void**): i32;
+@target::os("windows")
+type FnAddFontFeature = extern C fn(void*, u64): i32;
+@target::os("windows")
+type FnCreateTextLayout = extern C fn(
+    void*, const u16*, u32, void*, f32, f32, void**
+): i32;
+@target::os("windows")
+type FnSetTypography = extern C fn(void*, void*, u64): i32;
+@target::os("windows")
+type FnDrawLayout = extern C fn(void*, void*?, void*, f32, f32): i32;
+@target::os("windows")
+type FnSetWordWrapping = extern C fn(void*, u32): i32;
+@target::os("windows")
+type FnGetLineMetrics = extern C fn(void*, DWriteLineMetrics*?, u32, u32*): i32;
+@target::os("windows")
+type FnGetMetrics = extern C fn(void*, DWriteTextMetrics*): i32;
+@target::os("windows")
+type FnGetClusterMetrics = extern C fn(void*, DWriteClusterMetrics*?, u32, u32*): i32;
+@target::os("windows")
+type FnHitTestPoint = extern C fn(void*, f32, f32, i32*, i32*, DWriteHitTestMetrics*): i32;
+@target::os("windows")
+type FnHitTestTextPos = extern C fn(void*, u32, i32, f32*, f32*, DWriteHitTestMetrics*): i32;
+@target::os("windows")
+type FnSetCharacterSpacing = extern C fn(void*, f32, f32, f32, u64): i32;
+// IDWriteFactory3 / IDWriteFactory5
+@target::os("windows")
+type FnGetSystemFontSet = extern C fn(void*, void**): i32;
+@target::os("windows")
+type FnCreateCollFromSet = extern C fn(void*, void*, void**): i32;
+@target::os("windows")
+type FnCreateFontSetBuilder = extern C fn(void*, void**): i32;
+@target::os("windows")
+type FnCreateInMemLoader = extern C fn(void*, void**): i32;
+@target::os("windows")
+type FnCreateInMemFileRef = extern C fn(void*, void*, const u8*, u32, void*?, void**): i32;
+@target::os("windows")
+type FnAddFontSet = extern C fn(void*, void*): i32;
+@target::os("windows")
+type FnCreateFontSet = extern C fn(void*, void**): i32;
+@target::os("windows")
+type FnAddFontFile = extern C fn(void*, void*): i32;
+
+@target::os("windows")
+const SLOT_IUNKNOWN_QI: usize = 0;
+@target::os("windows")
+const SLOT_IUNKNOWN_ADDREF: usize = 1;
+@target::os("windows")
+const SLOT_IUNKNOWN_RELEASE: usize = 2;
+@target::os("windows")
+const SLOT_FACTORY_GET_SYS_COLLECTION: usize = 3;
+@target::os("windows")
+const SLOT_FACTORY_REGISTER_LOADER: usize = 13;
+@target::os("windows")
+const SLOT_FACTORY_UNREGISTER_LOADER: usize = 14;
+@target::os("windows")
+const SLOT_FACTORY_CREATE_FORMAT: usize = 15;
+@target::os("windows")
+const SLOT_FACTORY_CREATE_TYPOGRAPHY: usize = 16;
+@target::os("windows")
+const SLOT_FACTORY_CREATE_LAYOUT: usize = 18;
+@target::os("windows")
+const SLOT_FACTORY_CREATE_GLYPH_ANALYSIS: usize = 23;
+@target::os("windows")
+const SLOT_FACTORY3_GET_SYS_FONT_SET: usize = 35;
+@target::os("windows")
+const SLOT_FACTORY3_CREATE_COLL_FROM_SET: usize = 37;
+@target::os("windows")
+const SLOT_FACTORY5_CREATE_FONT_SET_BUILDER: usize = 43;
+@target::os("windows")
+const SLOT_FACTORY5_CREATE_INMEM_LOADER: usize = 44;
+@target::os("windows")
+const SLOT_INMEM_CREATE_FILE_REF: usize = 4;
+@target::os("windows")
+const SLOT_FSB_ADD_FONT_SET: usize = 5;
+@target::os("windows")
+const SLOT_FSB_CREATE_FONT_SET: usize = 6;
+@target::os("windows")
+const SLOT_FSB1_ADD_FONT_FILE: usize = 7;
+@target::os("windows")
+const SLOT_TYPO_ADD_FEATURE: usize = 3;
+@target::os("windows")
+const SLOT_COLL_GET_FONT_FAMILY: usize = 4;
+@target::os("windows")
+const SLOT_COLL_FIND_FAMILY_NAME: usize = 5;
+@target::os("windows")
+const SLOT_FAM_GET_FIRST_MATCH: usize = 7;
+@target::os("windows")
+const SLOT_FONT_CREATE_FACE: usize = 13;
+@target::os("windows")
+const SLOT_FACE_GET_METRICS: usize = 8;
+@target::os("windows")
+const SLOT_FACE_GET_DESIGN_METRICS: usize = 10;
+@target::os("windows")
+const SLOT_FACE_GET_GLYPH_INDICES: usize = 11;
+@target::os("windows")
+const SLOT_ANALYSIS_GET_ALPHA_BOUNDS: usize = 3;
+@target::os("windows")
+const SLOT_ANALYSIS_CREATE_ALPHA_TEX: usize = 4;
+@target::os("windows")
+const SLOT_FORMAT_SET_WRAPPING: usize = 5;
+@target::os("windows")
+const SLOT_LAYOUT_SET_TYPOGRAPHY: usize = 40;
+@target::os("windows")
+const SLOT_LAYOUT_DRAW: usize = 58;
+@target::os("windows")
+const SLOT_LAYOUT_GET_LINE_METRICS: usize = 59;
+@target::os("windows")
+const SLOT_LAYOUT_GET_METRICS: usize = 60;
+@target::os("windows")
+const SLOT_LAYOUT_GET_CLUSTER_METRICS: usize = 62;
+@target::os("windows")
+const SLOT_LAYOUT_HIT_TEST_POINT: usize = 64;
+@target::os("windows")
+const SLOT_LAYOUT_HIT_TEST_TEXT_POS: usize = 65;
+@target::os("windows")
+const SLOT_LAYOUT1_SET_CHAR_SPACING: usize = 69;
+
+@target::os("windows")
+const DWRITE_TEX_ALIASED_1X1: u32 = 0;
+@target::os("windows")
+const DWRITE_TEX_CLEARTYPE_3X1: u32 = 1;
+@target::os("windows")
+const OPENTYPE_TAG_TNUM: u32 = 0x6D756E74; // 'tnum'
+@target::os("windows")
+const OPENTYPE_TAG_LNUM: u32 = 0x6D756E6C; // 'lnum'
+
+@target::os("windows")
+pub unsafe fn com_vtbl_slot<F>(obj: void*, slot: usize): F {
+    unsafe {
+        let vtbl_ptr = *(obj.cast<usize>());
+        let slot_addr = *(memory::with_exposed_provenance<usize>(vtbl_ptr).add(slot));
+        return memory::transmute<F>(slot_addr);
+    }
+}
+
+@target::os("windows")
+pub unsafe fn com_addref(obj: void*): u32 {
+    unsafe {
+        let addref = com_vtbl_slot<FnIUnknownAddRef>(obj, SLOT_IUNKNOWN_ADDREF);
+        return addref(obj);
+    }
+}
+
+@target::os("windows")
+pub unsafe fn com_release(obj: void*) {
+    unsafe {
+        let rel = com_vtbl_slot<FnIUnknownRelease>(obj, SLOT_IUNKNOWN_RELEASE);
+        discard rel(obj);
+    }
+}
+
+@target::os("windows")
+pub fn to_wide_nul(s: StringView): ArrayList<u16> {
+    match utf16::to_wide_nul(s.bytes(), memory::AllocRef.heap()) {
+        ok(w) => { return move w; },
+        err(_) => {
+            var empty = ArrayList<u16>.new();
+            empty.push(0);
+            return move empty;
+        },
+    };
+}
+
+@target::os("windows")
+fn build_utf16_with_byte_map(text: StringView, units_out: &mut ArrayList<u16>, map_out: &mut ArrayList<u32>) {
+    units_out.clear();
+    map_out.clear();
+    let bytes = text.bytes();
+    var pos: usize = 0;
+    while (pos < bytes.len()) {
+        let b0 = bytes[pos] as u32;
+        var cp: u32 = b0;
+        var blen: usize = 1;
+        if (b0 < 0x80) {
+            cp = b0;
+            blen = 1;
+        } else if ((b0 & 0xE0) == 0xC0 && pos + 1 < bytes.len()) {
+            cp = ((b0 & 0x1F) << 6) | ((bytes[pos + 1] as u32) & 0x3F);
+            blen = 2;
+        } else if ((b0 & 0xF0) == 0xE0 && pos + 2 < bytes.len()) {
+            cp = ((b0 & 0x0F) << 12) | (((bytes[pos + 1] as u32) & 0x3F) << 6) | ((bytes[pos + 2] as u32) & 0x3F);
+            blen = 3;
+        } else if ((b0 & 0xF8) == 0xF0 && pos + 3 < bytes.len()) {
+            cp = ((b0 & 0x07) << 18) | (((bytes[pos + 1] as u32) & 0x3F) << 12) | (((bytes[pos + 2] as u32) & 0x3F) << 6) | ((bytes[pos + 3] as u32) & 0x3F);
+            blen = 4;
+        }
+        if (cp <= 0xFFFF) {
+            map_out.push(pos as u32);
+            units_out.push(cp as u16);
+        } else {
+            let v = cp - 0x1_0000;
+            map_out.push(pos as u32);
+            units_out.push((0xD800 + (v >> 10)) as u16);
+            map_out.push(pos as u32);
+            units_out.push((0xDC00 + (v & 0x3FF)) as u16);
+        }
+        pos += blen;
+    }
+    map_out.push(bytes.len() as u32); // sentinel end byte offset at units.len()
+}
+
+@target::os("windows")
+fn floor_f32_dw(v: f32): f32 {
+    let i = v as i32;
+    let fi = i as f32;
+    if (fi > v) { return (i - 1) as f32; }
+    return fi;
+}
+
+@target::os("windows")
+struct CapturedGlyph {
+    glyph: ShapedGlyph;
+    u16_pos: u32;
+    base_y: f32;
+}
+
+@target::os("windows")
+struct DrawCaptureCtx {
+    backend: DirectWriteBackend*;
+    u16_map_ptr: const u32*;
+    u16_map_len: usize;
+    items: ArrayList<CapturedGlyph>;
+}
+
+@target::os("windows")
+unsafe fn renderer_qi_impl(this: void*, riid: const Guid*, ppv: void**): i32 {
+    unsafe {
+        *(ppv.cast<usize>()) = 0;
+        let g = &*riid;
+        // IUnknown: 00000000-0000-0000-C000-000000000046
+        // IDWritePixelSnapping: eaf3a2da-ecf4-4d24-b644-b34f6842024b
+        // IDWriteTextRenderer: ef8a8135-5cc6-45fe-8825-c5a0724eb819
+        let is_unk = g.data1 == 0x00000000 && g.data2 == 0 && g.data3 == 0;
+        let is_snap = g.data1 == 0xeaf3a2da && g.data2 == 0xecf4 && g.data3 == 0x4d24;
+        let is_ren = g.data1 == 0xef8a8135 && g.data2 == 0x5cc6 && g.data3 == 0x45fe;
+        if (is_unk || is_snap || is_ren) {
+            *ppv = this;
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+}
+
+@target::os("windows")
+extern C fn dw_ren_qi(this: void*, riid: const Guid*, ppv: void**): i32 {
+    unsafe { return renderer_qi_impl(this, riid, ppv); }
+}
+
+@target::os("windows")
+extern C fn dw_ren_addref(this: void*): u32 {
+    discard this;
+    return 1;
+}
+
+@target::os("windows")
+extern C fn dw_ren_release(this: void*): u32 {
+    discard this;
+    return 1;
+}
+
+@target::os("windows")
+extern C fn dw_ren_snap_disabled(this: void*, ctx: void*?, is_disabled: (i32*)?): i32 {
+    discard this;
+    discard ctx;
+    if let p = is_disabled {
+        unsafe { *p = 1; } // Preserve exact subpixel advances & positions!
+    }
+    return S_OK;
+}
+
+@target::os("windows")
+extern C fn dw_ren_transform(this: void*, ctx: void*?, m: (DWriteMatrix*)?): i32 {
+    discard this;
+    discard ctx;
+    if let p = m {
+        unsafe {
+            *p = DWriteMatrix { m11: 1.0, m12: 0.0, m21: 0.0, m22: 1.0, dx: 0.0, dy: 0.0 };
+        }
+    }
+    return S_OK;
+}
+
+@target::os("windows")
+extern C fn dw_ren_pixels_per_dip(this: void*, ctx: void*?, ppd: (f32*)?): i32 {
+    discard ctx;
+    if let p = ppd {
+        unsafe {
+            let obj = this.cast<DWriteRendererCom>();
+            var sc = (*obj).dpi_scale;
+            if (sc < 0.5) { sc = 1.0; }
+            *p = sc;
+        }
+    }
+    return S_OK;
+}
+
+@target::os("windows")
+extern C fn dw_ren_draw_glyph_run(
+    this: void*,
+    ctx_raw: void*?,
+    baseline_origin_x: f32,
+    baseline_origin_y: f32,
+    measuring_mode: u32,
+    run_raw: (const DWriteGlyphRun*)?,
+    desc_raw: (const DWriteGlyphRunDesc*)?,
+    effect: void*?,
+): i32 {
+    discard this;
+    discard baseline_origin_x;
+    discard measuring_mode;
+    discard effect;
+    if let cr = ctx_raw {
+    if let rr = run_raw {
+    unsafe {
+        let ctx = cr.cast<DrawCaptureCtx>();
+        let run = &*rr;
+        if (run.glyph_count == 0) { return S_OK; }
+        let fid = (*(*ctx).backend).intern_face(run.font_face);
+
+        var desc_pos: u32 = 0;
+        var str_len: u32 = 0;
+        var cmap: (const u16*)? = null;
+        if let dr = desc_raw {
+            let desc = &*dr;
+            desc_pos = desc.text_position;
+            str_len = desc.string_length;
+            cmap = desc.cluster_map;
+        }
+
+        let gc = run.glyph_count as usize;
+        // Build reverse lookup glyph_idx -> first local UTF-16 offset
+        var glyph_to_u16 = ArrayList<u32>.new();
+        for (var k: usize = 0; k < gc; k += 1) { glyph_to_u16.push(0xFFFF_FFFF); }
+        if let cm = cmap {
+            for (var ui: u32 = 0; ui < str_len; ui += 1) {
+                let gv = *cm.add(ui as usize);
+                let gidx = gv as usize;
+                if (gidx < gc && glyph_to_u16[gidx] == 0xFFFF_FFFF) {
+                    glyph_to_u16[gidx] = ui;
+                }
+            }
+        }
+        var last_u16: u32 = 0;
+        for (var k: usize = 0; k < gc; k += 1) {
+            if (glyph_to_u16[k] == 0xFFFF_FFFF) { glyph_to_u16[k] = last_u16; }
+            else { last_u16 = glyph_to_u16[k]; }
+        }
+
+        let umap_ptr = (*ctx).u16_map_ptr;
+        let umap_len = (*ctx).u16_map_len;
+        let rtl = (run.bidi_level & 1) != 0;
+        for (var gi: usize = 0; gi < gc; gi += 1) {
+            let gid = (*run.glyph_indices.add(gi)) as u32;
+            var adv: f32 = 0.0;
+            if let ga = run.glyph_advances {
+                adv = *ga.add(gi);
+            }
+            var xoff: f32 = 0.0;
+            var yoff: f32 = 0.0;
+            if let go = run.glyph_offsets {
+                let off = *go.add(gi);
+                if (rtl) { xoff = -off.advance_offset; }
+                else { xoff = off.advance_offset; }
+                yoff = off.ascender_offset;
+            }
+            let u16_pos = desc_pos + glyph_to_u16[gi];
+            var byte_cl: u32 = 0;
+            if ((u16_pos as usize) < umap_len) {
+                byte_cl = *umap_ptr.add(u16_pos as usize);
+            } else if (umap_len > 0) {
+                byte_cl = *umap_ptr.add(umap_len - 1);
+            }
+            (*ctx).items.push(CapturedGlyph {
+                glyph: ShapedGlyph {
+                    glyph_id: gid,
+                    font_id: fid,
+                    cluster: byte_cl,
+                    x_offset: xoff,
+                    y_offset: yoff,
+                    x_advance: adv,
+                    is_color: false,
+                },
+                u16_pos: u16_pos,
+                base_y: baseline_origin_y,
+            });
+        }
+    }
+    }
+    }
+    return S_OK;
+}
+
+@target::os("windows")
+extern C fn dw_ren_draw_underline(
+    this: void*, ctx: void*?, bx: f32, by: f32, ul: void*, effect: void*?,
+): i32 {
+    discard this; discard ctx; discard bx; discard by; discard ul; discard effect;
+    return S_OK;
+}
+
+@target::os("windows")
+extern C fn dw_ren_draw_strike(
+    this: void*, ctx: void*?, bx: f32, by: f32, st: void*, effect: void*?,
+): i32 {
+    discard this; discard ctx; discard bx; discard by; discard st; discard effect;
+    return S_OK;
+}
+
+@target::os("windows")
+extern C fn dw_ren_draw_inline(
+    this: void*, ctx: void*?, ox: f32, oy: f32, obj: void*, sw: i32, rtl: i32, effect: void*?,
+): i32 {
+    discard this; discard ctx; discard ox; discard oy; discard obj; discard sw; discard rtl; discard effect;
+    return S_OK;
+}
+
+@target::os("windows")
+struct FamilyCacheEntry {
+    query: String;
+    coll_is_custom: bool;
+    family_w: ArrayList<u16>;
+}
+
+@target::os("windows")
+struct FormatCacheEntry {
+    font_family: String;
+    font_size: f32;
+    font_weight: u32;
+    nowrap: bool;
+    font_italic: bool;
+    fmt: void*;
+}
+
+@target::os("windows")
+struct ShapeCacheEntry {
+    hash: u64;
+    text: String;
+    font_family: String;
+    font_size: f32;
+    font_weight: u16;
+    has_max_w: bool;
+    max_width: f32;
+    nowrap: bool;
+    tabular_nums: bool;
+    lining_nums: bool;
+    font_italic: bool;
+    letter_spacing: f32;
+    dpi_scale: f32;
+    para: ShapedParagraph;
+}
+
+/// Windows DirectWrite COM `TextBackend` supporting in-memory custom fonts (`Geist`/`Geist Mono`),
+/// OpenType `tnum`, full `IDWriteTextRenderer` GPOS glyph shaping, and 4-bin HiDPI rasterization.
+@target::os("windows")
+pub struct DirectWriteBackend impl TextBackend {
+    dwrite_dll: Library;
+    factory: void*;
+    has_factory5: bool;
+    font_face: void*?;
+    bold_face: void*?;
+    symbol_face: void*?;
+    inmem_loader: void*?;
+    custom_collection: void*?;
+    font_blobs: ArrayList<ArrayList<u8>>;
+    custom_font_files: ArrayList<void*>;
+    face_table: ArrayList<void*>;
+    default_family_w: ArrayList<u16>;
+    locale_w: ArrayList<u16>;
+    family_cache: ArrayList<FamilyCacheEntry>;
+    format_cache: ArrayList<FormatCacheEntry>;
+    shape_buckets: ArrayList<i32>;
+    shape_entries: ArrayList<ShapeCacheEntry>;
+}
+
+@target::os("windows")
+fn DirectWriteBackend.clear_format_cache(self: &mut DirectWriteBackend) {
+    for (var i: usize = 0; i < self.format_cache.len(); i += 1) {
+        unsafe { com_release(self.format_cache[i].fmt); }
+    }
+    self.format_cache.clear();
+}
+
+@target::os("windows")
+fn DirectWriteBackend.clear_shape_cache(self: &mut DirectWriteBackend) {
+    self.shape_entries.clear();
+    for (var i: usize = 0; i < self.shape_buckets.len(); i += 1) {
+        self.shape_buckets[i] = -1;
+    }
+}
+
+@target::os("windows")
+drop fn DirectWriteBackend(self: &mut DirectWriteBackend) {
+    self.clear_format_cache();
+    self.family_cache.clear();
+    self.clear_shape_cache();
+    if let cc = self.custom_collection {
+        unsafe { com_release(cc); }
+        self.custom_collection = null;
+    }
+    for (var i: usize = 0; i < self.custom_font_files.len(); i += 1) {
+        unsafe { com_release(self.custom_font_files[i]); }
+    }
+    self.custom_font_files.clear();
+    if let loader = self.inmem_loader {
+        unsafe {
+            let unreg = com_vtbl_slot<FnRegisterFontLoader>(self.factory, SLOT_FACTORY_UNREGISTER_LOADER);
+            discard unreg(self.factory, loader);
+            com_release(loader);
+        }
+        self.inmem_loader = null;
+    }
+    for (var i: usize = 0; i < self.face_table.len(); i += 1) {
+        unsafe { com_release(self.face_table[i]); }
+    }
+    self.face_table.clear();
+    if let ff = self.font_face {
+        unsafe { com_release(ff); }
+        self.font_face = null;
+    }
+    if let bf = self.bold_face {
+        unsafe { com_release(bf); }
+        self.bold_face = null;
+    }
+    if let sf = self.symbol_face {
+        unsafe { com_release(sf); }
+        self.symbol_face = null;
+    }
+    unsafe { com_release(self.factory); }
+}
+
+@target::os("windows")
+fn DirectWriteBackend.intern_face(self: &mut DirectWriteBackend, raw_face: void*): FontId {
+    if let ff = self.font_face {
+        if (raw_face == ff) { return FontId.from_repr(1); }
+    }
+    if let bf = self.bold_face {
+        if (raw_face == bf) { return FontId.from_repr(2); }
+    }
+    if let sf = self.symbol_face {
+        if (raw_face == sf) { return FontId.from_repr(3); }
+    }
+    for (var i: usize = 0; i < self.face_table.len(); i += 1) {
+        if (self.face_table[i] == raw_face) {
+            return FontId.from_repr((4 + i) as u32);
+        }
+    }
+    unsafe { discard com_addref(raw_face); }
+    self.face_table.push(raw_face);
+    return FontId.from_repr((3 + self.face_table.len()) as u32);
+}
+
+@target::os("windows")
+fn DirectWriteBackend.face_for_id(self: &DirectWriteBackend, fid: FontId): void*? {
+    let raw = fid.raw();
+    if (raw == 1) { return self.font_face; }
+    if (raw == 2) {
+        if let bf = self.bold_face { return bf; }
+        return self.font_face;
+    }
+    if (raw == 3) {
+        if let sf = self.symbol_face { return sf; }
+        return self.font_face;
+    }
+    if (raw >= 4) {
+        let idx = (raw - 4) as usize;
+        if (idx < self.face_table.len()) { return self.face_table[idx]; }
+    }
+    return self.font_face;
+}
+
+@target::os("windows")
+fn find_family_in_collection(coll: void*, family_w: const u16*): bool {
+    var fam_idx: u32 = 0;
+    var exists: i32 = 0;
+    unsafe {
+        let find_fn = com_vtbl_slot<FnFindFamilyName>(coll, SLOT_COLL_FIND_FAMILY_NAME);
+        if (find_fn(coll, family_w, &raw mut fam_idx, &raw mut exists) < 0) { return false; }
+    }
+    return exists != 0;
+}
+
+@target::os("windows")
+fn resolve_font_face_weighted(factory: void*, family_w: const u16*, weight: u32, require_exact: bool): void*? {
+    var coll_opt: void*? = null;
+    unsafe {
+        let get_coll = com_vtbl_slot<FnGetSystemFontCollection>(factory, SLOT_FACTORY_GET_SYS_COLLECTION);
+        if (get_coll(factory, com::void_slot(&mut coll_opt), 0) < 0) { return null; }
+    }
+    if let coll = coll_opt {
+        var fam_idx: u32 = 0;
+        var exists: i32 = 0;
+        unsafe {
+            let find_fn = com_vtbl_slot<FnFindFamilyName>(coll, SLOT_COLL_FIND_FAMILY_NAME);
+            discard find_fn(coll, family_w, &raw mut fam_idx, &raw mut exists);
+        }
+        if (exists == 0) {
+            if (require_exact) {
+                unsafe { com_release(coll); }
+                return null;
+            }
+            fam_idx = 0;
+        }
+        var fam_opt: void*? = null;
+        unsafe {
+            let get_fam = com_vtbl_slot<FnGetFontFamily>(coll, SLOT_COLL_GET_FONT_FAMILY);
+            discard get_fam(coll, fam_idx, com::void_slot(&mut fam_opt));
+            com_release(coll);
+        }
+        if let fam = fam_opt {
+            var font_opt: void*? = null;
+            unsafe {
+                let get_font = com_vtbl_slot<FnGetFirstMatchingFont>(fam, SLOT_FAM_GET_FIRST_MATCH);
+                discard get_font(fam, weight, 5, 0, com::void_slot(&mut font_opt));
+                com_release(fam);
+            }
+            if let font = font_opt {
+                var face_opt: void*? = null;
+                unsafe {
+                    let mk_face = com_vtbl_slot<FnCreateFontFace>(font, SLOT_FONT_CREATE_FACE);
+                    discard mk_face(font, com::void_slot(&mut face_opt));
+                    com_release(font);
+                }
+                return face_opt;
+            }
+        }
+    }
+    return null;
+}
+
+@target::os("windows")
+pub fn DirectWriteBackend.new(default_family: StringView): DirectWriteBackend fails DWriteError {
+    var lib_opt: Library? = null;
+    unsafe {
+        match Library.open("dwrite.dll") {
+            ok(l) => { lib_opt = move l; },
+            err(_) => {},
+        };
+    }
+    if let lib = move lib_opt {
+        var create_opt: FnDWriteCreateFactory? = null;
+        unsafe {
+            match lib.symbol<FnDWriteCreateFactory>("DWriteCreateFactory") {
+                ok(sym) => { create_opt = sym.get(); },
+                err(_) => {},
+            };
+        }
+        if let create_fn = create_opt {
+            // Try IID_IDWriteFactory5: 958DB99A-BE2A-4F09-AF7D-65189803D1D3
+            let iid5 = Guid {
+                data1: 0x958DB99A,
+                data2: 0xBE2A,
+                data3: 0x4F09,
+                data4: [0xAF, 0x7D, 0x65, 0x18, 0x98, 0x03, 0xD1, 0xD3],
+            };
+            var raw_fac: void*? = null;
+            var hr: i32 = -1;
+            var is_f5 = false;
+            unsafe { hr = create_fn(0, &raw iid5, com::void_slot(&mut raw_fac)); }
+            if (hr >= 0 && raw_fac != null) {
+                is_f5 = true;
+            } else {
+                // Fallback IID_IDWriteFactory: b859ee5a-d838-4b5b-a2e8-1adc7d93db48
+                let iid = Guid {
+                    data1: 0xb859ee5a,
+                    data2: 0xd838,
+                    data3: 0x4b5b,
+                    data4: [0xa2, 0xe8, 0x1a, 0xdc, 0x7d, 0x93, 0xdb, 0x48],
+                };
+                unsafe { hr = create_fn(0, &raw iid, com::void_slot(&mut raw_fac)); }
+            }
+            if (hr < 0) { return err(.factory_failed); }
+            if let fac = raw_fac {
+                let fam_w = to_wide_nul(default_family);
+                let ff = resolve_font_face_weighted(fac, fam_w.as_slice().as_ptr(), 400, true);
+                if (ff == null) {
+                    unsafe { com_release(fac); }
+                    return err(.factory_failed);
+                }
+                return ok(DirectWriteBackend {
+                    dwrite_dll: move lib,
+                    factory: fac,
+                    has_factory5: is_f5,
+                    font_face: ff,
+                    bold_face: null,
+                    symbol_face: null,
+                    inmem_loader: null,
+                    custom_collection: null,
+                    font_blobs: ArrayList<ArrayList<u8>>.new(),
+                    custom_font_files: ArrayList<void*>.new(),
+                    face_table: ArrayList<void*>.new(),
+                    default_family_w: move fam_w,
+                    locale_w: to_wide_nul("en-US"),
+                    family_cache: ArrayList<FamilyCacheEntry>.new(),
+                    format_cache: ArrayList<FormatCacheEntry>.new(),
+                    shape_buckets: new_shape_buckets(),
+                    shape_entries: ArrayList<ShapeCacheEntry>.new(),
+                });
+            }
+            return err(.factory_failed);
+        }
+        return err(.symbol_lookup_failed);
+    }
+    return err(.library_load_failed);
+}
+
+@target::os("windows")
+fn DirectWriteBackend.rebuild_custom_collection(self: &mut DirectWriteBackend): bool {
+    if (!self.has_factory5 || self.custom_font_files.is_empty()) { return false; }
+    var fsb_opt: void*? = null;
+    unsafe {
+        let mk_fsb = com_vtbl_slot<FnCreateFontSetBuilder>(self.factory, SLOT_FACTORY5_CREATE_FONT_SET_BUILDER);
+        if (mk_fsb(self.factory, com::void_slot(&mut fsb_opt)) < 0) { return false; }
+    }
+    if let fsb = fsb_opt {
+        for (var i: usize = 0; i < self.custom_font_files.len(); i += 1) {
+            unsafe {
+                let add_ff = com_vtbl_slot<FnAddFontFile>(fsb, SLOT_FSB1_ADD_FONT_FILE);
+                discard add_ff(fsb, self.custom_font_files[i]);
+            }
+        }
+        var sys_set_opt: void*? = null;
+        unsafe {
+            let get_sys = com_vtbl_slot<FnGetSystemFontSet>(self.factory, SLOT_FACTORY3_GET_SYS_FONT_SET);
+            if (get_sys(self.factory, com::void_slot(&mut sys_set_opt)) >= 0) {
+                if let ss = sys_set_opt {
+                    let add_fs = com_vtbl_slot<FnAddFontSet>(fsb, SLOT_FSB_ADD_FONT_SET);
+                    discard add_fs(fsb, ss);
+                    com_release(ss);
+                }
+            }
+        }
+        var merged_opt: void*? = null;
+        unsafe {
+            let mk_set = com_vtbl_slot<FnCreateFontSet>(fsb, SLOT_FSB_CREATE_FONT_SET);
+            discard mk_set(fsb, com::void_slot(&mut merged_opt));
+            com_release(fsb);
+        }
+        if let mset = merged_opt {
+            var coll_opt: void*? = null;
+            unsafe {
+                let mk_coll = com_vtbl_slot<FnCreateCollFromSet>(self.factory, SLOT_FACTORY3_CREATE_COLL_FROM_SET);
+                discard mk_coll(self.factory, mset, com::void_slot(&mut coll_opt));
+                com_release(mset);
+            }
+            if let nc = coll_opt {
+                if let old = self.custom_collection {
+                    unsafe { com_release(old); }
+                }
+                self.custom_collection = nc;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// Stages an in-memory TTF/OTF font blob without rebuilding the custom collection yet.
+/// Call `commit_custom_fonts()` once after staging a batch of font files.
+@target::os("windows")
+pub fn DirectWriteBackend.stage_font_bytes(self: &mut DirectWriteBackend, bytes: Slice<u8>): bool {
+    if (!self.has_factory5 || bytes.is_empty()) { return false; }
+    if (self.inmem_loader == null) {
+        var ldr_opt: void*? = null;
+        unsafe {
+            let mk_ldr = com_vtbl_slot<FnCreateInMemLoader>(self.factory, SLOT_FACTORY5_CREATE_INMEM_LOADER);
+            if (mk_ldr(self.factory, com::void_slot(&mut ldr_opt)) < 0) { return false; }
+            if let l = ldr_opt {
+                let reg = com_vtbl_slot<FnRegisterFontLoader>(self.factory, SLOT_FACTORY_REGISTER_LOADER);
+                if (reg(self.factory, l) < 0) {
+                    com_release(l);
+                    return false;
+                }
+                self.inmem_loader = l;
+            }
+        }
+    }
+    if let loader = self.inmem_loader {
+        var blob = ArrayList<u8>.new();
+        blob.extend_from_slice(bytes);
+        var ffile_opt: void*? = null;
+        var hr: i32 = -1;
+        unsafe {
+            let mk_ref = com_vtbl_slot<FnCreateInMemFileRef>(loader, SLOT_INMEM_CREATE_FILE_REF);
+            hr = mk_ref(
+                loader,
+                self.factory,
+                blob.as_slice().as_ptr(),
+                blob.len() as u32,
+                null,
+                com::void_slot(&mut ffile_opt),
+            );
+        }
+        if (hr < 0) { return false; }
+        if let ffile = ffile_opt {
+            self.font_blobs.push(move blob);
+            self.custom_font_files.push(ffile);
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Rebuilds the custom in-memory DirectWrite font collection for all staged font blobs and invalidates caches.
+@target::os("windows")
+pub fn DirectWriteBackend.commit_custom_fonts(self: &mut DirectWriteBackend): bool {
+    let ok_col = self.rebuild_custom_collection();
+    self.family_cache.clear();
+    self.clear_format_cache();
+    self.clear_shape_cache();
+    return ok_col;
+}
+
+/// Registers an in-memory TTF/OTF font blob (e.g. embedded Geist / Geist Mono) for CSS `font-family` lookup.
+@target::os("windows")
+pub fn DirectWriteBackend.register_font_bytes(self: &mut DirectWriteBackend, bytes: Slice<u8>): bool {
+    if (!self.stage_font_bytes(bytes)) { return false; }
+    return self.commit_custom_fonts();
+}
+
+@target::os("windows")
+fn trim_family_token(raw: StringView): String {
+    let b = raw.bytes();
+    var s: usize = 0;
+    var e: usize = b.len();
+    while (s < e && (b[s] == 32 || b[s] == 9 || b[s] == 10 || b[s] == 13 || b[s] == 34 || b[s] == 39)) { s += 1; }
+    while (e > s && (b[e - 1] == 32 || b[e - 1] == 9 || b[e - 1] == 10 || b[e - 1] == 13 || b[e - 1] == 34 || b[e - 1] == 39)) { e -= 1; }
+    return String.from_utf8_lossy(b[s..e]);
+}
+
+@target::os("windows")
+struct ResolvedFamily {
+    coll: void*?;
+    family_w: ArrayList<u16>;
+}
+
+@target::os("windows")
+fn DirectWriteBackend.resolve_family_for_req(
+    self: &DirectWriteBackend,
+    font_family: StringView,
+): ResolvedFamily {
+    var out_coll: void*? = self.custom_collection;
+    let b = font_family.bytes();
+    if (b.is_empty()) {
+        var copy = ArrayList<u16>.new();
+        copy.extend_from_slice(self.default_family_w.as_slice());
+        return ResolvedFamily { coll: null, family_w: move copy };
+    }
+
+    var sys_coll_opt: void*? = null;
+    unsafe {
+        let get_coll = com_vtbl_slot<FnGetSystemFontCollection>(self.factory, SLOT_FACTORY_GET_SYS_COLLECTION);
+        discard get_coll(self.factory, com::void_slot(&mut sys_coll_opt), 0);
+    }
+
+    var start: usize = 0;
+    var matched_opt: ArrayList<u16>? = null;
+    for (var i: usize = 0; i <= b.len(); i += 1) {
+        if (i == b.len() || b[i] == 44) {
+            let seg = String.from_utf8_lossy(b[start..i]);
+            let tok = trim_family_token(seg.view());
+            start = i + 1;
+            if (tok.is_empty()) { continue; }
+            var try_name = String.from(tok.view());
+            if (tok == "sans-serif" || tok == "system-ui" || tok == "-apple-system") {
+                if let cc = self.custom_collection {
+                    let gw = to_wide_nul("Geist");
+                    if (find_family_in_collection(cc, gw.as_slice().as_ptr())) {
+                        out_coll = cc;
+                        matched_opt = move gw;
+                        break;
+                    }
+                }
+                break;
+            }
+            if (tok == "monospace" || tok == "ui-monospace") {
+                try_name = String.from("Geist Mono");
+            }
+            let cand_w = to_wide_nul(try_name.view());
+            if let cc = self.custom_collection {
+                if (find_family_in_collection(cc, cand_w.as_slice().as_ptr())) {
+                    out_coll = cc;
+                    matched_opt = move cand_w;
+                    break;
+                }
+            }
+            if let sc = sys_coll_opt {
+                if (find_family_in_collection(sc, cand_w.as_slice().as_ptr())) {
+                    out_coll = null;
+                    matched_opt = move cand_w;
+                    break;
+                }
+                if (tok == "monospace" || tok == "ui-monospace") {
+                    let cc_w = to_wide_nul("Cascadia Code");
+                    if (find_family_in_collection(sc, cc_w.as_slice().as_ptr())) {
+                        out_coll = null;
+                        matched_opt = move cc_w;
+                        break;
+                    }
+                    let con_w = to_wide_nul("Consolas");
+                    if (find_family_in_collection(sc, con_w.as_slice().as_ptr())) {
+                        out_coll = null;
+                        matched_opt = move con_w;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if let sc = sys_coll_opt {
+        unsafe { com_release(sc); }
+    }
+    if let m = move matched_opt {
+        return ResolvedFamily { coll: out_coll, family_w: move m };
+    }
+    var fallback = ArrayList<u16>.new();
+    fallback.extend_from_slice(self.default_family_w.as_slice());
+    return ResolvedFamily { coll: null, family_w: move fallback };
+}
+
+@target::os("windows")
+fn new_shape_buckets(): ArrayList<i32> {
+    var b = ArrayList<i32>.new();
+    for (var i: usize = 0; i < 1024; i += 1) {
+        b.push(-1);
+    }
+    return move b;
+}
+
+@target::os("windows")
+fn quantize_pos_f32(v: f32): u32 {
+    if (v <= 0.0) { return 0; }
+    if (v >= 2_000_000.0) { return 2_000_000_000; }
+    return (v * 1024.0) as u32;
+}
+
+@target::os("windows")
+fn hash_shape_req(req: &ParagraphReq, has_mw: bool, mw: f32): u64 {
+    var h: u64 = 0xcbf29ce484222325;
+    h = fnv1a_64_step(h, req.text.bytes());
+    h = fnv1a_64_u8(h, 0xff);
+    h = fnv1a_64_step(h, req.font_family.bytes());
+    h = fnv1a_64_u32(h, quantize_pos_f32(req.font_size));
+    h = fnv1a_64_u32(h, req.font_weight as u32);
+    var flags: u8 = 0;
+    if (has_mw) { flags = flags | 1; }
+    if (req.nowrap) { flags = flags | 2; }
+    if (req.tabular_nums) { flags = flags | 4; }
+    if (req.font_italic) { flags = flags | 8; }
+    if (req.lining_nums) { flags = flags | 16; }
+    h = fnv1a_64_u8(h, flags);
+    if (has_mw) {
+        h = fnv1a_64_u32(h, quantize_pos_f32(mw));
+    }
+    h = fnv1a_64_u32(h, memory::bitcast<u32>(req.letter_spacing));
+    h = fnv1a_64_u32(h, quantize_pos_f32(req.dpi_scale));
+    return h;
+}
+
+@target::os("windows")
+fn copy_shaped_paragraph(src: &ShapedParagraph, dst: &mut ShapedParagraph) {
+    dst.clear();
+    dst.width = src.width;
+    dst.height = src.height;
+    dst.first_baseline = src.first_baseline;
+    dst.missing_glyphs = src.missing_glyphs;
+    dst.lines.extend_from_slice(src.lines.as_slice());
+    dst.glyphs.extend_from_slice(src.glyphs.as_slice());
+}
+
+@target::os("windows")
+fn DirectWriteBackend.resolve_family_cached(
+    self: &mut DirectWriteBackend,
+    font_family: StringView,
+): ResolvedFamily {
+    for (var i: usize = 0; i < self.family_cache.len(); i += 1) {
+        if (self.family_cache[i].query == font_family) {
+            var coll: void*? = null;
+            if (self.family_cache[i].coll_is_custom) {
+                coll = self.custom_collection;
+            }
+            var copy_w = ArrayList<u16>.new();
+            copy_w.extend_from_slice(self.family_cache[i].family_w.as_slice());
+            return ResolvedFamily { coll: coll, family_w: move copy_w };
+        }
+    }
+    let rf = self.resolve_family_for_req(font_family);
+    if (self.family_cache.len() < 64) {
+        var cached_w = ArrayList<u16>.new();
+        cached_w.extend_from_slice(rf.family_w.as_slice());
+        self.family_cache.push(FamilyCacheEntry {
+            query: String.from(font_family),
+            coll_is_custom: rf.coll != null,
+            family_w: move cached_w,
+        });
+    }
+    return move rf;
+}
+
+@target::os("windows")
+fn DirectWriteBackend.get_or_create_format(
+    self: &mut DirectWriteBackend,
+    font_family: StringView,
+    sz: f32,
+    fw: u32,
+    nowrap: bool,
+    font_italic: bool,
+): void*? {
+    for (var i: usize = 0; i < self.format_cache.len(); i += 1) {
+        let e = &self.format_cache[i];
+        if (e.font_size == sz && e.font_weight == fw && e.nowrap == nowrap && e.font_italic == font_italic && e.font_family == font_family) {
+            return e.fmt;
+        }
+    }
+    let rf = self.resolve_family_cached(font_family);
+    let coll = rf.coll;
+    let fam_w = move rf.family_w;
+
+    var fstyle: u32 = 0; // DWRITE_FONT_STYLE_NORMAL
+    if (font_italic) { fstyle = 2; } // DWRITE_FONT_STYLE_ITALIC
+    var fmt_raw: void*? = null;
+    var hr: i32 = -1;
+    unsafe {
+        let create_fmt = com_vtbl_slot<FnCreateTextFormat>(self.factory, SLOT_FACTORY_CREATE_FORMAT);
+        hr = create_fmt(
+            self.factory,
+            fam_w.as_slice().as_ptr(),
+            coll,
+            fw,
+            fstyle,
+            5, // DWRITE_FONT_STRETCH_NORMAL
+            sz,
+            self.locale_w.as_slice().as_ptr(),
+            com::void_slot(&mut fmt_raw),
+        );
+    }
+    if (hr < 0) { return null; }
+    if let fmt = fmt_raw {
+        unsafe {
+            let set_wrap = com_vtbl_slot<FnSetWordWrapping>(fmt, SLOT_FORMAT_SET_WRAPPING);
+            var wrap_mode: u32 = 0; // DWRITE_WORD_WRAPPING_WRAP
+            if (nowrap) { wrap_mode = 1; } // DWRITE_WORD_WRAPPING_NO_WRAP
+            discard set_wrap(fmt, wrap_mode);
+        }
+        if (self.format_cache.len() >= 64) {
+            self.clear_format_cache();
+        }
+        self.format_cache.push(FormatCacheEntry {
+            font_family: String.from(font_family),
+            font_size: sz,
+            font_weight: fw,
+            nowrap: nowrap,
+            font_italic: font_italic,
+            fmt: fmt,
+        });
+        return fmt;
+    }
+    return null;
+}
+
+@target::os("windows")
+fn apply_layout_features(
+    factory: void*,
+    lay: void*,
+    unit_len: usize,
+    tabular_nums: bool,
+    lining_nums: bool,
+    letter_spacing: f32,
+): bool {
+    if (unit_len == 0) { return true; }
+    let packed_range: u64 = ((unit_len as u64) << 32) | 0;
+    if (tabular_nums || lining_nums) {
+        var typo_opt: void*? = null;
+        unsafe {
+            let mk_typo = com_vtbl_slot<FnCreateTypography>(factory, SLOT_FACTORY_CREATE_TYPOGRAPHY);
+            if (mk_typo(factory, com::void_slot(&mut typo_opt)) >= 0) {
+                if let typo = typo_opt {
+                    let add_feat = com_vtbl_slot<FnAddFontFeature>(typo, SLOT_TYPO_ADD_FEATURE);
+                    if (tabular_nums) {
+                        let packed_tnum: u64 = (1 as u64 << 32) | (OPENTYPE_TAG_TNUM as u64);
+                        discard add_feat(typo, packed_tnum);
+                    }
+                    if (lining_nums) {
+                        let packed_lnum: u64 = (1 as u64 << 32) | (OPENTYPE_TAG_LNUM as u64);
+                        discard add_feat(typo, packed_lnum);
+                    }
+                    let set_typo = com_vtbl_slot<FnSetTypography>(lay, SLOT_LAYOUT_SET_TYPOGRAPHY);
+                    discard set_typo(lay, typo, packed_range);
+                    com_release(typo);
+                }
+            }
+        }
+    }
+    var applied_spacing = (letter_spacing == 0.0);
+    if (letter_spacing != 0.0) {
+        let iid_lay1 = Guid {
+            data1: 0x9064D822,
+            data2: 0x80A7,
+            data3: 0x465C,
+            data4: [0xA9, 0x86, 0xDF, 0x65, 0xF7, 0x8B, 0x8F, 0xEB],
+        };
+        var lay1_opt: void*? = null;
+        unsafe {
+            let qi = com_vtbl_slot<FnIUnknownQi>(lay, SLOT_IUNKNOWN_QI);
+            if (qi(lay, &raw iid_lay1, com::void_slot(&mut lay1_opt)) >= 0) {
+                if let lay1 = lay1_opt {
+                    let set_cs = com_vtbl_slot<FnSetCharacterSpacing>(lay1, SLOT_LAYOUT1_SET_CHAR_SPACING);
+                    if (set_cs(lay1, 0.0, letter_spacing, 0.0, packed_range) >= 0) {
+                        applied_spacing = true;
+                    }
+                    com_release(lay1);
+                }
+            }
+        }
+    }
+    return applied_spacing;
+}
+
+@target::os("windows")
+fn DirectWriteBackend.make_layout_for_req_cached(
+    self: &mut DirectWriteBackend,
+    units: Slice<u16>,
+    font_family: StringView,
+    font_size: f32,
+    font_weight: u16,
+    max_width: f32,
+    nowrap: bool,
+    tabular_nums: bool,
+    lining_nums: bool,
+    font_italic: bool,
+    letter_spacing: f32,
+): void*? {
+    var sz = font_size;
+    if (sz < 1.0) { sz = 14.0; }
+    var fw: u32 = font_weight as u32;
+    if (fw < 100 || fw > 950) { fw = 400; }
+
+    let fmt_opt = self.get_or_create_format(font_family, sz, fw, nowrap, font_italic);
+    if let fmt = fmt_opt {
+        var lay_raw: void*? = null;
+        var lhr: i32 = -1;
+        unsafe {
+            let create_lay = com_vtbl_slot<FnCreateTextLayout>(self.factory, SLOT_FACTORY_CREATE_LAYOUT);
+            var empty_u16: u16[1] = [0];
+            var str_ptr = &raw empty_u16[0];
+            if (!units.is_empty()) { str_ptr = units.as_ptr(); }
+            lhr = create_lay(self.factory, str_ptr, units.len() as u32, fmt, max_width, 1_000_000.0, com::void_slot(&mut lay_raw));
+        }
+        if (lhr < 0) { return null; }
+        if let lay = lay_raw {
+            discard apply_layout_features(self.factory, lay, units.len(), tabular_nums, lining_nums, letter_spacing);
+        }
+        return lay_raw;
+    }
+    return null;
+}
+
+@target::os("windows")
+fn DirectWriteBackend.make_layout_for_req(
+    self: &DirectWriteBackend,
+    units: Slice<u16>,
+    font_family: StringView,
+    font_size: f32,
+    font_weight: u16,
+    max_width: f32,
+    nowrap: bool,
+    tabular_nums: bool,
+    lining_nums: bool,
+    font_italic: bool,
+    letter_spacing: f32,
+): void*? {
+    var sz = font_size;
+    if (sz < 1.0) { sz = 14.0; }
+    var fw: u32 = font_weight as u32;
+    if (fw < 100 || fw > 950) { fw = 400; }
+
+    let rf = self.resolve_family_for_req(font_family);
+    let coll = rf.coll;
+    let fam_w = move rf.family_w;
+
+    var fstyle: u32 = 0; // DWRITE_FONT_STYLE_NORMAL
+    if (font_italic) { fstyle = 2; } // DWRITE_FONT_STYLE_ITALIC
+    var fmt_raw: void*? = null;
+    var hr: i32 = -1;
+    unsafe {
+        let create_fmt = com_vtbl_slot<FnCreateTextFormat>(self.factory, SLOT_FACTORY_CREATE_FORMAT);
+        hr = create_fmt(
+            self.factory,
+            fam_w.as_slice().as_ptr(),
+            coll,
+            fw,
+            fstyle,
+            5, // DWRITE_FONT_STRETCH_NORMAL
+            sz,
+            self.locale_w.as_slice().as_ptr(),
+            com::void_slot(&mut fmt_raw),
+        );
+    }
+    if (hr < 0) { return null; }
+    if let fmt = fmt_raw {
+        unsafe {
+            let set_wrap = com_vtbl_slot<FnSetWordWrapping>(fmt, SLOT_FORMAT_SET_WRAPPING);
+            var wrap_mode: u32 = 0; // DWRITE_WORD_WRAPPING_WRAP
+            if (nowrap) { wrap_mode = 1; } // DWRITE_WORD_WRAPPING_NO_WRAP
+            discard set_wrap(fmt, wrap_mode);
+        }
+        var lay_raw: void*? = null;
+        var lhr: i32 = -1;
+        unsafe {
+            let create_lay = com_vtbl_slot<FnCreateTextLayout>(self.factory, SLOT_FACTORY_CREATE_LAYOUT);
+            var empty_u16: u16[1] = [0];
+            var str_ptr = &raw empty_u16[0];
+            if (!units.is_empty()) { str_ptr = units.as_ptr(); }
+            lhr = create_lay(self.factory, str_ptr, units.len() as u32, fmt, max_width, 1_000_000.0, com::void_slot(&mut lay_raw));
+            com_release(fmt);
+        }
+        if (lhr < 0) { return null; }
+        if let lay = lay_raw {
+            discard apply_layout_features(self.factory, lay, units.len(), tabular_nums, lining_nums, letter_spacing);
+        }
+        return lay_raw;
+    }
+    return null;
+}
+
+@target::os("windows")
+pub fn DirectWriteBackend.shape_paragraph(self: &mut DirectWriteBackend, req: &ParagraphReq, out: &mut ShapedParagraph) {
+    out.clear();
+    var has_mw = false;
+    var mw: f32 = 1_000_000.0;
+    if let w = req.max_width {
+        has_mw = true;
+        mw = w;
+    }
+    let req_h = hash_shape_req(req, has_mw, mw);
+    let bucket_base = (req_h as usize) & 1023;
+    for (var probe: usize = 0; probe < 8; probe += 1) {
+        let bidx = (bucket_base + probe) & 1023;
+        let eidx = self.shape_buckets[bidx];
+        if (eidx < 0) { break; }
+        let ce = &self.shape_entries[eidx as usize];
+        if (ce.hash == req_h
+            && ce.font_size == req.font_size
+            && ce.font_weight == req.font_weight
+            && ce.nowrap == req.nowrap
+            && ce.tabular_nums == req.tabular_nums
+            && ce.lining_nums == req.lining_nums
+            && ce.font_italic == req.font_italic
+            && ce.letter_spacing == req.letter_spacing
+            && ce.dpi_scale == req.dpi_scale
+            && ce.has_max_w == has_mw
+            && (!has_mw || ce.max_width == mw)
+            && ce.font_family == req.font_family
+            && ce.text == req.text)
+        {
+            copy_shaped_paragraph(&ce.para, out);
+            return;
+        }
+    }
+
+    var units = ArrayList<u16>.new();
+    var u16_to_utf8 = ArrayList<u32>.new();
+    build_utf16_with_byte_map(req.text, &mut units, &mut u16_to_utf8);
+
+    let lay_opt = self.make_layout_for_req_cached(
+        units.as_slice(), req.font_family, req.font_size, req.font_weight, mw, req.nowrap,
+        req.tabular_nums, req.lining_nums, req.font_italic, req.letter_spacing,
+    );
+    if let lay = lay_opt {
+        var tm = DWriteTextMetrics {
+            left: 0.0, top: 0.0, width: 0.0, width_including_trailing: 0.0,
+            height: 0.0, layout_width: 0.0, layout_height: 0.0,
+            max_bidi_depth: 1, line_count: 0,
+        };
+        unsafe {
+            let get_m = com_vtbl_slot<FnGetMetrics>(lay, SLOT_LAYOUT_GET_METRICS);
+            discard get_m(lay, &raw mut tm);
+        }
+        out.width = tm.width_including_trailing;
+        out.height = tm.height;
+
+        var actual_l: u32 = 0;
+        unsafe {
+            let get_lm = com_vtbl_slot<FnGetLineMetrics>(lay, SLOT_LAYOUT_GET_LINE_METRICS);
+            discard get_lm(lay, null, 0, &raw mut actual_l);
+        }
+        var line_metrics = ArrayList<DWriteLineMetrics>.new();
+        if (actual_l > 0 && actual_l < 65536) {
+            for (var li: u32 = 0; li < actual_l; li += 1) {
+                line_metrics.push(DWriteLineMetrics {
+                    length: 0, trailing_ws_length: 0, newline_length: 0,
+                    height: 0.0, baseline: 0.0, is_trimmed: 0,
+                });
+            }
+            var got_l: u32 = 0;
+            unsafe {
+                let get_lm = com_vtbl_slot<FnGetLineMetrics>(lay, SLOT_LAYOUT_GET_LINE_METRICS);
+                discard get_lm(lay, line_metrics.as_mut_slice().as_mut_ptr(), actual_l, &raw mut got_l);
+            }
+        }
+        if (!line_metrics.is_empty()) {
+            out.first_baseline = line_metrics[0].baseline;
+        }
+
+        // Shape real glyph runs + GPOS advances/offsets + fallback FontFaces via IDWriteTextRenderer::Draw.
+        var dpr = req.dpi_scale;
+        if (dpr < 0.5) { dpr = 1.0; }
+        var ctx = DrawCaptureCtx {
+            backend: &raw mut *self,
+            u16_map_ptr: u16_to_utf8.as_slice().as_ptr(),
+            u16_map_len: u16_to_utf8.len(),
+            items: ArrayList<CapturedGlyph>.new(),
+        };
+        var draw_hr: i32 = -1;
+        unsafe {
+            let vtbl = DWriteRendererVtbl {
+                qi: memory::transmute<void*>(dw_ren_qi),
+                addref: memory::transmute<void*>(dw_ren_addref),
+                release: memory::transmute<void*>(dw_ren_release),
+                is_pixel_snapping_disabled: memory::transmute<void*>(dw_ren_snap_disabled),
+                get_current_transform: memory::transmute<void*>(dw_ren_transform),
+                get_pixels_per_dip: memory::transmute<void*>(dw_ren_pixels_per_dip),
+                draw_glyph_run: memory::transmute<void*>(dw_ren_draw_glyph_run),
+                draw_underline: memory::transmute<void*>(dw_ren_draw_underline),
+                draw_strikethrough: memory::transmute<void*>(dw_ren_draw_strike),
+                draw_inline_object: memory::transmute<void*>(dw_ren_draw_inline),
+            };
+            var ren_com = DWriteRendererCom { vtbl: &raw vtbl, dpi_scale: dpr, _pad: 0 };
+            let draw_fn = com_vtbl_slot<FnDrawLayout>(lay, SLOT_LAYOUT_DRAW);
+            draw_hr = draw_fn(lay, (&raw mut ctx).cast<void>(), (&raw mut ren_com).cast<void>(), 0.0, 0.0);
+        }
+
+        var c_idx: usize = 0;
+        var u16_off: usize = 0;
+        for (var li: usize = 0; li < line_metrics.len(); li += 1) {
+            let lm = line_metrics[li];
+            let line_u16_end = u16_off + (lm.length as usize);
+            var start_b: u32 = req.text.bytes().len() as u32;
+            if (u16_off < u16_to_utf8.len()) { start_b = u16_to_utf8[u16_off]; }
+            var end_b: u32 = req.text.bytes().len() as u32;
+            if (line_u16_end < u16_to_utf8.len()) { end_b = u16_to_utf8[line_u16_end]; }
+
+            let g_start = out.glyphs.len() as u32;
+            var line_w: f32 = 0.0;
+            while (draw_hr >= 0 && c_idx < ctx.items.len() && (ctx.items[c_idx].u16_pos as usize) < line_u16_end) {
+                let item = ctx.items[c_idx];
+                out.glyphs.push(item.glyph);
+                line_w += item.glyph.x_advance;
+                c_idx += 1;
+            }
+            let g_cnt = (out.glyphs.len() as u32) - g_start;
+            out.lines.push(ShapedLine {
+                byte_start: start_b,
+                byte_end: end_b,
+                glyph_start: g_start,
+                glyph_count: g_cnt,
+                width: line_w,
+                ascent: lm.baseline,
+                descent: lm.height - lm.baseline,
+                line_height: lm.height,
+            });
+            u16_off = line_u16_end;
+        }
+        // Flush any remaining trailing glyphs onto the last line if present
+        if (draw_hr >= 0 && c_idx < ctx.items.len() && !out.lines.is_empty()) {
+            let last_i = out.lines.len() - 1;
+            while (c_idx < ctx.items.len()) {
+                let item = ctx.items[c_idx];
+                out.glyphs.push(item.glyph);
+                out.lines[last_i].glyph_count += 1;
+                out.lines[last_i].width += item.glyph.x_advance;
+                c_idx += 1;
+            }
+        }
+
+        unsafe { com_release(lay); }
+    }
+    if (self.shape_entries.len() >= 512) {
+        self.clear_shape_cache();
+    }
+    var cached_p = ShapedParagraph.new();
+    copy_shaped_paragraph(&*out, &mut cached_p);
+    let new_idx = self.shape_entries.len() as i32;
+    self.shape_entries.push(ShapeCacheEntry {
+        hash: req_h,
+        text: String.from(req.text),
+        font_family: String.from(req.font_family),
+        font_size: req.font_size,
+        font_weight: req.font_weight,
+        has_max_w: has_mw,
+        max_width: mw,
+        nowrap: req.nowrap,
+        tabular_nums: req.tabular_nums,
+        lining_nums: req.lining_nums,
+        font_italic: req.font_italic,
+        letter_spacing: req.letter_spacing,
+        dpi_scale: req.dpi_scale,
+        para: move cached_p,
+    });
+    var placed = false;
+    for (var probe: usize = 0; probe < 8; probe += 1) {
+        let bidx = (bucket_base + probe) & 1023;
+        if (self.shape_buckets[bidx] < 0) {
+            self.shape_buckets[bidx] = new_idx;
+            placed = true;
+            break;
+        }
+    }
+    if (!placed) {
+        self.shape_buckets[bucket_base] = new_idx;
+    }
+}
+
+/// Real DirectWrite hit-testing mapping (x, y) in DIPs to a UTF-8 byte offset in `req.text`.
+@target::os("windows")
+pub fn DirectWriteBackend.hit_test_point(self: &DirectWriteBackend, req: &ParagraphReq, px: f32, py: f32): usize {
+    var units = ArrayList<u16>.new();
+    var u16_to_utf8 = ArrayList<u32>.new();
+    build_utf16_with_byte_map(req.text, &mut units, &mut u16_to_utf8);
+
+    var mw: f32 = 1_000_000.0;
+    if let w = req.max_width { mw = w; }
+    let lay_opt = self.make_layout_for_req(
+        units.as_slice(), req.font_family, req.font_size, req.font_weight, mw, req.nowrap,
+        req.tabular_nums, req.lining_nums, req.font_italic, req.letter_spacing,
+    );
+    if let lay = lay_opt {
+        var trailing: i32 = 0;
+        var inside: i32 = 0;
+        var htm = DWriteHitTestMetrics {
+            text_position: 0, length: 0, left: 0.0, top: 0.0,
+            width: 0.0, height: 0.0, bidi_level: 0, is_text: 0, is_trimmed: 0,
+        };
+        var hr: i32 = -1;
+        unsafe {
+            let ht = com_vtbl_slot<FnHitTestPoint>(lay, SLOT_LAYOUT_HIT_TEST_POINT);
+            hr = ht(lay, px, py, &raw mut trailing, &raw mut inside, &raw mut htm);
+            com_release(lay);
+        }
+        if (hr >= 0) {
+            var u16_idx = htm.text_position as usize;
+            if (trailing != 0) {
+                u16_idx += htm.length as usize;
+            }
+            if (u16_idx < u16_to_utf8.len()) {
+                return u16_to_utf8[u16_idx] as usize;
+            }
+            return req.text.bytes().len();
+        }
+    }
+    return 0;
+}
+
+/// Maps a UTF-8 byte offset in `req.text` to `(x, y, line_height)` in DIPs relative to the layout origin.
+@target::os("windows")
+pub fn DirectWriteBackend.hit_test_text_position(self: &DirectWriteBackend, req: &ParagraphReq, utf8_byte_off: usize): f32[3] {
+    var units = ArrayList<u16>.new();
+    var u16_to_utf8 = ArrayList<u32>.new();
+    build_utf16_with_byte_map(req.text, &mut units, &mut u16_to_utf8);
+
+    var u16_pos: u32 = units.len() as u32;
+    for (var i: usize = 0; i < u16_to_utf8.len(); i += 1) {
+        if ((u16_to_utf8[i] as usize) >= utf8_byte_off) {
+            u16_pos = i as u32;
+            break;
+        }
+    }
+
+    var mw: f32 = 1_000_000.0;
+    if let w = req.max_width { mw = w; }
+    let lay_opt = self.make_layout_for_req(
+        units.as_slice(), req.font_family, req.font_size, req.font_weight, mw, req.nowrap,
+        req.tabular_nums, req.lining_nums, req.font_italic, req.letter_spacing,
+    );
+    if let lay = lay_opt {
+        var px: f32 = 0.0;
+        var py: f32 = 0.0;
+        var htm = DWriteHitTestMetrics {
+            text_position: 0, length: 0, left: 0.0, top: 0.0,
+            width: 0.0, height: 0.0, bidi_level: 0, is_text: 0, is_trimmed: 0,
+        };
+        var hr: i32 = -1;
+        unsafe {
+            let ht = com_vtbl_slot<FnHitTestTextPos>(lay, SLOT_LAYOUT_HIT_TEST_TEXT_POS);
+            hr = ht(lay, u16_pos, 0, &raw mut px, &raw mut py, &raw mut htm);
+            com_release(lay);
+        }
+        if (hr >= 0) {
+            var h = htm.height;
+            if (h < req.font_size * 1.2) { h = req.font_size * 1.2; }
+            return [px, py, h];
+        }
+    }
+    return [0.0, 0.0, req.font_size * 1.25];
+}
+
+/// Maps a Unicode scalar codepoint to its DirectWrite font glyph index (0 if missing).
+@target::os("windows")
+pub fn DirectWriteBackend.glyph_index_for_codepoint(self: &DirectWriteBackend, codepoint: u32): u32 {
+    if let ff = self.font_face {
+        var cp = codepoint;
+        var g16: u16 = 0;
+        unsafe {
+            let get_gi = com_vtbl_slot<FnGetGlyphIndices>(ff, SLOT_FACE_GET_GLYPH_INDICES);
+            if (get_gi(ff, &raw cp, 1, &raw mut g16) >= 0) {
+                return g16 as u32;
+            }
+        }
+    }
+    return 0;
+}
+
+@target::os("windows")
+fn DirectWriteBackend.rasterize_glyph_from_face_subpixel(
+    self: &DirectWriteBackend,
+    ff_opt: void*?,
+    glyph_id: u32,
+    font_size: f32,
+    dpi_scale: f32,
+    subpixel_bin: u8,
+): RasterizedGlyph? {
+    if let ff = ff_opt {
+        var sz = font_size;
+        if (sz < 1.0) { sz = 14.0; }
+        var dpr = dpi_scale;
+        if (dpr < 0.5) { dpr = 1.0; }
+        let sub_dip_x = ((subpixel_bin as f32) * 0.25) / dpr;
+
+        var gid: u16 = glyph_id as u16;
+        var fm = DWriteFontFaceMetrics {
+            design_units_per_em: 2048, ascent: 0, descent: 0, line_gap: 0,
+            cap_height: 0, x_height: 0, underline_pos: 0, underline_thick: 0,
+            strike_pos: 0, strike_thick: 0,
+        };
+        var gm = DWriteGlyphMetrics {
+            left_side_bearing: 0, advance_width: 0, right_side_bearing: 0,
+            top_side_bearing: 0, advance_height: 0, bottom_side_bearing: 0, vertical_origin_y: 0,
+        };
+        unsafe {
+            let get_fm = com_vtbl_slot<FnFontFaceGetMetrics>(ff, SLOT_FACE_GET_METRICS);
+            get_fm(ff, &raw mut fm);
+            let get_gm = com_vtbl_slot<FnGetDesignGlyphMetrics>(ff, SLOT_FACE_GET_DESIGN_METRICS);
+            discard get_gm(ff, &raw gid, 1, &raw mut gm, 0);
+        }
+        var em_units = fm.design_units_per_em as f32;
+        if (em_units <= 0.0) { em_units = 2048.0; }
+        let adv_x = ((gm.advance_width as f32) * sz) / em_units;
+
+        var run = DWriteGlyphRun {
+            font_face: ff,
+            font_em_size: sz,
+            glyph_count: 1,
+            glyph_indices: &raw gid,
+            glyph_advances: null,
+            glyph_offsets: null,
+            is_sideways: 0,
+            bidi_level: 0,
+        };
+        var anal_opt: void*? = null;
+        var hr: i32 = -1;
+        unsafe {
+            let mk_anal = com_vtbl_slot<FnCreateGlyphRunAnalysis>(self.factory, SLOT_FACTORY_CREATE_GLYPH_ANALYSIS);
+            hr = mk_anal(self.factory, &raw run, dpr, null, 5, 0, sub_dip_x, 0.0, com::void_slot(&mut anal_opt));
+        }
+        if (hr < 0) { return null; }
+        if let anal = anal_opt {
+            var bounds = Win32Rect { left: 0, top: 0, right: 0, bottom: 0 };
+            var use_ct = true;
+            unsafe {
+                let get_b = com_vtbl_slot<FnGetAlphaTextureBounds>(anal, SLOT_ANALYSIS_GET_ALPHA_BOUNDS);
+                discard get_b(anal, DWRITE_TEX_CLEARTYPE_3X1, &raw mut bounds);
+                if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) {
+                    use_ct = false;
+                    bounds = Win32Rect { left: 0, top: 0, right: 0, bottom: 0 };
+                    discard get_b(anal, DWRITE_TEX_ALIASED_1X1, &raw mut bounds);
+                }
+            }
+
+            let rw = bounds.right - bounds.left;
+            let rh = bounds.bottom - bounds.top;
+            if (rw <= 0 || rh <= 0) {
+                unsafe { com_release(anal); }
+                return RasterizedGlyph {
+                    glyph_id: glyph_id,
+                    width: 0,
+                    height: 0,
+                    bearing_x: 0,
+                    bearing_y: 0,
+                    advance_x: adv_x,
+                    alpha_a8: ArrayList<u8>.new(),
+                };
+            }
+
+            let w = rw as u32;
+            let h = rh as u32;
+            let px_count = (w as usize) * (h as usize);
+            var alpha = ArrayList<u8>.new();
+            if (use_ct) {
+                var rgb = ArrayList<u8>.new();
+                var rgb_err = false;
+                match rgb.try_resize_zeroed(px_count * 3) { ok() => {}, err(_) => { rgb_err = true; }, };
+                if (rgb_err) {
+                    unsafe { com_release(anal); }
+                    return null;
+                }
+                var chr: i32 = -1;
+                unsafe {
+                    let mk_tex = com_vtbl_slot<FnCreateAlphaTexture>(anal, SLOT_ANALYSIS_CREATE_ALPHA_TEX);
+                    chr = mk_tex(anal, DWRITE_TEX_CLEARTYPE_3X1, &raw bounds, rgb.as_mut_slice().as_mut_ptr(), (px_count * 3) as u32);
+                    com_release(anal);
+                }
+                if (chr < 0) { return null; }
+                for (var i: usize = 0; i < px_count; i += 1) {
+                    let base = i * 3;
+                    let r = rgb[base] as u32;
+                    let g = rgb[base + 1] as u32;
+                    let b = rgb[base + 2] as u32;
+                    alpha.push(((r + g + b + 1) / 3) as u8);
+                }
+            } else {
+                var al_err = false;
+                match alpha.try_resize_zeroed(px_count) { ok() => {}, err(_) => { al_err = true; }, };
+                if (al_err) {
+                    unsafe { com_release(anal); }
+                    return null;
+                }
+                var chr: i32 = -1;
+                unsafe {
+                    let mk_tex = com_vtbl_slot<FnCreateAlphaTexture>(anal, SLOT_ANALYSIS_CREATE_ALPHA_TEX);
+                    chr = mk_tex(anal, DWRITE_TEX_ALIASED_1X1, &raw bounds, alpha.as_mut_slice().as_mut_ptr(), px_count as u32);
+                    com_release(anal);
+                }
+                if (chr < 0) { return null; }
+            }
+
+            return RasterizedGlyph {
+                glyph_id: glyph_id,
+                width: w,
+                height: h,
+                bearing_x: bounds.left,
+                bearing_y: -bounds.top,
+                advance_x: adv_x,
+                alpha_a8: move alpha,
+            };
+        }
+    }
+    return null;
+}
+
+/// Rasterizes a DirectWrite font glyph ID into an A8 coverage bitmap using `IDWriteGlyphRunAnalysis`.
+@target::os("windows")
+pub fn DirectWriteBackend.rasterize_glyph(
+    self: &DirectWriteBackend,
+    glyph_id: u32,
+    font_size: f32,
+): RasterizedGlyph? {
+    return self.rasterize_glyph_from_face_subpixel(self.font_face, glyph_id, font_size, 1.0, 0);
+}
+
+/// Rasterizes all missing glyphs in `para` at exact `(dpi_scale, subpixel_bin)` positions into `atlas`.
+@target::os("windows")
+pub fn DirectWriteBackend.rasterize_paragraph_into_atlas_at(
+    self: &DirectWriteBackend,
+    para: &ShapedParagraph,
+    font_size: f32,
+    dpi_scale: f32,
+    origin_x: f32,
+    atlas: &mut GlyphAtlas,
+) {
+    var dpr = dpi_scale;
+    if (dpr < 0.5) { dpr = 1.0; }
+    let size_q16 = (font_size * dpr * 65536.0) as u32;
+    for (var li: usize = 0; li < para.lines.len(); li += 1) {
+        let line = &para.lines[li];
+        var pen_x = origin_x;
+        let g0 = line.glyph_start as usize;
+        let g1 = g0 + (line.glyph_count as usize);
+        var gi = g0;
+        while (gi < g1 && gi < para.glyphs.len()) {
+            let sg = &para.glyphs[gi];
+            let exact_px_x = (pen_x + sg.x_offset) * dpr;
+            let floor_px_x = floor_f32_dw(exact_px_x);
+            let frac_x = exact_px_x - floor_px_x;
+            var bin = (frac_x * 4.0) as i32;
+            if (bin < 0) { bin = 0; }
+            if (bin > 3) { bin = 3; }
+
+            let key = GlyphKey {
+                font_id: sg.font_id.raw(),
+                glyph_id: sg.glyph_id,
+                size_q16: size_q16,
+                subpixel_bin: bin as u8,
+                format: ATLAS_FMT_A8,
+            };
+            if (atlas.get_glyph(&key) == null) {
+                let face = self.face_for_id(sg.font_id);
+                if let rg = self.rasterize_glyph_from_face_subpixel(face, sg.glyph_id, font_size, dpr, bin as u8) {
+                    discard atlas.insert_a8(key, &rg);
+                }
+            }
+            pen_x += sg.x_advance;
+            gi += 1;
+        }
+    }
+}
+
+/// Rasterizes all missing glyphs in `para` into `atlas` using `IDWriteGlyphRunAnalysis`.
+@target::os("windows")
+pub fn DirectWriteBackend.rasterize_paragraph_into_atlas(
+    self: &DirectWriteBackend,
+    para: &ShapedParagraph,
+    font_size: f32,
+    atlas: &mut GlyphAtlas,
+) {
+    self.rasterize_paragraph_into_atlas_at(para, font_size, 1.0, 0.0, atlas);
+}

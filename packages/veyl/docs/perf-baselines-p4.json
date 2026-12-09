@@ -1,0 +1,63 @@
+{
+  "milestone": "P4.3",
+  "gpu_status": "EXECUTED - Windows D3D12 + Vulkan 1.3 via Rhift 2628766 (0 debug messages)",
+  "binaries_release_bytes": {
+    "veyl_bench_exe": 587264,
+    "veyl_cli_exe": 627200
+  },
+  "veyl_crux_measured": {
+    "process_wall_total_ms": 760.32,
+    "startup_compile_mount_frame_us": 374,
+    "frame_cpu_workbench_us": 3,
+    "layout_10k_full_us": 261,
+    "layout_10k_incremental_us": 6,
+    "idle_polls_500ms": 20,
+    "idle_events": 0,
+    "peak_working_set_bytes": 14225408,
+    "working_set_bytes": 14188544,
+    "private_bytes": 9355264,
+    "hot_per_node_bytes": {
+      "TreeLink": 24,
+      "LayoutBox": 48,
+      "QuadInstance": 64
+    }
+  },
+  "c3_reference_baseline": {
+    "source": "reference/c3/docs/prototype-idle-baseline.json",
+    "peak_working_set_bytes": 228462592,
+    "private_bytes": 451338240,
+    "idle_polls": 28,
+    "idle_rapid_polls_under_5ms": 0,
+    "components_bytes": {
+      "session": 83312,
+      "app": 64344,
+      "tree_state": 2721464,
+      "scene": 5514640,
+      "text_atlas": 3399184,
+      "image_atlas": 1051184,
+      "renderer_state": 1048880,
+      "input_batch": 380192
+    }
+  },
+  "comparison": {
+    "working_set_reduction_ratio": 16.06,
+    "private_bytes_reduction_ratio": 48.24
+  },
+  "gpu_measured": {
+    "quads_10k_ssbo_us": 4862,
+    "quads_10k_draw_calls": 1,
+    "workbench_text_atlas_us": 2979,
+    "layers_kawase_blur_us": 5916,
+    "graph_passes": 20,
+    "idle_presents": 0,
+    "idle_skipped": 20,
+    "d3d12_vs_vk_lumen_light_max_diff": 0,
+    "d3d12_vs_vk_lumen_dark_max_diff": 0,
+    "d3d12_vs_vk_ember_max_diff": 0,
+    "qoi_roundtrip_ok": true,
+    "lumen_light_qoi_bytes": 43547,
+    "ember_ash_qoi_bytes": 23740,
+    "vram_tracked_bytes": 8650752,
+    "debug_messages": 0
+  }
+}

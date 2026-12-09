@@ -1,0 +1,437 @@
+module a11y::tree;
+
+import std::collection::ArrayList;
+import std::collection::Map;
+import std::string::String;
+import std::string::StringView;
+import text::backend::next_scalar_boundary;
+import tree::node_store::DISPLAY_NONE;
+import tree::node_store::NONE_SLOT;
+import tree::node_store::NodeId;
+import tree::node_store::NodeStore;
+
+pub const ROLE_GENERIC_CONTAINER: u16 = 0;
+pub const ROLE_WINDOW: u16 = 1;
+pub const ROLE_BUTTON: u16 = 2;
+pub const ROLE_LABEL: u16 = 3;
+pub const ROLE_TEXT_INPUT: u16 = 4;
+pub const ROLE_MULTILINE_TEXT_INPUT: u16 = 5;
+pub const ROLE_SCROLL_VIEW: u16 = 6;
+pub const ROLE_LIST: u16 = 7;
+pub const ROLE_LIST_ITEM: u16 = 8;
+pub const ROLE_DIALOG: u16 = 9;
+pub const ROLE_GROUP: u16 = 10;
+pub const ROLE_TOOLTIP: u16 = 11;
+pub const ROLE_IMAGE: u16 = 12;
+pub const ROLE_SWITCH: u16 = 13;
+pub const ROLE_CHECK_BOX: u16 = 14;
+pub const ROLE_STATUS: u16 = 15;
+pub const ROLE_ALERT: u16 = 16;
+pub const ROLE_SLIDER: u16 = 17;
+
+pub const A11Y_DISABLED: u16 = 1 << 0;
+pub const A11Y_READ_ONLY: u16 = 1 << 1;
+pub const A11Y_CHECKED: u16 = 1 << 2;
+pub const A11Y_MIXED: u16 = 1 << 3;
+pub const A11Y_EXPANDED: u16 = 1 << 4;
+pub const A11Y_SELECTED: u16 = 1 << 5;
+pub const A11Y_HIDDEN: u16 = 1 << 6;
+pub const A11Y_CLIPS_CHILDREN: u16 = 1 << 7;
+pub const A11Y_FOCUSABLE: u16 = 1 << 8;
+
+pub const ACT_CLICK: u16 = 1 << 0;
+pub const ACT_FOCUS: u16 = 1 << 1;
+pub const ACT_BLUR: u16 = 1 << 2;
+pub const ACT_SET_VALUE: u16 = 1 << 3;
+pub const ACT_EXPAND: u16 = 1 << 4;
+pub const ACT_COLLAPSE: u16 = 1 << 5;
+pub const ACT_SCROLL_INTO_VIEW: u16 = 1 << 6;
+
+pub const LIVE_OFF: u8 = 0;
+pub const LIVE_POLITE: u8 = 1;
+pub const LIVE_ASSERTIVE: u8 = 2;
+
+pub struct A11ySpec {
+    pub role: u16 = ROLE_GENERIC_CONTAINER;
+    pub states: u16 = 0;
+    pub actions: u16 = 0;
+    pub live: u8 = LIVE_OFF;
+    pub name: String;
+    pub value: String;
+    pub author_id: String;
+    pub pos_in_set: u32 = 0;
+    pub size_of_set: u32 = 0;
+}
+
+pub fn A11ySpec.new(role: u16): A11ySpec {
+    var live = LIVE_OFF;
+    if (role == ROLE_STATUS) { live = LIVE_POLITE; }
+    if (role == ROLE_ALERT) { live = LIVE_ASSERTIVE; }
+    return {
+        role: role,
+        live: live,
+        name: String.new(),
+        value: String.new(),
+        author_id: String.new(),
+    };
+}
+
+pub struct SnapshotNode {
+    pub a11y_id: u64;
+    pub incarnation: u32;
+    pub depth: u16;
+    pub role: u16;
+    pub states: u16;
+    pub actions: u16;
+    pub live: u8;
+    pub name: String;
+    pub value: String;
+    pub author_id: String;
+    pub pos_in_set: u32;
+    pub size_of_set: u32;
+    pub x: f32;
+    pub y: f32;
+    pub w: f32;
+    pub h: f32;
+}
+
+pub struct A11ySnapshot {
+    pub revision: u64;
+    pub focus_id: u64;
+    pub nodes: ArrayList<SnapshotNode>;
+}
+
+pub fn A11ySnapshot.empty(): A11ySnapshot {
+    return {
+        revision: 0,
+        focus_id: 0,
+        nodes: ArrayList<SnapshotNode>.new(),
+    };
+}
+
+/// Engine-owned F16 accessibility registry & snapshot projector (UI5301 overflow policy A6).
+pub struct A11yRegistry {
+    specs: Map<u64, A11ySpec>;          // keyed by NodeId.repr()
+    incarnations: Map<u64, u32>;        // monotonic incarnation per NodeId
+    pub max_exposed_nodes: usize;
+    pub overflow_count: u64;            // UI5301 counter (scene still commits!)
+    pub committed: A11ySnapshot;
+}
+
+pub fn A11yRegistry.new(max_exposed_nodes: usize): A11yRegistry {
+    return {
+        specs: Map<u64, A11ySpec>.new(),
+        incarnations: Map<u64, u32>.new(),
+        max_exposed_nodes: max_exposed_nodes,
+        overflow_count: 0,
+        committed: A11ySnapshot.empty(),
+    };
+}
+
+pub fn A11yRegistry.set_spec(self: &mut A11yRegistry, node: NodeId, spec: A11ySpec) {
+    let k = node.repr();
+    if (!self.incarnations.contains_key(&k)) {
+        discard self.incarnations.insert(k, 1);
+    }
+    discard self.specs.insert(k, move spec);
+}
+
+pub fn A11yRegistry.update_value(self: &mut A11yRegistry, node: NodeId, role_fallback: u16, value: StringView) {
+    let k = node.repr();
+    if let existing = self.specs.get_mut(&k) {
+        existing.value = String.from(value);
+        return;
+    }
+    var spec = A11ySpec.new(role_fallback);
+    spec.states = A11Y_FOCUSABLE;
+    spec.value = String.from(value);
+    self.set_spec(node, move spec);
+}
+
+pub fn A11yRegistry.remove_node(self: &mut A11yRegistry, node: NodeId) {
+    let k = node.repr();
+    discard self.specs.remove(&k);
+    if let inc = self.incarnations.get(&k) {
+        let next = *inc + 1;
+        discard self.incarnations.insert(k, next);
+    }
+}
+
+fn should_prune(spec: &A11ySpec): bool {
+    if (spec.role != ROLE_GENERIC_CONTAINER) { return false; }
+    if (!spec.name.is_empty() || !spec.value.is_empty() || !spec.author_id.is_empty()) { return false; }
+    if (spec.states != 0 || spec.actions != 0 || spec.live != LIVE_OFF) { return false; }
+    return true;
+}
+
+fn A11yRegistry.project_slot(
+    self: &A11yRegistry,
+    store: &NodeStore,
+    slot: u32,
+    depth: u16,
+    out: &mut ArrayList<SnapshotNode>,
+): bool {
+    let st = store.style_at(slot);
+    if (st.display == DISPLAY_NONE) {
+        return true;
+    }
+    let id = store.node_id_at(slot);
+    let k = id.repr();
+
+    var child_depth = depth;
+    if let spec = self.specs.get(&k) {
+        if ((spec.states & A11Y_HIDDEN) != 0) {
+            return true;
+        }
+        if (!should_prune(spec)) {
+            if (out.len() >= self.max_exposed_nodes) {
+                return false;
+            }
+            var inc: u32 = 1;
+            if let found_inc = self.incarnations.get(&k) {
+                inc = *found_inc;
+            }
+            let lb = store.box_at(slot);
+            out.push(SnapshotNode {
+                a11y_id: k,
+                incarnation: inc,
+                depth: depth,
+                role: spec.role,
+                states: spec.states,
+                actions: spec.actions,
+                live: spec.live,
+                name: String.from(spec.name.view()),
+                value: String.from(spec.value.view()),
+                author_id: String.from(spec.author_id.view()),
+                pos_in_set: spec.pos_in_set,
+                size_of_set: spec.size_of_set,
+                x: lb.x,
+                y: lb.y,
+                w: lb.w,
+                h: lb.h,
+            });
+            child_depth = depth + 1;
+        }
+    }
+
+    var child = store.link_at(slot).first_child;
+    while (child != NONE_SLOT) {
+        if (!self.project_slot(store, child, child_depth, out)) {
+            return false;
+        }
+        child = store.link_at(child).next_sibling;
+    }
+    return true;
+}
+
+/// Projects the current semantic tree into `committed`.
+/// Per F16 A6: if `max_exposed_nodes` is exceeded, preserves previous `committed` snapshot
+/// and increments `overflow_count` (UI5301) rather than failing the frame!
+pub fn A11yRegistry.publish(self: &mut A11yRegistry, store: &NodeStore, root: NodeId, focused: NodeId): bool {
+    if (!store.is_alive(root)) {
+        return false;
+    }
+    var staged = ArrayList<SnapshotNode>.new();
+    if (!self.project_slot(store, root.index(), 0, &mut staged)) {
+        self.overflow_count += 1;
+        return false;
+    }
+    self.committed = A11ySnapshot {
+        revision: self.committed.revision + 1,
+        focus_id: focused.repr(),
+        nodes: move staged,
+    };
+    return true;
+}
+
+pub fn role_name(role: u16): StringView {
+    if (role == ROLE_WINDOW) { return "WINDOW"; }
+    if (role == ROLE_BUTTON) { return "BUTTON"; }
+    if (role == ROLE_LABEL) { return "LABEL"; }
+    if (role == ROLE_TEXT_INPUT) { return "TEXT_INPUT"; }
+    if (role == ROLE_MULTILINE_TEXT_INPUT) { return "MULTILINE_TEXT_INPUT"; }
+    if (role == ROLE_SCROLL_VIEW) { return "SCROLL_VIEW"; }
+    if (role == ROLE_LIST) { return "LIST"; }
+    if (role == ROLE_LIST_ITEM) { return "LIST_ITEM"; }
+    if (role == ROLE_DIALOG) { return "DIALOG"; }
+    if (role == ROLE_GROUP) { return "GROUP"; }
+    if (role == ROLE_TOOLTIP) { return "TOOLTIP"; }
+    if (role == ROLE_IMAGE) { return "IMAGE"; }
+    if (role == ROLE_SWITCH) { return "SWITCH"; }
+    if (role == ROLE_CHECK_BOX) { return "CHECK_BOX"; }
+    if (role == ROLE_STATUS) { return "STATUS"; }
+    if (role == ROLE_ALERT) { return "ALERT"; }
+    if (role == ROLE_SLIDER) { return "SLIDER"; }
+    return "GENERIC_CONTAINER";
+}
+
+fn push_u64_dec(out: &mut String, v: u64) {
+    if (v == 0) {
+        out.push('0');
+        return;
+    }
+    var digits: u8[24] = [0; 24];
+    var n: usize = 0;
+    var x = v;
+    while (x > 0) {
+        digits[n] = (48 + (x % 10)) as u8;
+        x = x / 10;
+        n += 1;
+    }
+    while (n > 0) {
+        n -= 1;
+        if let ch = char.from_u32(digits[n] as u32) {
+            out.push(ch);
+        }
+    }
+}
+
+fn hex_upper(nibble: u8): char {
+    let v = nibble & 0xF;
+    if (v < 10) {
+        if let ch = char.from_u32((48 + v) as u32) { return ch; }
+    } else {
+        if let ch = char.from_u32((55 + v) as u32) { return ch; }
+    }
+    return '0';
+}
+
+fn push_escaped(out: &mut String, text: StringView) {
+    out.push('"');
+    let bytes = text.bytes();
+    var i: usize = 0;
+    while (i < bytes.len()) {
+        let b = bytes[i];
+        if (b == 34) {
+            out.push_str("\\\"");
+            i += 1;
+        } else if (b == 92) {
+            out.push_str("\\\\");
+            i += 1;
+        } else if (b == 10) {
+            out.push_str("\\n");
+            i += 1;
+        } else if (b == 13) {
+            out.push_str("\\r");
+            i += 1;
+        } else if (b == 9) {
+            out.push_str("\\t");
+            i += 1;
+        } else if (b < 0x20 || b == 0x7F) {
+            out.push_str("\\u00");
+            out.push(hex_upper(b >> 4));
+            out.push(hex_upper(b));
+            i += 1;
+        } else if (b < 0x80) {
+            if let ch = char.from_u32(b as u32) { out.push(ch); }
+            i += 1;
+        } else {
+            let next = next_scalar_boundary(bytes, i);
+            out.push_str(text[i..next]);
+            i = next;
+        }
+    }
+    out.push('"');
+}
+
+/// Deterministic `a11y-dump/1` text serializer for OS-free golden testing (F16).
+pub fn dump_text(snap: &A11ySnapshot): String {
+    var out = String.new();
+    out.push_str("a11y-dump/1\nrevision=");
+    push_u64_dec(&mut out, snap.revision);
+    out.push_str(" nodes=");
+    push_u64_dec(&mut out, snap.nodes.len() as u64);
+    out.push_str(" focus=");
+    push_u64_dec(&mut out, snap.focus_id);
+    out.push('\n');
+
+    for (var i: usize = 0; i < snap.nodes.len(); i += 1) {
+        let n = &snap.nodes[i];
+        for (var d: u16 = 0; d < n.depth; d += 1) {
+            out.push_str("  ");
+        }
+        out.push_str(role_name(n.role));
+        out.push_str(" #");
+        push_u64_dec(&mut out, n.a11y_id);
+        out.push('.');
+        push_u64_dec(&mut out, n.incarnation as u64);
+        if (!n.name.is_empty()) {
+            out.push_str(" name=");
+            push_escaped(&mut out, n.name.view());
+        }
+        if (!n.value.is_empty()) {
+            out.push_str(" value=");
+            push_escaped(&mut out, n.value.view());
+        }
+        if (n.pos_in_set > 0 && n.size_of_set > 0) {
+            out.push_str(" set=");
+            push_u64_dec(&mut out, n.pos_in_set as u64);
+            out.push('/');
+            push_u64_dec(&mut out, n.size_of_set as u64);
+        }
+        if (!n.author_id.is_empty()) {
+            out.push_str(" id=");
+            push_escaped(&mut out, n.author_id.view());
+        }
+        out.push('\n');
+    }
+    return move out;
+}
+
+test "a11y_pruning_virtual_set_dump_and_overflow_policy" {
+    var store = NodeStore.new(16);
+    let root = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let wrapper = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let btn = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let hidden_box = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    let row = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    discard store.append_child(root, wrapper);
+    discard store.append_child(wrapper, btn);
+    discard store.append_child(root, hidden_box);
+    discard store.append_child(root, row);
+
+    var reg = A11yRegistry.new(3);
+    var s_root = A11ySpec.new(ROLE_WINDOW);
+    s_root.name = String.from("Demo");
+    reg.set_spec(root, move s_root);
+
+    // Generic container without semantics -> pruned!
+    reg.set_spec(wrapper, A11ySpec.new(ROLE_GENERIC_CONTAINER));
+
+    var s_btn = A11ySpec.new(ROLE_BUTTON);
+    s_btn.name = String.from("Add Café\t");
+    if let bell = char.from_u32(7) { s_btn.name.push(bell); }
+    s_btn.actions = ACT_CLICK | ACT_FOCUS;
+    s_btn.author_id = String.from("btn-add");
+    reg.set_spec(btn, move s_btn);
+
+    var s_hid = A11ySpec.new(ROLE_LABEL);
+    s_hid.name = String.from("Secret");
+    s_hid.states = A11Y_HIDDEN;
+    reg.set_spec(hidden_box, move s_hid);
+
+    var s_row = A11ySpec.new(ROLE_LIST_ITEM);
+    s_row.name = String.from("Item 5003");
+    s_row.pos_in_set = 5003;
+    s_row.size_of_set = 10000;
+    reg.set_spec(row, move s_row);
+
+    // 3 exposed nodes (root, btn, row) -> fits max_exposed_nodes=3.
+    assert(reg.publish(&store, root, btn), "publish succeeds");
+    assert(reg.committed.revision == 1 && reg.committed.nodes.len() == 3, "wrapper pruned and hidden omitted");
+    assert(reg.committed.nodes[1].depth == 1, "btn lifted to depth 1 after generic container pruned");
+
+    let dump1 = dump_text(&reg.committed);
+    let dump2 = dump_text(&reg.committed);
+    assert(dump1 == dump2, "a11y-dump/1 is byte-deterministic");
+
+    // Adding a 4th exposed node triggers F16 A6 overflow: keeps rev 1 intact, bumps overflow_count!
+    let extra = match store.create() { ok(id) => id, err(_) => NodeId.invalid(), };
+    discard store.append_child(root, extra);
+    var s_extra = A11ySpec.new(ROLE_LABEL);
+    s_extra.name = String.from("Overflow");
+    reg.set_spec(extra, move s_extra);
+
+    assert(!reg.publish(&store, root, btn), "overflow returns false");
+    assert(reg.overflow_count == 1 && reg.committed.revision == 1, "A6 preserves previous snapshot on overflow");
+}

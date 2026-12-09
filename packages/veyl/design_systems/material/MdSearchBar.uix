@@ -1,0 +1,77 @@
+@ui 1
+@component material.MdSearchBar
+@prop bool show_clear = false
+@slot default
+@event clear()
+
+<row class="md-search">
+  <svg class="md-search-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+    <path d="M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z"/>
+    <path d="M15.5 15.5 20 20"/>
+  </svg>
+  <slot class="md-search-slot"/>
+  @if (show_clear) {
+    <button class="md-search-clear" aria-label="Clear search" on:click="emit clear()">
+      <svg class="md-search-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M6 6l12 12"/>
+        <path d="M18 6 6 18"/>
+      </svg>
+    </button>
+  }
+</row>
+
+<style>
+.md-search {
+  min-width: 240px;
+  height: 48px;
+  padding: 0px 10px 0px 16px;
+  gap: 10px;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-surface-container-high);
+  align-items: center;
+  transition: background-color 140ms ease-out;
+}
+.md-search:hover {
+  background-color: var(--md-surface-container-highest);
+}
+.md-search:focus-within {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 0px;
+}
+.md-search-svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--md-on-surface-variant);
+}
+.md-search-slot {
+  flex-grow: 1;
+  flex-direction: row;
+  align-items: center;
+}
+.md-search-native {
+  flex-grow: 1;
+  height: 36px;
+  background-color: transparent;
+  color: var(--md-on-surface);
+  font-family: var(--md-font-sans);
+  font-size: 14px;
+}
+.md-search-clear {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  background-color: transparent;
+  align-items: center;
+  justify-content: center;
+}
+.md-search-clear:hover {
+  background-color: var(--md-surface-hover);
+}
+.md-search-x {
+  width: 16px;
+  height: 16px;
+  color: var(--md-on-surface-variant);
+}
+</style>

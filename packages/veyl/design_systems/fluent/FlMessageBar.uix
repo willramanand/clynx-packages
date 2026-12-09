@@ -1,0 +1,117 @@
+@ui 1
+@component fluent.FlMessageBar
+@prop string title = "Info"
+@prop string body = ""
+@prop string intent = "info"
+@prop bool dismissible = false
+@event dismiss()
+
+@derived bool is_success = intent == "success"
+@derived bool is_warning = intent == "warning"
+@derived bool is_error = intent == "error"
+@derived bool is_info = !is_success && !is_warning && !is_error
+
+<row
+  class="fl-msgbar"
+  class:is-success="is_success"
+  class:is-warning="is_warning"
+  class:is-error="is_error">
+  @if (is_success) {
+    <svg class="fl-msgbar-icon is-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18z"/>
+      <path d="M8.5 12.5 11 15l4.8-5.5"/>
+    </svg>
+  }
+  @if (is_warning) {
+    <svg class="fl-msgbar-icon is-warning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path d="M12 4L3 20h18L12 4z"/>
+      <path d="M12 10v4"/>
+      <path d="M12 17h.01"/>
+    </svg>
+  }
+  @if (is_error) {
+    <svg class="fl-msgbar-icon is-error" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18z"/>
+      <path d="M9 9l6 6"/>
+      <path d="M15 9l-6 6"/>
+    </svg>
+  }
+  @if (is_info) {
+    <svg class="fl-msgbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18z"/>
+      <path d="M12 11v5"/>
+      <path d="M12 8h.01"/>
+    </svg>
+  }
+  <row class="fl-msgbar-copy">
+    <text class="fl-msgbar-title">@title</text>
+    @if (!empty(body)) {
+      <text class="fl-msgbar-body">@body</text>
+    }
+  </row>
+  @if (dismissible) {
+    <button class="fl-msgbar-close" aria-label="Dismiss message" on:click="emit dismiss()">
+      <svg class="fl-msgbar-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M6 6l12 12"/>
+        <path d="M18 6 6 18"/>
+      </svg>
+    </button>
+  }
+</row>
+
+<style>
+.fl-msgbar {
+  min-height: 36px;
+  padding: 6px 12px;
+  gap: 8px;
+  flex-shrink: 0;
+  border-radius: var(--fl-radius-md);
+  background-color: var(--fl-info-bg);
+  border: 1px solid var(--fl-info-border);
+  align-items: center;
+}
+.fl-msgbar.is-success { background-color: var(--fl-success-bg); border-color: var(--fl-success-border); }
+.fl-msgbar.is-warning { background-color: var(--fl-warning-bg); border-color: var(--fl-warning-border); }
+.fl-msgbar.is-error { background-color: var(--fl-danger-bg); border-color: var(--fl-danger-border); }
+.fl-msgbar-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--fl-info-fg);
+}
+.fl-msgbar-icon.is-success { color: var(--fl-success-fg); }
+.fl-msgbar-icon.is-warning { color: var(--fl-warning-fg); }
+.fl-msgbar-icon.is-error { color: var(--fl-danger-fg); }
+.fl-msgbar-copy {
+  flex-grow: 1;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.fl-msgbar-title {
+  font-family: var(--fl-font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fl-fg-1);
+}
+.fl-msgbar-body {
+  font-family: var(--fl-font-sans);
+  font-size: 12px;
+  color: var(--fl-fg-2);
+}
+.fl-msgbar-close {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: var(--fl-radius-md);
+  background-color: transparent;
+  justify-content: center;
+  align-items: center;
+}
+.fl-msgbar-close:hover { background-color: var(--fl-bg-subtle-hover); }
+.fl-msgbar-svg {
+  width: 13px;
+  height: 13px;
+  color: var(--fl-fg-2);
+}
+</style>

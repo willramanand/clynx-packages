@@ -1,0 +1,105 @@
+@ui 1
+@component fluent.FlCompoundButton
+@prop string label = "Deploy Workspace"
+@prop string secondary = "Build and publish package"
+@prop string appearance = "secondary"
+@prop bool disabled = false
+@event press()
+
+@derived bool is_primary = appearance == "primary"
+@derived bool is_outline = appearance == "outline"
+@derived bool is_subtle = appearance == "subtle"
+
+<button
+  class="fl-cbtn"
+  class:is-primary="is_primary"
+  class:is-outline="is_outline"
+  class:is-subtle="is_subtle"
+  class:is-disabled="disabled"
+  aria-label="@label"
+  on:click="if (!disabled) { emit press() }">
+  <column class="fl-cbtn-copy">
+    <text class="fl-cbtn-title" class:is-primary="is_primary" class:is-disabled="disabled">@label</text>
+    @if (!empty(secondary)) {
+      <text class="fl-cbtn-sub" class:is-primary="is_primary" class:is-disabled="disabled">@secondary</text>
+    }
+  </column>
+</button>
+
+<style>
+.fl-cbtn {
+  min-height: 54px;
+  padding: 10px 14px;
+  gap: 10px;
+  flex-shrink: 0;
+  border-radius: var(--fl-radius-md);
+  background-color: var(--fl-bg-1);
+  border: 1px solid var(--fl-stroke-1);
+  box-shadow: 0 1px 0 var(--fl-stroke-bottom);
+  align-items: center;
+  transition: background-color 100ms ease-out;
+}
+.fl-cbtn:hover {
+  background-color: var(--fl-bg-1-hover);
+}
+.fl-cbtn:active {
+  background-color: var(--fl-bg-1-pressed);
+  box-shadow: none;
+}
+.fl-cbtn.is-primary {
+  background-color: var(--fl-brand-bg);
+  border-color: var(--fl-brand-bg);
+  box-shadow: none;
+}
+.fl-cbtn.is-primary:hover {
+  background-color: var(--fl-brand-bg-hover);
+}
+.fl-cbtn.is-outline {
+  background-color: transparent;
+  box-shadow: none;
+}
+.fl-cbtn.is-outline:hover {
+  background-color: var(--fl-bg-subtle-hover);
+}
+.fl-cbtn.is-subtle {
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.fl-cbtn.is-subtle:hover {
+  background-color: var(--fl-bg-subtle-hover);
+}
+.fl-cbtn.is-disabled {
+  background-color: var(--fl-bg-disabled);
+  border-color: var(--fl-stroke-disabled);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.fl-cbtn-copy {
+  gap: 2px;
+}
+.fl-cbtn-title {
+  font-family: var(--fl-font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fl-fg-1);
+}
+.fl-cbtn-title.is-primary {
+  color: var(--fl-fg-on-brand);
+}
+.fl-cbtn-title.is-disabled {
+  color: var(--fl-fg-disabled);
+}
+.fl-cbtn-sub {
+  font-family: var(--fl-font-sans);
+  font-size: 12px;
+  color: var(--fl-fg-3);
+}
+.fl-cbtn-sub.is-primary {
+  color: var(--fl-fg-on-brand);
+  opacity: 0.88;
+}
+.fl-cbtn-sub.is-disabled {
+  color: var(--fl-fg-disabled);
+}
+</style>

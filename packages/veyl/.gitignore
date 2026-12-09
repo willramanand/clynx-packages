@@ -1,0 +1,14 @@
+/.local/
+/build/
+.crux/
+/.wt/
+/NVIDIA Corporation/
+*.obj
+*.pdb
+*.ilk
+*.exe
+*.lib
+*.dll
+*.exp
+__pycache__/
+*.pyc

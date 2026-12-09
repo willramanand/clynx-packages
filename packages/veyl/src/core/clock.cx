@@ -1,0 +1,302 @@
+module core::clock;
+
+@target::os("windows")
+import std::atomic::Atomic;
+@target::os("windows")
+import std::dylib::Library;
+@target::os("windows")
+import std::memory;
+@target::os("linux")
+import std::atomic::Atomic;
+@target::os("linux")
+import std::dylib::Library;
+@target::os("linux")
+import std::memory;
+
+/// Monotonic timestamp in nanoseconds since an arbitrary process epoch.
+pub distinct Instant: u64;
+
+/// Non-negative duration in nanoseconds.
+pub distinct DurationNs: u64;
+
+pub const NS_PER_US: u64 = 1_000;
+pub const NS_PER_MS: u64 = 1_000_000;
+pub const NS_PER_SEC: u64 = 1_000_000_000;
+const U64_MAX: u64 = 0xFFFF_FFFF_FFFF_FFFF;
+
+pub fn Instant.zero(): Instant {
+    return Instant.from_repr(0);
+}
+
+pub fn Instant.from_ns(ns: u64): Instant {
+    return Instant.from_repr(ns);
+}
+
+pub fn Instant.as_ns(self: Instant): u64 {
+    return self.repr();
+}
+
+pub fn Instant.add(self: Instant, delta: DurationNs): Instant {
+    let a = self.repr();
+    let b = delta.repr();
+    if (U64_MAX - a < b) {
+        return Instant.from_repr(U64_MAX);
+    }
+    return Instant.from_repr(a + b);
+}
+
+pub fn Instant.saturating_sub(self: Instant, earlier: Instant): DurationNs {
+    let a = self.repr();
+    let b = earlier.repr();
+    if (a <= b) {
+        return DurationNs.from_repr(0);
+    }
+    return DurationNs.from_repr(a - b);
+}
+
+pub fn DurationNs.from_ns(ns: u64): DurationNs {
+    return DurationNs.from_repr(ns);
+}
+
+pub fn DurationNs.from_ms(ms: u64): DurationNs {
+    if (ms > U64_MAX / NS_PER_MS) {
+        return DurationNs.from_repr(U64_MAX);
+    }
+    return DurationNs.from_repr(ms * NS_PER_MS);
+}
+
+pub fn DurationNs.as_ns(self: DurationNs): u64 {
+    return self.repr();
+}
+
+pub fn DurationNs.as_ms_ceil(self: DurationNs): u64 {
+    let ns = self.repr();
+    if (ns == 0) {
+        return 0;
+    }
+    if (ns > U64_MAX - (NS_PER_MS - 1)) {
+        return U64_MAX / NS_PER_MS;
+    }
+    return (ns + NS_PER_MS - 1) / NS_PER_MS;
+}
+
+pub interface Clock {
+    fn now(self: &Self): Instant;
+}
+
+/// Deterministic controllable clock for headless engine, timer, and animation tests.
+pub struct FakeClock impl Clock {
+    now_ns: u64 = 0;
+}
+
+pub fn FakeClock.new(): FakeClock {
+    return { now_ns: 0 };
+}
+
+pub fn FakeClock.at(ns: u64): FakeClock {
+    return { now_ns: ns };
+}
+
+pub fn FakeClock.now(self: &FakeClock): Instant {
+    return Instant.from_repr(self.now_ns);
+}
+
+pub fn FakeClock.advance(self: &mut FakeClock, delta: DurationNs) {
+    self.now_ns = self.now().add(delta).as_ns();
+}
+
+pub fn FakeClock.advance_ms(self: &mut FakeClock, ms: u64) {
+    self.advance(DurationNs.from_ms(ms));
+}
+
+@target::os("windows")
+type FnGetTickCount64 = extern C fn(): u64;
+
+@target::os("windows")
+type FnQueryPerfCounter = extern C fn(i64*): i32;
+
+@target::os("windows")
+static G_TICK64_FN: Atomic<usize> = Atomic<usize>.new(0);
+
+@target::os("windows")
+static G_QPC_FN: Atomic<usize> = Atomic<usize>.new(0);
+
+@target::os("windows")
+static G_QPF_HZ: Atomic<usize> = Atomic<usize>.new(0);
+
+@target::os("windows")
+fn ensure_qpc(): usize {
+    var qpc = G_QPC_FN.load();
+    var hz = G_QPF_HZ.load();
+    if (qpc != 0 && hz != 0) { return qpc; }
+    unsafe {
+        match Library.open("kernel32.dll") {
+            ok(lib) => {
+                if (qpc == 0) {
+                    match lib.symbol<FnQueryPerfCounter>("QueryPerformanceCounter") {
+                        ok(sym) => {
+                            qpc = memory::transmute<usize>(sym.get());
+                            G_QPC_FN.store(qpc);
+                        },
+                        err(_) => {},
+                    };
+                }
+                if (hz == 0) {
+                    match lib.symbol<FnQueryPerfCounter>("QueryPerformanceFrequency") {
+                        ok(sym) => {
+                            let qpf = sym.get();
+                            var f: i64 = 0;
+                            if (qpf(&raw mut f) != 0 && f > 0) {
+                                hz = f as usize;
+                                G_QPF_HZ.store(hz);
+                            }
+                        },
+                        err(_) => {},
+                    };
+                }
+            },
+            err(_) => {},
+        };
+    }
+    return qpc;
+}
+
+@target::os("windows")
+fn tick64_ms(): u64 {
+    var addr = G_TICK64_FN.load();
+    if (addr == 0) {
+        unsafe {
+            match Library.open("kernel32.dll") {
+                ok(lib) => {
+                    match lib.symbol<FnGetTickCount64>("GetTickCount64") {
+                        ok(sym) => {
+                            addr = memory::transmute<usize>(sym.get());
+                            G_TICK64_FN.store(addr);
+                        },
+                        err(_) => {},
+                    };
+                },
+                err(_) => {},
+            };
+        }
+    }
+    if (addr != 0) {
+        unsafe {
+            let f = memory::transmute<FnGetTickCount64>(addr);
+            return f();
+        }
+    }
+    return 0;
+}
+
+/// Returns high-resolution OS monotonic time in microseconds (`QueryPerformanceCounter` on Windows, `CLOCK_MONOTONIC` on Linux).
+@target::os("windows")
+pub fn monotonic_us(): u64 {
+    let qpc = ensure_qpc();
+    let hz = G_QPF_HZ.load() as u64;
+    if (qpc != 0 && hz > 0) {
+        var ctr: i64 = 0;
+        unsafe {
+            let f = memory::transmute<FnQueryPerfCounter>(qpc);
+            if (f(&raw mut ctr) != 0 && ctr >= 0) {
+                let c = ctr as u64;
+                let q = c / hz;
+                let r = c % hz;
+                return q * 1_000_000 + (r * 1_000_000) / hz;
+            }
+        }
+    }
+    return tick64_ms() * 1000;
+}
+
+/// Returns OS monotonic wall-clock time in milliseconds (`QueryPerformanceCounter` on Windows, `CLOCK_MONOTONIC` on Linux).
+@target::os("windows")
+pub fn monotonic_ms(): u64 {
+    return monotonic_us() / 1000;
+}
+
+@target::os("linux")
+c struct PosixTimespec {
+    tv_sec: i64;
+    tv_nsec: i64;
+}
+
+@target::os("linux")
+type FnClockGettime = extern C fn(i32, PosixTimespec*): i32;
+
+@target::os("linux")
+static G_CLOCK_GETTIME_FN: Atomic<usize> = Atomic<usize>.new(0);
+
+@target::os("linux")
+pub fn monotonic_us(): u64 {
+    var addr = G_CLOCK_GETTIME_FN.load();
+    if (addr == 0) {
+        unsafe {
+            match Library.open("libc.so.6") {
+                ok(lib) => {
+                    match lib.symbol<FnClockGettime>("clock_gettime") {
+                        ok(sym) => {
+                            addr = memory::transmute<usize>(sym.get());
+                            G_CLOCK_GETTIME_FN.store(addr);
+                        },
+                        err(_) => {},
+                    };
+                },
+                err(_) => {},
+            };
+        }
+    }
+    if (addr != 0) {
+        var ts = PosixTimespec { tv_sec: 0, tv_nsec: 0 };
+        unsafe {
+            let f = memory::transmute<FnClockGettime>(addr);
+            if (f(1, &raw mut ts) == 0 && ts.tv_sec >= 0) {
+                return (ts.tv_sec as u64) * 1_000_000 + ((ts.tv_nsec as u64) / 1000);
+            }
+        }
+    }
+    return 0;
+}
+
+@target::os("linux")
+pub fn monotonic_ms(): u64 {
+    var addr = G_CLOCK_GETTIME_FN.load();
+    if (addr == 0) {
+        unsafe {
+            match Library.open("libc.so.6") {
+                ok(lib) => {
+                    match lib.symbol<FnClockGettime>("clock_gettime") {
+                        ok(sym) => {
+                            addr = memory::transmute<usize>(sym.get());
+                            G_CLOCK_GETTIME_FN.store(addr);
+                        },
+                        err(_) => {},
+                    };
+                },
+                err(_) => {},
+            };
+        }
+    }
+    if (addr != 0) {
+        var ts = PosixTimespec { tv_sec: 0, tv_nsec: 0 };
+        unsafe {
+            let f = memory::transmute<FnClockGettime>(addr);
+            if (f(1, &raw mut ts) == 0 && ts.tv_sec >= 0) {
+                return (ts.tv_sec as u64) * 1000 + ((ts.tv_nsec as u64) / 1_000_000);
+            }
+        }
+    }
+    return 0;
+}
+
+test "fake_clock_monotonic_and_saturating" {
+    var clk = FakeClock.new();
+    assert(clk.now().as_ns() == 0, "starts at 0");
+    clk.advance_ms(16);
+    assert(clk.now().as_ns() == 16 * NS_PER_MS, "advanced 16ms");
+    let t0 = Instant.from_ns(10 * NS_PER_MS);
+    assert(clk.now().saturating_sub(t0).as_ns() == 6 * NS_PER_MS, "delta 6ms");
+    assert(t0.saturating_sub(clk.now()).as_ns() == 0, "saturating sub underflow");
+    assert(DurationNs.from_ns(1).as_ms_ceil() == 1, "1ns rounds up to 1ms");
+    assert(DurationNs.from_ns(0).as_ms_ceil() == 0, "0ns stays 0ms");
+}

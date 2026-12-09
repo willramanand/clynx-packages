@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "component": "demo.Counter",
+  "interface_hash": "0x0123456789abcdef",
+  "slots": [
+    { "id": 0, "name": "count", "kind": "state", "type": "i64" },
+    { "id": 1, "name": "label", "kind": "derived", "type": "string" },
+    { "id": 2, "name": "enabled", "kind": "prop", "type": "bool" },
+    { "id": 3, "name": "ratio", "kind": "state", "type": "f64" }
+  ],
+  "events": [
+    {
+      "id": 0,
+      "name": "increment",
+      "args": []
+    }
+  ],
+  "themes": [
+    { "id": 0, "name": "Light" },
+    { "id": 1, "name": "Dark" }
+  ]
+}

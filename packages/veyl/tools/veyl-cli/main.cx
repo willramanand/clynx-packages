@@ -1,0 +1,11 @@
+module main;
+
+import cli::driver::run_cli_process;
+import std::process;
+
+fn main() {
+    let code = run_cli_process();
+    if (code != 0) {
+        process::exit(code as i64);
+    }
+}

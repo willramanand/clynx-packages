@@ -1,0 +1,347 @@
+// Multi-file `.uix` compilation helpers for the headless control vocabulary styled under
+// exact VeryaOS Lumen and Project Vortex v1 Ember & Ash design systems.
+module controls::showcase;
+
+import bundle::format::Bundle;
+import std::collection::ArrayList;
+import std::string::String;
+import std::string::StringView;
+import a11y::tree::A11yRegistry;
+import framework::store::ComponentInstance;
+import render::image::decode_gif;
+import render::image::decode_image_auto;
+import tree::node_store::NodeStore;
+import uix::compiler::ProjectCompileOutput;
+import uix::compiler::UixSource;
+import uix::compiler::compile_uix_project;
+
+const VL_BUTTON_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/VlButton.uix");
+const VL_TOGGLE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/VlToggle.uix");
+const VL_TABS_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/VlTabs.uix");
+const VL_SLIDER_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/VlSlider.uix");
+const VL_PROGRESS_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/VlProgressBar.uix");
+const VL_NOTICE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/VlNotice.uix");
+const VL_DIALOG_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/headless/VlDialog.uix");
+const LUMEN_SHOWCASE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/lumen/lumen_showcase.uix");
+const LUMEN_FULL_SHOWCASE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/lumen/lumen_full_showcase.uix");
+const EMBER_SHOWCASE_BYTES: Slice<u8> = @build::embed("../../examples/design_systems/ember_ash/ember_ash_showcase.uix");
+const GEIST_REGULAR_TTF: Slice<u8> = @build::embed("../../examples/assets/fonts/Geist-Regular.ttf");
+const GEIST_MEDIUM_TTF: Slice<u8> = @build::embed("../../examples/assets/fonts/Geist-Medium.ttf");
+const GEIST_SEMIBOLD_TTF: Slice<u8> = @build::embed("../../examples/assets/fonts/Geist-SemiBold.ttf");
+const GEIST_BOLD_TTF: Slice<u8> = @build::embed("../../examples/assets/fonts/Geist-Bold.ttf");
+const GEIST_MONO_TTF: Slice<u8> = @build::embed("../../examples/assets/fonts/GeistMono-Regular.ttf");
+const LUMEN_HERO_PNG: Slice<u8> = @build::embed("../../examples/assets/media/lumen_hero.png");
+const LUMEN_ORB_GIF: Slice<u8> = @build::embed("../../examples/assets/media/lumen_orb.gif");
+const LUMEN_FULL_SHOWCASE_UIB: Slice<u8> = @build::embed("../../examples/design_systems/lumen/lumen_full_showcase.uib");
+const EMBER_SHOWCASE_UIB: Slice<u8> = @build::embed("../../examples/design_systems/ember_ash/ember_ash_showcase.uib");
+
+// Reusable design_systems/lumen package
+const PKG_LM_TOKENS: Slice<u8> = @build::embed("../../design_systems/lumen/LumenTokens.uix");
+const PKG_LM_BUTTON: Slice<u8> = @build::embed("../../design_systems/lumen/LmButton.uix");
+const PKG_LM_TOGGLE: Slice<u8> = @build::embed("../../design_systems/lumen/LmToggle.uix");
+const PKG_LM_CHECKBOX: Slice<u8> = @build::embed("../../design_systems/lumen/LmCheckbox.uix");
+const PKG_LM_TEXTFIELD: Slice<u8> = @build::embed("../../design_systems/lumen/LmTextField.uix");
+const PKG_LM_SLIDER: Slice<u8> = @build::embed("../../design_systems/lumen/LmSlider.uix");
+const PKG_LM_PROGRESS: Slice<u8> = @build::embed("../../design_systems/lumen/LmProgress.uix");
+const PKG_LM_TABS: Slice<u8> = @build::embed("../../design_systems/lumen/LmTabs.uix");
+const PKG_LM_CARD: Slice<u8> = @build::embed("../../design_systems/lumen/LmCard.uix");
+const PKG_LM_BADGE: Slice<u8> = @build::embed("../../design_systems/lumen/LmBadge.uix");
+const PKG_LM_BANNER: Slice<u8> = @build::embed("../../design_systems/lumen/LmBanner.uix");
+const PKG_LM_DIALOG: Slice<u8> = @build::embed("../../design_systems/lumen/LmDialog.uix");
+const PKG_LM_NAVITEM: Slice<u8> = @build::embed("../../design_systems/lumen/LmNavItem.uix");
+const PKG_LM_SHOWCASE: Slice<u8> = @build::embed("../../design_systems/lumen/LumenShowcase.uix");
+
+// Reusable design_systems/material package
+const PKG_MD_TOKENS: Slice<u8> = @build::embed("../../design_systems/material/MaterialTokens.uix");
+const PKG_MD_BUTTON: Slice<u8> = @build::embed("../../design_systems/material/MdButton.uix");
+const PKG_MD_ICONBTN: Slice<u8> = @build::embed("../../design_systems/material/MdIconButton.uix");
+const PKG_MD_FAB: Slice<u8> = @build::embed("../../design_systems/material/MdFab.uix");
+const PKG_MD_SEGBUTTON: Slice<u8> = @build::embed("../../design_systems/material/MdSegmentedButton.uix");
+const PKG_MD_CHIP: Slice<u8> = @build::embed("../../design_systems/material/MdChip.uix");
+const PKG_MD_SWITCH: Slice<u8> = @build::embed("../../design_systems/material/MdSwitch.uix");
+const PKG_MD_CHECKBOX: Slice<u8> = @build::embed("../../design_systems/material/MdCheckbox.uix");
+const PKG_MD_RADIO: Slice<u8> = @build::embed("../../design_systems/material/MdRadio.uix");
+const PKG_MD_TEXTFIELD: Slice<u8> = @build::embed("../../design_systems/material/MdTextField.uix");
+const PKG_MD_SEARCHBAR: Slice<u8> = @build::embed("../../design_systems/material/MdSearchBar.uix");
+const PKG_MD_SLIDER: Slice<u8> = @build::embed("../../design_systems/material/MdSlider.uix");
+const PKG_MD_PROGRESS: Slice<u8> = @build::embed("../../design_systems/material/MdProgress.uix");
+const PKG_MD_TOPAPPBAR: Slice<u8> = @build::embed("../../design_systems/material/MdTopAppBar.uix");
+const PKG_MD_TABS: Slice<u8> = @build::embed("../../design_systems/material/MdTabs.uix");
+const PKG_MD_NAVRAIL: Slice<u8> = @build::embed("../../design_systems/material/MdNavRailItem.uix");
+const PKG_MD_NAVBAR: Slice<u8> = @build::embed("../../design_systems/material/MdNavBarItem.uix");
+const PKG_MD_NAVDRAWER: Slice<u8> = @build::embed("../../design_systems/material/MdNavDrawerItem.uix");
+const PKG_MD_BADGE: Slice<u8> = @build::embed("../../design_systems/material/MdBadge.uix");
+const PKG_MD_DIVIDER: Slice<u8> = @build::embed("../../design_systems/material/MdDivider.uix");
+const PKG_MD_LISTITEM: Slice<u8> = @build::embed("../../design_systems/material/MdListItem.uix");
+const PKG_MD_CARD: Slice<u8> = @build::embed("../../design_systems/material/MdCard.uix");
+const PKG_MD_DIALOG: Slice<u8> = @build::embed("../../design_systems/material/MdDialog.uix");
+const PKG_MD_SNACKBAR: Slice<u8> = @build::embed("../../design_systems/material/MdSnackbar.uix");
+const PKG_MD_MENU: Slice<u8> = @build::embed("../../design_systems/material/MdMenu.uix");
+const PKG_MD_TOOLTIP: Slice<u8> = @build::embed("../../design_systems/material/MdTooltip.uix");
+const PKG_MD_SIDESHEET: Slice<u8> = @build::embed("../../design_systems/material/MdSideSheet.uix");
+const PKG_MD_SHOWCASE: Slice<u8> = @build::embed("../../design_systems/material/MaterialShowcase.uix");
+
+// Reusable design_systems/fluent package
+const PKG_FL_TOKENS: Slice<u8> = @build::embed("../../design_systems/fluent/FluentTokens.uix");
+const PKG_FL_BUTTON: Slice<u8> = @build::embed("../../design_systems/fluent/FlButton.uix");
+const PKG_FL_TOGGLEBTN: Slice<u8> = @build::embed("../../design_systems/fluent/FlToggleButton.uix");
+const PKG_FL_COMPOUNDBTN: Slice<u8> = @build::embed("../../design_systems/fluent/FlCompoundButton.uix");
+const PKG_FL_SWITCH: Slice<u8> = @build::embed("../../design_systems/fluent/FlSwitch.uix");
+const PKG_FL_CHECKBOX: Slice<u8> = @build::embed("../../design_systems/fluent/FlCheckbox.uix");
+const PKG_FL_RADIO: Slice<u8> = @build::embed("../../design_systems/fluent/FlRadio.uix");
+const PKG_FL_INPUT: Slice<u8> = @build::embed("../../design_systems/fluent/FlInput.uix");
+const PKG_FL_TEXTAREA: Slice<u8> = @build::embed("../../design_systems/fluent/FlTextarea.uix");
+const PKG_FL_SPINBTN: Slice<u8> = @build::embed("../../design_systems/fluent/FlSpinButton.uix");
+const PKG_FL_DROPDOWN: Slice<u8> = @build::embed("../../design_systems/fluent/FlDropdown.uix");
+const PKG_FL_SLIDER: Slice<u8> = @build::embed("../../design_systems/fluent/FlSlider.uix");
+const PKG_FL_PROGRESS: Slice<u8> = @build::embed("../../design_systems/fluent/FlProgressBar.uix");
+const PKG_FL_SPINNER: Slice<u8> = @build::embed("../../design_systems/fluent/FlSpinner.uix");
+const PKG_FL_TABS: Slice<u8> = @build::embed("../../design_systems/fluent/FlTabList.uix");
+const PKG_FL_NAVITEM: Slice<u8> = @build::embed("../../design_systems/fluent/FlNavItem.uix");
+const PKG_FL_BREADCRUMB: Slice<u8> = @build::embed("../../design_systems/fluent/FlBreadcrumb.uix");
+const PKG_FL_ACCORDION: Slice<u8> = @build::embed("../../design_systems/fluent/FlAccordion.uix");
+const PKG_FL_DIVIDER: Slice<u8> = @build::embed("../../design_systems/fluent/FlDivider.uix");
+const PKG_FL_CARD: Slice<u8> = @build::embed("../../design_systems/fluent/FlCard.uix");
+const PKG_FL_MSGBAR: Slice<u8> = @build::embed("../../design_systems/fluent/FlMessageBar.uix");
+const PKG_FL_BADGE: Slice<u8> = @build::embed("../../design_systems/fluent/FlBadge.uix");
+const PKG_FL_TAG: Slice<u8> = @build::embed("../../design_systems/fluent/FlTag.uix");
+const PKG_FL_AVATAR: Slice<u8> = @build::embed("../../design_systems/fluent/FlAvatar.uix");
+const PKG_FL_PERSONA: Slice<u8> = @build::embed("../../design_systems/fluent/FlPersona.uix");
+const PKG_FL_MENU: Slice<u8> = @build::embed("../../design_systems/fluent/FlMenu.uix");
+const PKG_FL_POPOVER: Slice<u8> = @build::embed("../../design_systems/fluent/FlPopover.uix");
+const PKG_FL_TOOLTIP: Slice<u8> = @build::embed("../../design_systems/fluent/FlTooltip.uix");
+const PKG_FL_TOAST: Slice<u8> = @build::embed("../../design_systems/fluent/FlToast.uix");
+const PKG_FL_DIALOG: Slice<u8> = @build::embed("../../design_systems/fluent/FlDialog.uix");
+const PKG_FL_SHOWCASE: Slice<u8> = @build::embed("../../design_systems/fluent/FluentShowcase.uix");
+
+fn append_headless_sources(out: &mut ArrayList<UixSource>) {
+    out.push(UixSource { path: String.from("headless/VlButton.uix"), src: String.from_utf8_lossy(VL_BUTTON_BYTES) });
+    out.push(UixSource { path: String.from("headless/VlToggle.uix"), src: String.from_utf8_lossy(VL_TOGGLE_BYTES) });
+    out.push(UixSource { path: String.from("headless/VlTabs.uix"), src: String.from_utf8_lossy(VL_TABS_BYTES) });
+    out.push(UixSource { path: String.from("headless/VlSlider.uix"), src: String.from_utf8_lossy(VL_SLIDER_BYTES) });
+    out.push(UixSource { path: String.from("headless/VlProgressBar.uix"), src: String.from_utf8_lossy(VL_PROGRESS_BYTES) });
+    out.push(UixSource { path: String.from("headless/VlNotice.uix"), src: String.from_utf8_lossy(VL_NOTICE_BYTES) });
+    out.push(UixSource { path: String.from("headless/VlDialog.uix"), src: String.from_utf8_lossy(VL_DIALOG_BYTES) });
+}
+
+/// Compiles the headless control vocabulary styled with the VeryaOS Lumen design system (Light/Dark/Lite).
+pub fn compile_lumen_showcase(): ProjectCompileOutput {
+    var srcs = ArrayList<UixSource>.new();
+    append_headless_sources(&mut srcs);
+    srcs.push(UixSource {
+        path: String.from("lumen/lumen_showcase.uix"),
+        src: String.from_utf8_lossy(LUMEN_SHOWCASE_BYTES),
+    });
+    return compile_uix_project(srcs.as_slice());
+}
+
+/// Compiles the full 37-component VeryaOS Lumen design-system showcase (Light/Dark/Lite).
+pub fn compile_lumen_full_showcase(): ProjectCompileOutput {
+    var srcs = ArrayList<UixSource>.new();
+    srcs.push(UixSource {
+        path: String.from("lumen/lumen_full_showcase.uix"),
+        src: String.from_utf8_lossy(LUMEN_FULL_SHOWCASE_BYTES),
+    });
+    return compile_uix_project(srcs.as_slice());
+}
+
+/// Compiles the headless control vocabulary styled with the Project Vortex Ember & Ash design system.
+pub fn compile_ember_ash_showcase(): ProjectCompileOutput {
+    var srcs = ArrayList<UixSource>.new();
+    append_headless_sources(&mut srcs);
+    srcs.push(UixSource {
+        path: String.from("ember_ash/ember_ash_showcase.uix"),
+        src: String.from_utf8_lossy(EMBER_SHOWCASE_BYTES),
+    });
+    return compile_uix_project(srcs.as_slice());
+}
+
+pub fn lumen_showcase_component_name(): StringView => "veryaos.LumenShowcase";
+pub fn lumen_full_showcase_component_name(): StringView => "veryaos.LumenFullShowcase";
+pub fn ember_ash_showcase_component_name(): StringView => "vortex.EmberAshShowcase";
+
+/// Compiles the reusable `design_systems/lumen` package + `LumenShowcase.uix`.
+pub fn compile_lumen_pkg_showcase(): ProjectCompileOutput {
+    var srcs = ArrayList<UixSource>.new();
+    srcs.push(UixSource { path: String.from("lumen/LumenTokens.uix"), src: String.from_utf8_lossy(PKG_LM_TOKENS) });
+    srcs.push(UixSource { path: String.from("lumen/LmButton.uix"), src: String.from_utf8_lossy(PKG_LM_BUTTON) });
+    srcs.push(UixSource { path: String.from("lumen/LmToggle.uix"), src: String.from_utf8_lossy(PKG_LM_TOGGLE) });
+    srcs.push(UixSource { path: String.from("lumen/LmCheckbox.uix"), src: String.from_utf8_lossy(PKG_LM_CHECKBOX) });
+    srcs.push(UixSource { path: String.from("lumen/LmTextField.uix"), src: String.from_utf8_lossy(PKG_LM_TEXTFIELD) });
+    srcs.push(UixSource { path: String.from("lumen/LmSlider.uix"), src: String.from_utf8_lossy(PKG_LM_SLIDER) });
+    srcs.push(UixSource { path: String.from("lumen/LmProgress.uix"), src: String.from_utf8_lossy(PKG_LM_PROGRESS) });
+    srcs.push(UixSource { path: String.from("lumen/LmTabs.uix"), src: String.from_utf8_lossy(PKG_LM_TABS) });
+    srcs.push(UixSource { path: String.from("lumen/LmCard.uix"), src: String.from_utf8_lossy(PKG_LM_CARD) });
+    srcs.push(UixSource { path: String.from("lumen/LmBadge.uix"), src: String.from_utf8_lossy(PKG_LM_BADGE) });
+    srcs.push(UixSource { path: String.from("lumen/LmBanner.uix"), src: String.from_utf8_lossy(PKG_LM_BANNER) });
+    srcs.push(UixSource { path: String.from("lumen/LmDialog.uix"), src: String.from_utf8_lossy(PKG_LM_DIALOG) });
+    srcs.push(UixSource { path: String.from("lumen/LmNavItem.uix"), src: String.from_utf8_lossy(PKG_LM_NAVITEM) });
+    srcs.push(UixSource { path: String.from("lumen/LumenShowcase.uix"), src: String.from_utf8_lossy(PKG_LM_SHOWCASE) });
+    return compile_uix_project(srcs.as_slice());
+}
+
+/// Compiles the reusable `design_systems/material` (Material Design 3) package + `MaterialShowcase.uix`.
+pub fn compile_material_showcase(): ProjectCompileOutput {
+    var srcs = ArrayList<UixSource>.new();
+    srcs.push(UixSource { path: String.from("material/MaterialTokens.uix"), src: String.from_utf8_lossy(PKG_MD_TOKENS) });
+    srcs.push(UixSource { path: String.from("material/MdButton.uix"), src: String.from_utf8_lossy(PKG_MD_BUTTON) });
+    srcs.push(UixSource { path: String.from("material/MdIconButton.uix"), src: String.from_utf8_lossy(PKG_MD_ICONBTN) });
+    srcs.push(UixSource { path: String.from("material/MdFab.uix"), src: String.from_utf8_lossy(PKG_MD_FAB) });
+    srcs.push(UixSource { path: String.from("material/MdSegmentedButton.uix"), src: String.from_utf8_lossy(PKG_MD_SEGBUTTON) });
+    srcs.push(UixSource { path: String.from("material/MdChip.uix"), src: String.from_utf8_lossy(PKG_MD_CHIP) });
+    srcs.push(UixSource { path: String.from("material/MdSwitch.uix"), src: String.from_utf8_lossy(PKG_MD_SWITCH) });
+    srcs.push(UixSource { path: String.from("material/MdCheckbox.uix"), src: String.from_utf8_lossy(PKG_MD_CHECKBOX) });
+    srcs.push(UixSource { path: String.from("material/MdRadio.uix"), src: String.from_utf8_lossy(PKG_MD_RADIO) });
+    srcs.push(UixSource { path: String.from("material/MdTextField.uix"), src: String.from_utf8_lossy(PKG_MD_TEXTFIELD) });
+    srcs.push(UixSource { path: String.from("material/MdSearchBar.uix"), src: String.from_utf8_lossy(PKG_MD_SEARCHBAR) });
+    srcs.push(UixSource { path: String.from("material/MdSlider.uix"), src: String.from_utf8_lossy(PKG_MD_SLIDER) });
+    srcs.push(UixSource { path: String.from("material/MdProgress.uix"), src: String.from_utf8_lossy(PKG_MD_PROGRESS) });
+    srcs.push(UixSource { path: String.from("material/MdTopAppBar.uix"), src: String.from_utf8_lossy(PKG_MD_TOPAPPBAR) });
+    srcs.push(UixSource { path: String.from("material/MdTabs.uix"), src: String.from_utf8_lossy(PKG_MD_TABS) });
+    srcs.push(UixSource { path: String.from("material/MdNavRailItem.uix"), src: String.from_utf8_lossy(PKG_MD_NAVRAIL) });
+    srcs.push(UixSource { path: String.from("material/MdNavBarItem.uix"), src: String.from_utf8_lossy(PKG_MD_NAVBAR) });
+    srcs.push(UixSource { path: String.from("material/MdNavDrawerItem.uix"), src: String.from_utf8_lossy(PKG_MD_NAVDRAWER) });
+    srcs.push(UixSource { path: String.from("material/MdBadge.uix"), src: String.from_utf8_lossy(PKG_MD_BADGE) });
+    srcs.push(UixSource { path: String.from("material/MdDivider.uix"), src: String.from_utf8_lossy(PKG_MD_DIVIDER) });
+    srcs.push(UixSource { path: String.from("material/MdListItem.uix"), src: String.from_utf8_lossy(PKG_MD_LISTITEM) });
+    srcs.push(UixSource { path: String.from("material/MdCard.uix"), src: String.from_utf8_lossy(PKG_MD_CARD) });
+    srcs.push(UixSource { path: String.from("material/MdDialog.uix"), src: String.from_utf8_lossy(PKG_MD_DIALOG) });
+    srcs.push(UixSource { path: String.from("material/MdSnackbar.uix"), src: String.from_utf8_lossy(PKG_MD_SNACKBAR) });
+    srcs.push(UixSource { path: String.from("material/MdMenu.uix"), src: String.from_utf8_lossy(PKG_MD_MENU) });
+    srcs.push(UixSource { path: String.from("material/MdTooltip.uix"), src: String.from_utf8_lossy(PKG_MD_TOOLTIP) });
+    srcs.push(UixSource { path: String.from("material/MdSideSheet.uix"), src: String.from_utf8_lossy(PKG_MD_SIDESHEET) });
+    srcs.push(UixSource { path: String.from("material/MaterialShowcase.uix"), src: String.from_utf8_lossy(PKG_MD_SHOWCASE) });
+    return compile_uix_project(srcs.as_slice());
+}
+
+/// Compiles the reusable `design_systems/fluent` (Fluent 2) package + `FluentShowcase.uix`.
+pub fn compile_fluent_showcase(): ProjectCompileOutput {
+    var srcs = ArrayList<UixSource>.new();
+    srcs.push(UixSource { path: String.from("fluent/FluentTokens.uix"), src: String.from_utf8_lossy(PKG_FL_TOKENS) });
+    srcs.push(UixSource { path: String.from("fluent/FlButton.uix"), src: String.from_utf8_lossy(PKG_FL_BUTTON) });
+    srcs.push(UixSource { path: String.from("fluent/FlToggleButton.uix"), src: String.from_utf8_lossy(PKG_FL_TOGGLEBTN) });
+    srcs.push(UixSource { path: String.from("fluent/FlCompoundButton.uix"), src: String.from_utf8_lossy(PKG_FL_COMPOUNDBTN) });
+    srcs.push(UixSource { path: String.from("fluent/FlSwitch.uix"), src: String.from_utf8_lossy(PKG_FL_SWITCH) });
+    srcs.push(UixSource { path: String.from("fluent/FlCheckbox.uix"), src: String.from_utf8_lossy(PKG_FL_CHECKBOX) });
+    srcs.push(UixSource { path: String.from("fluent/FlRadio.uix"), src: String.from_utf8_lossy(PKG_FL_RADIO) });
+    srcs.push(UixSource { path: String.from("fluent/FlInput.uix"), src: String.from_utf8_lossy(PKG_FL_INPUT) });
+    srcs.push(UixSource { path: String.from("fluent/FlTextarea.uix"), src: String.from_utf8_lossy(PKG_FL_TEXTAREA) });
+    srcs.push(UixSource { path: String.from("fluent/FlSpinButton.uix"), src: String.from_utf8_lossy(PKG_FL_SPINBTN) });
+    srcs.push(UixSource { path: String.from("fluent/FlDropdown.uix"), src: String.from_utf8_lossy(PKG_FL_DROPDOWN) });
+    srcs.push(UixSource { path: String.from("fluent/FlSlider.uix"), src: String.from_utf8_lossy(PKG_FL_SLIDER) });
+    srcs.push(UixSource { path: String.from("fluent/FlProgressBar.uix"), src: String.from_utf8_lossy(PKG_FL_PROGRESS) });
+    srcs.push(UixSource { path: String.from("fluent/FlSpinner.uix"), src: String.from_utf8_lossy(PKG_FL_SPINNER) });
+    srcs.push(UixSource { path: String.from("fluent/FlTabList.uix"), src: String.from_utf8_lossy(PKG_FL_TABS) });
+    srcs.push(UixSource { path: String.from("fluent/FlNavItem.uix"), src: String.from_utf8_lossy(PKG_FL_NAVITEM) });
+    srcs.push(UixSource { path: String.from("fluent/FlBreadcrumb.uix"), src: String.from_utf8_lossy(PKG_FL_BREADCRUMB) });
+    srcs.push(UixSource { path: String.from("fluent/FlAccordion.uix"), src: String.from_utf8_lossy(PKG_FL_ACCORDION) });
+    srcs.push(UixSource { path: String.from("fluent/FlDivider.uix"), src: String.from_utf8_lossy(PKG_FL_DIVIDER) });
+    srcs.push(UixSource { path: String.from("fluent/FlCard.uix"), src: String.from_utf8_lossy(PKG_FL_CARD) });
+    srcs.push(UixSource { path: String.from("fluent/FlMessageBar.uix"), src: String.from_utf8_lossy(PKG_FL_MSGBAR) });
+    srcs.push(UixSource { path: String.from("fluent/FlBadge.uix"), src: String.from_utf8_lossy(PKG_FL_BADGE) });
+    srcs.push(UixSource { path: String.from("fluent/FlTag.uix"), src: String.from_utf8_lossy(PKG_FL_TAG) });
+    srcs.push(UixSource { path: String.from("fluent/FlAvatar.uix"), src: String.from_utf8_lossy(PKG_FL_AVATAR) });
+    srcs.push(UixSource { path: String.from("fluent/FlPersona.uix"), src: String.from_utf8_lossy(PKG_FL_PERSONA) });
+    srcs.push(UixSource { path: String.from("fluent/FlMenu.uix"), src: String.from_utf8_lossy(PKG_FL_MENU) });
+    srcs.push(UixSource { path: String.from("fluent/FlPopover.uix"), src: String.from_utf8_lossy(PKG_FL_POPOVER) });
+    srcs.push(UixSource { path: String.from("fluent/FlTooltip.uix"), src: String.from_utf8_lossy(PKG_FL_TOOLTIP) });
+    srcs.push(UixSource { path: String.from("fluent/FlToast.uix"), src: String.from_utf8_lossy(PKG_FL_TOAST) });
+    srcs.push(UixSource { path: String.from("fluent/FlDialog.uix"), src: String.from_utf8_lossy(PKG_FL_DIALOG) });
+    srcs.push(UixSource { path: String.from("fluent/FluentShowcase.uix"), src: String.from_utf8_lossy(PKG_FL_SHOWCASE) });
+    return compile_uix_project(srcs.as_slice());
+}
+
+pub fn lumen_pkg_showcase_component_name(): StringView => "lumen.Showcase";
+pub fn material_showcase_component_name(): StringView => "material.Showcase";
+pub fn fluent_showcase_component_name(): StringView => "fluent.Showcase";
+
+pub fn lumen_font_count(): usize => 5;
+
+pub fn lumen_font_bytes(idx: usize): Slice<u8> {
+    if (idx == 0) { return GEIST_REGULAR_TTF; }
+    if (idx == 1) { return GEIST_MEDIUM_TTF; }
+    if (idx == 2) { return GEIST_SEMIBOLD_TTF; }
+    if (idx == 3) { return GEIST_BOLD_TTF; }
+    if (idx == 4) { return GEIST_MONO_TTF; }
+    return GEIST_REGULAR_TTF;
+}
+
+pub fn lumen_hero_png_bytes(): Slice<u8> => LUMEN_HERO_PNG;
+
+pub fn lumen_orb_gif_bytes(): Slice<u8> => LUMEN_ORB_GIF;
+
+pub fn lumen_full_showcase_uib_bytes(): Slice<u8> => LUMEN_FULL_SHOWCASE_UIB;
+
+pub fn ember_ash_showcase_uib_bytes(): Slice<u8> => EMBER_SHOWCASE_UIB;
+
+test "showcase_embedded_media_assets_decode_cleanly" {
+    match decode_image_auto(lumen_hero_png_bytes()) {
+        ok(png) => { assert(png.width == 320 && png.height == 180, "lumen_hero.png is 320x180"); },
+        err(_) => { assert(false, "lumen_hero.png decoded cleanly"); },
+    };
+
+    match decode_gif(lumen_orb_gif_bytes()) {
+        ok(gif) => {
+            assert(gif.width == 64 && gif.height == 64, "lumen_orb.gif is 64x64");
+            assert(gif.frames.len() == 8, "lumen_orb.gif has 8 animation frames");
+        },
+        err(_) => { assert(false, "lumen_orb.gif decoded cleanly"); },
+    };
+}
+
+test "showcase_embedded_uib_matches_source" {
+    let lp = compile_lumen_full_showcase();
+    assert(lp.ok && !lp.diags.has_errors, "lumen_full_showcase.uix compiled");
+    let l_uib = lumen_full_showcase_uib_bytes();
+    assert(l_uib.len() == lp.uib.len(), "embedded lumen_full_showcase.uib matches compiled size");
+    for (var i: usize = 0; i < l_uib.len(); i += 1) {
+        assert(l_uib[i] == lp.uib[i], "embedded lumen_full_showcase.uib byte matches source");
+    }
+
+    let ep = compile_ember_ash_showcase();
+    assert(ep.ok && !ep.diags.has_errors, "ember_ash_showcase.uix compiled");
+    let e_uib = ember_ash_showcase_uib_bytes();
+    assert(e_uib.len() == ep.uib.len(), "embedded ember_ash_showcase.uib matches compiled size");
+    for (var i: usize = 0; i < e_uib.len(); i += 1) {
+        assert(e_uib[i] == ep.uib[i], "embedded ember_ash_showcase.uib byte matches source");
+    }
+}
+
+fn verify_pkg_mount_and_themes(
+    out: ProjectCompileOutput,
+    comp_name: StringView,
+    th0: StringView,
+    th1: StringView,
+    th2: StringView,
+    th3: StringView,
+) {
+    assert(out.ok && !out.diags.has_errors, "design system package compiled cleanly");
+    var bun_opt: Bundle? = null;
+    match Bundle.load(out.uib.as_slice()) {
+        ok(b) => { bun_opt = move b; },
+        err(_) => { assert(false, "Bundle.load failed for design system package"); },
+    };
+    if let bun = move bun_opt {
+        let cidx = bun.find_component(comp_name) ?? 9999;
+        assert(cidx < bun.comps.len(), "design system root component present in bundle");
+        var ns = NodeStore.new(4096);
+        var a11y = A11yRegistry.new(4096);
+        match ComponentInstance.mount(move bun, cidx, &mut ns, &mut a11y) {
+            ok(inst0) => {
+                var inst = move inst0;
+                if (!th0.bytes().is_empty()) { assert(inst.set_theme_by_name(th0, 0, &mut ns), "set_theme_by_name th0"); }
+                if (!th1.bytes().is_empty()) { assert(inst.set_theme_by_name(th1, 0, &mut ns), "set_theme_by_name th1"); }
+                if (!th2.bytes().is_empty()) { assert(inst.set_theme_by_name(th2, 0, &mut ns), "set_theme_by_name th2"); }
+                if (!th3.bytes().is_empty()) { assert(inst.set_theme_by_name(th3, 0, &mut ns), "set_theme_by_name th3"); }
+                inst.unmount(&mut ns, &mut a11y);
+            },
+            err(_) => { assert(false, "ComponentInstance.mount failed for design system package"); },
+        };
+    }
+}
+
+test "design_system_packages_compile_mount_and_switch_themes" {
+    verify_pkg_mount_and_themes(compile_lumen_pkg_showcase(), lumen_pkg_showcase_component_name(), "default", "dark", "lite", "");
+    verify_pkg_mount_and_themes(compile_material_showcase(), material_showcase_component_name(), "default", "dark", "teal", "teal-dark");
+    verify_pkg_mount_and_themes(compile_fluent_showcase(), fluent_showcase_component_name(), "default", "dark", "high-contrast", "");
+}

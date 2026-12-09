@@ -1,0 +1,55 @@
+@ui 1
+@component material.MdBadge
+@prop string label = ""
+@prop string tone = "error"
+
+@derived bool is_dot = empty(label)
+@derived bool is_primary = tone == "primary"
+@derived bool is_tertiary = tone == "tertiary"
+
+<box class="md-badge-host">
+  @if (is_dot) {
+    <box class="md-badge-dot" class:t-primary="is_primary" class:t-tertiary="is_tertiary"/>
+  } else {
+    <row class="md-badge-pill" class:t-primary="is_primary" class:t-tertiary="is_tertiary">
+      <text class="md-badge-txt" class:t-primary="is_primary" class:t-tertiary="is_tertiary">@label</text>
+    </row>
+  }
+</box>
+
+<style>
+.md-badge-host {
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+}
+.md-badge-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-error);
+}
+.md-badge-dot.t-primary { background-color: var(--md-primary); }
+.md-badge-dot.t-tertiary { background-color: var(--md-tertiary); }
+.md-badge-pill {
+  height: 16px;
+  padding: 0px 6px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-error);
+  align-items: center;
+  justify-content: center;
+}
+.md-badge-pill.t-primary { background-color: var(--md-primary); }
+.md-badge-pill.t-tertiary { background-color: var(--md-tertiary); }
+.md-badge-txt {
+  font-family: var(--md-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--md-on-error);
+}
+.md-badge-txt.t-primary { color: var(--md-on-primary); }
+.md-badge-txt.t-tertiary { color: var(--md-on-tertiary); }
+</style>

@@ -1,0 +1,96 @@
+@ui 1
+@component lumen.LmSlider
+@prop string label = "Level"
+@prop string value_text = "60%"
+@prop f64 fill_px = 120.0
+@prop bool disabled = false
+@event step_down()
+@event step_up()
+
+<column class="lm-slider" class:is-disabled="disabled">
+  <row class="lm-slider-head">
+    <text class="lm-slider-label">@label</text>
+    <text class="lm-slider-val">@value_text</text>
+  </row>
+  <row class="lm-slider-row">
+    <button class="lm-slider-btn" aria-label="Decrease" on:click="if (!disabled) { emit step_down() }">
+      <text class="lm-slider-btn-txt">-</text>
+    </button>
+    <row class="lm-slider-track">
+      <box class="lm-slider-fill" style:width="fill_px"/>
+      <box class="lm-slider-thumb"/>
+    </row>
+    <button class="lm-slider-btn" aria-label="Increase" on:click="if (!disabled) { emit step_up() }">
+      <text class="lm-slider-btn-txt">+</text>
+    </button>
+  </row>
+</column>
+
+<style>
+.lm-slider {
+  gap: 5px;
+  align-items: stretch;
+}
+.lm-slider.is-disabled {
+  opacity: 0.45;
+}
+.lm-slider-head {
+  justify-content: space-between;
+  align-items: center;
+}
+.lm-slider-label {
+  font-family: var(--lm-font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--lm-ink);
+}
+.lm-slider-val {
+  font-family: var(--lm-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--lm-ink-muted);
+}
+.lm-slider-row {
+  height: 24px;
+  gap: 8px;
+  align-items: center;
+}
+.lm-slider-btn {
+  width: 24px;
+  height: 24px;
+  background-color: var(--lm-surface-sunken);
+  border: 1px solid var(--lm-line);
+  border-radius: var(--lm-radius-sm);
+  justify-content: center;
+  align-items: center;
+}
+.lm-slider-btn:hover {
+  background-color: var(--lm-surface-hover);
+}
+.lm-slider-btn-txt {
+  font-family: var(--lm-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lm-ink);
+}
+.lm-slider-track {
+  width: 200px;
+  height: 6px;
+  background-color: var(--lm-surface-sunken);
+  border-radius: var(--lm-radius-pill);
+  align-items: center;
+}
+.lm-slider-fill {
+  height: 6px;
+  background-color: var(--lm-accent);
+  border-radius: var(--lm-radius-pill);
+}
+.lm-slider-thumb {
+  width: 14px;
+  height: 14px;
+  background-color: var(--lm-surface-raised);
+  border: 2px solid var(--lm-accent);
+  border-radius: var(--lm-radius-pill);
+  box-shadow: 0 1px 3px var(--lm-shadow-sm);
+}
+</style>

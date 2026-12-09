@@ -1,0 +1,64 @@
+@ui 1
+@component lumen.LmCard
+@prop string title = ""
+@prop string subtitle = ""
+@prop bool frost = false
+@prop bool selected = false
+@slot default
+
+@derived bool has_head = !empty(title) || !empty(subtitle)
+
+<column class="lm-card" class:is-frost="frost" class:is-selected="selected">
+  @if (has_head) {
+    <column class="lm-card-head">
+      @if (!empty(title)) {
+        <text class="lm-card-title">@title</text>
+      }
+      @if (!empty(subtitle)) {
+        <text class="lm-card-sub">@subtitle</text>
+      }
+    </column>
+  }
+  <slot class="lm-card-body"/>
+</column>
+
+<style>
+.lm-card {
+  padding: 16px;
+  gap: 12px;
+  background-color: var(--lm-surface-raised);
+  border: 1px solid var(--lm-line);
+  border-radius: var(--lm-radius-lg);
+  box-shadow: 0 1px 3px var(--lm-shadow-sm);
+  align-items: stretch;
+}
+.lm-card.is-frost {
+  background-color: var(--lm-glass-pane);
+  backdrop-filter: blur(var(--lm-blur-pane));
+  border: 1px solid var(--lm-glass-edge);
+  box-shadow: inset 0 1px 0 var(--lm-rim-top), 0 10px 28px var(--lm-shadow-md);
+}
+.lm-card.is-selected {
+  border: 1px solid var(--lm-accent);
+  outline: 1px solid var(--lm-accent);
+}
+.lm-card-head {
+  gap: 2px;
+}
+.lm-card-title {
+  font-family: var(--lm-font-sans);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--lm-ink);
+}
+.lm-card-sub {
+  font-family: var(--lm-font-sans);
+  font-size: 12px;
+  color: var(--lm-ink-muted);
+}
+.lm-card-body {
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+}
+</style>

@@ -1,0 +1,1565 @@
+module framework::vm;
+
+import bundle::format::BUILTIN_ABS_F;
+import bundle::format::BUILTIN_ABS_I;
+import bundle::format::BUILTIN_CEIL_F;
+import bundle::format::BUILTIN_CLAMP_F;
+import bundle::format::BUILTIN_CLAMP_I;
+import bundle::format::BUILTIN_CONTAINS_S;
+import bundle::format::BUILTIN_EMPTY_L;
+import bundle::format::BUILTIN_EMPTY_S;
+import bundle::format::BUILTIN_ENDS_WITH_S;
+import bundle::format::BUILTIN_FLOOR_F;
+import bundle::format::BUILTIN_LEN_L;
+import bundle::format::BUILTIN_LEN_S;
+import bundle::format::BUILTIN_MAX_F;
+import bundle::format::BUILTIN_MAX_I;
+import bundle::format::BUILTIN_MIN_F;
+import bundle::format::BUILTIN_MIN_I;
+import bundle::format::BUILTIN_PLURAL;
+import bundle::format::BUILTIN_ROUND_F;
+import bundle::format::BUILTIN_STARTS_WITH_S;
+import bundle::format::BUILTIN_TRIM_S;
+import bundle::format::Bundle;
+import bundle::format::CAP_ONE_STRING;
+import bundle::format::CODE_EXPR;
+import bundle::format::CODE_HANDLER;
+import bundle::format::CompRec;
+import bundle::format::FmtSpec;
+import bundle::format::FMT_KIND_COMMA;
+import bundle::format::FMT_KIND_DEC;
+import bundle::format::FMT_KIND_FIXED;
+import bundle::format::FMT_KIND_HEX_LOWER;
+import bundle::format::FMT_KIND_HEX_UPPER;
+import bundle::format::FMT_KIND_PERCENT;
+import bundle::format::FMT_KIND_ZERO_PAD;
+import bundle::format::NONE_U32;
+import bundle::format::SLOT_DERIVED;
+import bundle::format::SLOT_STATE;
+import bundle::format::SlotRec;
+import bundle::format::TYPE_BOOL;
+import bundle::format::TYPE_I64;
+import bundle::format::TYPE_STRING;
+import bundle::format::empty_bundle;
+import bundle::format::type_word;
+import bundle::writer::BundleWriter;
+import bundle::writer::CodeBuilder;
+import bundle::format::OP_ADD_F;
+import bundle::format::OP_ADD_I;
+import bundle::format::OP_AND;
+import bundle::format::OP_ARG;
+import bundle::format::OP_CALL;
+import bundle::format::OP_CAT;
+import bundle::format::OP_COAL;
+import bundle::format::OP_DIV_F;
+import bundle::format::OP_DIV_I;
+import bundle::format::OP_EMIT;
+import bundle::format::OP_END;
+import bundle::format::OP_EQ_B;
+import bundle::format::OP_EQ_F;
+import bundle::format::OP_EQ_H;
+import bundle::format::OP_EQ_I;
+import bundle::format::OP_EQ_O;
+import bundle::format::OP_EQ_S;
+import bundle::format::OP_F2I;
+import bundle::format::OP_FIELD;
+import bundle::format::OP_FMT_F;
+import bundle::format::OP_FMT_I;
+import bundle::format::OP_HAS;
+import bundle::format::OP_I2F;
+import bundle::format::OP_JF;
+import bundle::format::OP_JMP;
+import bundle::format::OP_LE_F;
+import bundle::format::OP_LE_I;
+import bundle::format::OP_LT_F;
+import bundle::format::OP_LT_I;
+import bundle::format::OP_MOD_F;
+import bundle::format::OP_MOD_I;
+import bundle::format::OP_MUL_F;
+import bundle::format::OP_MUL_I;
+import bundle::format::OP_NEG_F;
+import bundle::format::OP_NEG_I;
+import bundle::format::OP_NOT;
+import bundle::format::OP_OFIELD;
+import bundle::format::OP_OR;
+import bundle::format::OP_PUSH_B;
+import bundle::format::OP_PUSH_F;
+import bundle::format::OP_PUSH_I;
+import bundle::format::OP_PUSH_NONE;
+import bundle::format::OP_PUSH_S;
+import bundle::format::OP_RET;
+import bundle::format::OP_ROW;
+import bundle::format::OP_SLOT;
+import bundle::format::OP_STORE;
+import bundle::format::OP_STR_B;
+import bundle::format::OP_STR_F;
+import bundle::format::OP_STR_I;
+import bundle::format::OP_SUB_F;
+import bundle::format::OP_SUB_I;
+import bundle::format::OP_WRAP;
+import bundle::format::is_finite_f64;
+import bundle::format::parse_fmt_spec;
+import bundle::format::read_u16_le;
+import bundle::format::read_u32_le;
+import std::collection::ArrayList;
+import std::memory;
+import std::string::String;
+import std::string::StringView;
+import std::string::ascii;
+
+pub const I64_MAX_VAL: i64 = 9_223_372_036_854_775_807;
+pub const I64_MIN_VAL: i64 = -9_223_372_036_854_775_807 - 1;
+
+pub struct UiRecordField {
+    pub name: String;
+    pub value: Value;
+}
+
+pub struct UiRecord {
+    pub fields: ArrayList<UiRecordField>;
+}
+
+pub struct UiList {
+    pub items: ArrayList<UiRecord>;
+}
+
+pub enum UiListPatch {
+    replace_all { pub list: UiList },
+    upsert_at { pub index: usize, pub record: UiRecord },
+    upsert_by_key { pub key_field: String, pub record: UiRecord },
+    remove_by_key { pub key_field: String, pub key_value: Value },
+    clear,
+}
+
+pub enum Value {
+    none_val,
+    bool_val { pub v: bool },
+    i64_val { pub v: i64 },
+    f64_val { pub v: f64 },
+    str_val { pub v: String },
+    handle_val { pub v: u64 },
+    record_val { pub v: UiRecord },
+    list_val { pub v: UiList },
+}
+
+pub fn UiRecordField.clone(self: &UiRecordField): UiRecordField {
+    return { name: String.from(self.name.view()), value: self.value.clone(), };
+}
+
+pub fn UiRecordField.eq(self: &UiRecordField, other: &UiRecordField): bool {
+    return self.name == other.name.view() && self.value.eq(&other.value);
+}
+
+pub fn UiRecord.new(): UiRecord {
+    return { fields: ArrayList<UiRecordField>.new() };
+}
+
+pub fn UiRecord.clone(self: &UiRecord): UiRecord {
+    var out = ArrayList<UiRecordField>.with_capacity(self.fields.len());
+    for (var i: usize = 0; i < self.fields.len(); i += 1) {
+        out.push(self.fields[i].clone());
+    }
+    return { fields: move out };
+}
+
+pub fn UiRecord.eq(self: &UiRecord, other: &UiRecord): bool {
+    if (self.fields.len() != other.fields.len()) {
+        return false;
+    }
+    for (var i: usize = 0; i < self.fields.len(); i += 1) {
+        if (!self.fields[i].eq(&other.fields[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+pub fn UiRecord.find_field_index(self: &UiRecord, name: StringView): usize? {
+    for (var i: usize = 0; i < self.fields.len(); i += 1) {
+        if (self.fields[i].name == name) {
+            return i;
+        }
+    }
+    return null;
+}
+
+pub fn UiRecord.set_field(self: &mut UiRecord, name: StringView, val: Value) {
+    if let idx = self.find_field_index(name) {
+        self.fields[idx].value = move val;
+        return;
+    }
+    self.fields.push(UiRecordField { name: String.from(name), value: move val, });
+}
+
+pub fn UiRecord.with_field(self: UiRecord, name: StringView, val: Value): UiRecord {
+    var out = move self;
+    out.set_field(name, move val);
+    return move out;
+}
+
+pub fn UiRecord.get_field(self: &UiRecord, name: StringView): (&Value)? from self {
+    if let idx = self.find_field_index(name) {
+        return &self.fields[idx].value;
+    }
+    return null;
+}
+
+pub fn UiList.new(): UiList {
+    return { items: ArrayList<UiRecord>.new() };
+}
+
+pub fn UiList.len(self: &UiList): usize => self.items.len();
+
+pub fn UiList.push(self: &mut UiList, rec: UiRecord) {
+    self.items.push(move rec);
+}
+
+pub fn UiList.with_item(self: UiList, rec: UiRecord): UiList {
+    var out = move self;
+    out.items.push(move rec);
+    return move out;
+}
+
+pub fn UiList.clone(self: &UiList): UiList {
+    var out = ArrayList<UiRecord>.with_capacity(self.items.len());
+    for (var i: usize = 0; i < self.items.len(); i += 1) {
+        out.push(self.items[i].clone());
+    }
+    return { items: move out };
+}
+
+pub fn UiList.eq(self: &UiList, other: &UiList): bool {
+    if (self.items.len() != other.items.len()) {
+        return false;
+    }
+    for (var i: usize = 0; i < self.items.len(); i += 1) {
+        if (!self.items[i].eq(&other.items[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+pub fn UiList.apply_patch(self: &mut UiList, patch: &UiListPatch): bool {
+    match patch {
+        .replace_all { list } => {
+            if (self.eq(list)) {
+                return false;
+            }
+            *self = list.clone();
+            return true;
+        },
+        .upsert_at { index, record } => {
+            let idx = *index;
+            if (idx < self.items.len()) {
+                if (self.items[idx].eq(record)) {
+                    return false;
+                }
+                self.items[idx] = record.clone();
+                return true;
+            }
+            self.items.push(record.clone());
+            return true;
+        },
+        .upsert_by_key { key_field, record } => {
+            if let key_val = record.get_field(key_field.view()) {
+                for (var i: usize = 0; i < self.items.len(); i += 1) {
+                    if let cur_val = self.items[i].get_field(key_field.view()) {
+                        if (cur_val.eq(key_val)) {
+                            if (self.items[i].eq(record)) {
+                                return false;
+                            }
+                            self.items[i] = record.clone();
+                            return true;
+                        }
+                    }
+                }
+            }
+            self.items.push(record.clone());
+            return true;
+        },
+        .remove_by_key { key_field, key_value } => {
+            for (var i: usize = 0; i < self.items.len(); i += 1) {
+                var matched = false;
+                if let cur_val = self.items[i].get_field(key_field.view()) {
+                    if (cur_val.eq(key_value)) {
+                        matched = true;
+                    }
+                }
+                if (matched) {
+                    discard self.items.remove(i);
+                    return true;
+                }
+            }
+            return false;
+        },
+        .clear => {
+            if (self.items.is_empty()) {
+                return false;
+            }
+            self.items.clear();
+            return true;
+        },
+    }
+}
+
+pub fn UiListPatch.clone(self: &UiListPatch): UiListPatch {
+    return match self {
+        .replace_all { list } => .replace_all { list: list.clone() },
+        .upsert_at { index, record } => .upsert_at { index: *index, record: record.clone() },
+        .upsert_by_key { key_field, record } => .upsert_by_key {
+            key_field: String.from(key_field.view()),
+            record: record.clone(),
+        },
+        .remove_by_key { key_field, key_value } => .remove_by_key {
+            key_field: String.from(key_field.view()),
+            key_value: key_value.clone(),
+        },
+        .clear => .clear,
+    };
+}
+
+pub fn Value.clone(self: &Value): Value {
+    return match self {
+        .none_val => .none_val,
+        .bool_val { v } => .bool_val { v: *v },
+        .i64_val { v } => .i64_val { v: *v },
+        .f64_val { v } => .f64_val { v: *v },
+        .str_val { v } => .str_val { v: String.from(v.view()) },
+        .handle_val { v } => .handle_val { v: *v },
+        .record_val { v } => .record_val { v: v.clone() },
+        .list_val { v } => .list_val { v: v.clone() },
+    };
+}
+
+pub fn Value.eq(self: &Value, other: &Value): bool {
+    return match self {
+        .none_val => match other {
+            .none_val => true,
+            _ => false,
+        },
+        .bool_val { v } => match other {
+            .bool_val { v: rv } => *v == *rv,
+            _ => false,
+        },
+        .i64_val { v } => match other {
+            .i64_val { v: rv } => *v == *rv,
+            _ => false,
+        },
+        .f64_val { v } => match other {
+            .f64_val { v: rv } => *v == *rv,
+            _ => false,
+        },
+        .str_val { v } => match other {
+            .str_val { v: rv } => *v == rv.view(),
+            _ => false,
+        },
+        .handle_val { v } => match other {
+            .handle_val { v: rv } => *v == *rv,
+            _ => false,
+        },
+        .record_val { v } => match other {
+            .record_val { v: rv } => v.eq(rv),
+            _ => false,
+        },
+        .list_val { v } => match other {
+            .list_val { v: rv } => v.eq(rv),
+            _ => false,
+        },
+    };
+}
+
+pub fn Value.as_bool(self: &Value): bool {
+    return match self {
+        .bool_val { v } => *v,
+        _ => false,
+    };
+}
+
+pub fn Value.as_i64(self: &Value): i64 {
+    return match self {
+        .i64_val { v } => *v,
+        .list_val { v } => v.items.len() as i64,
+        .record_val { v } => v.fields.len() as i64,
+        _ => 0,
+    };
+}
+
+pub fn Value.as_f64(self: &Value): f64 {
+    return match self {
+        .f64_val { v } => *v,
+        _ => 0.0,
+    };
+}
+
+pub fn Value.as_f32(self: &Value): f32 {
+    return match self {
+        .i64_val { v } => ((*v) as f32),
+        .f64_val { v } => ((*v) as f32),
+        _ => 0.0 as f32,
+    };
+}
+
+pub fn Value.as_str_view(self: &Value): StringView from self {
+    return match self {
+        .str_val { v } => v.view(),
+        _ => "",
+    };
+}
+
+pub fn Value.as_handle(self: &Value): u64 {
+    return match self {
+        .handle_val { v } => *v,
+        _ => 0,
+    };
+}
+
+pub fn Value.as_record(self: &Value): (&UiRecord)? from self {
+    return match self {
+        .record_val { v } => v,
+        _ => null,
+    };
+}
+
+pub fn Value.as_list(self: &Value): (&UiList)? from self {
+    return match self {
+        .list_val { v } => v,
+        _ => null,
+    };
+}
+
+pub struct RecordRow {
+    pub key_i64: i64;
+    pub key_str: String;
+    pub fields: ArrayList<Value>;
+}
+
+pub fn RecordRow.new(key_i64: i64, key_str: StringView): RecordRow {
+    return {
+        key_i64: key_i64,
+        key_str: String.from(key_str),
+        fields: ArrayList<Value>.new(),
+    };
+}
+
+pub fn RecordRow.clone(self: &RecordRow): RecordRow {
+    var f = ArrayList<Value>.new();
+    for (var i: usize = 0; i < self.fields.len(); i += 1) {
+        f.push(self.fields[i].clone());
+    }
+    return {
+        key_i64: self.key_i64,
+        key_str: String.from(self.key_str.view()),
+        fields: move f,
+    };
+}
+
+pub struct EvalBudget {
+    pub units_remaining: u64 = 4_000_000;
+    pub arena_bytes_used: usize = 0;
+    pub arena_bytes_cap: usize = 32 * 1024 * 1024;
+    pub max_string_bytes: usize = CAP_ONE_STRING;
+    pub fallbacks: u64 = 0;
+}
+
+pub fn EvalBudget.default(): EvalBudget {
+    return {};
+}
+
+pub enum VmError {
+    budget_exceeded,
+    string_too_large,
+    arena_oom,
+    bad_code_ref,
+}
+
+pub enum HandlerEffect {
+    store_slot { pub slot: u16, pub value: Value },
+    emit_event { pub event: u16, pub args: ArrayList<Value> },
+}
+
+fn sat_add_i64(a: i64, b: i64): i64 {
+    if (b > 0 && a > I64_MAX_VAL - b) {
+        return I64_MAX_VAL;
+    }
+    if (b < 0 && a < I64_MIN_VAL - b) {
+        return I64_MIN_VAL;
+    }
+    return a + b;
+}
+
+fn sat_sub_i64(a: i64, b: i64): i64 {
+    if (b < 0 && a > I64_MAX_VAL + b) {
+        return I64_MAX_VAL;
+    }
+    if (b > 0 && a < I64_MIN_VAL + b) {
+        return I64_MIN_VAL;
+    }
+    return a - b;
+}
+
+fn sat_neg_i64(a: i64): i64 {
+    if (a == I64_MIN_VAL) {
+        return I64_MAX_VAL;
+    }
+    return -a;
+}
+
+fn sat_mul_i64(a: i64, b: i64): i64 {
+    if (a == 0 || b == 0) {
+        return 0;
+    }
+    if (a == -1 && b == I64_MIN_VAL) {
+        return I64_MAX_VAL;
+    }
+    if (b == -1 && a == I64_MIN_VAL) {
+        return I64_MAX_VAL;
+    }
+    let neg = (a < 0) != (b < 0);
+    var ua: u64 = 0;
+    if (a < 0) {
+        ua = (0 -% (a as u64));
+    } else {
+        ua = a as u64;
+    }
+    var ub: u64 = 0;
+    if (b < 0) {
+        ub = (0 -% (b as u64));
+    } else {
+        ub = b as u64;
+    }
+    if (ua > (0xFFFF_FFFF_FFFF_FFFF / ub)) {
+        if (neg) {
+            return I64_MIN_VAL;
+        }
+        return I64_MAX_VAL;
+    }
+    let prod = ua * ub;
+    if (neg) {
+        if (prod >= 0x8000_0000_0000_0000) {
+            return I64_MIN_VAL;
+        }
+        return 0 -% (prod as i64);
+    }
+    if (prod >= 0x7FFF_FFFF_FFFF_FFFF) {
+        return I64_MAX_VAL;
+    }
+    return prod as i64;
+}
+
+fn total_div_i64(a: i64, b: i64, budget: &mut EvalBudget): i64 {
+    if (b == 0) {
+        budget.fallbacks += 1;
+        return 0;
+    }
+    if (a == I64_MIN_VAL && b == -1) {
+        return I64_MAX_VAL;
+    }
+    return a / b;
+}
+
+fn total_mod_i64(a: i64, b: i64, budget: &mut EvalBudget): i64 {
+    if (b == 0) {
+        budget.fallbacks += 1;
+        return 0;
+    }
+    if (a == I64_MIN_VAL && b == -1) {
+        return 0;
+    }
+    return a % b;
+}
+
+fn sanitize_f64(v: f64, budget: &mut EvalBudget): f64 {
+    if (!is_finite_f64(v)) {
+        budget.fallbacks += 1;
+        return 0.0;
+    }
+    return v;
+}
+
+fn round_away_f64(x: f64): f64 {
+    if (x >= 0.0) {
+        let i = (x + 0.5) as i64;
+        return i as f64;
+    }
+    let i = (x - 0.5) as i64;
+    return i as f64;
+}
+
+fn floor_f64(x: f64): f64 {
+    let i = x as i64;
+    let fi = i as f64;
+    if (x < fi) {
+        return (i - 1) as f64;
+    }
+    return fi;
+}
+
+fn ceil_f64(x: f64): f64 {
+    let i = x as i64;
+    let fi = i as f64;
+    if (x > fi) {
+        return (i + 1) as f64;
+    }
+    return fi;
+}
+
+fn format_i64_dec(v: i64): String {
+    var out = String.new();
+    var u: u64 = 0;
+    if (v == 0) {
+        out.push('0');
+        return move out;
+    }
+    if (v < 0) {
+        out.push('-');
+        u = 0 -% memory::bitcast<u64>(v);
+    } else {
+        u = v as u64;
+    }
+    var buf: u8[24] = [0; 24];
+    var n: usize = 0;
+    while (u > 0) {
+        buf[n] = (48 + (u % 10)) as u8;
+        u = u / 10;
+        n += 1;
+    }
+    while (n > 0) {
+        n -= 1;
+        if let c = char.from_u32(buf[n] as u32) {
+            out.push(c);
+        }
+    }
+    return move out;
+}
+
+fn format_i64_with_spec(v: i64, spec_sv: StringView): String {
+    var spec = FmtSpec { kind: FMT_KIND_DEC, param: 0, takes_float: false };
+    if let sp = parse_fmt_spec(spec_sv) {
+        spec = sp;
+    } else {
+        return format_i64_dec(v);
+    }
+    if (spec.kind == FMT_KIND_DEC) {
+        return format_i64_dec(v);
+    }
+    if (spec.kind == FMT_KIND_HEX_LOWER || spec.kind == FMT_KIND_HEX_UPPER) {
+        var u = memory::bitcast<u64>(v);
+        if (u == 0) {
+            return String.from("0");
+        }
+        var out = String.new();
+        var buf: u8[16] = [0; 16];
+        var n: usize = 0;
+        var base_letter: u8 = 87;
+        if (spec.kind == FMT_KIND_HEX_UPPER) {
+            base_letter = 55;
+        }
+        while (u > 0) {
+            let d = (u & 0xF) as u8;
+            var ch_b: u8 = 48 + d;
+            if (d >= 10) {
+                ch_b = base_letter + d;
+            }
+            buf[n] = ch_b;
+            u = u >> 4;
+            n += 1;
+        }
+        while (n > 0) {
+            n -= 1;
+            if let ch = char.from_u32(buf[n] as u32) {
+                out.push(ch);
+            }
+        }
+        return move out;
+    }
+    if (spec.kind == FMT_KIND_ZERO_PAD) {
+        var out = String.new();
+        var raw = format_i64_dec(v);
+        let rv = raw.view();
+        var start_idx: usize = 0;
+        if (v < 0) {
+            out.push('-');
+            start_idx = 1;
+        }
+        let digits_len = raw.len() - start_idx;
+        let width = spec.param as usize;
+        if (width > digits_len) {
+            for (var p: usize = 0; p < (width - digits_len); p += 1) {
+                out.push('0');
+            }
+        }
+        out.push_str(rv[start_idx..raw.len()]);
+        return move out;
+    }
+    if (spec.kind == FMT_KIND_COMMA) {
+        let raw = format_i64_dec(v);
+        let rv = raw.view();
+        var out = String.new();
+        var start_idx: usize = 0;
+        if (v < 0) {
+            out.push('-');
+            start_idx = 1;
+        }
+        let dlen = raw.len() - start_idx;
+        for (var i: usize = 0; i < dlen; i += 1) {
+            if (i > 0 && ((dlen - i) % 3) == 0) {
+                out.push(',');
+            }
+            if let ch = char.from_u32(rv.bytes()[start_idx + i] as u32) {
+                out.push(ch);
+            }
+        }
+        return move out;
+    }
+    return format_i64_dec(v);
+}
+
+fn format_f64_fixed(v_in: f64, prec: u8, as_percent: bool): String {
+    var v = v_in;
+    if (as_percent) {
+        v = v * 100.0;
+    }
+    var out = String.new();
+    if (v < 0.0) {
+        out.push('-');
+        v = -v;
+    }
+    var scale: f64 = 1.0;
+    for (var i: u8 = 0; i < prec; i += 1) {
+        scale = scale * 10.0;
+    }
+    let scaled = round_away_f64(v * scale) as i64;
+    let iscale = scale as i64;
+    let whole = scaled / iscale;
+    let frac = scaled % iscale;
+    let w_str = format_i64_dec(whole);
+    out.push_str(w_str.view());
+    if (prec > 0) {
+        out.push('.');
+        let f_str = format_i64_dec(frac);
+        let plen = prec as usize;
+        if (f_str.len() < plen) {
+            for (var p: usize = 0; p < plen - f_str.len(); p += 1) {
+                out.push('0');
+            }
+        }
+        out.push_str(f_str.view());
+    }
+    if (as_percent) {
+        out.push('%');
+    }
+    return move out;
+}
+
+fn format_f64_short(v: f64): String {
+    if (v == 0.0) {
+        return String.from("0");
+    }
+    // If integral within i64 range, print clean integer representation without .0
+    if (v >= -9007199254740992.0 && v <= 9007199254740992.0) {
+        let iv = v as i64;
+        if ((iv as f64) == v) {
+            return format_i64_dec(iv);
+        }
+    }
+    return format_f64_fixed(v, 4, false);
+}
+
+fn charge_unit(budget: &mut EvalBudget, units: u64) fails VmError {
+    if (budget.units_remaining < units) {
+        budget.units_remaining = 0;
+        return err(.budget_exceeded);
+    }
+    budget.units_remaining -= units;
+    return ok();
+}
+
+fn charge_arena(budget: &mut EvalBudget, bytes: usize) fails VmError {
+    if (budget.arena_bytes_used + bytes > budget.arena_bytes_cap) {
+        return err(.arena_oom);
+    }
+    budget.arena_bytes_used += bytes;
+    return ok();
+}
+
+fn instr_size(op: u8): usize {
+    if (op == OP_PUSH_B || op == OP_ROW || op == OP_ARG || op == OP_CALL) {
+        return 2;
+    }
+    if (op == OP_PUSH_I || op == OP_PUSH_F || op == OP_SLOT || op == OP_FIELD || op == OP_OFIELD || op == OP_JMP || op == OP_JF || op == OP_AND || op == OP_OR || op == OP_COAL || op == OP_STORE) {
+        return 3;
+    }
+    if (op == OP_PUSH_S || op == OP_PUSH_NONE || op == OP_EQ_O || op == OP_FMT_I || op == OP_FMT_F) {
+        return 5;
+    }
+    if (op == OP_EMIT) {
+        return 4;
+    }
+    return 1;
+}
+
+fn trim_ascii_view(sv: StringView): StringView from sv {
+    let b = sv.bytes();
+    var s: usize = 0;
+    while (s < b.len() && ascii::is_whitespace(b[s])) {
+        s += 1;
+    }
+    var e = b.len();
+    while (e > s && ascii::is_whitespace(b[e - 1])) {
+        e -= 1;
+    }
+    return sv[s..e];
+}
+
+fn pop_val(stack: &mut ArrayList<Value>): Value {
+    if let v = stack.pop() {
+        return move v;
+    }
+    return .none_val;
+}
+
+fn run_vm_core(
+    b: &Bundle,
+    code_idx: u32,
+    want_kind: u8,
+    slots: &ArrayList<Value>,
+    list_lens: &ArrayList<u64>,
+    rows: &ArrayList<RecordRow>,
+    event_args: &ArrayList<Value>,
+    budget: &mut EvalBudget,
+    effects_out: &mut ArrayList<HandlerEffect>,
+): Value fails VmError {
+    if ((code_idx as usize) >= b.code_descs.len()) {
+        return err(.bad_code_ref);
+    }
+    let desc = &b.code_descs[code_idx as usize];
+    if (desc.kind != want_kind) {
+        return err(.bad_code_ref);
+    }
+
+    let start = desc.off as usize;
+    let clen = desc.bytes as usize;
+    let code = b.code_bytes.as_slice()[start..start + clen];
+
+    var stack = ArrayList<Value>.new();
+    var pc: usize = 0;
+
+    while (pc < clen) {
+        try charge_unit(budget, 1);
+        let op = code[pc];
+        let isz = instr_size(op);
+        let next_pc = pc + isz;
+
+        if (op == OP_PUSH_B) {
+            stack.push(.bool_val { v: code[pc + 1] != 0 });
+        } else if (op == OP_PUSH_I) {
+            let k = read_u16_le(code, pc + 1) as usize;
+            stack.push(.i64_val { v: b.i64_consts[k] });
+        } else if (op == OP_PUSH_F) {
+            let k = read_u16_le(code, pc + 1) as usize;
+            stack.push(.f64_val { v: b.f64_consts[k] });
+        } else if (op == OP_PUSH_S) {
+            let s = read_u32_le(code, pc + 1);
+            let sv = b.str_at(s);
+            try charge_arena(budget, sv.bytes().len());
+            stack.push(.str_val { v: String.from(sv) });
+        } else if (op == OP_PUSH_NONE) {
+            stack.push(.none_val);
+        } else if (op == OP_SLOT) {
+            let sl = read_u16_le(code, pc + 1) as usize;
+            if (sl < list_lens.len() && list_lens[sl] > 0) {
+                // Both scalars and list/model handles can be represented
+                stack.push(slots[sl].clone());
+            } else if (sl < slots.len()) {
+                stack.push(slots[sl].clone());
+            } else {
+                stack.push(.none_val);
+            }
+        } else if (op == OP_ROW) {
+            let d = code[pc + 1] as usize;
+            stack.push(.handle_val { v: d as u64 });
+        } else if (op == OP_FIELD || op == OP_OFIELD) {
+            let f = read_u16_le(code, pc + 1) as usize;
+            let top = pop_val(&mut stack);
+            match &top {
+                .none_val => stack.push(.none_val),
+                .handle_val { v: row_idx } => {
+                    let ri = (*row_idx) as usize;
+                    if (ri < rows.len() && f < rows[ri].fields.len()) {
+                        stack.push(rows[ri].fields[f].clone());
+                    } else {
+                        stack.push(.none_val);
+                    }
+                },
+                _ => stack.push(.none_val),
+            }
+        } else if (op == OP_ARG) {
+            let ai = code[pc + 1] as usize;
+            if (ai < event_args.len()) {
+                stack.push(event_args[ai].clone());
+            } else {
+                stack.push(.none_val);
+            }
+        } else if (op == OP_ADD_I || op == OP_SUB_I || op == OP_MUL_I || op == OP_DIV_I || op == OP_MOD_I) {
+            let r = pop_val(&mut stack).as_i64();
+            let l = pop_val(&mut stack).as_i64();
+            var res: i64 = 0;
+            if (op == OP_ADD_I) {
+                res = sat_add_i64(l, r);
+            } else if (op == OP_SUB_I) {
+                res = sat_sub_i64(l, r);
+            } else if (op == OP_MUL_I) {
+                res = sat_mul_i64(l, r);
+            } else if (op == OP_DIV_I) {
+                res = total_div_i64(l, r, budget);
+            } else {
+                res = total_mod_i64(l, r, budget);
+            }
+            stack.push(.i64_val { v: res });
+        } else if (op == OP_NEG_I) {
+            let v = pop_val(&mut stack).as_i64();
+            stack.push(.i64_val { v: sat_neg_i64(v) });
+        } else if (op == OP_ADD_F || op == OP_SUB_F || op == OP_MUL_F || op == OP_DIV_F || op == OP_MOD_F) {
+            let r = pop_val(&mut stack).as_f64();
+            let l = pop_val(&mut stack).as_f64();
+            var raw: f64 = 0.0;
+            if (op == OP_ADD_F) {
+                raw = l + r;
+            } else if (op == OP_SUB_F) {
+                raw = l - r;
+            } else if (op == OP_MUL_F) {
+                raw = l * r;
+            } else if (op == OP_DIV_F) {
+                if (r == 0.0) {
+                    budget.fallbacks += 1;
+                    raw = 0.0;
+                } else {
+                    raw = l / r;
+                }
+            } else {
+                if (r == 0.0) {
+                    budget.fallbacks += 1;
+                    raw = 0.0;
+                } else {
+                    let q = (l / r) as i64;
+                    raw = l - (q as f64) * r;
+                }
+            }
+            stack.push(.f64_val { v: sanitize_f64(raw, budget) });
+        } else if (op == OP_NEG_F) {
+            let v = pop_val(&mut stack).as_f64();
+            stack.push(.f64_val { v: sanitize_f64(-v, budget) });
+        } else if (op == OP_CAT) {
+            let r = pop_val(&mut stack);
+            let l = pop_val(&mut stack);
+            let lv = l.as_str_view();
+            let rv = r.as_str_view();
+            let total = lv.bytes().len() + rv.bytes().len();
+            if (total > budget.max_string_bytes) {
+                return err(.string_too_large);
+            }
+            try charge_unit(budget, ((total + 63) / 64) as u64);
+            try charge_arena(budget, total);
+            var out_s = String.with_capacity(total);
+            out_s.push_str(lv);
+            out_s.push_str(rv);
+            stack.push(.str_val { v: move out_s });
+        } else if (op >= OP_EQ_B && op <= OP_EQ_O) {
+            let r = pop_val(&mut stack);
+            let l = pop_val(&mut stack);
+            stack.push(.bool_val { v: l.eq(&r) });
+        } else if (op == OP_LT_I || op == OP_LE_I) {
+            let r = pop_val(&mut stack).as_i64();
+            let l = pop_val(&mut stack).as_i64();
+            var res = false;
+            if (op == OP_LT_I) {
+                res = l < r;
+            } else {
+                res = l <= r;
+            }
+            stack.push(.bool_val { v: res });
+        } else if (op == OP_LT_F || op == OP_LE_F) {
+            let r = pop_val(&mut stack).as_f64();
+            let l = pop_val(&mut stack).as_f64();
+            var res = false;
+            if (op == OP_LT_F) {
+                res = l < r;
+            } else {
+                res = l <= r;
+            }
+            stack.push(.bool_val { v: res });
+        } else if (op == OP_NOT) {
+            let v = pop_val(&mut stack).as_bool();
+            stack.push(.bool_val { v: !v });
+        } else if (op == OP_JMP) {
+            let off = read_u16_le(code, pc + 1) as usize;
+            pc = next_pc + off;
+            continue;
+        } else if (op == OP_JF) {
+            let off = read_u16_le(code, pc + 1) as usize;
+            let c = pop_val(&mut stack).as_bool();
+            if (!c) {
+                pc = next_pc + off;
+                continue;
+            }
+        } else if (op == OP_AND) {
+            let off = read_u16_le(code, pc + 1) as usize;
+            let c = pop_val(&mut stack).as_bool();
+            if (!c) {
+                stack.push(.bool_val { v: false });
+                pc = next_pc + off;
+                continue;
+            }
+        } else if (op == OP_OR) {
+            let off = read_u16_le(code, pc + 1) as usize;
+            let c = pop_val(&mut stack).as_bool();
+            if (c) {
+                stack.push(.bool_val { v: true });
+                pc = next_pc + off;
+                continue;
+            }
+        } else if (op == OP_COAL) {
+            let off = read_u16_le(code, pc + 1) as usize;
+            let top = pop_val(&mut stack);
+            let is_none = match &top {
+                .none_val => true,
+                _ => false,
+            };
+            if (!is_none) {
+                stack.push(move top);
+                pc = next_pc + off;
+                continue;
+            }
+        } else if (op == OP_HAS) {
+            let top = pop_val(&mut stack);
+            let has = match &top {
+                .none_val => false,
+                _ => true,
+            };
+            stack.push(.bool_val { v: has });
+        } else if (op == OP_WRAP) {
+            // Optional wrap is identity on non-none Value representation
+        } else if (op == OP_I2F) {
+            let v = pop_val(&mut stack).as_i64();
+            stack.push(.f64_val { v: v as f64 });
+        } else if (op == OP_F2I) {
+            let v = pop_val(&mut stack).as_f64();
+            var res: i64 = 0;
+            if (v >= 9223372036854775807.0) {
+                res = I64_MAX_VAL;
+            } else if (v <= -9223372036854775808.0) {
+                res = I64_MIN_VAL;
+            } else {
+                res = v as i64;
+            }
+            stack.push(.i64_val { v: res });
+        } else if (op == OP_STR_B) {
+            let v = pop_val(&mut stack).as_bool();
+            if (v) {
+                stack.push(.str_val { v: String.from("true") });
+            } else {
+                stack.push(.str_val { v: String.from("false") });
+            }
+        } else if (op == OP_STR_I) {
+            let v = pop_val(&mut stack).as_i64();
+            stack.push(.str_val { v: format_i64_dec(v) });
+        } else if (op == OP_STR_F) {
+            let v = pop_val(&mut stack).as_f64();
+            stack.push(.str_val { v: format_f64_short(v) });
+        } else if (op == OP_FMT_I) {
+            let spec_id = read_u32_le(code, pc + 1);
+            let v = pop_val(&mut stack).as_i64();
+            stack.push(.str_val { v: format_i64_with_spec(v, b.str_at(spec_id)) });
+        } else if (op == OP_FMT_F) {
+            let spec_id = read_u32_le(code, pc + 1);
+            let v = pop_val(&mut stack).as_f64();
+            var sp = FmtSpec { kind: FMT_KIND_FIXED, param: 2, takes_float: true };
+            if let s = parse_fmt_spec(b.str_at(spec_id)) {
+                sp = s;
+            }
+            stack.push(
+                .str_val { v: format_f64_fixed(v, sp.param, sp.kind == FMT_KIND_PERCENT) }
+            );
+        } else if (op == OP_CALL) {
+            let bid = code[pc + 1];
+            if (bid == BUILTIN_MIN_I) {
+                let r = pop_val(&mut stack).as_i64();
+                let l = pop_val(&mut stack).as_i64();
+                var res = l;
+                if (r < l) {
+                    res = r;
+                }
+                stack.push(.i64_val { v: res });
+            } else if (bid == BUILTIN_MAX_I) {
+                let r = pop_val(&mut stack).as_i64();
+                let l = pop_val(&mut stack).as_i64();
+                var res = l;
+                if (r > l) {
+                    res = r;
+                }
+                stack.push(.i64_val { v: res });
+            } else if (bid == BUILTIN_CLAMP_I) {
+                let hi = pop_val(&mut stack).as_i64();
+                let lo = pop_val(&mut stack).as_i64();
+                let x = pop_val(&mut stack).as_i64();
+                var res = x;
+                if (res < lo) {
+                    res = lo;
+                }
+                if (res > hi) {
+                    res = hi;
+                }
+                stack.push(.i64_val { v: res });
+            } else if (bid == BUILTIN_ABS_I) {
+                let x = pop_val(&mut stack).as_i64();
+                var res = x;
+                if (x < 0) {
+                    res = sat_neg_i64(x);
+                }
+                stack.push(.i64_val { v: res });
+            } else if (bid == BUILTIN_MIN_F) {
+                let r = pop_val(&mut stack).as_f64();
+                let l = pop_val(&mut stack).as_f64();
+                var res = l;
+                if (r < l) {
+                    res = r;
+                }
+                stack.push(.f64_val { v: res });
+            } else if (bid == BUILTIN_MAX_F) {
+                let r = pop_val(&mut stack).as_f64();
+                let l = pop_val(&mut stack).as_f64();
+                var res = l;
+                if (r > l) {
+                    res = r;
+                }
+                stack.push(.f64_val { v: res });
+            } else if (bid == BUILTIN_CLAMP_F) {
+                let hi = pop_val(&mut stack).as_f64();
+                let lo = pop_val(&mut stack).as_f64();
+                let x = pop_val(&mut stack).as_f64();
+                var res = x;
+                if (res < lo) {
+                    res = lo;
+                }
+                if (res > hi) {
+                    res = hi;
+                }
+                stack.push(.f64_val { v: res });
+            } else if (bid == BUILTIN_ABS_F) {
+                let x = pop_val(&mut stack).as_f64();
+                var res = x;
+                if (x < 0.0) {
+                    res = -x;
+                }
+                stack.push(.f64_val { v: res });
+            } else if (bid == BUILTIN_ROUND_F) {
+                let x = pop_val(&mut stack).as_f64();
+                stack.push(.f64_val { v: round_away_f64(x) });
+            } else if (bid == BUILTIN_FLOOR_F) {
+                let x = pop_val(&mut stack).as_f64();
+                stack.push(.f64_val { v: floor_f64(x) });
+            } else if (bid == BUILTIN_CEIL_F) {
+                let x = pop_val(&mut stack).as_f64();
+                stack.push(.f64_val { v: ceil_f64(x) });
+            } else if (bid == BUILTIN_LEN_S) {
+                let s = pop_val(&mut stack);
+                stack.push(.i64_val { v: s.as_str_view().bytes().len() as i64 });
+            } else if (bid == BUILTIN_EMPTY_S) {
+                let s = pop_val(&mut stack);
+                stack.push(.bool_val { v: s.as_str_view().bytes().len() == 0 });
+            } else if (bid == BUILTIN_TRIM_S) {
+                let s = pop_val(&mut stack);
+                let tv = trim_ascii_view(s.as_str_view());
+                try charge_unit(budget, ((tv.bytes().len() + 63) / 64) as u64);
+                stack.push(.str_val { v: String.from(tv) });
+            } else if (bid == BUILTIN_CONTAINS_S) {
+                let sub = pop_val(&mut stack);
+                let s = pop_val(&mut stack);
+                let sv = s.as_str_view();
+                try charge_unit(budget, ((sv.bytes().len() + 63) / 64) as u64);
+                stack.push(.bool_val { v: sv.find(sub.as_str_view()) != null });
+            } else if (bid == BUILTIN_STARTS_WITH_S) {
+                let sub = pop_val(&mut stack);
+                let s = pop_val(&mut stack);
+                stack.push(
+                    .bool_val { v: s.as_str_view().starts_with(sub.as_str_view()) }
+                );
+            } else if (bid == BUILTIN_ENDS_WITH_S) {
+                let sub = pop_val(&mut stack);
+                let s = pop_val(&mut stack);
+                stack.push(
+                    .bool_val { v: s.as_str_view().ends_with(sub.as_str_view()) }
+                );
+            } else if (bid == BUILTIN_LEN_L) {
+                let l = pop_val(&mut stack);
+                stack.push(.i64_val { v: l.as_i64() });
+            } else if (bid == BUILTIN_EMPTY_L) {
+                let l = pop_val(&mut stack);
+                stack.push(.bool_val { v: l.as_i64() == 0 });
+            } else if (bid == BUILTIN_PLURAL) {
+                let other = pop_val(&mut stack);
+                let one = pop_val(&mut stack);
+                let n = pop_val(&mut stack).as_i64();
+                if (n == 1) {
+                    stack.push(move one);
+                } else {
+                    stack.push(move other);
+                }
+            }
+        } else if (op == OP_RET) {
+            let res = pop_val(&mut stack);
+            return ok(move res);
+        } else if (op == OP_STORE) {
+            let sl = read_u16_le(code, pc + 1);
+            let val = pop_val(&mut stack);
+            effects_out.push(.store_slot { slot: sl, value: move val });
+        } else if (op == OP_EMIT) {
+            let ev = read_u16_le(code, pc + 1);
+            let n = code[pc + 3] as usize;
+            var tmp = ArrayList<Value>.new();
+            for (var i: usize = 0; i < n; i += 1) {
+                tmp.push(pop_val(&mut stack));
+            }
+            var args = ArrayList<Value>.new();
+            while (!tmp.is_empty()) {
+                if let item = tmp.pop() {
+                    args.push(move item);
+                }
+            }
+            effects_out.push(.emit_event { event: ev, args: move args });
+        } else if (op == OP_END) {
+            return ok(.none_val);
+        }
+
+        pc = next_pc;
+    }
+
+    return ok(.none_val);
+}
+
+pub fn eval_expr(
+    b: &Bundle,
+    code_idx: u32,
+    slots: &ArrayList<Value>,
+    list_lens: &ArrayList<u64>,
+    rows: &ArrayList<RecordRow>,
+    budget: &mut EvalBudget,
+): Value fails VmError {
+    var empty_args = ArrayList<Value>.new();
+    var unused_effects = ArrayList<HandlerEffect>.new();
+    return run_vm_core(
+        b,
+        code_idx,
+        CODE_EXPR,
+        slots,
+        list_lens,
+        rows,
+        &empty_args,
+        budget,
+        &mut unused_effects
+    );
+}
+
+pub fn exec_handler_with_rows(
+    b: &Bundle,
+    code_idx: u32,
+    slots: &ArrayList<Value>,
+    list_lens: &ArrayList<u64>,
+    rows: &ArrayList<RecordRow>,
+    event_args: &ArrayList<Value>,
+    budget: &mut EvalBudget,
+): ArrayList<HandlerEffect> fails VmError {
+    var effects = ArrayList<HandlerEffect>.new();
+    discard try run_vm_core(
+        b,
+        code_idx,
+        CODE_HANDLER,
+        slots,
+        list_lens,
+        rows,
+        event_args,
+        budget,
+        &mut effects
+    );
+    return ok(move effects);
+}
+
+pub fn exec_handler(
+    b: &Bundle,
+    code_idx: u32,
+    slots: &ArrayList<Value>,
+    list_lens: &ArrayList<u64>,
+    event_args: &ArrayList<Value>,
+    budget: &mut EvalBudget,
+): ArrayList<HandlerEffect> fails VmError {
+    var empty_rows = ArrayList<RecordRow>.new();
+    return exec_handler_with_rows(
+        b,
+        code_idx,
+        slots,
+        list_lens,
+        &empty_rows,
+        event_args,
+        budget
+    );
+}
+
+test "vm_totality_builtins_fmt_budget_and_string_cap" {
+    var budget = EvalBudget.default();
+    assert(sat_add_i64(I64_MAX_VAL, 10) == I64_MAX_VAL, "add saturates");
+    assert(sat_mul_i64(I64_MAX_VAL, 2) == I64_MAX_VAL, "mul saturates");
+    assert(
+        total_div_i64(42, 0, &mut budget) == 0 && budget.fallbacks == 1,
+        "/0 returns 0 + fallback"
+    );
+    assert(
+        total_mod_i64(42, 0, &mut budget) == 0 && budget.fallbacks == 2,
+        "%0 returns 0 + fallback"
+    );
+
+    assert(format_i64_with_spec(1234567, ",d") == "1,234,567", ",d comma grouping");
+    assert(format_i64_with_spec(255, "X") == "FF", "hex upper");
+    assert(format_i64_with_spec(42, "05d") == "00042", "zero pad");
+    assert(format_f64_fixed(0.125, 1, true) == "12.5%", "percent fmt");
+
+    // Budget exhaustion fails cleanly
+    var tight = EvalBudget.default();
+    tight.units_remaining = 1;
+    let b_ok = match charge_unit(&mut tight, 1) {
+        ok() => true,
+        err(_) => false,
+    };
+    let b_fail = match charge_unit(&mut tight, 1) {
+        ok() => false,
+        err(e) => match e {
+            .budget_exceeded => true,
+            _ => false,
+        },
+    };
+    assert(b_ok && b_fail, "unit budget enforced");
+}
+
+test "vm_exec_verified_bytecode_div0_cat_cap_and_builtins" {
+    var w = BundleWriter.new();
+    let qn = w.intern_str("App::Vm");
+    let sa = w.intern_str("n");
+    let s_hi = w.intern_str("  hi  ");
+    let s_sub = w.intern_str("hi");
+    let s_one = w.intern_str("item");
+    let s_many = w.intern_str("items");
+    let s_big = w.intern_str("0123456789ABCDEF");
+    let tw_i = type_word(TYPE_I64, 0, false);
+    let tw_b = type_word(TYPE_BOOL, 0, false);
+    let tw_s = type_word(TYPE_STRING, 0, false);
+
+    // Code 0: slot[0] / 0
+    var c0 = CodeBuilder.new();
+    c0.op_u16(OP_SLOT, 0, 0, 1);
+    c0.op_u16(OP_PUSH_I, w.add_i64(0), 0, 1);
+    c0.op0(OP_DIV_I, 2, 1);
+    c0.op0(OP_RET, 1, 0);
+    let id0 = w.add_code(0, CODE_EXPR, 0, tw_i, NONE_U32, &mut c0);
+
+    // Code 1: CAT("0123456789ABCDEF", "0123456789ABCDEF") -> 32 B
+    var c1 = CodeBuilder.new();
+    c1.op_u32(OP_PUSH_S, s_big, 0, 1);
+    c1.op_u32(OP_PUSH_S, s_big, 0, 1);
+    c1.op0(OP_CAT, 2, 1);
+    c1.op0(OP_RET, 1, 0);
+    let id1 = w.add_code(0, CODE_EXPR, 0, tw_s, NONE_U32, &mut c1);
+
+    // Code 2: clamp_i(slot[0], 1, 10)
+    var c2 = CodeBuilder.new();
+    c2.op_u16(OP_SLOT, 0, 0, 1);
+    c2.op_u16(OP_PUSH_I, w.add_i64(1), 0, 1);
+    c2.op_u16(OP_PUSH_I, w.add_i64(10), 0, 1);
+    c2.op_u8(OP_CALL, BUILTIN_CLAMP_I, 3, 1);
+    c2.op0(OP_RET, 1, 0);
+    let id2 = w.add_code(0, CODE_EXPR, 0, tw_i, NONE_U32, &mut c2);
+
+    // Code 3: contains(trim("  hi  "), "hi")
+    var c3 = CodeBuilder.new();
+    c3.op_u32(OP_PUSH_S, s_hi, 0, 1);
+    c3.op_u8(OP_CALL, BUILTIN_TRIM_S, 1, 1);
+    c3.op_u32(OP_PUSH_S, s_sub, 0, 1);
+    c3.op_u8(OP_CALL, BUILTIN_CONTAINS_S, 2, 1);
+    c3.op0(OP_RET, 1, 0);
+    let id3 = w.add_code(0, CODE_EXPR, 0, tw_b, NONE_U32, &mut c3);
+
+    // Code 4: plural(slot[0], "item", "items")
+    var c4 = CodeBuilder.new();
+    c4.op_u16(OP_SLOT, 0, 0, 1);
+    c4.op_u32(OP_PUSH_S, s_one, 0, 1);
+    c4.op_u32(OP_PUSH_S, s_many, 0, 1);
+    c4.op_u8(OP_CALL, BUILTIN_PLURAL, 3, 1);
+    c4.op0(OP_RET, 1, 0);
+    let id4 = w.add_code(0, CODE_EXPR, 0, tw_s, NONE_U32, &mut c4);
+
+    let sd0 = w.add_i64(99) as u32;
+    w.slots.push(
+        SlotRec {
+            name: sa,
+            kind: SLOT_STATE,
+            bind_policy: 0,
+            mode: 0,
+            pad: 0,
+            type_word: tw_i,
+            default_ref: sd0,
+            key_field: 0,
+            derived_code: NONE_U32
+        }
+    );
+    let s1 = w.intern_str("d0");
+    let s2 = w.intern_str("d1");
+    let s3 = w.intern_str("d2");
+    let s4 = w.intern_str("d3");
+    let s5 = w.intern_str("d4");
+    w.slots.push(
+        SlotRec {
+            name: s1,
+            kind: SLOT_DERIVED,
+            bind_policy: 0,
+            mode: 0,
+            pad: 0,
+            type_word: tw_i,
+            default_ref: 0,
+            key_field: 0,
+            derived_code: id0
+        }
+    );
+    w.slots.push(
+        SlotRec {
+            name: s2,
+            kind: SLOT_DERIVED,
+            bind_policy: 0,
+            mode: 0,
+            pad: 0,
+            type_word: tw_s,
+            default_ref: 0,
+            key_field: 0,
+            derived_code: id1
+        }
+    );
+    w.slots.push(
+        SlotRec {
+            name: s3,
+            kind: SLOT_DERIVED,
+            bind_policy: 0,
+            mode: 0,
+            pad: 0,
+            type_word: tw_i,
+            default_ref: 0,
+            key_field: 0,
+            derived_code: id2
+        }
+    );
+    w.slots.push(
+        SlotRec {
+            name: s4,
+            kind: SLOT_DERIVED,
+            bind_policy: 0,
+            mode: 0,
+            pad: 0,
+            type_word: tw_b,
+            default_ref: 0,
+            key_field: 0,
+            derived_code: id3
+        }
+    );
+    w.slots.push(
+        SlotRec {
+            name: s5,
+            kind: SLOT_DERIVED,
+            bind_policy: 0,
+            mode: 0,
+            pad: 0,
+            type_word: tw_s,
+            default_ref: 0,
+            key_field: 0,
+            derived_code: id4
+        }
+    );
+    w.comps.push(
+        CompRec {
+            qname: qn,
+            lang_major: 1,
+            lang_minor: 0,
+            interface_hash: 0,
+            slot_first: 0,
+            slot_count: 6,
+            event_first: 0,
+            event_count: 0,
+            cslt_first: 0,
+            cslt_count: 0,
+            site_first: 0,
+            site_count: 0,
+            code_first: 0,
+            code_count: 5,
+            toggle_n: 0,
+            flags: 0,
+        }
+    );
+
+    let bytes = w.build();
+    let res = Bundle.load(bytes.as_slice());
+    assert(
+        match &res {
+            ok(_) => true,
+            err(_) => false,
+        },
+        "vm bundle loads"
+    );
+    if (
+        match &res {
+            ok(_) => false,
+            err(_) => true,
+        }
+    ) {
+        return;
+    }
+    let bun = match move res {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+
+    var slots = ArrayList<Value>.new();
+    slots.push(.i64_val { v: 99 });
+    var ll = ArrayList<u64>.new();
+    var rows = ArrayList<RecordRow>.new();
+    var b = EvalBudget.default();
+
+    let v0 = match eval_expr(&bun, 0, &slots, &ll, &rows, &mut b) {
+        ok(v) => v.as_i64(),
+        err(_) => -1,
+    };
+    assert(v0 == 0 && b.fallbacks == 1, "VM DIV_I 0 totality");
+
+    var cap_b = EvalBudget.default();
+    cap_b.max_string_bytes = 20;
+    let cat_fail = match eval_expr(&bun, 1, &slots, &ll, &rows, &mut cap_b) {
+        ok(_) => false,
+        err(e) => match e {
+            .string_too_large => true,
+            _ => false,
+        },
+    };
+    assert(cat_fail, "VM CAT enforces max_string_bytes");
+
+    let v2 = match eval_expr(&bun, 2, &slots, &ll, &rows, &mut b) {
+        ok(v) => v.as_i64(),
+        err(_) => -1,
+    };
+    let v3 = match eval_expr(&bun, 3, &slots, &ll, &rows, &mut b) {
+        ok(v) => v.as_bool(),
+        err(_) => false,
+    };
+    let v4 = match eval_expr(&bun, 4, &slots, &ll, &rows, &mut b) {
+        ok(v) => move v,
+        err(_) => .none_val,
+    };
+    assert(
+        v2 == 10 && v3 && String.from(v4.as_str_view()) == "items",
+        "VM builtins clamp/trim/contains/plural work"
+    );
+}

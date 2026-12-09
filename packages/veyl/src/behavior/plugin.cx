@@ -1,0 +1,204 @@
+module behavior::plugin;
+
+import std::collection::ArrayList;
+import std::string::String;
+import std::string::StringView;
+import tree::node_store::NodeId;
+import uix::diag::sv_eq;
+
+pub const PLUGIN_ABI_VERSION: u32 = 1;
+pub const MAX_PLUGINS: usize = 256;
+
+pub enum PluginError {
+    invalid_abi,
+    invalid_name,
+    duplicate_name,
+    capacity_exceeded,
+    not_found,
+}
+
+pub c struct PluginEvent {
+    pub kind: u32;
+    pub pad0: u32;
+    pub node_raw: u64;
+    pub a: i64;
+    pub b: i64;
+    pub f0: f32;
+    pub f1: f32;
+}
+
+pub c struct PluginOutcome {
+    pub handled: u8;
+    pub pad0: u8;
+    pub pad1: u16;
+    pub emit_slot: i32;
+    pub emit_i64: i64;
+}
+
+/// Crux-native F11 behavior plugin interface.
+pub interface BehaviorPlugin {
+    fn name(self: &Self): StringView;
+    fn on_attach(self: &mut Self, node: NodeId);
+    fn on_event(self: &mut Self, ev: PluginEvent): PluginOutcome;
+    fn on_detach(self: &mut Self, node: NodeId);
+}
+
+/// Generic helper dispatching an event to any Crux `BehaviorPlugin` implementation.
+pub fn dispatch_crux<P: BehaviorPlugin>(plugin: &mut P, ev: PluginEvent): PluginOutcome {
+    return plugin.on_event(ev);
+}
+
+pub type PluginAttachFn = (extern C fn(void*?, u64))?;
+pub type PluginEventFn = (extern C fn(void*?, const PluginEvent*): PluginOutcome)?;
+pub type PluginDetachFn = (extern C fn(void*?, u64))?;
+
+/// C ABI-compatible host behavior plugin descriptor.
+pub c struct CBehaviorPluginDesc {
+    pub abi_version: u32;
+    pub reserved: u32;
+    pub user_data: void*?;
+    pub on_attach: PluginAttachFn;
+    pub on_event: PluginEventFn;
+    pub on_detach: PluginDetachFn;
+}
+
+struct PluginEntry {
+    id: u32;
+    alive: bool;
+    name: String;
+    desc: CBehaviorPluginDesc;
+    attach_count: u64;
+    event_count: u64;
+}
+
+fn is_valid_plugin_name(name: StringView): bool {
+    let b = name.bytes();
+    if (b.is_empty() || b.len() > 64) { return false; }
+    for (var i: usize = 0; i < b.len(); i += 1) {
+        let c = b[i];
+        let ok_ch = (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95 || c == 45 || c == 46;
+        if (!ok_ch) { return false; }
+    }
+    return true;
+}
+
+/// F11 registry for host-supplied behavior plugins (over C ABI or Crux).
+pub struct BehaviorPluginRegistry {
+    entries: ArrayList<PluginEntry>;
+}
+
+pub fn BehaviorPluginRegistry.new(): BehaviorPluginRegistry {
+    return { entries: ArrayList<PluginEntry>.new() };
+}
+
+pub fn BehaviorPluginRegistry.active_count(self: &BehaviorPluginRegistry): usize {
+    var cnt: usize = 0;
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        if (self.entries[i].alive) { cnt += 1; }
+    }
+    return cnt;
+}
+
+pub fn BehaviorPluginRegistry.find_by_name(self: &BehaviorPluginRegistry, name: StringView): u32? {
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        if (self.entries[i].alive && self.entries[i].name == name) {
+            return self.entries[i].id;
+        }
+    }
+    return null;
+}
+
+pub fn BehaviorPluginRegistry.register_c_plugin(
+    self: &mut BehaviorPluginRegistry,
+    name: StringView,
+    desc: CBehaviorPluginDesc,
+): u32 fails PluginError {
+    if (desc.abi_version != PLUGIN_ABI_VERSION) {
+        return err(.invalid_abi);
+    }
+    if (!is_valid_plugin_name(name)) {
+        return err(.invalid_name);
+    }
+    if let _existing = self.find_by_name(name) {
+        discard _existing;
+        return err(.duplicate_name);
+    }
+    if (self.active_count() >= MAX_PLUGINS) {
+        return err(.capacity_exceeded);
+    }
+
+    // Reuse dead slot if available
+    for (var i: usize = 0; i < self.entries.len(); i += 1) {
+        if (!self.entries[i].alive) {
+            let pid = (i + 1) as u32;
+            self.entries[i] = PluginEntry {
+                id: pid,
+                alive: true,
+                name: String.from(name),
+                desc: desc,
+                attach_count: 0,
+                event_count: 0,
+            };
+            return ok(pid);
+        }
+    }
+
+    let pid = (self.entries.len() + 1) as u32;
+    self.entries.push(PluginEntry {
+        id: pid,
+        alive: true,
+        name: String.from(name),
+        desc: desc,
+        attach_count: 0,
+        event_count: 0,
+    });
+    return ok(pid);
+}
+
+fn BehaviorPluginRegistry.slot_for(self: &mut BehaviorPluginRegistry, plugin_id: u32): usize fails PluginError {
+    if (plugin_id == 0) { return err(.not_found); }
+    let idx = (plugin_id - 1) as usize;
+    if (idx >= self.entries.len() || !self.entries[idx].alive) {
+        return err(.not_found);
+    }
+    return ok(idx);
+}
+
+pub fn BehaviorPluginRegistry.attach(self: &mut BehaviorPluginRegistry, plugin_id: u32, node: NodeId) fails PluginError {
+    let idx = try self.slot_for(plugin_id);
+    self.entries[idx].attach_count += 1;
+    let ud = self.entries[idx].desc.user_data;
+    if let cb = self.entries[idx].desc.on_attach {
+        unsafe { cb(ud, node.repr()); }
+    }
+    return ok();
+}
+
+pub fn BehaviorPluginRegistry.dispatch(self: &mut BehaviorPluginRegistry, plugin_id: u32, ev: PluginEvent): PluginOutcome fails PluginError {
+    let idx = try self.slot_for(plugin_id);
+    self.entries[idx].event_count += 1;
+    let ud = self.entries[idx].desc.user_data;
+    if let cb = self.entries[idx].desc.on_event {
+        var out = PluginOutcome { handled: 0, pad0: 0, pad1: 0, emit_slot: -1, emit_i64: 0 };
+        unsafe { out = cb(ud, &raw ev); }
+        return ok(out);
+    }
+    return ok(PluginOutcome { handled: 0, pad0: 0, pad1: 0, emit_slot: -1, emit_i64: 0 });
+}
+
+pub fn BehaviorPluginRegistry.detach(self: &mut BehaviorPluginRegistry, plugin_id: u32, node: NodeId) fails PluginError {
+    let idx = try self.slot_for(plugin_id);
+    let ud = self.entries[idx].desc.user_data;
+    if let cb = self.entries[idx].desc.on_detach {
+        unsafe { cb(ud, node.repr()); }
+    }
+    return ok();
+}
+
+pub fn BehaviorPluginRegistry.unregister(self: &mut BehaviorPluginRegistry, plugin_id: u32): bool {
+    if (plugin_id == 0) { return false; }
+    let idx = (plugin_id - 1) as usize;
+    if (idx >= self.entries.len() || !self.entries[idx].alive) { return false; }
+    self.entries[idx].alive = false;
+    return true;
+}

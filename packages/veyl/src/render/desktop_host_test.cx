@@ -1,0 +1,1334 @@
+// Unit & UIX integration tests for SceneHost & SceneTextPainter.
+module render::desktop_host_test;
+
+import bundle::format::Bundle;
+import bundle::format::empty_bundle;
+import bundle::format::ELEM_SLIDER;
+import controls::showcase::compile_ember_ash_showcase;
+import controls::showcase::compile_lumen_showcase;
+import controls::showcase::ember_ash_showcase_component_name;
+import controls::showcase::lumen_showcase_component_name;
+import framework::vm::UiList;
+import framework::vm::UiListPatch;
+import framework::vm::UiRecord;
+import framework::vm::Value;
+import input::router::MOD_CTRL;
+import input::router::MOD_SHIFT;
+import layout::engine::NoopMeasurer;
+import render::backend::QUAD_KIND_GLYPH_A8;
+import render::desktop_host::SceneHost;
+import render::desktop_host::UiEmittedEvent;
+import render::desktop_host::UiStatePatch;
+import render::desktop_host::find_node_by_element_id_rec;
+import render::image::encode_qoi;
+import render::path::PathMeshTable;
+import render::scene_text_paint::SceneTextPainter;
+import render::scene_text_paint::TextSyncSink;
+import render::scene_text_paint::position_anchored_overlays_rec;
+import render::scene_text_paint::resolve_scene_media_and_svgs;
+import std::collection::ArrayList;
+import std::string::String;
+import std::string::StringView;
+import text::atlas::ATLAS_FMT_A8;
+import text::atlas::GlyphAtlas;
+import text::atlas::GlyphKey;
+import text::backend::FontId;
+import text::backend::RasterizedGlyph;
+import text::backend::ShapedGlyph;
+import text::backend::ShapedLine;
+import text::backend::ShapedParagraph;
+import tree::node_store::CLIP_PATH_INSET;
+import tree::node_store::NodeId;
+import uix::compiler::compile_uix;
+import uix::diag::UiDiagSeverity;
+import uix::diag::sv_eq;
+
+pub fn desktop_host_test_gate_marker(): u32 => 1;
+
+test "scene_host_child_component_click_and_theme_remount" {
+    var scene = SceneHost.new(800, 520, 8192);
+    let lproj = compile_lumen_showcase();
+    assert(lproj.ok && !lproj.diags.has_errors, "Lumen showcase compiles cleanly");
+    var lbun = match Bundle.load(lproj.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    assert(
+        scene.mount_bundle_component(move lbun, lumen_showcase_component_name()),
+        "mounted Lumen showcase"
+    );
+
+    var meas = NoopMeasurer {};
+    scene.layout.compute(&mut scene.store, scene.root, 800.0, 520.0, &mut meas);
+    scene.needs_layout = false;
+
+    var btn_nid = NodeId.invalid();
+    for (var ci: usize = 0; ci < scene.comp.children.len(); ci += 1) {
+        let cid = scene.comp.children[ci].comp_idx;
+        if (sv_eq(
+            scene.comp.bundle.str_at(scene.comp.bundle.comps[cid].qname),
+            "ui.VlButton"
+        )) {
+            btn_nid = scene.comp.children[ci].site_nodes[1];
+            break;
+        }
+    }
+    assert(btn_nid.is_valid(), "found VlButton child button node");
+    if let pt = scene.node_screen_center(btn_nid) {
+        scene.dispatch_pointer_down(pt[0], pt[1], 1);
+        scene.dispatch_pointer_up(pt[0], pt[1], 1);
+    }
+    assert(scene.last_click_clicks == 1, "child VlButton click routed through SceneHost");
+    // clicks is slot 4 in LumenShowcase
+    assert(
+        scene.comp.slot_values[4].as_i64() == 1,
+        "parent clicks state incremented via child VlButton press"
+    );
+
+    let eproj = compile_ember_ash_showcase();
+    assert(eproj.ok && !eproj.diags.has_errors, "Ember & Ash showcase compiles cleanly");
+    var ebun = match Bundle.load(eproj.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    assert(
+        scene.mount_bundle_component(move ebun, ember_ash_showcase_component_name()),
+        "remounted Ember & Ash cleanly"
+    );
+    assert(
+        scene.store.style_at(scene.root.index()).bg_rgba == 0x0C0A_09FF,
+        "Ember root background active"
+    );
+}
+
+struct MockSink impl TextSyncSink {
+    pad: u8;
+}
+
+fn MockSink.shape_text(
+    self: &mut MockSink,
+    text: StringView,
+    font_id: FontId,
+    font_family: StringView,
+    font_size: f32,
+    font_weight: u16,
+    max_w: f32?,
+    nowrap: bool,
+    tabular_nums: bool,
+    lining_nums: bool,
+    font_italic: bool,
+    letter_spacing: f32,
+    dpi_scale: f32,
+    out: &mut ShapedParagraph,
+) {
+    let _p = self.pad;
+    discard _p;
+    discard font_family;
+    discard max_w;
+    discard nowrap;
+    discard tabular_nums;
+    discard lining_nums;
+    discard font_italic;
+    discard dpi_scale;
+    out.clear();
+    let b = text.bytes();
+    var pen_x: f32 = 0.0;
+    let adv = font_size * 0.5;
+    for (var i: usize = 0; i < b.len(); i += 1) {
+        var g_adv = adv;
+        if (i + 1 < b.len() && letter_spacing != 0.0) {
+            g_adv += letter_spacing;
+            if (g_adv < 0.0) {
+                g_adv = 0.0;
+            }
+        }
+        out.glyphs.push(
+            ShapedGlyph {
+                glyph_id: b[i] as u32,
+                font_id: font_id,
+                cluster: i as u32,
+                x_offset: 0.0,
+                y_offset: 0.0,
+                x_advance: g_adv,
+                is_color: false,
+            }
+        );
+        pen_x += g_adv;
+    }
+    let lh = font_size * 1.25;
+    out.lines.push(
+        ShapedLine {
+            byte_start: 0,
+            byte_end: b.len() as u32,
+            glyph_start: 0,
+            glyph_count: out.glyphs.len() as u32,
+            width: pen_x,
+            ascent: font_size,
+            descent: font_size * 0.25,
+            line_height: lh,
+        }
+    );
+    out.width = pen_x;
+    out.height = lh;
+    out.first_baseline = font_size;
+}
+
+fn MockSink.pack_glyphs_at(
+    self: &mut MockSink,
+    para: &ShapedParagraph,
+    font_size: f32,
+    dpi_scale: f32,
+    origin_x: f32,
+    atlas: &mut GlyphAtlas,
+) {
+    let _p = self.pad;
+    discard _p;
+    discard para;
+    discard font_size;
+    discard dpi_scale;
+    discard origin_x;
+    let _ap = atlas.page_count();
+    discard _ap;
+}
+
+test "scene_host_text_input_placeholder_caret_selection_nav_and_blink" {
+    let uix = "@ui 1\n" + "@component veyl.InputTest\n" + "@state string query = \"\"\n" + "<column class=\"root\">\n" + "  <text-input class=\"inp\" @bind:value=\"query\" placeholder=\"Search...\" aria-label=\"Search box\" />\n" + "</column>\n" + "<style>\n" + ".root { width: 320px; height: 120px; background-color: #ffffff; padding: 10px; }\n" + ".inp { width: 240px; height: 36px; padding: 0 10px; color: #111a1c; font-size: 14px; background-color: #f8fafc; border: 1px solid #cbd5e1; }\n" + "</style>\n";
+    var sh = SceneHost.new(320, 120, 256);
+    assert(sh.compile_and_mount_uix(uix), "input test mounted");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 320.0, 120.0, &mut meas);
+    sh.needs_layout = false;
+
+    let eslot = sh.comp.edit_site as usize;
+    let inp = sh.comp.site_nodes[eslot];
+    if let te = sh.store.text_ext_at(inp.index()) {
+        assert(te.placeholder == "Search...", "placeholder compiled into TextExt");
+    } else {
+        assert(false, "placeholder TextExt missing");
+    }
+
+    if let pt = sh.node_screen_center(inp) {
+        sh.dispatch_pointer_down(pt[0], pt[1], 1);
+        sh.dispatch_pointer_up(pt[0], pt[1], 1);
+    }
+    assert(sh.is_text_input_focused(), "clicked text input became focused");
+
+    sh.dispatch_text_str("hello world");
+    assert(sh.comp.edit_ctrl.equals_str("hello world"), "typed text recorded");
+    sh.dispatch_key_down(0x24, 0); // Home
+    sh.dispatch_key_down(0x2E, 0); // Delete 'h'
+    assert(sh.comp.edit_ctrl.equals_str("ello world"), "Home+Delete removed first char");
+    sh.dispatch_key_down(0x23, 0); // End
+    sh.dispatch_key_down(0x25, MOD_SHIFT); // Shift+Left -> selects 'd'
+    assert(
+        sh.comp.edit_ctrl.has_selection() && sh.comp.edit_ctrl.sel_start() == 9 && sh.comp.edit_ctrl.sel_end() == 10,
+        "Shift+Left selected tail byte"
+    );
+    sh.dispatch_key_down(65, MOD_CTRL); // Ctrl+A
+    assert(
+        sh.comp.edit_ctrl.sel_start() == 0 && sh.comp.edit_ctrl.sel_end() == 10,
+        "Ctrl+A selected all"
+    );
+    sh.dispatch_key_down(90, MOD_CTRL); // Ctrl+Z
+    assert(sh.comp.edit_ctrl.equals_str("hello world"), "Ctrl+Z undid delete");
+    sh.dispatch_key_down(89, MOD_CTRL); // Ctrl+Y
+    assert(sh.comp.edit_ctrl.equals_str("ello world"), "Ctrl+Y redid delete");
+
+    sh.dispatch_key_down(65, MOD_CTRL); // select all for paint quad inspection
+    var sink = MockSink { pad: 0 };
+    var painter = SceneTextPainter<MockSink> {
+        atlas: &raw mut sh.atlas,
+        sink: &raw mut sink,
+        dpi_scale: 1.0,
+        focused_text_slot: inp.index(),
+        caret_byte: sh.comp.edit_ctrl.caret(),
+        sel_start_byte: sh.comp.edit_ctrl.sel_start(),
+        sel_end_byte: sh.comp.edit_ctrl.sel_end(),
+        caret_visible: sh.caret_visible,
+        text_scroll_x: 0.0,
+        text_scroll_y: 0.0,
+        is_multiline: false,
+        is_composing: false,
+        comp_start_byte: 0,
+        comp_len_byte: 0,
+        focused_override_text: String.new(),
+        click_streak: 1,
+        pending_click_x: null,
+        pending_click_y: null,
+        pending_drag_x: null,
+        pending_drag_y: null,
+        clicked_caret_byte: null,
+        drag_caret_byte: null,
+        word_sel_byte: null,
+        line_sel_byte: null,
+        has_ime_caret: false,
+        ime_caret_rect: [0.0; 4],
+    };
+    sh.paint.build_from_tree_with_text<PathMeshTable, SceneTextPainter<MockSink>>(
+        &sh.store,
+        sh.root,
+        320.0,
+        120.0,
+        &sh.paths,
+        &mut painter,
+        &mut sh.damage,
+        false,
+    );
+    var saw_sel = false;
+    var saw_caret = false;
+    for (var qi: usize = 0; qi < sh.paint.quads.len(); qi += 1) {
+        let q = sh.paint.quads[qi];
+        if (q.color_rgba == 0x00A8_9640) {
+            saw_sel = true;
+        }
+        if (q.color_rgba == 0x00A8_96FF && q.w == 2.0) {
+            saw_caret = true;
+        }
+    }
+    assert(
+        saw_sel && saw_caret,
+        "PaintList emitted Lagoon selection highlight and 2px caret quad"
+    );
+
+    let t0 = sh.caret_blink_anchor_ms;
+    assert(sh.caret_visible, "caret starts visible");
+    assert(sh.tick_caret_blink(t0 + 530), "caret flips off at 530ms");
+    assert(!sh.caret_visible, "caret hidden in off half-period");
+    assert(sh.tick_caret_blink(t0 + 1060), "caret flips back on at 1060ms");
+    assert(sh.caret_visible, "caret visible again at 1060ms");
+}
+
+test "scene_host_svg_icon_and_image_media_compile_and_emit" {
+    let uix = "@ui 1\n" + "@component veyl.MediaTest\n" + "<row class=\"wrap gap-2\">\n" + "  <svg class=\"ico\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" aria-hidden=\"true\">\n" + "    <path d=\"M2.5 9a14 14 0 0 1 19 0\"/>\n" + "    <circle cx=\"12\" cy=\"19\" r=\"1\"/>\n" + "  </svg>\n" + "  <img class=\"pic\" src=\"hero.qoi\" alt=\"Hero\" />\n" + "</row>\n" + "<style>\n" + ".wrap { width: 200px; height: 80px; color: #00a896; background-color: #ffffff; }\n" + ".ico { width: 24px; height: 24px; }\n" + ".pic { width: 32px; height: 32px; object-fit: cover; }\n" + "</style>\n";
+    var sh = SceneHost.new(200, 80, 256);
+    var px_raw = ArrayList<u8>.new();
+    for (var i: usize = 0; i < 4 * 2 * 4; i += 1) {
+        px_raw.push(200);
+    }
+    match encode_qoi(4, 2, px_raw.as_slice()) {
+        ok(qbytes) => {
+            assert(
+                sh.register_image_bytes("hero.qoi", qbytes.as_slice()),
+                "registered QOI image"
+            );
+        },
+        err(_) => {
+            assert(false, "encode_qoi succeeded");
+        },
+    };
+    assert(sh.compile_and_mount_uix(uix), "SVG + img UIX compiled and mounted");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 200.0, 80.0, &mut meas);
+    let rslot = sh.root.index();
+    resolve_scene_media_and_svgs(&mut sh, rslot, true);
+    assert(!sh.svg_cache.is_empty(), "SVG icon cached and compiled");
+    var saw_path = false;
+    var saw_img = false;
+    for (var si: usize = 0; si < sh.comp.site_nodes.len(); si += 1) {
+        let nid = sh.comp.site_nodes[si];
+        if (!nid.is_valid()) {
+            continue;
+        }
+        if let pe = sh.store.paint_ext_at(nid.index()) {
+            if (pe.path_id != 0 && pe.path_rgba == 0x00A8_96FF) {
+                saw_path = true;
+            }
+            if (pe.image_id != 0 && pe.image_uv[0] > 0.1) {
+                saw_img = true;
+            }
+        }
+    }
+    assert(saw_path && saw_img, "SVG inherited currentColor + path_id and img resolved cover UVs");
+}
+
+test "scene_host_slider_textarea_focus_within_anchored_and_dismiss" {
+    let uix = "@ui 1\n" + "@component veyl.RichInputsAndOverlay\n" + "@state string name = \"abc\"\n" + "@state string notes = \"hello\"\n" + "@state f64 vol = 20.0\n" + "@state bool f_foc = false\n" + "@state bool menu_open = true\n" + "@state bool sticky_open = true\n" + "@state i64 menu_clicks = 0\n" + "<column class=\"root\">\n" + "  <column class=\"wrap\">\n" + "    <text-input class=\"inp\" @bind:value=\"name\" on:focus=\"f_foc = true\" on:blur=\"f_foc = false\" aria-label=\"Name\"/>\n" + "    <text class=\"lbl\">Name label</text>\n" + "  </column>\n" + "  <textarea class=\"ta\" @bind:value=\"notes\" aria-label=\"Notes\"/>\n" + "  <slider class=\"sl\" min=\"0\" max=\"100\" step=\"5\" @bind:value=\"vol\" aria-label=\"Vol\"/>\n" + "  <button id=\"trig\" class=\"trig\" on:click=\"menu_open = !menu_open\">Trigger</button>\n" + "  @if (menu_open) {\n" + "    <column class=\"pop\" anchor=\"trig\" placement=\"bottom-start\" on:dismiss=\"menu_open = false\">\n" + "      <button class=\"mitem\" on:click=\"menu_clicks = menu_clicks + 1\">Menu Item</button>\n" + "    </column>\n" + "  }\n" + "  @if (sticky_open) {\n" + "    <column class=\"sticky\" dismiss-on-outside-click=\"false\" on:dismiss=\"sticky_open = false\">\n" + "      <text class=\"mtxt\">Sticky Overlay</text>\n" + "    </column>\n" + "  }\n" + "</column>\n" + "<style>\n" + ".root { width: 400px; height: 320px; background-color: #ffffff; gap: 6px; }\n" + ".wrap { position: relative; width: 220px; height: 48px; border: 1px solid #cbd5e1; }\n" + ".wrap:focus-within { border-color: #0b7a70; }\n" + ".inp { width: 220px; height: 48px; color: #111a1c; }\n" + ".lbl { position: absolute; left: 8px; top: 4px; width: 120px; height: 20px; color: #4c5a5e; pointer-events: none; }\n" + ".ta { width: 220px; height: 50px; color: #111a1c; }\n" + ".sl { width: 200px; height: 20px; background-color: #e2e8f0; }\n" + ".trig { width: 100px; height: 30px; background-color: #f1f5f9; color: #111a1c; }\n" + ".pop { position: absolute; width: 140px; height: 44px; background-color: #ffffff; }\n" + ".mitem { width: 130px; height: 32px; color: #111a1c; }\n" + ".sticky { position: absolute; left: 260px; top: 20px; width: 120px; height: 40px; background-color: #ffffff; }\n" + ".mtxt { width: 100px; height: 20px; color: #111a1c; }\n" + "</style>\n";
+
+    var sh = SceneHost.new(400, 320, 512);
+    assert(sh.compile_and_mount_uix(uix), "compiled rich inputs + overlay UIX");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 400.0, 320.0, &mut meas);
+    position_anchored_overlays_rec(
+        &mut sh.store,
+        sh.root.index(),
+        sh.root.index(),
+        400.0,
+        320.0
+    );
+    sh.needs_layout = false;
+
+    var wrap_nid = NodeId.invalid();
+    var inp_nid = NodeId.invalid();
+    var ta_nid = NodeId.invalid();
+    var sl_nid = NodeId.invalid();
+    var trig_nid = NodeId.invalid();
+    var pop_nid = NodeId.invalid();
+    for (var si: usize = 0; si < sh.comp.site_nodes.len(); si += 1) {
+        let nid = sh.comp.site_nodes[si];
+        if (!nid.is_valid()) {
+            continue;
+        }
+        let elem = sh.comp.elem_for_node(nid);
+        if let pe = sh.store.paint_ext_at(nid.index()) {
+            if (pe.element_id == "trig") {
+                trig_nid = nid;
+            }
+            if (pe.anchor_target == "trig") {
+                pop_nid = nid;
+            }
+        }
+        if (elem == ELEM_SLIDER) {
+            sl_nid = nid;
+        }
+        if let te = sh.store.text_ext_at(nid.index()) {
+            if (te.text == "abc") {
+                inp_nid = nid;
+            }
+            if (te.text == "hello") {
+                ta_nid = nid;
+            }
+        }
+    }
+    match sh.store.parent(inp_nid) {
+        ok(p) => {
+            wrap_nid = p;
+        },
+        err(_) => {},
+    };
+    assert(
+        wrap_nid.is_valid() && inp_nid.is_valid() && ta_nid.is_valid() && sl_nid.is_valid() && trig_nid.is_valid() && pop_nid.is_valid(),
+        "found all test nodes"
+    );
+
+    // 1. Anchored overlay should be placed strictly below trigger (not covering it)
+    let trig_xy = sh.node_screen_pos(trig_nid);
+    let trig_h = sh.store.box_at(trig_nid.index()).h;
+    let pop_xy = sh.node_screen_pos(pop_nid);
+    assert(
+        pop_xy[1] >= trig_xy[1] + trig_h + 5.0,
+        "anchored menu placed below trigger without overlap"
+    );
+
+    // 2. Click directly over pointer-events:none label inside wrap -> focuses input & activates :focus-within
+    let inp_xy = sh.node_screen_pos(inp_nid);
+    sh.dispatch_pointer_down(inp_xy[0] + 15.0, inp_xy[1] + 10.0, 1);
+    sh.dispatch_pointer_up(inp_xy[0] + 15.0, inp_xy[1] + 10.0, 1);
+    assert(
+        sh.focus.focused.eq(inp_nid),
+        "clicking over pointer-events:none label focuses input"
+    );
+    assert(sh.comp.slot_values[3].as_bool(), "on:focus set f_foc = true");
+    assert(
+        sh.store.style_at(wrap_nid.index()).border_rgba == 0x0B7A_70FF,
+        ":focus-within border color applied to wrapper"
+    );
+    // Outside-click on input dismissed menu_open (default true), while sticky_open (dismiss-on-outside-click=false) stayed open!
+    assert(
+        !sh.comp.slot_values[4].as_bool(),
+        "default dismiss-on-outside-click closed anchored menu"
+    );
+    assert(
+        sh.comp.slot_values[5].as_bool(),
+        "dismiss-on-outside-click=false stayed open on outside click"
+    );
+
+    // 3. Click <textarea> -> fires on:blur on input & allows newline + text typing into 2nd @bind:value (`notes`)
+    let ta_xy = sh.node_screen_pos(ta_nid);
+    sh.dispatch_pointer_down(ta_xy[0] + 20.0, ta_xy[1] + 12.0, 1);
+    sh.dispatch_pointer_up(ta_xy[0] + 20.0, ta_xy[1] + 12.0, 1);
+    assert(!sh.comp.slot_values[3].as_bool(), "blurring input cleared f_foc = false");
+    assert(sh.focused_is_multiline(), "<textarea> focused with ROLE_MULTILINE_TEXT_INPUT");
+    sh.dispatch_key_down(13, 0); // Enter -> newline
+    sh.dispatch_text_str("world");
+    assert(
+        sv_eq(sh.comp.slot_values[1].as_str_view(), "hello\nworld"),
+        "<textarea> two-way binding updated with newline + text"
+    );
+
+    // 4. Drag <slider> to 50% (x + 100 on 200px wide slider with min=0, max=100, step=5) -> vol == 50.0, then Right arrow -> 55.0
+    let sl_xy = sh.node_screen_pos(sl_nid);
+    sh.dispatch_pointer_down(sl_xy[0] + 10.0, sl_xy[1] + 10.0, 1);
+    sh.dispatch_pointer_move(sl_xy[0] + 100.0, sl_xy[1] + 10.0);
+    sh.dispatch_pointer_up(sl_xy[0] + 100.0, sl_xy[1] + 10.0, 1);
+    let vol_mid = sh.comp.slot_values[2].as_f32();
+    assert(vol_mid >= 49.0 && vol_mid <= 51.0, "<slider> drag updated bound f64 slot to ~50");
+    sh.dispatch_key_down(0x27, 0); // Right arrow (+step 5)
+    let vol_step = sh.comp.slot_values[2].as_f32();
+    assert(
+        vol_step >= 54.0 && vol_step <= 56.0,
+        "<slider> Right arrow stepped bound f64 slot to 55"
+    );
+
+    // 5. Escape dismisses remaining sticky overlay cleanly
+    sh.dispatch_key_down(27, 0);
+    assert(
+        sh.take_escape_dismissed() && !sh.comp.slot_values[5].as_bool(),
+        "Escape dismissed sticky overlay"
+    );
+}
+
+test "scene_host_clipboard_ime_drag_and_multiclick_selection" {
+    let uix = "@ui 1\n" + "@component veyl.ClipboardImeTest\n" + "@state string val = \"hello world\"\n" + "<column class=\"root\">\n" + "  <text-input class=\"inp\" @bind:value=\"val\" aria-label=\"Clip\"/>\n" + "</column>\n" + "<style>\n" + ".root { width: 320px; height: 100px; background-color: #ffffff; }\n" + ".inp { width: 240px; height: 36px; color: #111a1c; font-size: 14px; }\n" + "</style>\n";
+    var sh = SceneHost.new(320, 100, 256);
+    assert(sh.compile_and_mount_uix(uix), "compile clipboard/IME test");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 320.0, 100.0, &mut meas);
+    sh.needs_layout = false;
+
+    let inp = sh.comp.site_nodes[1];
+    let p = sh.node_screen_pos(inp);
+    // Double-click via dispatch_pointer_down_at inside "hello"
+    sh.dispatch_pointer_down_at(p[0] + 10.0, p[1] + 10.0, 1, 100);
+    sh.dispatch_pointer_up(p[0] + 10.0, p[1] + 10.0, 1);
+    sh.dispatch_pointer_down_at(p[0] + 10.0, p[1] + 10.0, 1, 200);
+    sh.dispatch_pointer_up(p[0] + 10.0, p[1] + 10.0, 1);
+    assert(sh.pending_click_streak == 2, "double click recorded streak=2");
+
+    // Ctrl+A, Ctrl+X, paste_text
+    sh.dispatch_key_down(65, MOD_CTRL);
+    sh.dispatch_key_down(88, MOD_CTRL);
+    if let cut_s = sh.take_clipboard_write() {
+        assert(cut_s == "hello world", "cut copied entire selection");
+    } else {
+        assert(false, "Ctrl+X produced pending clipboard payload");
+    }
+    assert(sh.comp.edit_ctrl.equals_str(""), "Ctrl+X cleared input");
+    assert(sh.paste_text("vortex "), "paste_text inserted");
+
+    // Live IME preedit + underline paint + caret rect + commit
+    sh.dispatch_ime_start();
+    sh.dispatch_ime_preedit("にほん", 9);
+    assert(
+        sh.comp.edit_ctrl.is_composing() && sh.comp.edit_ctrl.displayed_text() == "vortex にほん",
+        "IME preedit active"
+    );
+
+    var sink = MockSink { pad: 0 };
+    let disp_sv = sh.comp.edit_ctrl.displayed_text();
+    var painter = SceneTextPainter<MockSink> {
+        atlas: &raw mut sh.atlas,
+        sink: &raw mut sink,
+        dpi_scale: 1.0,
+        focused_text_slot: inp.index(),
+        caret_byte: sh.comp.edit_ctrl.caret(),
+        sel_start_byte: sh.comp.edit_ctrl.sel_start(),
+        sel_end_byte: sh.comp.edit_ctrl.sel_end(),
+        caret_visible: true,
+        text_scroll_x: 0.0,
+        text_scroll_y: 0.0,
+        is_multiline: false,
+        is_composing: true,
+        comp_start_byte: sh.comp.edit_ctrl.comp_start_byte(),
+        comp_len_byte: sh.comp.edit_ctrl.comp_preview_bytes(),
+        focused_override_text: move disp_sv,
+        click_streak: 1,
+        pending_click_x: null,
+        pending_click_y: null,
+        pending_drag_x: null,
+        pending_drag_y: null,
+        clicked_caret_byte: null,
+        drag_caret_byte: null,
+        word_sel_byte: null,
+        line_sel_byte: null,
+        has_ime_caret: false,
+        ime_caret_rect: [0.0; 4],
+    };
+    sh.paint.build_from_tree_with_text<PathMeshTable, SceneTextPainter<MockSink>>(
+        &sh.store,
+        sh.root,
+        320.0,
+        100.0,
+        &sh.paths,
+        &mut painter,
+        &mut sh.damage,
+        false,
+    );
+    sh.has_ime_caret = painter.has_ime_caret;
+    sh.ime_caret_rect = painter.ime_caret_rect;
+    var saw_underline = false;
+    for (var qi: usize = 0; qi < sh.paint.quads.len(); qi += 1) {
+        let q = sh.paint.quads[qi];
+        if (q.color_rgba == 0x00A8_96FF && q.h == 1.5) {
+            saw_underline = true;
+        }
+    }
+    assert(
+        saw_underline && sh.ime_caret_screen_rect() != null,
+        "IME preedit emitted 1.5px underline quad & caret rect"
+    );
+
+    sh.dispatch_ime_commit("日本");
+    assert(
+        !sh.comp.edit_ctrl.is_composing() && sh.comp.edit_ctrl.equals_str("vortex 日本"),
+        "IME commit flushed final value"
+    );
+}
+
+test "scene_host_wave_b_scroll_drag_container_query_and_effects" {
+    let uix = "@ui 1\n" + "@component veyl.WaveBTest\n" + "<box class=\"outer\">\n" + "<box id=\"cq-wrap\" class=\"cq-wrap\">\n" + "  <box id=\"cq-card\" class=\"cq-card\">\n" + "    <text>Card</text>\n" + "  </box>\n" + "  <box id=\"sc\" class=\"scroller\">\n" + "    <box class=\"tall\"><button id=\"btn1\" class=\"item\"><text>One</text></button></box>\n" + "    <box class=\"tall\"><button id=\"btn2\" class=\"item\"><text>Two</text></button></box>\n" + "  </box>\n" + "</box>\n" + "</box>\n" + "<style>\n" + ".outer { width: 500px; height: 300px; }\n" + ".cq-wrap { width: 420px; height: 220px; container-type: inline-size; }\n" + ".cq-card { width: calc(50% + 10px); height: 48px; background-image: linear-gradient(90deg, #ff0000 0%, #00ff00 50%, #0000ff 100%); box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5); clip-path: inset(4px round 6px); }\n" + "@container (min-width: 400px) { .cq-card { background-color: #123456; } }\n" + ".scroller { width: 200px; height: 80px; overflow: auto; flex-shrink: 0; }\n" + ".tall { width: 180px; height: 90px; flex-shrink: 0; }\n" + ".item { width: 160px; height: 30px; }\n" + "</style>\n";
+    var sh = SceneHost.new(500, 300, 256);
+    assert(sh.compile_and_mount_uix(uix), "compiled Wave B UIX");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 500.0, 300.0, &mut meas);
+    discard sh.comp.update_container_queries(&mut sh.store);
+    sh.layout.compute(&mut sh.store, sh.root, 500.0, 300.0, &mut meas);
+
+    let card = find_node_by_element_id_rec(&sh.store, sh.root.index(), "cq-card");
+    let sc = find_node_by_element_id_rec(&sh.store, sh.root.index(), "sc");
+    let btn2 = find_node_by_element_id_rec(&sh.store, sh.root.index(), "btn2");
+    assert(
+        card.is_valid() && sc.is_valid() && btn2.is_valid(),
+        "Wave B nodes mounted"
+    );
+    assert(
+        sh.store.box_at(card.index()).w > 219.0 && sh.store.box_at(card.index()).w < 221.0,
+        "calc(50% + 10px) on 420px parent -> 220px"
+    );
+    assert(
+        sh.store.style_at(card.index()).bg_rgba == 0x1234_56FF,
+        "@container (min-width: 400px) applied"
+    );
+    if let pe = sh.store.paint_ext_at(card.index()) {
+        assert(
+            pe.has_gradient && pe.gradient_stop_count == 3,
+            "3-stop linear-gradient parsed"
+        );
+        assert(
+            pe.shadow_inset && pe.clip_path_kind == CLIP_PATH_INSET,
+            "inset shadow & clip-path applied"
+        );
+    } else {
+        assert(false, "PaintExt missing on cq-card");
+    }
+
+    // Wheel scroll + scrollbar thumb drag + scroll_node_into_view
+    let spos = sh.node_screen_pos(sc);
+    sh.dispatch_scroll_at(spos[0] + 50.0, spos[1] + 20.0, 0, -120);
+    assert(
+        sh.store.box_at(sc.index()).scroll_y > 0.0,
+        "wheel scroll advanced OVERFLOW_AUTO"
+    );
+    sh.store.box_mut_at(sc.index()).scroll_y = 0.0;
+    sh.dispatch_pointer_down_at(spos[0] + 196.0, spos[1] + 15.0, 1, 100);
+    sh.dispatch_pointer_move(spos[0] + 196.0, spos[1] + 45.0);
+    sh.dispatch_pointer_up(spos[0] + 196.0, spos[1] + 45.0, 1);
+    assert(
+        sh.store.box_at(sc.index()).scroll_y > 10.0,
+        "scrollbar thumb drag updated scroll_y"
+    );
+    sh.store.box_mut_at(sc.index()).scroll_y = 0.0;
+    sh.scroll_node_into_view(btn2);
+    assert(
+        sh.store.box_at(sc.index()).scroll_y > 0.0,
+        "scroll_node_into_view scrolled offscreen focusable into view"
+    );
+}
+
+test "scene_host_dnd_and_os_file_drop" {
+    let uix = "@ui 1\n" + "@component veyl.DndHostTest\n" + "@state i64 drops = 0\n" + "<row class=\"root\">\n" + "  <box id=\"src\" class=\"card\" draggable=\"true\" drag-mime=\"text/veyl-card\"><text>Drag</text></box>\n" + "  <box id=\"dst\" class=\"zone\" drop-accept=\"text/veyl-card\" on:drop=\"drops = drops + 1\"><text>Drop</text></box>\n" + "</row>\n" + "<style>\n" + ".root { width: 300px; height: 120px; }\n" + ".card { width: 80px; height: 40px; }\n" + ".zone { width: 120px; height: 80px; }\n" + "</style>\n";
+    var sh = SceneHost.new(300, 120, 128);
+    assert(sh.compile_and_mount_uix(uix), "compiled DnD UIX");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 300.0, 120.0, &mut meas);
+
+    let src = find_node_by_element_id_rec(&sh.store, sh.root.index(), "src");
+    let dst = find_node_by_element_id_rec(&sh.store, sh.root.index(), "dst");
+    assert(src.is_valid() && dst.is_valid(), "src and dst mounted");
+    let sp = sh.node_screen_center(src) ?? [20.0, 20.0];
+    let dp = sh.node_screen_center(dst) ?? [140.0, 40.0];
+
+    sh.dispatch_pointer_down_at(sp[0], sp[1], 1, 100);
+    sh.dispatch_pointer_move(sp[0] + 15.0, sp[1]);
+    assert(sh.dnd.is_dragging(), "pointer move past threshold starts drag");
+    sh.dispatch_pointer_move(dp[0], dp[1]);
+    assert(sh.dnd_drop_hover.eq(dst), "hovering drop zone tracks dnd_drop_hover");
+    sh.dispatch_pointer_up(dp[0], dp[1], 1);
+    assert(
+        !sh.dnd.is_dragging() && sh.comp.slot_values[0].as_i64() == 1,
+        "on:drop fired and cleared drag"
+    );
+
+    var files = ArrayList<String>.new();
+    files.push(String.from("C:\\tmp\\demo.uix"));
+    sh.dispatch_os_files_dropped(dp[0], dp[1], &files);
+    assert(sh.comp.slot_values[0].as_i64() == 2, "OS file drop fired on:drop");
+    let taken = sh.take_dropped_os_files();
+    assert(
+        taken.len() == 1 && taken[0] == "C:\\tmp\\demo.uix",
+        "dropped OS file paths queued cleanly"
+    );
+}
+
+test "scene_host_wave_d_key_context_actions_and_hot_reload" {
+    let uix_v1 = "@ui 1\n" + "@component veyl.WaveDTest\n" + "@state i64 saves = 0\n" + "@state i64 count = 7\n" + "<box class=\"root\" key-context=\"Workspace\" on:action.save=\"saves = saves + 1\">\n" + "  <box key-context=\"Editor\">\n" + "    <button id=\"ed-btn\" class=\"btn\" on:click=\"count = count + 1\"><text>Edit</text></button>\n" + "  </box>\n" + "</box>\n" + "<style>\n" + ".root { width: 300px; height: 140px; }\n" + ".btn { width: 100px; height: 40px; }\n" + "</style>\n";
+    var sh = SceneHost.new(300, 140, 256);
+    assert(sh.compile_and_mount_uix(uix_v1), "mounted Wave D UIX v1");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 300.0, 140.0, &mut meas);
+
+    discard sh.bind_action_chord("Editor", 75, MOD_CTRL, 83, 0, "save"); // Ctrl+K then S
+    discard sh.bind_action_key("", 71, MOD_CTRL, "palette");
+    let ed_btn = find_node_by_element_id_rec(&sh.store, sh.root.index(), "ed-btn");
+    assert(
+        ed_btn.is_valid() && sh.focus.focus(&sh.store, ed_btn, true),
+        "focused button inside Editor key-context"
+    );
+
+    let avail = sh.list_available_actions();
+    assert(
+        avail.len() == 2,
+        "both Editor-scoped and global actions visible inside Editor context"
+    );
+
+    sh.dispatch_key_down(75, MOD_CTRL);
+    assert(
+        sh.comp.slot_values[0].as_i64() == 0,
+        "first key of chord waits for second key"
+    );
+    sh.dispatch_key_down(83, 0);
+    assert(
+        sh.comp.slot_values[0].as_i64() == 1,
+        "completed chord bubbled on:action.save from button -> root"
+    );
+
+    // Toggle F12 inspector
+    sh.dispatch_key_down(0x7B, 0);
+    assert(sh.inspector.enabled, "F12 enables DevToolsInspector");
+
+    // Broken UIX hot-reload must reject cleanly without wiping live tree or @state!
+    let broken = sh.hot_reload_uix("@ui 1\n<box>unclosed");
+    assert(
+        !broken.ok && sh.comp.slot_values[0].as_i64() == 1 && sh.comp.slot_values[1].as_i64() == 7,
+        "broken hot reload keeps live state"
+    );
+
+    // Valid UIX hot-reload preserves matching @state slots and restored #ed-btn focus!
+    let uix_v2 = "@ui 1\n" + "@component veyl.WaveDTest\n" + "@state i64 saves = 0\n" + "@state i64 count = 0\n" + "@state string banner = \"v2\"\n" + "<box class=\"root\">\n" + "  <button id=\"ed-btn\" class=\"btn\"><text>Updated</text></button>\n" + "</box>\n" + "<style>\n" + ".root { width: 300px; height: 140px; }\n" + ".btn { width: 120px; height: 40px; }\n" + "</style>\n";
+    let rep = sh.hot_reload_uix(uix_v2);
+    assert(
+        rep.ok && rep.preserved_states == 2 && rep.reset_states == 1 && rep.restored_focus,
+        "hot reload preserved states and focus"
+    );
+    assert(
+        sh.comp.slot_values[0].as_i64() == 1 && sh.comp.slot_values[1].as_i64() == 7,
+        "restored @state values verified"
+    );
+}
+
+test "scene_host_uses_single_page_2048_glyph_atlas" {
+    let sh = SceneHost.new(320, 200, 64);
+    assert(
+        sh.atlas.page_width == 2048 && sh.atlas.page_height == 2048 && sh.atlas.max_pages == 1,
+        "SceneHost allocates single 2048x2048 atlas page matching page-0 renderer upload",
+    );
+}
+
+test "scene_host_text_shadow_transform_and_letter_spacing_paint_passes" {
+    var sh = SceneHost.new(400, 200, 64);
+    let src = "@ui 1\n" + "@component veyl.TextFxTest\n" + "<column class=\"root\">\n" + "  <text class=\"crisp\">ab</text>\n" + "  <text class=\"blur\">cd</text>\n" + "</column>\n" + "<style>\n" + ":root { --sh: rgba(16, 32, 48, 0.8); }\n" + ".root { width: 100%; height: 100%; }\n" + ".crisp { width: 200px; height: 24px; color: #FFFFFFFF; font-size: 16px; text-transform: uppercase; letter-spacing: 3px; text-shadow: 2px 4px #102030FF; }\n" + ".blur { width: 200px; height: 24px; color: #FFFFFFFF; font-size: 16px; text-transform: capitalize; text-shadow: 1px 2px 4px var(--sh); }\n" + "</style>\n";
+    let res = compile_uix(src);
+    assert(res.ok && !res.diags.has_errors, "text-shadow + text-transform UIX compiled");
+    var bun = match Bundle.load(res.uib.as_slice()) {
+        ok(b) => move b,
+        err(_) => empty_bundle(),
+    };
+    assert(
+        sh.mount_bundle_component(move bun, "veyl.TextFxTest"),
+        "text-shadow + text-transform UIX mounted"
+    );
+
+    let n_crisp = sh.comp.site_nodes[1];
+    let n_blur = sh.comp.site_nodes[2];
+    if let te = sh.store.text_ext_at(n_crisp.index()) {
+        assert(te.text == "ab", "te.text preserved intact without mutating for text-transform");
+        assert(te.letter_spacing == 3.0, "letter-spacing stored on TextExt");
+        assert(
+            te.text_shadow_dx == 2.0 && te.text_shadow_dy == 4.0 && te.text_shadow_rgba == 0x102030FF,
+            "crisp text-shadow stored"
+        );
+    } else {
+        assert(false, "crisp TextExt present");
+    }
+
+    // Seed glyph atlas rects for 'A','B','C','d' so MockSink + push_shaped_paragraph_scaled emit glyph quads
+    let font_raw: u32 = 1;
+    let size_q16 = (16.0 * 65536.0) as u32;
+    let dummy_px: u8[4] = [255, 255, 255, 255];
+    let glyphs: u32[4] = [65, 66, 67, 100]; // 'A','B','C','d'
+    for (var gi: usize = 0; gi < 4; gi += 1) {
+        for (var bin: u8 = 0; bin < 4; bin += 1) {
+            let key = GlyphKey {
+                font_id: font_raw,
+                glyph_id: glyphs[gi],
+                size_q16: size_q16,
+                subpixel_bin: bin,
+                format: ATLAS_FMT_A8
+            };
+            let rg = RasterizedGlyph {
+                glyph_id: glyphs[gi],
+                width: 2,
+                height: 2,
+                bearing_x: 0,
+                bearing_y: 8,
+                advance_x: 8.0,
+                alpha_a8: ArrayList<u8>.new(),
+            };
+            var rg_mut = move rg;
+            rg_mut.alpha_a8.extend_from_slice(dummy_px[0..4]);
+            discard sh.atlas.insert_a8(key, &rg_mut);
+        }
+    }
+
+    var sink = MockSink { pad: 0 };
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 400.0, 200.0, &mut meas);
+    assert(
+        sh.store.box_at(sh.root.index()).w == 400.0 && sh.store.box_at(sh.root.index()).h == 200.0,
+        "100% root dimensions resolved to 400x200"
+    );
+
+    var painter = SceneTextPainter<MockSink> {
+        atlas: &raw mut sh.atlas,
+        sink: &raw mut sink,
+        dpi_scale: 1.0,
+        focused_text_slot: 0xFFFF_FFFF,
+        is_multiline: false,
+        is_composing: false,
+        comp_start_byte: 0,
+        comp_len_byte: 0,
+        focused_override_text: String.new(),
+        caret_byte: 0,
+        sel_start_byte: 0,
+        sel_end_byte: 0,
+        caret_visible: false,
+        text_scroll_x: 0.0,
+        text_scroll_y: 0.0,
+        click_streak: 1,
+        pending_click_x: null,
+        pending_click_y: null,
+        pending_drag_x: null,
+        pending_drag_y: null,
+        clicked_caret_byte: null,
+        drag_caret_byte: null,
+        word_sel_byte: null,
+        line_sel_byte: null,
+        has_ime_caret: false,
+        ime_caret_rect: [0.0; 4],
+    };
+    sh.paint.build_from_tree_with_text<PathMeshTable, SceneTextPainter<MockSink>>(
+        &sh.store,
+        sh.root,
+        400.0,
+        200.0,
+        &sh.paths,
+        &mut painter,
+        &mut sh.damage,
+        false,
+    );
+
+    // Count shadow vs foreground glyph quads in sh.paint:
+    // crisp ("AB"): 2 shadow glyphs (0x102030FF) BEFORE 2 fg glyphs (0xFFFFFFFF)
+    // blur ("Cd"): 5 taps * 2 shadow glyphs (0x102030CC) BEFORE 2 fg glyphs (0xFFFFFFFF)
+    var crisp_sh: usize = 0;
+    var blur_sh: usize = 0;
+    var fg_cnt: usize = 0;
+    var first_fg_idx: usize = 9999;
+    var last_crisp_sh_idx: usize = 0;
+    for (var qi: usize = 0; qi < sh.paint.quads.len(); qi += 1) {
+        let q = &sh.paint.quads[qi];
+        if ((q.flags & 0xF) == QUAD_KIND_GLYPH_A8) {
+            if (q.color_rgba == 0x102030FF) {
+                crisp_sh += 1;
+                last_crisp_sh_idx = qi;
+            } else if (q.color_rgba == 0x102030CC) {
+                blur_sh += 1;
+            } else if (q.color_rgba == 0xFFFFFFFF) {
+                fg_cnt += 1;
+                if (first_fg_idx == 9999) {
+                    first_fg_idx = qi;
+                }
+            }
+        }
+    }
+    assert(crisp_sh == 2, "crisp text-shadow emits 2 shadow glyph quads for 'AB'");
+    assert(
+        last_crisp_sh_idx < first_fg_idx,
+        "crisp text-shadow emitted before foreground glyph pass"
+    );
+    assert(
+        blur_sh == 10,
+        "blurred text-shadow emits 5 multi-tap shadow passes (10 glyph quads for 'Cd')"
+    );
+    assert(fg_cnt == 4, "4 foreground glyph quads emitted ('A','B','C','d')");
+}
+
+test "scene_host_reactive_state_and_event_bridge" {
+    let uix = "@ui 1\n" + "@component veyl.HostBridgeTest\n" + "@state string host = \"\"\n" + "@state bool ready = false\n" + "@state i64 port = 8080\n" + "@event save(i64 code)\n" + "@event cancel()\n" + "@event focused_ev()\n" + "@event blurred_ev()\n" + "<column class=\"root\">\n" + "  <text-input id=\"host-inp\" class=\"inp\" @bind:value=\"host\" on:focus=\"emit focused_ev()\" on:blur=\"emit blurred_ev()\" aria-label=\"Host\"/>\n" + "  <button id=\"save-btn\" class=\"btn\" on:click=\"emit save(42)\">Save</button>\n" + "  <button id=\"cancel-btn\" class=\"btn\" on:click=\"emit cancel()\">Cancel</button>\n" + "</column>\n" + "<style>\n" + ".root { width: 320px; height: 200px; background-color: #ffffff; }\n" + ".inp { width: 220px; height: 36px; cursor: text; color: #111a1c; }\n" + ".btn { width: 100px; height: 32px; cursor: pointer; color: #111a1c; }\n" + "</style>\n";
+
+    var sh = SceneHost.new(320, 200, 256);
+    assert(sh.compile_and_mount_uix(uix), "HostBridgeTest UIX compiled and mounted");
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 320.0, 200.0, &mut meas);
+    sh.needs_layout = false;
+
+    let inp = find_node_by_element_id_rec(&sh.store, sh.root.index(), "host-inp");
+    let save_btn = find_node_by_element_id_rec(&sh.store, sh.root.index(), "save-btn");
+    let cancel_btn = find_node_by_element_id_rec(
+        &sh.store,
+        sh.root.index(),
+        "cancel-btn"
+    );
+    assert(
+        inp.is_valid() && save_btn.is_valid() && cancel_btn.is_valid(),
+        "found input and buttons"
+    );
+
+    // Hover input and verify cursor changes
+    let inp_pt = sh.node_screen_center(inp) ?? [0.0, 0.0];
+    sh.dispatch_pointer_move(inp_pt[0], inp_pt[1]);
+    assert(sh.current_cursor() != 0, "cursor: text reported when hovering text input");
+
+    // Click text input -> focus event + typing + paste
+    sh.dispatch_pointer_down(inp_pt[0], inp_pt[1], 1);
+    sh.dispatch_pointer_up(inp_pt[0], inp_pt[1], 1);
+    assert(sh.is_text_input_focused(), "clicked text input focused");
+    let ev_focus = sh.drain_events();
+    assert(
+        ev_focus.len() == 1 && ev_focus[0].name == "focused_ev" && ev_focus[0].args.is_empty(),
+        "on:focus emitted focused_ev"
+    );
+    assert(sh.drain_events().is_empty(), "drain_events cleared pending queue");
+
+    sh.dispatch_text_str("127.0.");
+    assert(sh.paste_text("0.1"), "paste_text appended to focused text input");
+    if let hv = sh.get_state("host") {
+        assert(
+            sv_eq(hv.as_str_view(), "127.0.0.1"),
+            "get_state reflects live typed+pasted edit_ctrl value"
+        );
+    } else {
+        assert(false, "get_state(\"host\") returned null");
+    }
+
+    let snap = sh.snapshot_state();
+    assert(snap.len() == 3, "snapshot_state returned all 3 @state slots");
+    var saw_host = false;
+    var saw_ready = false;
+    var saw_port = false;
+    for (var i: usize = 0; i < snap.len(); i += 1) {
+        if (snap[i].0 == "host" && sv_eq(snap[i].1.as_str_view(), "127.0.0.1")) {
+            saw_host = true;
+        }
+        if (snap[i].0 == "ready" && !snap[i].1.as_bool()) {
+            saw_ready = true;
+        }
+        if (snap[i].0 == "port" && snap[i].1.as_i64 () == 8080) {
+            saw_port = true;
+        }
+    }
+    assert(saw_host && saw_ready && saw_port, "snapshot_state values match live state");
+
+    // Clipboard copy + paste_pending flags
+    sh.dispatch_key_down(65, MOD_CTRL); // Ctrl+A
+    sh.dispatch_key_down(67, MOD_CTRL); // Ctrl+C
+    if let cb = sh.take_clipboard_write() {
+        assert(cb == "127.0.0.1", "Ctrl+C populated take_clipboard_write");
+    } else {
+        assert(false, "take_clipboard_write missing");
+    }
+    assert(sh.take_clipboard_write() == null, "take_clipboard_write cleared after read");
+    sh.dispatch_key_down(86, MOD_CTRL); // Ctrl+V
+    assert(sh.take_paste_pending(), "Ctrl+V set paste_pending");
+    assert(!sh.take_paste_pending(), "take_paste_pending cleared after read");
+
+    // Position caret at byte 2 and apply_state_batch keeping host unchanged -> must preserve focus + caret + editing_active
+    sh.dispatch_key_down(0x24, 0); // Home
+    sh.dispatch_key_down(0x27, 0); // Right
+    sh.dispatch_key_down(0x27, 0); // Right
+    assert(sh.comp.edit_ctrl.caret() == 2, "caret positioned at byte 2");
+
+    var batch = ArrayList<UiStatePatch>.new();
+    batch.push(
+        UiStatePatch {
+            name: String.from("host"),
+            value: .str_val { v: String.from("127.0.0.1") }
+        }
+    );
+    batch.push(UiStatePatch { name: String.from("ready"), value: .bool_val { v: true } });
+    batch.push(UiStatePatch { name: String.from("port"), value: .i64_val { v: 9090 } });
+    assert(sh.apply_state_batch(batch.as_slice()), "apply_state_batch succeeded");
+    assert(sh.is_text_input_focused(), "apply_state_batch preserved focus");
+    assert(
+        sh.comp.edit_ctrl.caret() == 2 && sh.comp.edit_ctrl.editing_active,
+        "apply_state_batch did not clobber edit_ctrl when string unchanged"
+    );
+    if let rv = sh.get_state("ready") {
+        assert(rv.as_bool(), "ready updated to true");
+    } else {
+        assert(false, "ready missing");
+    }
+    if let pv = sh.get_state("port") {
+        assert(pv.as_i64() == 9090, "port updated to 9090");
+    } else {
+        assert(false, "port missing");
+    }
+
+    // Changing focused string to a different value updates edit_ctrl & node text seamlessly
+    assert(
+        sh.set_state("host", .str_val { v: String.from("10.0.0.5") }),
+        "set_state updated focused host string"
+    );
+    assert(
+        sh.is_text_input_focused() && sh.comp.edit_ctrl.equals_str("10.0.0.5"),
+        "edit_ctrl synced to new host string"
+    );
+    if let te = sh.store.text_ext_at(inp.index()) {
+        assert(te.text == "10.0.0.5", "NodeStore text synced to new host string");
+    } else {
+        assert(false, "TextExt missing");
+    }
+
+    // Unknown state name & type mismatch
+    assert(
+        !sh.set_state("unknown_slot", .i64_val { v: 1 }),
+        "unknown state name in set_state returns false"
+    );
+    assert(
+        sh.get_state("unknown_slot") == null,
+        "unknown state name in get_state returns null"
+    );
+    assert(
+        !sh.set_state("port", .str_val { v: String.from("not_an_int") }),
+        "type mismatch in set_state returns false"
+    );
+    if let pv2 = sh.get_state("port") {
+        assert(pv2.as_i64() == 9090, "failed type-mismatch set_state did not mutate port");
+    }
+
+    // Click save(42) and cancel() buttons -> drain_events() receives exact names & args
+    let save_pt = sh.node_screen_center(save_btn) ?? [0.0, 0.0];
+    sh.dispatch_pointer_down(save_pt[0], save_pt[1], 1);
+    sh.dispatch_pointer_up(save_pt[0], save_pt[1], 1);
+    let cancel_pt = sh.node_screen_center(cancel_btn) ?? [0.0, 0.0];
+    sh.dispatch_pointer_down(cancel_pt[0], cancel_pt[1], 1);
+    sh.dispatch_pointer_up(cancel_pt[0], cancel_pt[1], 1);
+
+    let drained = sh.drain_events();
+    assert(drained.len() == 3, "drained blurred_ev, save(42), and cancel()");
+    assert(
+        drained[0].name == "blurred_ev" && drained[0].args.is_empty(),
+        "first drained event is blurred_ev()"
+    );
+    assert(
+        drained[1].name == "save" && drained[1].args.len() == 1 && drained[1].args[0].as_i64() == 42,
+        "second drained event is save(42)"
+    );
+    assert(
+        drained[2].name == "cancel" && drained[2].args.is_empty(),
+        "third drained event is cancel()"
+    );
+    assert(sh.drain_events().is_empty(), "second drain_events() is empty");
+}
+
+test "scene_host_list_model_preserves_focus_hover_and_scroll" {
+    let uix = "@ui 1\n" + "@component veyl.KeyedListPreserveTest\n" + "@record Row { id: i64; label: string; }\n" + "@state list<Row> rows\n" + "@state i64 clicked_id = 0\n" + "@event row_selected(i64 id)\n" + "<column class=\"scroller\">\n" + "  @foreach (row in rows key row.id) {\n" + "    <button class=\"item\" on:click=\"clicked_id = row.id; emit row_selected(row.id);\">\n" + "      <text>@row.label</text>\n" + "    </button>\n" + "  }\n" + "</column>\n" + "<style>\n" + ".scroller { width: 240px; height: 96px; overflow: scroll; }\n" + ".item { width: 220px; height: 36px; background-color: #202428ff; }\n" + ".item:hover { background-color: #303840ff; }\n" + ".item:focus { border: 2px solid #4488ffff; }\n" + "</style>\n";
+    var sh = SceneHost.new(240, 96, 512);
+    assert(sh.compile_and_mount_uix(uix), "KeyedListPreserveTest mounted");
+
+    var list1 = UiList.new();
+    for (var i: i64 = 1; i <= 5; i += 1) {
+        list1.push(
+            UiRecord.new().with_field("id", .i64_val { v: i * 10 }).with_field(
+                "label",
+                .str_val { v: String.from("Row") }
+            )
+        );
+    }
+    assert(sh.set_list_state("rows", move list1), "set_list_state populated 5 rows");
+
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 240.0, 96.0, &mut meas);
+    sh.needs_layout = false;
+
+    assert(sh.comp.each_rows.len() == 5, "5 rows mounted");
+    let row20_btn = sh.comp.each_rows[1].site_nodes[0];
+    let row30_btn = sh.comp.each_rows[2].site_nodes[0];
+    assert(sh.focus.focus(&sh.store, row20_btn, true), "focused row 20 button");
+    let r30_init_pt = sh.node_screen_center(row30_btn) ?? [0.0, 0.0];
+    sh.dispatch_pointer_move(r30_init_pt[0], r30_init_pt[1]);
+    assert(
+        sh.store.style_at(row30_btn.index()).bg_rgba == 0x3038_40FF,
+        "row 30 button received :hover style"
+    );
+    assert(
+        sh.store.style_at(row20_btn.index()).border_w[0] == 2.0,
+        "row 20 button received :focus style"
+    );
+
+    // Simulate scroll down inside scroller
+    sh.store.box_mut_at(sh.root.index()).scroll_y = 48.0;
+
+    // Update row 20 label, remove row 10, reorder 30 before 20, append row 60
+    var list2 = UiList.new().with_item(
+        UiRecord.new().with_field("id", .i64_val { v: 30 }).with_field(
+            "label",
+            .str_val { v: String.from("Thirty") }
+        )
+    ).with_item(
+        UiRecord.new().with_field("id", .i64_val { v: 20 }).with_field(
+            "label",
+            .str_val { v: String.from("TwentyUpdated") }
+        )
+    ).with_item(
+        UiRecord.new().with_field("id", .i64_val { v: 40 }).with_field(
+            "label",
+            .str_val { v: String.from("Forty") }
+        )
+    ).with_item(
+        UiRecord.new().with_field("id", .i64_val { v: 60 }).with_field(
+            "label",
+            .str_val { v: String.from("Sixty") }
+        )
+    );
+    assert(
+        sh.set_list_state("rows", move list2),
+        "set_list_state incremental patch succeeded"
+    );
+
+    assert(
+        sh.focus.focused.eq(row20_btn),
+        "focused row 20 NodeId preserved across keyed update & reorder"
+    );
+    assert(
+        sh.hovered_node.eq(row30_btn),
+        "hovered row 30 NodeId preserved across keyed update & reorder"
+    );
+    assert(
+        sh.store.box_at(sh.root.index()).scroll_y == 48.0,
+        "scroller scroll_y preserved across list update"
+    );
+    assert(
+        sh.store.is_alive(row20_btn) && sh.store.is_alive(row30_btn),
+        "surviving row NodeIds remain alive"
+    );
+
+    // Click row 30 after reordering & resetting scroll_y=0 so hit-test hits row 30 directly
+    sh.store.box_mut_at(sh.root.index()).scroll_y = 0.0;
+    sh.layout.compute(&mut sh.store, sh.root, 240.0, 96.0, &mut meas);
+    let r30_pt = sh.node_screen_center(row30_btn) ?? [0.0, 0.0];
+    sh.dispatch_pointer_down(r30_pt[0], r30_pt[1], 1);
+    sh.dispatch_pointer_up(r30_pt[0], r30_pt[1], 1);
+    if let cid = sh.get_state("clicked_id") {
+        assert(cid.as_i64() == 30, "clicked row 30 fired on:click handler with item.id == 30");
+    } else {
+        assert(false, "clicked_id missing");
+    }
+    let evs = sh.drain_events();
+    assert(
+        evs.len() == 1 && evs[0].name == "row_selected" && evs[0].args[0].as_i64() == 30,
+        "emitted row_selected(30)"
+    );
+}
+
+test "scene_host_compile_diagnostics_preserve_live_tree_on_failure" {
+    let valid_src = "@ui 1\n" + "@component veyl.DiagLive\n" + "@state i64 count = 7\n" + "<box class=\"root\"><text>@str(count)</text></box>\n" + "<style>.root { width: 100px; height: 40px; }</style>\n";
+    let bad_src = "@ui 1\n" + "@component veyl.DiagBad\n" + "<box class=\"root\">\n" + "  <text>@missing_var</text>\n" + "</box>\n";
+
+    var sh = SceneHost.new(200, 100, 256);
+    let r1 = sh.compile_and_mount_uix_checked(valid_src);
+    assert(
+        r1.ok && r1.diagnostics.is_empty(),
+        "valid UIX compiles with empty diagnostics"
+    );
+    assert(sh.set_state_i64("count", 42), "updated live count to 42");
+    let live_root = sh.root;
+
+    // Broken compile_and_mount_uix_checked preserves previous live UI tree & state!
+    let r2 = sh.compile_and_mount_uix_checked(bad_src);
+    assert(
+        !r2.ok && !r2.diagnostics.is_empty() && !r2.error.is_empty(),
+        "broken UIX returns structured compile error"
+    );
+    assert(
+        r2.diagnostics[0].line >= 1 && r2.diagnostics[0].col >= 1,
+        "diagnostic carries 1-based line and col"
+    );
+    let is_err_sev = match r2.diagnostics[0].severity {
+        .error => true,
+        .warning => false,
+    };
+    assert(is_err_sev, "diagnostic has error severity");
+    assert(
+        sh.last_compile_diagnostics().len() == r2.diagnostics.len(),
+        "last_compile_diagnostics matches returned diagnostics"
+    );
+    if let c2 = sh.get_state("count") {
+        assert(
+            sh.root.eq(live_root) && c2.as_i64() == 42,
+            "failed compile_and_mount_uix_checked preserved live tree and state"
+        );
+    } else {
+        assert(false, "count missing after compile failure");
+    }
+
+    // Broken hot_reload_uix_checked also preserves live tree & state!
+    let r3 = sh.hot_reload_uix_checked(bad_src);
+    assert(
+        !r3.ok && !r3.diagnostics.is_empty(),
+        "broken hot_reload_uix_checked returns diagnostics"
+    );
+    if let c3 = sh.get_state("count") {
+        assert(
+            sh.root.eq(live_root) && c3.as_i64() == 42,
+            "failed hot_reload_uix_checked preserved live tree and state"
+        );
+    } else {
+        assert(false, "count missing after hot reload failure");
+    }
+}
+
+test "scene_host_raw_rgba_registration_ellipsis_and_ime_preedit" {
+    let uix = "@ui 1\n" + "@component veyl.TextMediaImeTest\n" + "@state string inp_val = \"ab\"\n" + "<column class=\"root\">\n" + "  <text class=\"ellip\">ABCDEFGHIJKLMNOP</text>\n" + "  <image class=\"pic\" src=\"dyn_tex\" alt=\"dynamic texture\" />\n" + "  <text-input class=\"inp\" @bind:value=\"inp_val\" aria-label=\"Edit\"/>\n" + "</column>\n" + "<style>\n" + ".root { width: 200px; height: 140px; background-color: #101010ff; }\n" + ".ellip { width: 48px; height: 20px; color: #ffffffff; font-size: 10px; white-space: nowrap; text-overflow: ellipsis; }\n" + ".pic { width: 16px; height: 16px; }\n" + ".inp { width: 160px; height: 28px; color: #ffffffff; font-size: 12px; }\n" + "</style>\n";
+    var sh = SceneHost.new(200, 140, 256);
+    assert(sh.compile_and_mount_uix(uix), "TextMediaImeTest mounted");
+
+    // 1. Direct raw-RGBA image registration without QOI encode/decode
+    var rgba = ArrayList<u8>.new();
+    for (var i: usize = 0; i < 4 * 4 * 4; i += 1) {
+        rgba.push(200);
+    }
+    assert(
+        sh.register_image_rgba("dyn_tex", 4, 4, rgba.as_slice()),
+        "register_image_rgba succeeded"
+    );
+    assert(
+        !sh.register_image_rgba("dyn_tex", 4, 4, &rgba.as_slice()[0..12]),
+        "register_image_rgba rejects mismatched byte length"
+    );
+
+    // 2. Layout + text paint verifies text-overflow: ellipsis emits '.' glyphs and fits <= 48px
+    var meas = NoopMeasurer {};
+    sh.layout.compute(&mut sh.store, sh.root, 200.0, 140.0, &mut meas);
+    sh.needs_layout = false;
+
+    let ellip_nid = sh.comp.site_nodes[1];
+    if let te_el = sh.store.text_ext_at(ellip_nid.index()) {
+        assert(te_el.text_overflow == 1, "text-overflow: ellipsis set on TextExt");
+        assert(te_el.nowrap, "white-space: nowrap set on TextExt");
+    } else {
+        assert(false, "ellip TextExt missing");
+    }
+
+    // Seed glyph atlas rects for 'A'..'P' and '.' (46) so MockSink emits glyph quads cleanly
+    let size_q16 = (10.0 * 65536.0) as u32;
+    let dummy_px: u8[4] = [255, 255, 255, 255];
+    for (var code: u32 = 46; code <= 80; code += 1) {
+        if (code > 46 && code < 65) {
+            continue;
+        }
+        for (var bin: u8 = 0; bin < 4; bin += 1) {
+            let key = GlyphKey {
+                font_id: 1,
+                glyph_id: code,
+                size_q16: size_q16,
+                subpixel_bin: bin,
+                format: ATLAS_FMT_A8
+            };
+            var rg = RasterizedGlyph {
+                glyph_id: code,
+                width: 2,
+                height: 2,
+                bearing_x: 0,
+                bearing_y: 8,
+                advance_x: 5.0,
+                alpha_a8: ArrayList<u8>.new(),
+            };
+            rg.alpha_a8.extend_from_slice(dummy_px[0..4]);
+            discard sh.atlas.insert_a8(key, &rg);
+        }
+    }
+
+    var sink = MockSink { pad: 0 };
+    var painter = SceneTextPainter<MockSink> {
+        atlas: &raw mut sh.atlas,
+        sink: &raw mut sink,
+        dpi_scale: 1.0,
+        focused_text_slot: 0xFFFF_FFFF,
+        caret_byte: 0,
+        sel_start_byte: 0,
+        sel_end_byte: 0,
+        caret_visible: false,
+        text_scroll_x: 0.0,
+        text_scroll_y: 0.0,
+        is_multiline: false,
+        is_composing: false,
+        comp_start_byte: 0,
+        comp_len_byte: 0,
+        focused_override_text: String.new(),
+        click_streak: 1,
+        pending_click_x: null,
+        pending_click_y: null,
+        pending_drag_x: null,
+        pending_drag_y: null,
+        clicked_caret_byte: null,
+        drag_caret_byte: null,
+        word_sel_byte: null,
+        line_sel_byte: null,
+        has_ime_caret: false,
+        ime_caret_rect: [0.0; 4],
+    };
+    sh.paint.clear();
+    let eb = sh.store.box_at(ellip_nid.index());
+    painter.emit_node_text(
+        &sh.store,
+        ellip_nid.index(),
+        0.0,
+        0.0,
+        eb.w,
+        eb.h,
+        0.0,
+        0.0,
+        200.0,
+        140.0,
+        1.0,
+        &mut sh.paint
+    );
+    // Count emitted glyph quads -> full 16 chars at 5px each = 80px > 48px, so truncated string + "..." has < 16 glyph quads (<= 9)!
+    var glyph_count: usize = 0;
+    for (var qi: usize = 0; qi < sh.paint.quads.len(); qi += 1) {
+        if ((sh.paint.quads[qi].flags & 0xF) == QUAD_KIND_GLYPH_A8) {
+            glyph_count += 1;
+        }
+    }
+    assert(
+        glyph_count >= 3 && glyph_count <= 10,
+        "ellipsis truncated 16-char label to fit 48px box"
+    );
+
+    // 3. IME preedit hooks + cursor movement during composition
+    let inp_nid = sh.comp.site_nodes[3];
+    let inp_pt = sh.node_screen_center(inp_nid) ?? [0.0, 0.0];
+    sh.dispatch_pointer_down(inp_pt[0], inp_pt[1], 1);
+    sh.dispatch_pointer_up(inp_pt[0], inp_pt[1], 1);
+    sh.dispatch_key_down(35, 0); // End key -> caret at end of "ab"
+    sh.set_ime_preedit("xyz", 1);
+    assert(sh.is_ime_composing(), "is_ime_composing true after set_ime_preedit");
+    assert(
+        sh.comp.edit_ctrl.displayed_caret() == sh.comp.edit_ctrl.comp_start_byte() + 1,
+        "displayed_caret advances inside preedit"
+    );
+    sh.set_ime_preedit("xyz", 3);
+    assert(
+        sh.comp.edit_ctrl.displayed_caret() == sh.comp.edit_ctrl.comp_start_byte() + 3,
+        "displayed_caret updates with preedit cursor"
+    );
+    sh.commit_ime_text("Z");
+    assert(
+        !sh.is_ime_composing() && sh.comp.edit_ctrl.equals_str("abZ"),
+        "commit_ime_text ends composition and commits text"
+    );
+    sh.set_ime_preedit("tmp", 2);
+    assert(sh.is_ime_composing(), "second preedit active");
+    sh.clear_ime_preedit();
+    assert(!sh.is_ime_composing(), "clear_ime_preedit cancels composition cleanly");
+}

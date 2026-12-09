@@ -1,0 +1,223 @@
+@ui 1
+@component veryaos.LumenShowcase
+@import "../headless/VlButton.uix" as VlButton
+@import "../headless/VlToggle.uix" as VlToggle
+@import "../headless/VlTabs.uix" as VlTabs
+@import "../headless/VlSlider.uix" as VlSlider
+@import "../headless/VlProgressBar.uix" as VlProgressBar
+@import "../headless/VlNotice.uix" as VlNotice
+@import "../headless/VlDialog.uix" as VlDialog
+
+@state bool animations_on = true
+@state i64 active_tab = 0
+@state f64 vol_px = 140.0
+@state bool dialog_open = false
+@state i64 clicks = 0
+@derived string vol_text = str(i64(clamp(vol_px / 2.0, 0.0, 100.0))) + "%"
+
+<column class="lumen-desktop p-4 gap-3">
+  <column class="lumen-window">
+    <row class="lumen-titlebar gap-3">
+      <text class="lumen-win-title">Settings — Appearance</text>
+      <text class="lumen-win-meta">VeryaOS Lumen</text>
+    </row>
+    <row class="lumen-body">
+      <column class="lumen-sidebar p-3 gap-2">
+        <text class="lumen-nav-active">Appearance</text>
+        <text class="lumen-nav-item">Display</text>
+        <text class="lumen-nav-item">Sound</text>
+      </column>
+      <column class="lumen-content p-4 gap-3">
+        <VlTabs active="@active_tab" tab0="System" tab1="Sound" tab2="Network" on:select0="active_tab = 0" on:select1="active_tab = 1" on:select2="active_tab = 2" />
+        <column class="lumen-card p-3 gap-2">
+          <VlToggle label="Smooth motion" checked="@animations_on" on:toggled="animations_on = !animations_on" />
+          <VlSlider label="Output volume" fill_px="@vol_px" value_text="@vol_text" on:step_down="vol_px = clamp(vol_px - 20.0, 0.0, 200.0)" on:step_up="vol_px = clamp(vol_px + 20.0, 0.0, 200.0)" />
+          <VlProgressBar label="Storage index" fill_px="136.0" ghost_px="136.0" value_text="68%" tone="accent" />
+          <row class="lumen-btn-row gap-2">
+            <VlButton label="Apply preset" primary="true" on:press="clicks = clicks + 1" />
+            <VlButton label="Inspect…" on:press="dialog_open = true" />
+          </row>
+        </column>
+        <VlNotice title="Sync active" body="Lagoon theme tokens active" tone="good" />
+      </column>
+    </row>
+  </column>
+  <row class="lumen-shelf gap-3">
+    <column class="lumen-shelf-app">
+      <box class="lumen-shelf-tile"/>
+      <box class="lumen-halo-focused"/>
+    </column>
+    <column class="lumen-shelf-app">
+      <box class="lumen-shelf-tile"/>
+      <box class="lumen-halo-running"/>
+    </column>
+    <column class="lumen-shelf-app">
+      <row class="lumen-shelf-tile">
+        <box class="lumen-ember-badge"/>
+      </row>
+      <box class="lumen-halo-ember"/>
+    </column>
+  </row>
+  <VlDialog title="Confirm theme preset" open="@dialog_open" confirm_label="Apply" cancel_label="Cancel" on:confirm="dialog_open = false" on:cancel="dialog_open = false">
+    <text class="lumen-dialog-copy">Updates desktop surfaces and glass chrome.</text>
+  </VlDialog>
+</column>
+
+<style>
+:root {
+  --surface-base: #f4f6f6;
+  --surface-raised: #ffffff;
+  --surface-sunken: #eaeeef;
+  --surface-hover: #e6ebec;
+  --ink: #111a1c;
+  --ink-muted: #4c5a5e;
+  --ink-faint: #6d7b7f;
+  --accent: #0b7a70;
+  --accent-soft: #d2eeea;
+  --on-accent: #ffffff;
+  --ember: #b8431f;
+  --ember-soft: #fbe2d8;
+  --success: #1d7a3b;
+  --success-soft: #dcf1e2;
+  --warning: #8a5a00;
+  --warning-soft: #faefd3;
+  --danger: #b42318;
+  --danger-soft: #fbe1de;
+  --on-danger: #ffffff;
+  --line: #d5dcde;
+  --line-strong: #7c8a8e;
+  --desktop: #e3eae9;
+  --glass-pane: rgba(246, 249, 249, 0.80);
+  --glass-float: rgba(252, 253, 253, 0.72);
+  --glass-solid: #f7f9f9;
+  --glass-edge: rgba(16, 26, 28, 0.10);
+  --rim-top: rgba(255, 255, 255, 0.90);
+  --scrim: rgba(10, 16, 18, 0.32);
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 22px;
+  --radius-pill: 999px;
+  --blur-pane: 24px;
+  --blur-float: 36px;
+}
+
+[data-theme="dark"] {
+  --surface-base: #161c1e;
+  --surface-raised: #1f2729;
+  --surface-sunken: #11171a;
+  --surface-hover: #263033;
+  --ink: #edf3f3;
+  --ink-muted: #a2b0b3;
+  --ink-faint: #7d8d91;
+  --accent: #3fd0bc;
+  --accent-soft: #123b37;
+  --on-accent: #03201c;
+  --ember: #ff8d68;
+  --ember-soft: #43201a;
+  --success: #62d48c;
+  --success-soft: #123020;
+  --warning: #f2c04d;
+  --warning-soft: #372a0b;
+  --danger: #ff7b6f;
+  --danger-soft: #3d1713;
+  --on-danger: #2d0604;
+  --line: #2b3538;
+  --line-strong: #6b7c80;
+  --desktop: #0b1113;
+  --glass-pane: rgba(26, 34, 37, 0.78);
+  --glass-float: rgba(30, 39, 42, 0.72);
+  --glass-solid: #1b2326;
+  --glass-edge: rgba(0, 0, 0, 0.50);
+  --rim-top: rgba(255, 255, 255, 0.14);
+  --scrim: rgba(0, 0, 0, 0.55);
+  --blur-pane: 24px;
+  --blur-float: 36px;
+}
+
+[data-theme="lite"] {
+  --glass-pane: #f7f9f9;
+  --glass-float: #f7f9f9;
+  --blur-pane: 0px;
+  --blur-float: 0px;
+}
+
+.lumen-desktop { width: 800px; height: 520px; background-color: var(--desktop); align-items: center; }
+.lumen-window { width: 720px; height: 396px; background-color: var(--surface-base); border-radius: var(--radius-xl); border: 1px solid var(--glass-edge); shadow-blur: 18px; shadow-offset-y: 8px; shadow-color: rgba(16, 26, 28, 0.14); }
+.lumen-titlebar { width: 720px; height: 40px; background-color: var(--glass-pane); backdrop-filter: blur(var(--blur-pane)); padding: 8px 16px; border-top: 1px solid var(--rim-top); align-items: center; justify-content: space-between; }
+.lumen-win-title { width: 220px; height: 22px; color: var(--ink); font-size: 14px; }
+.lumen-win-meta { width: 120px; height: 18px; color: var(--ink-muted); font-size: 12px; }
+.lumen-body { width: 720px; height: 356px; }
+.lumen-sidebar { width: 180px; height: 356px; background-color: var(--glass-pane); backdrop-filter: blur(var(--blur-pane)); border-right-width: 1px; border-color: var(--line); }
+.lumen-nav-active { width: 152px; height: 32px; background-color: var(--accent-soft); color: var(--ink); font-size: 14px; border-radius: var(--radius-sm); padding: 6px 10px; }
+.lumen-nav-item { width: 152px; height: 32px; color: var(--ink-muted); font-size: 14px; border-radius: var(--radius-sm); padding: 6px 10px; }
+.lumen-content { width: 540px; height: 356px; background-color: var(--surface-base); }
+.lumen-card { width: 492px; height: 210px; background-color: var(--surface-raised); border-radius: var(--radius-lg); border: 1px solid var(--line); shadow-blur: 4px; shadow-color: rgba(16, 26, 28, 0.06); }
+.lumen-btn-row { width: 460px; height: 36px; align-items: center; }
+
+.lumen-shelf { width: 260px; height: 64px; background-color: var(--glass-float); backdrop-filter: blur(var(--blur-float)); border-radius: var(--radius-2xl); border: 1px solid var(--glass-edge); border-top-width: 1px; padding: 8px 16px; justify-content: center; align-items: center; }
+.lumen-shelf-app { width: 44px; height: 50px; align-items: center; gap: 3px; }
+.lumen-shelf-tile { width: 44px; height: 44px; background-color: var(--surface-raised); border-radius: var(--radius-md); border: 1px solid var(--line); padding: 4px; }
+.lumen-halo-focused { width: 16px; height: 3px; background-color: var(--accent); border-radius: var(--radius-pill); }
+.lumen-halo-running { width: 6px; height: 3px; background-color: var(--ink-muted); border-radius: var(--radius-pill); }
+.lumen-halo-ember { width: 10px; height: 3px; background-color: var(--ember); border-radius: var(--radius-pill); }
+.lumen-ember-badge { width: 10px; height: 10px; background-color: var(--ember); border-radius: var(--radius-pill); }
+
+.pt-btn-wrap { height: 32px; align-items: center; gap: 8px; }
+.pt-btn { min-width: 96px; height: 32px; background-color: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 6px 14px; justify-content: center; align-items: center; }
+.pt-btn.is-primary { background-color: var(--accent); border: 1px solid var(--accent); }
+.pt-btn.is-danger { background-color: var(--danger); border: 1px solid var(--danger); }
+.pt-btn.is-disabled { opacity: 0.45; }
+.pt-btn-label { width: 84px; height: 18px; color: var(--ink); font-size: 14px; }
+.pt-btn-label.is-primary { color: var(--on-accent); }
+.pt-btn-label.is-danger { color: var(--on-danger); }
+.pt-btn-reason { width: 140px; height: 18px; color: var(--ink-faint); font-size: 12px; }
+
+.pt-toggle-row { width: 320px; height: 28px; align-items: center; gap: 10px; }
+.pt-toggle { width: 40px; height: 22px; }
+.pt-toggle-track { width: 40px; height: 22px; background-color: var(--surface-sunken); border: 1px solid var(--line-strong); border-radius: var(--radius-pill); padding: 2px; align-items: center; justify-content: flex-start; }
+.pt-toggle-track.is-checked { background-color: var(--accent); border: 1px solid var(--accent); justify-content: flex-end; }
+.pt-toggle-thumb { width: 16px; height: 16px; background-color: var(--surface-raised); border-radius: var(--radius-pill); }
+.pt-toggle-label { width: 220px; height: 20px; color: var(--ink); font-size: 14px; }
+
+.pt-tabs { width: 460px; height: 34px; border-bottom-width: 1px; border-color: var(--line); gap: 8px; }
+.pt-tab { width: 96px; height: 32px; background-color: transparent; padding: 6px 10px; justify-content: center; }
+.pt-tab.is-active { background-color: var(--accent-soft); border-bottom-width: 2px; border-color: var(--accent); border-radius: var(--radius-sm); }
+.pt-tab-label { width: 76px; height: 18px; color: var(--ink-muted); font-size: 14px; }
+.pt-tab-label.is-active { color: var(--ink); }
+
+.pt-slider { width: 420px; height: 48px; gap: 4px; }
+.pt-slider-head { width: 420px; height: 18px; justify-content: space-between; }
+.pt-slider-label { width: 180px; height: 18px; color: var(--ink); font-size: 13px; }
+.pt-slider-value { width: 64px; height: 18px; color: var(--ink-muted); font-size: 13px; }
+.pt-slider-row { width: 420px; height: 24px; gap: 8px; align-items: center; }
+.pt-slider-btn { width: 24px; height: 24px; background-color: var(--surface-sunken); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); justify-content: center; align-items: center; }
+.pt-slider-track { width: 200px; height: 6px; background-color: var(--surface-sunken); border-radius: var(--radius-pill); align-items: center; }
+.pt-slider-fill { height: 6px; background-color: var(--accent); border-radius: var(--radius-pill); }
+.pt-slider-thumb { width: 14px; height: 14px; background-color: var(--surface-raised); border: 1px solid var(--accent); border-radius: var(--radius-pill); }
+
+.pt-bar { width: 420px; height: 34px; gap: 4px; }
+.pt-bar-head { width: 420px; height: 18px; justify-content: space-between; }
+.pt-bar-label { width: 180px; height: 18px; color: var(--ink); font-size: 13px; }
+.pt-bar-val { width: 90px; height: 18px; color: var(--ink-muted); font-size: 12px; }
+.pt-bar-track { width: 200px; height: 6px; background-color: var(--surface-sunken); border-radius: var(--radius-pill); }
+.pt-bar-fill { height: 6px; background-color: var(--accent); border-radius: var(--radius-pill); }
+
+.pt-notice { width: 492px; height: 52px; background-color: var(--accent-soft); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 8px 12px; gap: 2px; }
+.pt-notice.tone-good { background-color: var(--success-soft); border-color: var(--success); }
+.pt-notice.tone-warn { background-color: var(--warning-soft); border-color: var(--warning); }
+.pt-notice.tone-bad { background-color: var(--danger-soft); border-color: var(--danger); }
+.pt-notice-title { width: 320px; height: 18px; color: var(--ink); font-size: 14px; }
+.pt-notice-title.tone-good { color: var(--success); }
+.pt-notice-title.tone-warn { color: var(--warning); }
+.pt-notice-title.tone-bad { color: var(--danger); }
+.pt-notice-body { width: 420px; height: 18px; color: var(--ink); font-size: 13px; }
+
+.pt-scrim { width: 720px; height: 160px; background-color: var(--scrim); justify-content: center; align-items: center; }
+.pt-dialog { width: 380px; height: 140px; background-color: var(--surface-raised); border-radius: var(--radius-xl); border: 1px solid var(--line); padding: 16px; gap: 10px; shadow-blur: 24px; shadow-color: rgba(16, 26, 28, 0.20); }
+.pt-dialog-title { width: 340px; height: 24px; color: var(--ink); font-size: 18px; }
+.lumen-dialog-copy { width: 340px; height: 22px; color: var(--ink-muted); font-size: 14px; }
+.pt-dialog-actions { width: 340px; height: 34px; gap: 8px; justify-content: flex-end; }
+</style>

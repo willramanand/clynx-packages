@@ -1,0 +1,341 @@
+module behavior::text_input;
+
+import a11y::tree::A11Y_DISABLED;
+import a11y::tree::A11Y_FOCUSABLE;
+import a11y::tree::A11Y_READ_ONLY;
+import a11y::tree::ACT_BLUR;
+import a11y::tree::ACT_FOCUS;
+import a11y::tree::ACT_SET_VALUE;
+import a11y::tree::A11yRegistry;
+import a11y::tree::A11ySpec;
+import a11y::tree::ROLE_MULTILINE_TEXT_INPUT;
+import a11y::tree::ROLE_TEXT_INPUT;
+import behavior::scroll::RectF;
+import behavior::scroll::ScrollState;
+import input::router::FocusManager;
+import std::string::String;
+import std::string::StringView;
+import text::edit::BindPolicy;
+import text::edit::BindWriteOutcome;
+import text::edit::EditController;
+import tree::node_store::NodeId;
+import tree::node_store::NodeStore;
+
+/// F11 text-input behavior binding `EditController` + `ScrollState` caret scrolling + IME anchor + A11y sync.
+pub struct TextInputBehavior {
+    pub node: NodeId;
+    pub edit: EditController;
+    pub scroll: ScrollState;
+    pub bounds: RectF;
+    pub ime_anchor_rect: RectF;
+    pub char_width_px: f32;
+    pub line_height_px: f32;
+    pub placeholder: String;
+    pub read_only: bool;
+    pub disabled: bool;
+}
+
+pub fn TextInputBehavior.new(node: NodeId): TextInputBehavior {
+    return {
+        node: node,
+        edit: EditController.new(),
+        scroll: ScrollState.new(.horizontal),
+        bounds: RectF { x: 0.0, y: 0.0, w: 200.0, h: 32.0 },
+        ime_anchor_rect: RectF { x: 0.0, y: 0.0, w: 2.0, h: 20.0 },
+        char_width_px: 8.0,
+        line_height_px: 20.0,
+        placeholder: String.new(),
+        read_only: false,
+        disabled: false,
+    };
+}
+
+pub fn TextInputBehavior.set_bounds(self: &mut TextInputBehavior, r: RectF) {
+    self.bounds = r;
+    self.update_caret_geometry();
+}
+
+pub fn TextInputBehavior.set_bind_policy(self: &mut TextInputBehavior, policy: BindPolicy) {
+    self.edit.bind_policy = policy;
+}
+
+pub fn TextInputBehavior.update_caret_geometry(self: &mut TextInputBehavior) {
+    let caret_bytes = self.edit.caret();
+    let total_bytes = self.edit.value().bytes().len();
+    let content_w = (total_bytes as f32) * self.char_width_px + 12.0;
+    self.scroll.set_metrics(content_w, self.bounds.h, self.bounds.w, self.bounds.h);
+
+    let caret_x = (caret_bytes as f32) * self.char_width_px;
+    discard self.scroll.scroll_rect_into_view(
+        RectF { x: caret_x, y: 0.0, w: 4.0, h: self.line_height_px, }
+    );
+
+    self.ime_anchor_rect = RectF {
+        x: self.bounds.x + caret_x - self.scroll.offset_x,
+        y: self.bounds.y,
+        w: 2.0,
+        h: self.line_height_px,
+    };
+}
+
+pub fn TextInputBehavior.focus(
+    self: &mut TextInputBehavior,
+    fm: &mut FocusManager,
+    store: &NodeStore,
+    via_keyboard: bool
+): bool {
+    if (self.disabled) {
+        return false;
+    }
+    if (!fm.focus(store, self.node, via_keyboard)) {
+        return false;
+    }
+    if (!self.read_only) {
+        self.edit.begin_edit();
+    }
+    self.update_caret_geometry();
+    return true;
+}
+
+pub fn TextInputBehavior.blur(self: &mut TextInputBehavior, fm: &mut FocusManager): bool {
+    if (fm.focused.eq(self.node)) {
+        fm.blur();
+    }
+    return self.edit.end_edit_and_flush();
+}
+
+pub fn TextInputBehavior.insert_text(
+    self: &mut TextInputBehavior,
+    input: StringView,
+    now_ms: u64
+): bool {
+    if (self.disabled || self.read_only) {
+        return false;
+    }
+    let ok = self.edit.insert_text(input, now_ms);
+    if (ok) {
+        self.update_caret_geometry();
+    }
+    return ok;
+}
+
+pub fn TextInputBehavior.backspace(self: &mut TextInputBehavior, now_ms: u64): bool {
+    if (self.disabled || self.read_only) {
+        return false;
+    }
+    let ok = self.edit.backspace(now_ms);
+    if (ok) {
+        self.update_caret_geometry();
+    }
+    return ok;
+}
+
+pub fn TextInputBehavior.ime_preedit(
+    self: &mut TextInputBehavior,
+    preview: StringView,
+    cursor_in_preview: usize
+) {
+    if (self.disabled || self.read_only) {
+        return;
+    }
+    self.edit.ime_update(preview, cursor_in_preview);
+    self.update_caret_geometry();
+}
+
+pub fn TextInputBehavior.ime_commit(
+    self: &mut TextInputBehavior,
+    committed: StringView,
+    now_ms: u64
+): bool {
+    if (self.disabled || self.read_only) {
+        return false;
+    }
+    let ok = self.edit.ime_commit(committed, now_ms);
+    if (ok) {
+        self.update_caret_geometry();
+    }
+    return ok;
+}
+
+pub fn TextInputBehavior.ime_cancel(self: &mut TextInputBehavior) {
+    self.edit.ime_cancel();
+    self.update_caret_geometry();
+}
+
+pub fn TextInputBehavior.apply_host_value(self: &mut TextInputBehavior, v: StringView): BindWriteOutcome {
+    let out = self.edit.host_set_value(v);
+    self.update_caret_geometry();
+    return out;
+}
+
+pub fn TextInputBehavior.value(self: &TextInputBehavior): StringView from self => self.edit.value();
+
+pub fn TextInputBehavior.displayed_text(self: &TextInputBehavior): String => self.edit.displayed_text();
+
+pub fn TextInputBehavior.caret(self: &TextInputBehavior): usize => self.edit.caret();
+
+pub fn TextInputBehavior.is_composing(self: &TextInputBehavior): bool => self.edit.is_composing();
+
+pub fn TextInputBehavior.set_text(self: &mut TextInputBehavior, v: StringView) {
+    self.edit.ime_cancel();
+    self.edit.editing_active = false;
+    discard self.edit.host_set_value(v);
+    self.edit.move_end(false);
+    self.update_caret_geometry();
+}
+
+pub fn TextInputBehavior.delete_forward(self: &mut TextInputBehavior, now_ms: u64): bool {
+    if (self.disabled || self.read_only) {
+        return false;
+    }
+    let ok = self.edit.delete_forward(now_ms);
+    if (ok) {
+        self.update_caret_geometry();
+    }
+    return ok;
+}
+
+pub fn TextInputBehavior.move_left(self: &mut TextInputBehavior, extend: bool) {
+    if (self.disabled) {
+        return;
+    }
+    self.edit.move_left(extend);
+    self.update_caret_geometry();
+}
+
+pub fn TextInputBehavior.move_right(self: &mut TextInputBehavior, extend: bool) {
+    if (self.disabled) {
+        return;
+    }
+    self.edit.move_right(extend);
+    self.update_caret_geometry();
+}
+
+pub fn TextInputBehavior.move_word_left(self: &mut TextInputBehavior, extend: bool) {
+    if (self.disabled) {
+        return;
+    }
+    self.edit.move_word_left(extend);
+    self.update_caret_geometry();
+}
+
+pub fn TextInputBehavior.move_word_right(self: &mut TextInputBehavior, extend: bool) {
+    if (self.disabled) {
+        return;
+    }
+    self.edit.move_word_right(extend);
+    self.update_caret_geometry();
+}
+
+pub fn TextInputBehavior.move_home(self: &mut TextInputBehavior, extend: bool) {
+    if (self.disabled) {
+        return;
+    }
+    self.edit.move_home(extend);
+    self.update_caret_geometry();
+}
+
+pub fn TextInputBehavior.move_end(self: &mut TextInputBehavior, extend: bool) {
+    if (self.disabled) {
+        return;
+    }
+    self.edit.move_end(extend);
+    self.update_caret_geometry();
+}
+
+pub fn TextInputBehavior.select_all(self: &mut TextInputBehavior) {
+    if (self.disabled) {
+        return;
+    }
+    self.edit.select_all();
+    self.update_caret_geometry();
+}
+
+pub fn TextInputBehavior.selected_text(self: &TextInputBehavior): String => self.edit.selected_text();
+
+pub fn TextInputBehavior.cut(self: &mut TextInputBehavior, now_ms: u64): String {
+    if (self.disabled || self.read_only) {
+        return String.new();
+    }
+    let out = self.edit.cut(now_ms);
+    self.update_caret_geometry();
+    return move out;
+}
+
+pub fn TextInputBehavior.undo(self: &mut TextInputBehavior): bool {
+    if (self.disabled || self.read_only) {
+        return false;
+    }
+    let ok = self.edit.undo();
+    if (ok) {
+        self.update_caret_geometry();
+    }
+    return ok;
+}
+
+pub fn TextInputBehavior.redo(self: &mut TextInputBehavior): bool {
+    if (self.disabled || self.read_only) {
+        return false;
+    }
+    let ok = self.edit.redo();
+    if (ok) {
+        self.update_caret_geometry();
+    }
+    return ok;
+}
+
+pub fn TextInputBehavior.on_key(
+    self: &mut TextInputBehavior,
+    keysym: u32,
+    extend: bool,
+    now_ms: u64
+): bool {
+    if (self.disabled) {
+        return false;
+    }
+    if (keysym == 37) {
+        self.move_left(extend);
+        return true;
+    }
+    if (keysym == 39) {
+        self.move_right(extend);
+        return true;
+    }
+    if (keysym == 36) {
+        self.move_home(extend);
+        return true;
+    }
+    if (keysym == 35) {
+        self.move_end(extend);
+        return true;
+    }
+    if (keysym == 8) {
+        return self.backspace(now_ms);
+    }
+    if (keysym == 46) {
+        return self.delete_forward(now_ms);
+    }
+    return false;
+}
+
+pub fn TextInputBehavior.sync_a11y(self: &TextInputBehavior, a11y: &mut A11yRegistry) {
+    var role = ROLE_TEXT_INPUT;
+    if (self.edit.multiline) {
+        role = ROLE_MULTILINE_TEXT_INPUT;
+    }
+    var sp = A11ySpec.new(role);
+    var st = A11Y_FOCUSABLE;
+    if (self.disabled) {
+        st |= A11Y_DISABLED;
+    }
+    if (self.read_only) {
+        st |= A11Y_READ_ONLY;
+    }
+    sp.states = st;
+    sp.actions = ACT_FOCUS | ACT_BLUR | ACT_SET_VALUE;
+    if (!self.placeholder.is_empty()) {
+        sp.name = String.from(self.placeholder.view());
+    }
+    sp.value = String.from(self.edit.value());
+    a11y.set_spec(self.node, move sp);
+}

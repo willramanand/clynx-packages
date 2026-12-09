@@ -1,0 +1,65 @@
+@ui 1
+@component material.MdCard
+@prop string title = ""
+@prop string subtitle = ""
+@prop string variant = "elevated"
+@slot default
+
+@derived bool is_filled = variant == "filled"
+@derived bool is_outlined = variant == "outlined"
+@derived bool is_elevated = !is_filled && !is_outlined
+@derived bool has_head = !empty(title) || !empty(subtitle)
+
+<column class="md-card" class:is-elevated="is_elevated" class:is-filled="is_filled" class:is-outlined="is_outlined">
+  @if (has_head) {
+    <column class="md-card-head">
+      @if (!empty(title)) {
+        <text class="md-card-title">@title</text>
+      }
+      @if (!empty(subtitle)) {
+        <text class="md-card-sub">@subtitle</text>
+      }
+    </column>
+  }
+  <slot class="md-card-body"/>
+</column>
+
+<style>
+.md-card {
+  padding: 16px;
+  gap: 12px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-md);
+  align-items: stretch;
+}
+.md-card.is-elevated {
+  background-color: var(--md-surface-container-low);
+  box-shadow: 0 2px 6px var(--md-shadow-1);
+}
+.md-card.is-filled {
+  background-color: var(--md-surface-container-highest);
+}
+.md-card.is-outlined {
+  background-color: var(--md-surface);
+  border: 1px solid var(--md-outline-variant);
+}
+.md-card-head {
+  gap: 2px;
+}
+.md-card-title {
+  font-family: var(--md-font-sans);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--md-on-surface);
+}
+.md-card-sub {
+  font-family: var(--md-font-sans);
+  font-size: 13px;
+  color: var(--md-on-surface-variant);
+}
+.md-card-body {
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+}
+</style>

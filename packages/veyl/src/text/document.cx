@@ -1,0 +1,374 @@
+// Scalable piece-table TextDocument buffer with fast line-offset indexing, undo/redo,
+// and incremental syntax token overlays (tested at 100k+ lines).
+module text::document;
+
+import std::collection::ArrayList;
+import std::string::String;
+import std::string::StringView;
+import std::string::utf8;
+
+struct Piece {
+    is_add: bool;
+    start: usize;
+    len: usize;
+    lf_count: usize;
+}
+
+struct DocEdit {
+    pos: usize;
+    deleted: String;
+    inserted: String;
+}
+
+pub struct TokenSpan {
+    pub start: usize;
+    pub len: usize;
+    pub kind: u16;
+}
+
+/// Piece-table text document supporting O(pieces) newline indexing, undo/redo, and token overlays.
+pub struct TextDocument {
+    orig: String;
+    add_buf: String;
+    pieces: ArrayList<Piece>;
+    total_bytes: usize = 0;
+    total_lfs: usize = 0;
+    undo_stack: ArrayList<DocEdit>;
+    redo_stack: ArrayList<DocEdit>;
+    tokens: ArrayList<TokenSpan>;
+}
+
+fn count_lfs(bytes: Slice<u8>): usize {
+    var c: usize = 0;
+    for (var i: usize = 0; i < bytes.len(); i += 1) {
+        if (bytes[i] == 10) { c += 1; }
+    }
+    return c;
+}
+
+pub fn TextDocument.new(): TextDocument {
+    return {
+        orig: String.new(),
+        add_buf: String.new(),
+        pieces: ArrayList<Piece>.new(),
+        undo_stack: ArrayList<DocEdit>.new(),
+        redo_stack: ArrayList<DocEdit>.new(),
+        tokens: ArrayList<TokenSpan>.new(),
+    };
+}
+
+pub fn TextDocument.from_str(text: StringView): TextDocument {
+    var doc = TextDocument.new();
+    let len = text.bytes().len();
+    if (len > 0) {
+        doc.orig = String.from(text);
+        let lfs = count_lfs(text.bytes());
+        doc.pieces.push(Piece { is_add: false, start: 0, len: len, lf_count: lfs });
+        doc.total_bytes = len;
+        doc.total_lfs = lfs;
+    }
+    return move doc;
+}
+
+pub fn TextDocument.byte_len(self: &TextDocument): usize => self.total_bytes;
+pub fn TextDocument.line_count(self: &TextDocument): usize => self.total_lfs + 1;
+pub fn TextDocument.piece_count(self: &TextDocument): usize => self.pieces.len();
+
+fn TextDocument.piece_slice(self: &TextDocument, p: Piece, rel_s: usize, rel_e: usize): Slice<u8> from self {
+    let base = p.start + rel_s;
+    let end = p.start + rel_e;
+    if (p.is_add) { return self.add_buf.view().bytes()[base..end]; }
+    return self.orig.view().bytes()[base..end];
+}
+
+fn TextDocument.make_subpiece(self: &TextDocument, is_add: bool, start: usize, len: usize): Piece {
+    var lfs: usize = 0;
+    if (len > 0) {
+        if (is_add) { lfs = count_lfs(self.add_buf.view().bytes()[start..(start + len)]); }
+        else { lfs = count_lfs(self.orig.view().bytes()[start..(start + len)]); }
+    }
+    return Piece { is_add: is_add, start: start, len: len, lf_count: lfs };
+}
+
+fn TextDocument.apply_insert_raw(self: &mut TextDocument, pos: usize, text: StringView) {
+    let tb = text.bytes();
+    if (tb.is_empty()) { return; }
+    var off = pos;
+    if (off > self.total_bytes) { off = self.total_bytes; }
+
+    let add_start = self.add_buf.view().bytes().len();
+    self.add_buf.push_str(text);
+    let new_p = Piece {
+        is_add: true,
+        start: add_start,
+        len: tb.len(),
+        lf_count: count_lfs(tb),
+    };
+
+    var cursor: usize = 0;
+    var next_pieces = ArrayList<Piece>.new();
+    var inserted = false;
+    for (var i: usize = 0; i < self.pieces.len(); i += 1) {
+        let p = self.pieces[i];
+        if (!inserted && off <= cursor + p.len) {
+            let local = off - cursor;
+            if (local == 0) {
+                next_pieces.push(new_p);
+                next_pieces.push(p);
+            } else if (local == p.len) {
+                next_pieces.push(p);
+                next_pieces.push(new_p);
+            } else {
+                next_pieces.push(self.make_subpiece(p.is_add, p.start, local));
+                next_pieces.push(new_p);
+                next_pieces.push(self.make_subpiece(p.is_add, p.start + local, p.len - local));
+            }
+            inserted = true;
+        } else {
+            next_pieces.push(p);
+        }
+        cursor += p.len;
+    }
+    if (!inserted) {
+        next_pieces.push(new_p);
+    }
+    self.pieces = move next_pieces;
+    self.total_bytes += tb.len();
+    self.total_lfs += new_p.lf_count;
+}
+
+fn TextDocument.apply_delete_raw(self: &mut TextDocument, start: usize, end: usize): String {
+    if (start >= end || start >= self.total_bytes) { return String.new(); }
+    var del_e = end;
+    if (del_e > self.total_bytes) { del_e = self.total_bytes; }
+
+    let deleted = self.slice_range(start, del_e);
+    var del_lfs: usize = 0;
+    var cursor: usize = 0;
+    var next_pieces = ArrayList<Piece>.new();
+    for (var i: usize = 0; i < self.pieces.len(); i += 1) {
+        let p = self.pieces[i];
+        let p_end = cursor + p.len;
+        if (p_end <= start || cursor >= del_e) {
+            next_pieces.push(p);
+        } else {
+            if (start > cursor) {
+                next_pieces.push(self.make_subpiece(p.is_add, p.start, start - cursor));
+            }
+            if (del_e < p_end) {
+                let tail_off = del_e - cursor;
+                next_pieces.push(self.make_subpiece(p.is_add, p.start + tail_off, p.len - tail_off));
+            }
+            let ov_s = if_max_u(start, cursor) - cursor;
+            let ov_e = if_min_u(del_e, p_end) - cursor;
+            if (ov_e > ov_s) {
+                del_lfs += count_lfs(self.piece_slice(p, ov_s, ov_e));
+            }
+        }
+        cursor = p_end;
+    }
+    self.pieces = move next_pieces;
+    self.total_bytes -= (del_e - start);
+    if (del_lfs <= self.total_lfs) { self.total_lfs -= del_lfs; }
+    else { self.total_lfs = 0; }
+    return move deleted;
+}
+
+fn if_max_u(a: usize, b: usize): usize {
+    if (a > b) { return a; }
+    return b;
+}
+
+fn if_min_u(a: usize, b: usize): usize {
+    if (a < b) { return a; }
+    return b;
+}
+
+pub fn TextDocument.insert(self: &mut TextDocument, pos: usize, text: StringView): bool {
+    if (text.bytes().is_empty()) { return false; }
+    var off = pos;
+    if (off > self.total_bytes) { off = self.total_bytes; }
+    self.apply_insert_raw(off, text);
+    self.undo_stack.push(DocEdit { pos: off, deleted: String.new(), inserted: String.from(text) });
+    self.redo_stack.clear();
+    return true;
+}
+
+pub fn TextDocument.delete(self: &mut TextDocument, start: usize, end: usize): bool {
+    if (start >= end || start >= self.total_bytes) { return false; }
+    let deleted = self.apply_delete_raw(start, end);
+    if (deleted.is_empty()) { return false; }
+    self.undo_stack.push(DocEdit { pos: start, deleted: move deleted, inserted: String.new() });
+    self.redo_stack.clear();
+    return true;
+}
+
+pub fn TextDocument.undo(self: &mut TextDocument): bool {
+    if let op = self.undo_stack.pop() {
+        if (!op.inserted.is_empty()) {
+            discard self.apply_delete_raw(op.pos, op.pos + op.inserted.view().bytes().len());
+        }
+        if (!op.deleted.is_empty()) {
+            self.apply_insert_raw(op.pos, op.deleted.view());
+        }
+        self.redo_stack.push(move op);
+        return true;
+    }
+    return false;
+}
+
+pub fn TextDocument.redo(self: &mut TextDocument): bool {
+    if let op = self.redo_stack.pop() {
+        if (!op.deleted.is_empty()) {
+            discard self.apply_delete_raw(op.pos, op.pos + op.deleted.view().bytes().len());
+        }
+        if (!op.inserted.is_empty()) {
+            self.apply_insert_raw(op.pos, op.inserted.view());
+        }
+        self.undo_stack.push(move op);
+        return true;
+    }
+    return false;
+}
+
+pub fn TextDocument.slice_range(self: &TextDocument, start: usize, end: usize): String {
+    if (start >= end || start >= self.total_bytes) { return String.new(); }
+    var lim = end;
+    if (lim > self.total_bytes) { lim = self.total_bytes; }
+    var out = String.new();
+    var cursor: usize = 0;
+    for (var i: usize = 0; i < self.pieces.len(); i += 1) {
+        let p = self.pieces[i];
+        let p_end = cursor + p.len;
+        if (p_end > start && cursor < lim) {
+            let rel_s = if_max_u(start, cursor) - cursor;
+            let rel_e = if_min_u(lim, p_end) - cursor;
+            let sl = self.piece_slice(p, rel_s, rel_e);
+            match utf8::view(sl) {
+                ok(v) => { out.push_str(v); },
+                err(_) => {},
+            };
+        }
+        cursor = p_end;
+        if (cursor >= lim) { break; }
+    }
+    return move out;
+}
+
+pub fn TextDocument.text(self: &TextDocument): String {
+    return self.slice_range(0, self.total_bytes);
+}
+
+pub fn TextDocument.line_start_byte(self: &TextDocument, target_line: usize): usize {
+    if (target_line == 0) { return 0; }
+    var rem_lf = target_line;
+    var cursor: usize = 0;
+    for (var i: usize = 0; i < self.pieces.len(); i += 1) {
+        let p = self.pieces[i];
+        if (rem_lf > p.lf_count) {
+            rem_lf -= p.lf_count;
+            cursor += p.len;
+            continue;
+        }
+        let sl = self.piece_slice(p, 0, p.len);
+        for (var j: usize = 0; j < sl.len(); j += 1) {
+            if (sl[j] == 10) {
+                rem_lf -= 1;
+                if (rem_lf == 0) {
+                    return cursor + j + 1;
+                }
+            }
+        }
+        cursor += p.len;
+    }
+    return self.total_bytes;
+}
+
+pub fn TextDocument.byte_to_line_col(self: &TextDocument, byte_off: usize): usize[2] {
+    var off = byte_off;
+    if (off > self.total_bytes) { off = self.total_bytes; }
+    var line: usize = 0;
+    var last_lf_abs: usize = 0;
+    var saw_lf = false;
+    var cursor: usize = 0;
+    for (var i: usize = 0; i < self.pieces.len(); i += 1) {
+        let p = self.pieces[i];
+        if (cursor + p.len <= off) {
+            line += p.lf_count;
+            if (p.lf_count > 0) {
+                let sl = self.piece_slice(p, 0, p.len);
+                var j = sl.len();
+                while (j > 0) {
+                    j -= 1;
+                    if (sl[j] == 10) {
+                        last_lf_abs = cursor + j + 1;
+                        saw_lf = true;
+                        break;
+                    }
+                }
+            }
+            cursor += p.len;
+        } else {
+            let lim = off - cursor;
+            let sl = self.piece_slice(p, 0, lim);
+            for (var j: usize = 0; j < sl.len(); j += 1) {
+                if (sl[j] == 10) {
+                    line += 1;
+                    last_lf_abs = cursor + j + 1;
+                    saw_lf = true;
+                }
+            }
+            break;
+        }
+    }
+    var col = off;
+    if (saw_lf) { col = off - last_lf_abs; }
+    return [line, col];
+}
+
+pub fn TextDocument.set_tokens(self: &mut TextDocument, toks: ArrayList<TokenSpan>) {
+    self.tokens = move toks;
+}
+
+pub fn TextDocument.tokens_in_range(self: &TextDocument, start: usize, end: usize): ArrayList<TokenSpan> {
+    var out = ArrayList<TokenSpan>.new();
+    for (var i: usize = 0; i < self.tokens.len(); i += 1) {
+        let t = self.tokens[i];
+        if (t.start + t.len > start && t.start < end) {
+            out.push(t);
+        }
+    }
+    return move out;
+}
+
+test "piece_table_document_edits_undo_redo_and_100k_lines" {
+    var doc = TextDocument.from_str("hello\nworld");
+    assert(doc.line_count() == 2, "initial 2 lines");
+    assert(doc.insert(5, ", veyl"), "inserted into middle");
+    assert(doc.text() == "hello, veyl\nworld", "piece table stitched text");
+    assert(doc.delete(0, 7), "deleted 'hello, '");
+    assert(doc.text() == "veyl\nworld", "delete removed prefix");
+    assert(doc.undo() && doc.text() == "hello, veyl\nworld", "undo restored prefix");
+    assert(doc.undo() && doc.text() == "hello\nworld", "second undo restored original");
+    assert(doc.redo() && doc.text() == "hello, veyl\nworld", "redo re-applied insert");
+
+    // 100k-line document stress test: fast O(pieces) lookup & mid-document edit
+    var big = String.new();
+    for (var i: usize = 0; i < 100000; i += 1) {
+        big.push_str("line payload\n");
+    }
+    var large_doc = TextDocument.from_str(big.view());
+    assert(large_doc.line_count() == 100001, "100,000 newlines -> 100,001 lines");
+    let mid_off = large_doc.line_start_byte(50000);
+    assert(large_doc.insert(mid_off, "INJECTED\n"), "mid-document 100k edit succeeds");
+    assert(large_doc.line_count() == 100002, "line count incremented accurately");
+    let lc = large_doc.byte_to_line_col(mid_off + 9);
+    assert(lc[0] == 50001 && lc[1] == 0, "byte_to_line_col after injected newline");
+    let seg = large_doc.slice_range(mid_off, mid_off + 8);
+    assert(seg == "INJECTED", "range read matches injected slice");
+
+    var toks = ArrayList<TokenSpan>.new();
+    toks.push(TokenSpan { start: mid_off, len: 8, kind: 3 });
+    large_doc.set_tokens(move toks);
+    assert(large_doc.tokens_in_range(mid_off, mid_off + 20).len() == 1, "token overlay query hit");
+}

@@ -1,0 +1,74 @@
+@ui 1
+@component material.MdRadio
+@prop string label = "Choice"
+@prop bool selected = false
+@prop bool disabled = false
+@event select()
+
+<button
+  class="md-radio-row"
+  class:is-disabled="disabled"
+  aria-label="@label"
+  on:click="if (!disabled) { emit select() }">
+  <box class="md-radio-ring" class:is-selected="selected" class:is-disabled="disabled">
+    @if (selected) {
+      <box class="md-radio-dot" class:is-disabled="disabled"/>
+    }
+  </box>
+  @if (!empty(label)) {
+    <text class="md-radio-label" class:is-disabled="disabled">@label</text>
+  }
+</button>
+
+<style>
+.md-radio-row {
+  min-height: 36px;
+  gap: 10px;
+  padding: 0px 6px;
+  border-radius: var(--md-shape-sm);
+  background-color: transparent;
+  align-items: center;
+}
+.md-radio-row:hover {
+  background-color: var(--md-surface-hover);
+}
+.md-radio-row:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 2px;
+}
+.md-radio-row.is-disabled {
+  cursor: not-allowed;
+}
+.md-radio-ring {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  border: 2px solid var(--md-on-surface-variant);
+  justify-content: center;
+  align-items: center;
+}
+.md-radio-ring.is-selected {
+  border-color: var(--md-primary);
+}
+.md-radio-ring.is-disabled {
+  border-color: var(--md-disabled-fg);
+}
+.md-radio-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-primary);
+}
+.md-radio-dot.is-disabled {
+  background-color: var(--md-disabled-fg);
+}
+.md-radio-label {
+  font-family: var(--md-font-sans);
+  font-size: 14px;
+  color: var(--md-on-surface);
+}
+.md-radio-label.is-disabled {
+  color: var(--md-disabled-fg);
+}
+</style>

@@ -1,0 +1,3275 @@
+// Cross-platform retained UI scene host (`SceneHost`) and text layout/paint bridge.
+module render::desktop_host;
+
+import a11y::tree::A11yRegistry;
+import a11y::tree::ROLE_MULTILINE_TEXT_INPUT;
+import a11y::tree::ROLE_SLIDER;
+import a11y::tree::ROLE_TEXT_INPUT;
+import behavior::dnd::DndEvent;
+import behavior::dnd::DragDropManager;
+import behavior::dnd::DragPayload;
+import behavior::dnd::DropTargetSpec;
+import behavior::overlay::compute_anchored_rect;
+import behavior::scroll::RectF;
+import bundle::format::Bundle;
+import bundle::format::ELEM_SLIDER;
+import bundle::format::SLOT_STATE;
+import bundle::format::SlotRec;
+import bundle::format::TYPE_BOOL;
+import bundle::format::TYPE_F64;
+import bundle::format::TYPE_HANDLE;
+import bundle::format::TYPE_I64;
+import bundle::format::TYPE_LIST;
+import bundle::format::TYPE_MODEL;
+import bundle::format::TYPE_RECORD;
+import bundle::format::TYPE_STRING;
+import bundle::format::empty_bundle;
+import bundle::format::type_base;
+import bundle::format::type_is_opt;
+import core::scheduler::TaskScheduler;
+import core::scheduler::TaskScopeId;
+import input::router::ActionId;
+import render::inspector::DevToolsInspector;
+import framework::store::ComponentInstance;
+import framework::store::INTERACTIVE_CHANGE_LAYOUT;
+import framework::store::INTERACTIVE_CHANGE_PAINT;
+import framework::vm::HandlerEffect;
+import framework::vm::RecordRow;
+import framework::vm::UiList;
+import framework::vm::UiListPatch;
+import framework::vm::Value;
+import input::router::ContextStack;
+import input::router::FocusManager;
+import input::router::KeyStroke;
+import input::router::Keymap;
+import input::router::MOD_ALT;
+import input::router::MOD_CTRL;
+import input::router::MOD_SHIFT;
+import input::router::hit_test;
+import layout::engine::LayoutEngine;
+import layout::engine::LeafMeasurer;
+import layout::engine::NoopMeasurer;
+import render::backend::DamageTracker;
+import render::backend::PaintList;
+import render::image::AnimatedImage;
+import render::image::GifFrame;
+import render::image::ImageCache;
+import render::image::ImageId;
+import render::image::MAX_IMAGE_BYTES;
+import render::image::MAX_IMAGE_DIM;
+import render::image::decode_gif;
+import render::image::decode_image_auto;
+import render::motion::MotionEngine;
+import render::path::PathMeshTable;
+import rhift::GpuError;
+import std::collection::ArrayList;
+import std::memory;
+import std::string::String;
+import std::string::StringView;
+import text::atlas::GlyphAtlas;
+import text::edit::EditController;
+import tree::node_store::DIRTY_ALL_OWN;
+import tree::node_store::DISPLAY_NONE;
+import tree::node_store::FLAG_CLIP;
+import tree::node_store::FLAG_HIDDEN;
+import tree::node_store::FLAG_VISIBLE;
+import tree::node_store::NONE_SLOT;
+import tree::node_store::NodeId;
+import tree::node_store::NodeStore;
+import tree::node_store::OVERFLOW_AUTO;
+import tree::node_store::OVERFLOW_CLIP;
+import tree::node_store::OVERFLOW_HIDDEN;
+import tree::node_store::OVERFLOW_SCROLL;
+import uix::compiler::compile_uix;
+import uix::diag::DiagBag;
+import uix::diag::UiCompileDiag;
+import uix::diag::UiCompileResult;
+import uix::diag::UiDiagSeverity;
+import uix::diag::sv_eq;
+
+pub enum DesktopHostError {
+    window_failed,
+    text_failed,
+    a11y_failed,
+    gpu_failed wraps GpuError,
+    swapchain_failed,
+}
+
+pub struct RegisteredMedia {
+    pub name: String;
+    pub gpu_id: u32;
+    pub width: u32;
+    pub height: u32;
+    is_anim: bool;
+    pub used_in_scene: bool;
+    pub decoded: bool;
+    raw_bytes: ArrayList<u8>;
+    pub static_rgba: ArrayList<u8>;
+    pub anim: AnimatedImage;
+    pub frame_idx: usize;
+    next_frame_ms: u64;
+    pub needs_upload: bool;
+}
+
+pub struct SvgCacheEntry {
+    pub slot: u32;
+    pub path_id: u32;
+    pub w: f32;
+    pub h: f32;
+    pub rot: f32;
+    pub stroke_w: f32;
+    pub viewbox: f32;
+    pub fill_mode: u8;
+    pub d: String;
+}
+
+pub struct UiEmittedEvent {
+    pub name: String;
+    pub args: ArrayList<Value>;
+}
+
+pub struct UiStatePatch {
+    pub name: String;
+    pub value: Value;
+}
+
+/// Cross-platform retained UI scene state shared by `Win32DesktopHost` and `LinuxDesktopHost`.
+pub struct SceneHost {
+    pub store: NodeStore;
+    pub layout: LayoutEngine;
+    pub a11y: A11yRegistry;
+    pub focus: FocusManager;
+    pub keymap: Keymap;
+    pub ctx_stack: ContextStack;
+    pub edit: EditController;
+    pub paint: PaintList;
+    pub damage: DamageTracker;
+    pub atlas: GlyphAtlas;
+    pub images: ImageCache;
+    pub paths: PathMeshTable;
+    pub root: NodeId;
+    pub width: u32;
+    pub height: u32;
+    pub dpi_scale: f32;
+    pub needs_layout: bool;
+    pub needs_paint: bool;
+    pub close_requested: bool;
+    pub hovered_node: NodeId;
+    pub captured_node: NodeId;
+    pub frames_rendered: u64;
+    pub frames_skipped_idle: u64;
+    pub comp: ComponentInstance;
+    pub has_comp: bool;
+    pub timestamp_ms: u64;
+    pub now_ms: u64;
+    pub motion: MotionEngine;
+    pub last_click_clicks: u64;
+    pub recent_keys: ArrayList<u32>;
+    pub pointer_x: f32;
+    pub pointer_y: f32;
+    pub focus_visible: bool;
+    pub force_full_present: bool;
+    pub caret_blink_anchor_ms: u64;
+    pub caret_visible: bool;
+    pub text_scroll_x: f32;
+    pub text_scroll_y: f32;
+    pub text_selecting: bool;
+    pub held_mods: u8;
+    pub edit_bound_slot: u32;
+    pub active_slider_node: NodeId;
+    pub last_escape_dismissed: bool;
+    pub pending_click_caret_x: f32?;
+    pub pending_click_caret_y: f32?;
+    pub pending_drag_caret_x: f32?;
+    pub pending_drag_caret_y: f32?;
+    pub pending_click_streak: u8;
+    last_text_click_ms: u64;
+    last_text_click_x: f32;
+    last_text_click_y: f32;
+    pub has_ime_caret: bool;
+    pub ime_caret_rect: f32[4] = [0.0; 4];
+    pending_clipboard_write: String?;
+    pub paste_pending: bool;
+    internal_clipboard: String;
+    pub media_items: ArrayList<RegisteredMedia>;
+    pub svg_cache: ArrayList<SvgCacheEntry>;
+    active_scroll_node: NodeId;
+    active_scroll_start_y: f32;
+    active_scroll_origin: f32;
+    active_scroll_track_h: f32;
+    active_scroll_max: f32;
+    pub dnd: DragDropManager;
+    pub dropped_os_files: ArrayList<String>;
+    pub dnd_drop_hover: NodeId;
+    pub scheduler: TaskScheduler;
+    pub comp_scope: TaskScopeId;
+    pub inspector: DevToolsInspector;
+    action_names: ArrayList<String>;
+    action_reg_names: ArrayList<String>;
+    action_reg_ctxs: ArrayList<String>;
+    pending_events: ArrayList<UiEmittedEvent>;
+    pub a11y_dirty: bool;
+    pub uia_dirty: bool;
+    last_compile_result: UiCompileResult;
+}
+
+pub fn SceneHost.new(width: u32, height: u32, max_nodes: u32): SceneHost {
+    var safe_w = width;
+    var safe_h = height;
+    if (safe_w == 0) {
+        safe_w = 1;
+    }
+    if (safe_h == 0) {
+        safe_h = 1;
+    }
+    return {
+        store: NodeStore.new(max_nodes),
+        layout: LayoutEngine.new(),
+        a11y: A11yRegistry.new(max_nodes as usize),
+        focus: FocusManager.new(),
+        keymap: Keymap.new(),
+        ctx_stack: ContextStack.new(),
+        edit: EditController.new(),
+        paint: PaintList.new(),
+        damage: DamageTracker.new(),
+        atlas: GlyphAtlas.new(2048, 2048, 1),
+        images: ImageCache.new(16 * 1024 * 1024),
+        paths: PathMeshTable.new(),
+        root: NodeId.invalid(),
+        width: safe_w,
+        height: safe_h,
+        dpi_scale: 1.0,
+        needs_layout: true,
+        needs_paint: true,
+        close_requested: false,
+        hovered_node: NodeId.invalid(),
+        captured_node: NodeId.invalid(),
+        frames_rendered: 0,
+        frames_skipped_idle: 0,
+        comp: ComponentInstance.empty(),
+        has_comp: false,
+        timestamp_ms: 1,
+        now_ms: 0,
+        motion: MotionEngine.new(),
+        last_click_clicks: 0,
+        recent_keys: ArrayList<u32>.new(),
+        pointer_x: 0.0,
+        pointer_y: 0.0,
+        focus_visible: false,
+        force_full_present: true,
+        caret_blink_anchor_ms: 0,
+        caret_visible: true,
+        text_scroll_x: 0.0,
+        text_scroll_y: 0.0,
+        text_selecting: false,
+        held_mods: 0,
+        edit_bound_slot: NONE_SLOT,
+        active_slider_node: NodeId.invalid(),
+        last_escape_dismissed: false,
+        pending_click_caret_x: null,
+        pending_click_caret_y: null,
+        pending_drag_caret_x: null,
+        pending_drag_caret_y: null,
+        pending_click_streak: 1,
+        last_text_click_ms: 0,
+        last_text_click_x: 0.0,
+        last_text_click_y: 0.0,
+        has_ime_caret: false,
+        ime_caret_rect: [0.0; 4],
+        pending_clipboard_write: null,
+        paste_pending: false,
+        internal_clipboard: String.new(),
+        media_items: ArrayList<RegisteredMedia>.new(),
+        svg_cache: ArrayList<SvgCacheEntry>.new(),
+        active_scroll_node: NodeId.invalid(),
+        active_scroll_start_y: 0.0,
+        active_scroll_origin: 0.0,
+        active_scroll_track_h: 1.0,
+        active_scroll_max: 0.0,
+        dnd: DragDropManager.new(),
+        dropped_os_files: ArrayList<String>.new(),
+        dnd_drop_hover: NodeId.invalid(),
+        scheduler: TaskScheduler.new(),
+        comp_scope: TaskScopeId.invalid(),
+        inspector: DevToolsInspector.new(),
+        action_names: ArrayList<String>.new(),
+        action_reg_names: ArrayList<String>.new(),
+        action_reg_ctxs: ArrayList<String>.new(),
+        pending_events: ArrayList<UiEmittedEvent>.new(),
+        a11y_dirty: true,
+        uia_dirty: true,
+        last_compile_result: UiCompileResult.succeeded(),
+    };
+}
+
+pub fn SceneHost.take_a11y_bridge_dirty(self: &mut SceneHost): bool {
+    let was = self.uia_dirty;
+    self.uia_dirty = false;
+    return was;
+}
+
+pub fn SceneHost.take_uia_dirty(self: &mut SceneHost): bool {
+    return self.take_a11y_bridge_dirty();
+}
+
+fn is_gif_magic(b: Slice<u8>): bool {
+    return b.len() >= 6 && b[0] == 71 && b[1] == 73 && b[2] == 70 && b[3] == 56 && (b[4] == 55 || b[4] == 57) && b[5] == 97;
+}
+
+fn is_supported_image_magic(b: Slice<u8>): bool {
+    if (is_gif_magic(b)) {
+        return true;
+    }
+    if (b.len() >= 8 && b[0] == 137 && b[1] == 80 && b[2] == 78 && b[3] == 71 && b[4] == 13 && b[5] == 10 && b[6] == 26 && b[7] == 10) {
+        return true;
+    }
+    if (b.len() >= 14 && b[0] == 113 && b[1] == 111 && b[2] == 105 && b[3] == 102) {
+        return true;
+    }
+    return false;
+}
+
+pub fn ensure_media_decoded(m: &mut RegisteredMedia): bool {
+    if (m.decoded) {
+        return true;
+    }
+    if (m.raw_bytes.is_empty()) {
+        return false;
+    }
+    let is_gif = is_gif_magic(m.raw_bytes.as_slice());
+    if (is_gif) {
+        match decode_gif(m.raw_bytes.as_slice()) {
+            ok(an) => {
+                m.width = an.width;
+                m.height = an.height;
+                m.is_anim = an.frames.len() > 1;
+                m.static_rgba.clear();
+                m.anim = move an;
+                m.frame_idx = 0;
+                m.next_frame_ms = 0;
+                m.decoded = true;
+                m.needs_upload = true;
+                m.raw_bytes.clear();
+                return true;
+            },
+            err(_) => {
+                m.decoded = true;
+                m.raw_bytes.clear();
+                return false;
+            },
+        };
+    }
+    match decode_image_auto(m.raw_bytes.as_slice()) {
+        ok(dec) => {
+            m.width = dec.width;
+            m.height = dec.height;
+            m.is_anim = false;
+            m.static_rgba = move dec.rgba;
+            m.anim = AnimatedImage {
+                width: 0,
+                height: 0,
+                loop_count: 0,
+                frames: ArrayList<GifFrame>.new()
+            };
+            m.frame_idx = 0;
+            m.next_frame_ms = 0;
+            m.decoded = true;
+            m.needs_upload = true;
+            m.raw_bytes.clear();
+            return true;
+        },
+        err(_) => {
+            m.decoded = true;
+            m.raw_bytes.clear();
+            return false;
+        },
+    };
+}
+
+pub fn SceneHost.register_image_bytes(
+    self: &mut SceneHost,
+    name: StringView,
+    data: Slice<u8>
+): bool {
+    let b = data;
+    if (!is_supported_image_magic(b)) {
+        return false;
+    }
+    let is_gif = is_gif_magic(b);
+
+    var existing_idx: usize? = null;
+    for (var i: usize = 0; i < self.media_items.len(); i += 1) {
+        if (self.media_items[i].name == name) {
+            existing_idx = i;
+            break;
+        }
+    }
+
+    var raw_copy = ArrayList<u8>.new();
+    raw_copy.extend_from_slice(b);
+
+    if let ei = existing_idx {
+        self.media_items[ei].width = 0;
+        self.media_items[ei].height = 0;
+        self.media_items[ei].is_anim = is_gif;
+        self.media_items[ei].decoded = false;
+        self.media_items[ei].raw_bytes = move raw_copy;
+        self.media_items[ei].static_rgba.clear();
+        self.media_items[ei].anim = AnimatedImage {
+            width: 0,
+            height: 0,
+            loop_count: 0,
+            frames: ArrayList<GifFrame>.new()
+        };
+        self.media_items[ei].frame_idx = 0;
+        self.media_items[ei].next_frame_ms = 0;
+        self.media_items[ei].needs_upload = false;
+    } else {
+        let gid = 1000 + (self.media_items.len() as u32);
+        self.media_items.push(
+            RegisteredMedia {
+                name: String.from(name),
+                gpu_id: gid,
+                width: 0,
+                height: 0,
+                is_anim: is_gif,
+                used_in_scene: false,
+                decoded: false,
+                raw_bytes: move raw_copy,
+                static_rgba: ArrayList<u8>.new(),
+                anim: AnimatedImage {
+                    width: 0,
+                    height: 0,
+                    loop_count: 0,
+                    frames: ArrayList<GifFrame>.new()
+                },
+                frame_idx: 0,
+                next_frame_ms: 0,
+                needs_upload: false,
+            }
+        );
+    }
+    self.needs_paint = true;
+    return true;
+}
+
+/// Directly registers raw RGBA8 pixel bytes under `id` (usable in `<img src="..." />` and `ImageCache`)
+/// without QOI/PNG encoding or decoding.
+pub fn SceneHost.register_image_rgba(
+    self: &mut SceneHost,
+    id: StringView,
+    width: u32,
+    height: u32,
+    rgba_bytes: Slice<u8>,
+): bool {
+    if (id.bytes().is_empty() || width == 0 || height == 0 || width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM) {
+        return false;
+    }
+    let total_px = (width as u64) * (height as u64);
+    if (total_px * 4 > (MAX_IMAGE_BYTES as u64)) {
+        return false;
+    }
+    let expected = (total_px * 4) as usize;
+    if (rgba_bytes.len() != expected) {
+        return false;
+    }
+
+    var existing_idx: usize? = null;
+    for (var i: usize = 0; i < self.media_items.len(); i += 1) {
+        if (self.media_items[i].name == id) {
+            existing_idx = i;
+            break;
+        }
+    }
+
+    var rgba_copy = ArrayList<u8>.with_capacity(expected);
+    rgba_copy.extend_from_slice(rgba_bytes);
+
+    var gid: u32 = 0;
+    var dims_changed = false;
+    if let ei = existing_idx {
+        gid = self.media_items[ei].gpu_id;
+        dims_changed = self.media_items[ei].width != width || self.media_items[ei].height != height;
+        self.media_items[ei].width = width;
+        self.media_items[ei].height = height;
+        self.media_items[ei].is_anim = false;
+        self.media_items[ei].decoded = true;
+        self.media_items[ei].raw_bytes.clear();
+        self.media_items[ei].static_rgba = move rgba_copy;
+        self.media_items[ei].anim = AnimatedImage {
+            width: 0,
+            height: 0,
+            loop_count: 0,
+            frames: ArrayList<GifFrame>.new(),
+        };
+        self.media_items[ei].frame_idx = 0;
+        self.media_items[ei].next_frame_ms = 0;
+        self.media_items[ei].needs_upload = true;
+    } else {
+        gid = 1000 + (self.media_items.len() as u32);
+        dims_changed = true;
+        self.media_items.push(
+            RegisteredMedia {
+                name: String.from(id),
+                gpu_id: gid,
+                width: width,
+                height: height,
+                is_anim: false,
+                used_in_scene: false,
+                decoded: true,
+                raw_bytes: ArrayList<u8>.new(),
+                static_rgba: move rgba_copy,
+                anim: AnimatedImage {
+                    width: 0,
+                    height: 0,
+                    loop_count: 0,
+                    frames: ArrayList<GifFrame>.new(),
+                },
+                frame_idx: 0,
+                next_frame_ms: 0,
+                needs_upload: true,
+            }
+        );
+    }
+
+    discard self.images.register_image_rgba(
+        ImageId.from_u32(gid),
+        width,
+        height,
+        rgba_bytes
+    );
+    if (dims_changed) {
+        self.needs_layout = true;
+    }
+    self.needs_paint = true;
+    return true;
+}
+
+pub fn SceneHost.has_animated_media(self: &SceneHost): bool {
+    for (var i: usize = 0; i < self.media_items.len(); i += 1) {
+        if (self.media_items[i].is_anim && self.media_items[i].used_in_scene) {
+            return true;
+        }
+    }
+    return false;
+}
+
+pub fn SceneHost.tick_media(self: &mut SceneHost, now_ms: u64): bool {
+    var advanced = false;
+    for (var i: usize = 0; i < self.media_items.len(); i += 1) {
+        let m = &mut self.media_items[i];
+        if (!m.is_anim || !m.used_in_scene || m.anim.frames.len() <= 1) {
+            continue;
+        }
+        if (m.next_frame_ms == 0) {
+            var d = m.anim.frames[m.frame_idx].delay_ms as u64;
+            if (d < 20) {
+                d = 100;
+            }
+            m.next_frame_ms = now_ms + d;
+            continue;
+        }
+        if (now_ms >= m.next_frame_ms) {
+            m.frame_idx = (m.frame_idx + 1) % m.anim.frames.len();
+            var d = m.anim.frames[m.frame_idx].delay_ms as u64;
+            if (d < 20) {
+                d = 100;
+            }
+            m.next_frame_ms = now_ms + d;
+            m.needs_upload = true;
+            self.needs_paint = true;
+            advanced = true;
+        }
+    }
+    return advanced;
+}
+
+pub fn SceneHost.set_root(self: &mut SceneHost, root: NodeId) {
+    self.root = root;
+    self.needs_layout = true;
+    self.needs_paint = true;
+}
+
+pub fn SceneHost.mount_component(self: &mut SceneHost, comp: ComponentInstance) {
+    if (self.has_comp) {
+        self.comp.unmount(&mut self.store, &mut self.a11y);
+        self.has_comp = false;
+    }
+    self.focus.blur();
+    if (self.comp_scope.is_valid()) {
+        discard self.scheduler.cancel_scope(self.comp_scope);
+    }
+    self.comp_scope = self.scheduler.create_scope();
+    self.focus_visible = false;
+    self.edit = EditController.new();
+    self.edit_bound_slot = NONE_SLOT;
+    self.active_slider_node = NodeId.invalid();
+    self.last_escape_dismissed = false;
+    self.caret_blink_anchor_ms = self.timestamp_ms;
+    self.caret_visible = true;
+    self.text_scroll_x = 0.0;
+    self.pending_click_caret_x = null;
+    self.pending_click_caret_y = null;
+    self.hovered_node = NodeId.invalid();
+    self.captured_node = NodeId.invalid();
+    self.svg_cache.clear();
+    self.motion.clear();
+    self.paths = PathMeshTable.new();
+    self.pending_events.clear();
+    self.root = comp.root_node;
+    self.comp = move comp;
+    self.has_comp = true;
+    self.force_full_present = true;
+    if (self.width > 0 && self.height > 0 && self.store.is_alive(self.root)) {
+        let st = self.store.style_mut_at(self.root.index());
+        st.set_width_px(self.width as f32);
+        st.set_height_px(self.height as f32);
+        discard self.store.mark_dirty(self.root, DIRTY_ALL_OWN);
+    }
+    self.needs_layout = true;
+    self.needs_paint = true;
+    self.a11y_dirty = false;
+    self.uia_dirty = true;
+    discard self.a11y.publish(&self.store, self.root, self.focus.focused);
+}
+
+pub fn SceneHost.mount_bundle_component(
+    self: &mut SceneHost,
+    bun: Bundle,
+    comp_name: StringView
+): bool {
+    var cidx: usize = 0;
+    if (!comp_name.bytes().is_empty()) {
+        if let found = bun.find_component(comp_name) {
+            cidx = found;
+        }
+    }
+    if (self.has_comp) {
+        self.comp.unmount(&mut self.store, &mut self.a11y);
+        self.has_comp = false;
+    }
+    var inst_opt: ComponentInstance? = null;
+    match ComponentInstance.mount(move bun, cidx, &mut self.store, &mut self.a11y) {
+        ok(inst) => {
+            inst_opt = move inst;
+        },
+        err(_) => {
+            return false;
+        },
+    };
+    if let inst = move inst_opt {
+        self.mount_component(move inst);
+        return true;
+    }
+    return false;
+}
+
+fn make_compile_failure_result(bag: &DiagBag, fallback_msg: StringView): UiCompileResult {
+    var msg = String.from(fallback_msg);
+    for (var i: usize = 0; i < bag.items.len(); i += 1) {
+        let is_err = match bag.items[i].severity {
+            .error => true,
+            .warning => false,
+        };
+        if (is_err) {
+            msg = String.from(bag.items[i].message.view());
+            break;
+        }
+    }
+    return UiCompileResult.from_diag_bag(false, bag, msg.view());
+}
+
+fn push_synthetic_compile_error(
+    res: &mut UiCompileResult,
+    code: StringView,
+    message: StringView
+) {
+    res.ok = false;
+    res.error = String.from(message);
+    res.diagnostics.push(
+        UiCompileDiag {
+            code: String.from(code),
+            severity: UiDiagSeverity.error,
+            line: 1,
+            col: 1,
+            start: 0,
+            end: 0,
+            message: String.from(message),
+        }
+    );
+}
+
+pub fn SceneHost.last_compile_diagnostics(self: &SceneHost): ArrayList<UiCompileDiag> {
+    var out = ArrayList<UiCompileDiag>.with_capacity(
+        self.last_compile_result.diagnostics.len()
+    );
+    for (var i: usize = 0; i < self.last_compile_result.diagnostics.len(); i += 1) {
+        out.push(self.last_compile_result.diagnostics[i].clone());
+    }
+    return move out;
+}
+
+pub fn SceneHost.compile_and_mount_uix_checked(self: &mut SceneHost, src: StringView): UiCompileResult {
+    let co = compile_uix(src);
+    if (!co.ok || co.diags.has_errors) {
+        self.last_compile_result = make_compile_failure_result(&co.diags, "UIX compile failed");
+        return self.last_compile_result.clone();
+    }
+    var bun_opt: Bundle? = null;
+    var load_err_msg = String.from("Invalid UIB bytecode");
+    match Bundle.load(co.uib.as_slice()) {
+        ok(b) => {
+            bun_opt = move b;
+        },
+        err(d) => {
+            load_err_msg = String.from(d.message.view());
+        },
+    };
+    if let bun = move bun_opt {
+        var inst_opt: ComponentInstance? = null;
+        match ComponentInstance.mount(move bun, 0, &mut self.store, &mut self.a11y) {
+            ok(inst) => {
+                inst_opt = move inst;
+            },
+            err(_) => {},
+        };
+        if let inst = move inst_opt {
+            self.mount_component(move inst);
+            self.last_compile_result = UiCompileResult.from_diag_bag(true, &co.diags, "");
+            return self.last_compile_result.clone();
+        }
+        var res = UiCompileResult.from_diag_bag(false, &co.diags, "Component mount failed");
+        push_synthetic_compile_error(&mut res, "UI5002", "Component mount failed");
+        self.last_compile_result = move res;
+        return self.last_compile_result.clone();
+    }
+    var res = UiCompileResult.from_diag_bag(false, &co.diags, load_err_msg.view());
+    push_synthetic_compile_error(&mut res, "UI5001", load_err_msg.view());
+    self.last_compile_result = move res;
+    return self.last_compile_result.clone();
+}
+
+pub fn SceneHost.compile_and_mount_uix(self: &mut SceneHost, src: StringView): bool {
+    return self.compile_and_mount_uix_checked(src).ok;
+}
+
+pub struct HotReloadReport {
+    pub ok: bool;
+    pub preserved_states: u32;
+    pub reset_states: u32;
+    pub restored_focus: bool;
+    pub error: String;
+}
+
+struct SavedSlotState {
+    name: String;
+    tword: u32;
+    val: Value;
+}
+
+/// Compiles `src` and swaps the component tree while preserving matching `@state` slots & focused `#id`.
+/// Broken UIX leaves the live component tree and states untouched.
+pub fn SceneHost.hot_reload_uix(self: &mut SceneHost, src: StringView): HotReloadReport {
+    let co = compile_uix(src);
+    if (!co.ok || co.diags.has_errors) {
+        self.last_compile_result = make_compile_failure_result(
+            &co.diags,
+            "UIX compile failed during hot reload"
+        );
+        return {
+            ok: false,
+            preserved_states: 0,
+            reset_states: 0,
+            restored_focus: false,
+            error: String.from(self.last_compile_result.error.view()),
+        };
+    }
+    var bun_opt: Bundle? = null;
+    var load_err = String.from("Invalid UIB bytecode during hot reload");
+    match Bundle.load(co.uib.as_slice()) {
+        ok(b) => {
+            bun_opt = move b;
+        },
+        err(d) => {
+            load_err = String.from(d.message.view());
+        },
+    };
+    if (bun_opt == null) {
+        var res = UiCompileResult.from_diag_bag(false, &co.diags, load_err.view());
+        push_synthetic_compile_error(&mut res, "UI5001", load_err.view());
+        self.last_compile_result = move res;
+        return {
+            ok: false,
+            preserved_states: 0,
+            reset_states: 0,
+            restored_focus: false,
+            error: String.from(load_err.view()),
+        };
+    }
+
+    var saved = ArrayList<SavedSlotState>.new();
+    var saved_focus_id = String.new();
+    if (self.has_comp) {
+        let old_c = self.comp.bundle.comps[self.comp.comp_idx];
+        for (var si: u32 = 0; si < old_c.slot_count; si += 1) {
+            let sr = self.comp.bundle.slots[(old_c.slot_first + si) as usize];
+            if (sr.kind == SLOT_STATE && (si as usize) < self.comp.slot_values.len()) {
+                saved.push(
+                    SavedSlotState {
+                        name: String.from(self.comp.bundle.str_at(sr.name)),
+                        tword: sr.type_word,
+                        val: self.comp.slot_values[si as usize].clone(),
+                    }
+                );
+            }
+        }
+        if (self.focus.focused.is_valid() && self.store.is_alive(self.focus.focused)) {
+            if let pe = self.store.paint_ext_at(self.focus.focused.index()) {
+                if (!pe.element_id.is_empty()) {
+                    saved_focus_id = String.from(pe.element_id.view());
+                }
+            }
+        }
+    }
+
+    if let bun = move bun_opt {
+        if (!self.mount_bundle_component(move bun, "")) {
+            var res = UiCompileResult.from_diag_bag(
+                false,
+                &co.diags,
+                "Component mount failed during hot reload"
+            );
+            push_synthetic_compile_error(
+                &mut res,
+                "UI5002",
+                "Component mount failed during hot reload"
+            );
+            self.last_compile_result = move res;
+            return {
+                ok: false,
+                preserved_states: 0,
+                reset_states: 0,
+                restored_focus: false,
+                error: String.from("Component mount failed during hot reload"),
+            };
+        }
+    }
+
+    var preserved: u32 = 0;
+    var reset_c: u32 = 0;
+    if (self.has_comp) {
+        let new_c = self.comp.bundle.comps[self.comp.comp_idx];
+        var txn = self.comp.begin_txn();
+        for (var si: u32 = 0; si < new_c.slot_count; si += 1) {
+            let sr = self.comp.bundle.slots[(new_c.slot_first + si) as usize];
+            if (sr.kind != SLOT_STATE) {
+                continue;
+            }
+            let sname = self.comp.bundle.str_at(sr.name);
+            var matched = false;
+            for (var k: usize = 0; k < saved.len(); k += 1) {
+                if (sv_eq(saved[k].name.view(), sname) && saved[k].tword == sr.type_word) {
+                    txn.set_value(
+                        &self.comp.bundle,
+                        si as u16,
+                        saved[k].val.clone()
+                    );
+                    matched = true;
+                    break;
+                }
+            }
+            if (matched) {
+                preserved += 1;
+            } else {
+                reset_c += 1;
+            }
+        }
+        self.timestamp_ms += 8;
+        discard self.comp.commit_txn(
+            move txn,
+            &mut self.store,
+            &mut self.a11y,
+            self.timestamp_ms
+        );
+    }
+
+    var restored_focus = false;
+    if (!saved_focus_id.is_empty() && self.store.is_alive(self.root)) {
+        let fnid = find_node_by_element_id_rec(
+            &self.store,
+            self.root.index(),
+            saved_focus_id.view()
+        );
+        if (fnid.is_valid() && self.focus.focus(&self.store, fnid, false)) {
+            self.sync_interactive_states();
+            restored_focus = true;
+        }
+    }
+    self.last_compile_result = UiCompileResult.from_diag_bag(true, &co.diags, "");
+    self.needs_layout = true;
+    self.needs_paint = true;
+    return {
+        ok: true,
+        preserved_states: preserved,
+        reset_states: reset_c,
+        restored_focus: restored_focus,
+        error: String.new(),
+    };
+}
+
+pub fn SceneHost.hot_reload_uix_checked(self: &mut SceneHost, src: StringView): UiCompileResult {
+    discard self.hot_reload_uix(src);
+    return self.last_compile_result.clone();
+}
+
+fn SceneHost.find_state_slot(self: &SceneHost, name: StringView): u16? {
+    if (!self.has_comp || self.comp.comp_idx >= self.comp.bundle.comps.len()) {
+        return null;
+    }
+    let comp = &self.comp.bundle.comps[self.comp.comp_idx];
+    for (var si: u32 = 0; si < comp.slot_count; si += 1) {
+        let sr = &self.comp.bundle.slots[(comp.slot_first + si) as usize];
+        if (sr.kind == SLOT_STATE && sv_eq(self.comp.bundle.str_at(sr.name), name)) {
+            return si as u16;
+        }
+    }
+    return null;
+}
+
+fn value_matches_slot_type(val: &Value, srec: &SlotRec): bool {
+    let tb = type_base(srec.type_word);
+    return match val {
+        .none_val => type_is_opt(srec.type_word),
+        .bool_val { v: _ } => tb == TYPE_BOOL,
+        .i64_val { v: _ } => tb == TYPE_I64,
+        .f64_val { v: _ } => tb == TYPE_F64,
+        .str_val { v: _ } => tb == TYPE_STRING,
+        .handle_val { v: _ } => tb == TYPE_HANDLE || tb == TYPE_LIST || tb == TYPE_MODEL,
+        .record_val { v: _ } => tb == TYPE_RECORD,
+        .list_val { v: _ } => tb == TYPE_LIST || tb == TYPE_MODEL,
+    };
+}
+
+fn SceneHost.focused_secondary_edit_slot(self: &SceneHost): u16? {
+    if (!self.has_comp || !self.focused_is_text_input() || self.uses_comp_edit() || !self.store.is_alive(
+        self.focus.focused
+    )) {
+        return null;
+    }
+    for (var i: usize = 0; i < self.comp.two_way_binds.len(); i += 1) {
+        let tb = self.comp.two_way_binds[i];
+        if ((tb.local_site as usize) < self.comp.site_nodes.len() && self.comp.site_nodes[tb.local_site as usize].eq(
+            self.focus.focused
+        )) {
+            return tb.slot;
+        }
+    }
+    return null;
+}
+
+fn SceneHost.live_slot_value(self: &SceneHost, slot: u16): Value {
+    if (self.focused_is_text_input()) {
+        if (self.uses_comp_edit() && self.comp.has_two_way && slot == self.comp.two_way_slot) {
+            return .str_val { v: String.from(self.comp.edit_ctrl.value()) };
+        }
+        if let sec_slot = self.focused_secondary_edit_slot() {
+            if (slot == sec_slot) {
+                return .str_val { v: String.from(self.edit.value()) };
+            }
+        }
+    }
+    return self.comp.slot_values[slot as usize].clone();
+}
+
+/// Drains and returns pending root component `emit` events in emission order.
+pub fn SceneHost.drain_events(self: &mut SceneHost): ArrayList<UiEmittedEvent> {
+    return memory::replace(&mut self.pending_events, ArrayList<UiEmittedEvent>.new());
+}
+
+/// Reads a live `@state` / `@bind:value` slot by name, returning `null` if unknown or unmounted.
+pub fn SceneHost.get_state(self: &SceneHost, name: StringView): Value? {
+    if let slot = self.find_state_slot(name) {
+        if ((slot as usize) < self.comp.slot_values.len()) {
+            return self.live_slot_value(slot);
+        }
+    }
+    return null;
+}
+
+/// Snapshots all live `@state` slots (including live focused `<text-input>` text) as `(name, value)` pairs.
+pub fn SceneHost.snapshot_state(self: &SceneHost): ArrayList<(String, Value)> {
+    var out = ArrayList<(String, Value)>.new();
+    if (!self.has_comp || self.comp.comp_idx >= self.comp.bundle.comps.len()) {
+        return move out;
+    }
+    let comp = &self.comp.bundle.comps[self.comp.comp_idx];
+    for (var si: u32 = 0; si < comp.slot_count; si += 1) {
+        let sr = &self.comp.bundle.slots[(comp.slot_first + si) as usize];
+        if (sr.kind == SLOT_STATE && (si as usize) < self.comp.slot_values.len()) {
+            out.push(
+                (
+                    String.from(self.comp.bundle.str_at(sr.name)),
+                    self.live_slot_value(si as u16)
+                )
+            );
+        }
+    }
+    return move out;
+}
+
+/// Applies a batch of `@state` patches in a single reactive transaction without re-mounting or clobbering active text editing.
+pub fn SceneHost.apply_state_batch(self: &mut SceneHost, patches: Slice<UiStatePatch>): bool {
+    if (!self.has_comp || self.comp.comp_idx >= self.comp.bundle.comps.len() || patches.len() == 0) {
+        return false;
+    }
+    let comp = &self.comp.bundle.comps[self.comp.comp_idx];
+    let sec_slot_opt = self.focused_secondary_edit_slot();
+    var written_slots = ArrayList<u16>.new();
+    var matched_any = false;
+    var any_changed = false;
+    var comp_edit_changed = false;
+    var secondary_edit_new_str: String? = null;
+
+    var txn = self.comp.begin_txn();
+    for (var pi: usize = 0; pi < patches.len(); pi += 1) {
+        let pname = patches[pi].name.view();
+        let pval = &patches[pi].value;
+        if let slot = self.find_state_slot(pname) {
+            if ((slot as usize) >= self.comp.slot_values.len()) {
+                continue;
+            }
+            let srec = &self.comp.bundle.slots[(comp.slot_first + (slot as u32)) as usize];
+            if (!value_matches_slot_type(pval, srec)) {
+                self.comp.abort_txn(move txn);
+                return false;
+            }
+            matched_any = true;
+            var already_written = false;
+            for (var wi: usize = 0; wi < written_slots.len(); wi += 1) {
+                if (written_slots[wi] == slot) {
+                    already_written = true;
+                    break;
+                }
+            }
+            let is_comp_edit_slot = self.comp.has_two_way && slot == self.comp.two_way_slot;
+            let comp_edit_diff = is_comp_edit_slot && !sv_eq(
+                pval.as_str_view(),
+                self.comp.edit_ctrl.value()
+            );
+            if (already_written || !pval.eq(&self.comp.slot_values[slot as usize]) || comp_edit_diff) {
+                txn.set_value(&self.comp.bundle, slot, pval.clone());
+                if (!already_written) {
+                    written_slots.push(slot);
+                }
+                any_changed = true;
+                if (comp_edit_diff) {
+                    comp_edit_changed = true;
+                } else if (is_comp_edit_slot) {
+                    comp_edit_changed = false;
+                }
+                if let sec_slot = sec_slot_opt {
+                    if (slot == sec_slot) {
+                        if (!sv_eq(pval.as_str_view(), self.edit.value())) {
+                            secondary_edit_new_str = String.from(pval.as_str_view());
+                        } else {
+                            secondary_edit_new_str = null;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (!matched_any) {
+        self.comp.abort_txn(move txn);
+        return false;
+    }
+    if (!any_changed) {
+        self.comp.abort_txn(move txn);
+        return true;
+    }
+    if (comp_edit_changed) {
+        discard self.comp.edit_ctrl.end_edit_and_flush();
+    }
+    self.timestamp_ms += 8;
+    var committed = false;
+    match self.comp.commit_txn(
+        move txn,
+        &mut self.store,
+        &mut self.a11y,
+        self.timestamp_ms
+    ) {
+        ok() => {
+            committed = true;
+        },
+        err(_) => {},
+    };
+    if (!committed) {
+        return false;
+    }
+    if let sec_str = move secondary_edit_new_str {
+        discard self.edit.end_edit_and_flush();
+        discard self.edit.host_set_value(sec_str.view());
+    }
+    self.drain_comp_transitions();
+    self.needs_layout = true;
+    self.needs_paint = true;
+    return true;
+}
+
+/// Updates a single `@state` slot by name in a reactive transaction without re-mounting or clobbering active text editing.
+pub fn SceneHost.set_state(self: &mut SceneHost, name: StringView, val: Value): bool {
+    var patches = ArrayList<UiStatePatch>.new();
+    patches.push(UiStatePatch { name: String.from(name), value: move val });
+    return self.apply_state_batch(patches.as_slice());
+}
+
+pub fn SceneHost.set_state_bool(self: &mut SceneHost, name: StringView, v: bool): bool {
+    return self.set_state(name, .bool_val { v: v });
+}
+
+pub fn SceneHost.set_state_i64(self: &mut SceneHost, name: StringView, v: i64): bool {
+    return self.set_state(name, .i64_val { v: v });
+}
+
+pub fn SceneHost.set_state_f64(self: &mut SceneHost, name: StringView, v: f64): bool {
+    return self.set_state(name, .f64_val { v: v });
+}
+
+pub fn SceneHost.set_state_str(self: &mut SceneHost, name: StringView, v: StringView): bool {
+    return self.set_state(name, .str_val { v: String.from(v) });
+}
+
+pub fn SceneHost.set_list_state(self: &mut SceneHost, name: StringView, list: UiList): bool {
+    return self.set_state(name, .list_val { v: move list });
+}
+
+pub fn SceneHost.apply_list_patch(
+    self: &mut SceneHost,
+    name: StringView,
+    patch: &UiListPatch
+): bool {
+    if (!self.has_comp) {
+        return false;
+    }
+    if let si = self.find_state_slot(name) {
+        self.timestamp_ms += 4;
+        let res = self.comp.apply_list_patch(
+            si,
+            patch,
+            &mut self.store,
+            &mut self.a11y,
+            self.timestamp_ms
+        );
+        if (
+            match &res {
+                ok() => false,
+                err(_) => true,
+            }
+        ) {
+            return false;
+        }
+        self.sync_interactive_states();
+        self.drain_comp_transitions();
+        self.needs_layout = true;
+        self.needs_paint = true;
+        return true;
+    }
+    return false;
+}
+
+pub fn SceneHost.get_list_state(self: &SceneHost, name: StringView): UiList? {
+    if (!self.has_comp) {
+        return null;
+    }
+    if let si = self.find_state_slot(name) {
+        return self.comp.get_list_state(si);
+    }
+    return null;
+}
+
+pub fn SceneHost.resize(self: &mut SceneHost, width: u32, height: u32) {
+    if (width == self.width && height == self.height) {
+        return;
+    }
+    self.width = width;
+    self.height = height;
+    if (width > 0 && height > 0 && self.store.is_alive(self.root)) {
+        let st = self.store.style_mut_at(self.root.index());
+        st.set_width_px(width as f32);
+        st.set_height_px(height as f32);
+        discard self.store.mark_dirty(self.root, DIRTY_ALL_OWN);
+        self.needs_layout = true;
+        self.needs_paint = true;
+    }
+}
+
+/// Computes the screen-space center `(x, y)` of a laid-out node inside `SceneHost`.
+pub fn SceneHost.node_screen_center(self: &SceneHost, id: NodeId): f32[2]? {
+    if (!self.store.is_alive(id)) {
+        return null;
+    }
+    let target_b = self.store.box_at(id.index());
+    var ax = target_b.x + target_b.w * 0.5;
+    var ay = target_b.y + target_b.h * 0.5;
+    var cur = id;
+    while (cur.is_valid()) {
+        var p_nid = NodeId.invalid();
+        match self.store.parent(cur) {
+            ok(p) => {
+                p_nid = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
+        if (!p_nid.is_valid() || !self.store.is_alive(p_nid)) {
+            break;
+        }
+        let pb = self.store.box_at(p_nid.index());
+        ax += pb.x - pb.scroll_x;
+        ay += pb.y - pb.scroll_y;
+        cur = p_nid;
+    }
+    return [ax, ay];
+}
+
+pub fn SceneHost.clear_motion(self: &mut SceneHost) {
+    self.motion.clear();
+    if (self.has_comp) {
+        self.comp.pending_transitions.clear();
+    }
+    self.needs_paint = true;
+}
+
+fn SceneHost.drain_comp_transitions(self: &mut SceneHost) {
+    if (!self.has_comp || self.comp.pending_transitions.is_empty()) {
+        return;
+    }
+    let t = self.now_ms;
+    for (var i: usize = 0; i < self.comp.pending_transitions.len(); i += 1) {
+        self.motion.start_pending(&self.comp.pending_transitions[i], t);
+    }
+    self.comp.pending_transitions.clear();
+    self.needs_paint = true;
+}
+
+pub fn SceneHost.tick_animations(self: &mut SceneHost, now_ms: u64): bool {
+    self.now_ms = now_ms;
+    self.drain_comp_transitions();
+    var any = false;
+    if (self.motion.step(now_ms, &mut self.store, self.root)) {
+        any = true;
+    }
+    if (self.tick_caret_blink(now_ms)) {
+        any = true;
+    }
+    if (self.tick_media(now_ms)) {
+        any = true;
+    }
+    if (self.scheduler.tick(now_ms) > 0) {
+        any = true;
+    }
+    if (any) {
+        self.needs_paint = true;
+    }
+    return any;
+}
+
+pub fn SceneHost.has_active_animations(self: &SceneHost): bool {
+    return self.motion.has_active(&self.store, self.root, self.now_ms) || self.focused_is_text_input() || self.has_animated_media();
+}
+
+/// Returns milliseconds until the next animation/caret/GIF/timer wake deadline, or `null` if completely idle.
+pub fn SceneHost.next_wake_delay_ms(self: &SceneHost, now_ms: u64): u32? {
+    if (self.needs_layout || self.needs_paint || self.motion.has_active(
+        &self.store,
+        self.root,
+        now_ms
+    )) {
+        return 0;
+    }
+    var best: u64? = null;
+    if (self.focused_is_text_input()) {
+        var rem_blink: u64 = 530;
+        if (now_ms >= self.caret_blink_anchor_ms) {
+            let phase = (now_ms - self.caret_blink_anchor_ms) % 530;
+            rem_blink = 530 - phase;
+        }
+        best = rem_blink;
+    }
+    for (var i: usize = 0; i < self.media_items.len(); i += 1) {
+        let m = &self.media_items[i];
+        if (!m.is_anim || !m.used_in_scene || !m.decoded || m.anim.frames.len() <= 1) {
+            continue;
+        }
+        var d: u64 = 0;
+        if (m.next_frame_ms == 0) {
+            d = 16;
+        } else if (m.next_frame_ms > now_ms) {
+            d = m.next_frame_ms - now_ms;
+        }
+        if let cur = best {
+            if (d < cur) {
+                best = d;
+            }
+        } else {
+            best = d;
+        }
+    }
+    if let due = self.scheduler.next_due_ms() {
+        var d: u64 = 0;
+        if (due > now_ms) {
+            d = due - now_ms;
+        }
+        if let cur = best {
+            if (d < cur) {
+                best = d;
+            }
+        } else {
+            best = d;
+        }
+    }
+    if let b = best {
+        if (b > 0xFFFF_FFFF) {
+            return 0xFFFF_FFFF;
+        }
+        return b as u32;
+    }
+    return null;
+}
+
+fn SceneHost.sync_interactive_states(self: &mut SceneHost) {
+    if (!self.has_comp || !self.store.is_alive(self.root)) {
+        return;
+    }
+    let kind = self.comp.update_interactive_states_ex(
+        self.root,
+        self.hovered_node,
+        self.captured_node,
+        self.focus.focused,
+        self.focus_visible,
+        &mut self.store,
+    );
+    self.drain_comp_transitions();
+    if (kind == INTERACTIVE_CHANGE_LAYOUT) {
+        self.needs_layout = true;
+        self.needs_paint = true;
+    } else if (kind == INTERACTIVE_CHANGE_PAINT) {
+        self.needs_paint = true;
+    }
+}
+
+pub fn SceneHost.current_cursor(self: &SceneHost): u8 {
+    if (!self.store.is_alive(self.root)) {
+        return 0;
+    }
+    var cur = self.hovered_node;
+    if (self.captured_node.is_valid()) {
+        cur = self.captured_node;
+    }
+    while (cur.is_valid() && self.store.is_alive(cur)) {
+        let c = self.store.style_at(cur.index()).cursor;
+        if (c != 0) {
+            return c;
+        }
+        if (cur.eq(self.root)) {
+            break;
+        }
+        match self.store.parent(cur) {
+            ok(p) => {
+                cur = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
+    }
+    return 0;
+}
+
+pub fn SceneHost.dispatch_pointer_move(self: &mut SceneHost, x: f32, y: f32) {
+    self.pointer_x = x;
+    self.pointer_y = y;
+    if (!self.store.is_alive(self.root)) {
+        return;
+    }
+    if (self.active_scroll_node.is_valid()) {
+        if (self.store.is_alive(self.active_scroll_node) && self.active_scroll_track_h > 0.0 && self.active_scroll_max > 0.0) {
+            let slot = self.active_scroll_node.index();
+            let dy = y - self.active_scroll_start_y;
+            var ny = self.active_scroll_origin + dy * (self.active_scroll_max / self.active_scroll_track_h);
+            if (ny < 0.0) {
+                ny = 0.0;
+            }
+            if (ny > self.active_scroll_max) {
+                ny = self.active_scroll_max;
+            }
+            self.store.box_mut_at(slot).scroll_y = ny;
+            self.needs_paint = true;
+            return;
+        }
+        self.active_scroll_node = NodeId.invalid();
+    }
+    if (self.active_slider_node.is_valid()) {
+        let sl_nid = self.active_slider_node;
+        if (self.store.is_alive(sl_nid)) {
+            self.update_slider_from_x(sl_nid, x);
+        } else {
+            self.active_slider_node = NodeId.invalid();
+        }
+    }
+    if (self.text_selecting && self.focused_is_text_input() && self.store.is_alive(
+        self.focus.focused
+    )) {
+        let pos = self.node_screen_pos(self.focus.focused);
+        let pad = self.store.style_at(self.focus.focused.index()).pad;
+        var rel_x = (x - (pos[0] + pad[3])) + self.text_scroll_x;
+        if (rel_x < 0.0) {
+            rel_x = 0.0;
+        }
+        var rel_y = (y - (pos[1] + pad[0])) + self.text_scroll_y;
+        if (rel_y < 0.0) {
+            rel_y = 0.0;
+        }
+        self.pending_drag_caret_x = rel_x;
+        self.pending_drag_caret_y = rel_y;
+        self.needs_paint = true;
+    }
+    if (
+        !match self.dnd.phase {
+            .idle => true,
+            _ => false,
+        }
+    ) {
+        discard self.dnd.move_pointer(x, y);
+        let next_hover = self.dnd.current_hover();
+        if (!next_hover.eq(self.dnd_drop_hover)) {
+            self.dnd_drop_hover = next_hover;
+        }
+        self.needs_paint = true;
+    }
+    let hit = hit_test(&self.store, self.root, x, y);
+    if (self.inspector.enabled) {
+        self.inspector.inspect_hover(&self.store, self.root, x, y);
+        self.needs_paint = true;
+    }
+    if (!hit.eq(self.hovered_node)) {
+        self.hovered_node = hit;
+        self.sync_interactive_states();
+    }
+}
+
+fn compute_scroll_content_bounds(store: &NodeStore, slot: u32): f32[2] {
+    let b = store.box_at(slot);
+    let st = store.style_at(slot);
+    var max_w = b.content_w;
+    var max_h = b.content_h;
+    var ch = store.link_at(slot).first_child;
+    while (ch != NONE_SLOT) {
+        let cb = store.box_at(ch);
+        let rw = cb.x + cb.w + st.pad[1];
+        let rh = cb.y + cb.h + st.pad[2];
+        if (rw > max_w) {
+            max_w = rw;
+        }
+        if (rh > max_h) {
+            max_h = rh;
+        }
+        ch = store.link_at(ch).next_sibling;
+    }
+    return [max_w, max_h];
+}
+
+pub fn SceneHost.dispatch_scroll(self: &mut SceneHost, delta_y: i32) {
+    let px = self.pointer_x;
+    let py = self.pointer_y;
+    self.dispatch_scroll_at(px, py, 0, delta_y);
+}
+
+pub fn SceneHost.dispatch_scroll_at(
+    self: &mut SceneHost,
+    x: f32,
+    y: f32,
+    delta_x: i32,
+    delta_y: i32
+) {
+    self.pointer_x = x;
+    self.pointer_y = y;
+    if (!self.store.is_alive(self.root) || (delta_x == 0 && delta_y == 0)) {
+        return;
+    }
+    if (delta_y != 0 && self.focused_is_multiline() && self.store.is_alive(self.focus.focused)) {
+        let pos = self.node_screen_pos(self.focus.focused);
+        let tb = *self.store.box_at(self.focus.focused.index());
+        if (x >= pos[0] && x <= pos[0] + tb.w && y >= pos[1] && y <= pos[1] + tb.h) {
+            var sy = self.text_scroll_y - (delta_y as f32) * 0.25;
+            if (sy < 0.0) {
+                sy = 0.0;
+            }
+            self.text_scroll_y = sy;
+            self.needs_paint = true;
+            return;
+        }
+    }
+    var cur = hit_test(&self.store, self.root, x, y);
+    while (cur.is_valid() && self.store.is_alive(cur)) {
+        let slot = cur.index();
+        let st = *self.store.style_at(slot);
+        let can_y = st.overflow_y == OVERFLOW_SCROLL || st.overflow_y == OVERFLOW_AUTO;
+        let can_x = st.overflow_x == OVERFLOW_SCROLL || st.overflow_x == OVERFLOW_AUTO;
+        if (can_y || can_x) {
+            let bounds = compute_scroll_content_bounds(&self.store, slot);
+            let b = *self.store.box_at(slot);
+            var changed = false;
+            if (can_y && delta_y != 0) {
+                var limit_y = bounds[1] - b.h;
+                if (limit_y < 0.0) {
+                    limit_y = 0.0;
+                }
+                if (limit_y > 0.0) {
+                    var ny = b.scroll_y - (delta_y as f32) * 0.35;
+                    if (ny < 0.0) {
+                        ny = 0.0;
+                    }
+                    if (ny > limit_y) {
+                        ny = limit_y;
+                    }
+                    if (ny != b.scroll_y) {
+                        self.store.box_mut_at(slot).scroll_y = ny;
+                        changed = true;
+                    }
+                }
+            }
+            if (can_x && delta_x != 0) {
+                var limit_x = bounds[0] - b.w;
+                if (limit_x < 0.0) {
+                    limit_x = 0.0;
+                }
+                if (limit_x > 0.0) {
+                    var nx = b.scroll_x - (delta_x as f32) * 0.35;
+                    if (nx < 0.0) {
+                        nx = 0.0;
+                    }
+                    if (nx > limit_x) {
+                        nx = limit_x;
+                    }
+                    if (nx != b.scroll_x) {
+                        self.store.box_mut_at(slot).scroll_x = nx;
+                        changed = true;
+                    }
+                }
+            }
+            if (changed) {
+                self.needs_paint = true;
+                return;
+            }
+        }
+        if (cur.eq(self.root)) {
+            break;
+        }
+        match self.store.parent(cur) {
+            ok(p) => {
+                cur = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
+    }
+}
+
+pub fn SceneHost.scroll_node_into_view(self: &mut SceneHost, target: NodeId) {
+    if (!target.is_valid() || !self.store.is_alive(target) || !self.store.is_alive(self.root)) {
+        return;
+    }
+    var cur = target;
+    let tb = *self.store.box_at(target.index());
+    let tw = tb.w;
+    let th = tb.h;
+    var rx = tb.x;
+    var ry = tb.y;
+    var depth: usize = 0;
+    while (cur.is_valid() && !cur.eq(self.root) && depth < 64) {
+        var par = NodeId.invalid();
+        match self.store.parent(cur) {
+            ok(p) => {
+                par = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
+        if (!par.is_valid() || !self.store.is_alive(par)) {
+            break;
+        }
+        let pslot = par.index();
+        let pst = *self.store.style_at(pslot);
+        let pb = *self.store.box_at(pslot);
+        let bounds = compute_scroll_content_bounds(&self.store, pslot);
+        if (pst.overflow_y == OVERFLOW_SCROLL || pst.overflow_y == OVERFLOW_AUTO) {
+            var limit_y = bounds[1] - pb.h;
+            if (limit_y < 0.0) {
+                limit_y = 0.0;
+            }
+            var sy = pb.scroll_y;
+            if (ry + th > sy + pb.h) {
+                sy = ry + th - pb.h;
+            }
+            if (ry < sy) {
+                sy = ry;
+            }
+            if (sy < 0.0) {
+                sy = 0.0;
+            }
+            if (sy > limit_y) {
+                sy = limit_y;
+            }
+            if (sy != pb.scroll_y) {
+                self.store.box_mut_at(pslot).scroll_y = sy;
+                self.needs_paint = true;
+            }
+        }
+        if (pst.overflow_x == OVERFLOW_SCROLL || pst.overflow_x == OVERFLOW_AUTO) {
+            var limit_x = bounds[0] - pb.w;
+            if (limit_x < 0.0) {
+                limit_x = 0.0;
+            }
+            var sx = pb.scroll_x;
+            if (rx + tw > sx + pb.w) {
+                sx = rx + tw - pb.w;
+            }
+            if (rx < sx) {
+                sx = rx;
+            }
+            if (sx < 0.0) {
+                sx = 0.0;
+            }
+            if (sx > limit_x) {
+                sx = limit_x;
+            }
+            if (sx != pb.scroll_x) {
+                self.store.box_mut_at(pslot).scroll_x = sx;
+                self.needs_paint = true;
+            }
+        }
+        let pb_after = *self.store.box_at(pslot);
+        rx += pb_after.x - pb_after.scroll_x;
+        ry += pb_after.y - pb_after.scroll_y;
+        cur = par;
+        depth += 1;
+    }
+}
+
+struct ClickTarget {
+    child_idx: i32;
+    local_site: u32;
+    event_id: u32;
+    each_rows: ArrayList<RecordRow>;
+}
+
+fn sv_starts_with_host(sv: StringView, pref: StringView): bool {
+    let a = sv.bytes();
+    let p = pref.bytes();
+    if (a.len() < p.len()) {
+        return false;
+    }
+    for (var i: usize = 0; i < p.len(); i += 1) {
+        if (a[i] != p[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn is_matching_target_event(ev_sv: StringView, want_event: StringView): bool {
+    if (!want_event.bytes().is_empty()) {
+        return sv_eq(ev_sv, want_event);
+    }
+    return !sv_eq(ev_sv, "dismiss") && !sv_eq(ev_sv, "drop") && !sv_eq(ev_sv, "focus") && !sv_eq(
+        ev_sv,
+        "blur"
+    ) && !sv_starts_with_host(ev_sv, "action.");
+}
+
+fn SceneHost.find_event_target(self: &SceneHost, start: NodeId, want_event: StringView): ClickTarget? {
+    if (!self.has_comp) {
+        return null;
+    }
+    let comp_i = self.comp.comp_idx;
+    if (comp_i >= self.comp.bundle.comps.len()) {
+        return null;
+    }
+    let root_sf = self.comp.bundle.comps[comp_i].site_first;
+    let root_cnt = self.comp.site_nodes.len() as u32;
+
+    var cur = start;
+    while (cur.is_valid() && self.store.is_alive(cur)) {
+        for (var ci: usize = 0; ci < self.comp.children.len(); ci += 1) {
+            let c_comp = self.comp.children[ci].comp_idx;
+            if (c_comp >= self.comp.bundle.comps.len()) {
+                continue;
+            }
+            let c_sf = self.comp.bundle.comps[c_comp].site_first;
+            let c_cnt = self.comp.children[ci].site_nodes.len() as u32;
+            for (var oi: usize = 0; oi < self.comp.bundle.onevs.len(); oi += 1) {
+                let ov = &self.comp.bundle.onevs[oi];
+                if (ov.site >= c_sf) {
+                    let local_s = ov.site - c_sf;
+                    if (local_s < c_cnt && self.comp.children[ci].site_nodes[local_s as usize].eq(
+                        cur
+                    )) {
+                        let ev_sv = self.comp.bundle.str_at(ov.event);
+                        if (is_matching_target_event(ev_sv, want_event)) {
+                            return ClickTarget {
+                                child_idx: ci as i32,
+                                local_site: local_s,
+                                event_id: ov.event,
+                                each_rows: ArrayList<RecordRow>.new(),
+                            };
+                        }
+                    }
+                }
+            }
+        }
+        for (var oi: usize = 0; oi < self.comp.bundle.onevs.len(); oi += 1) {
+            let ov = &self.comp.bundle.onevs[oi];
+            if (ov.site >= root_sf) {
+                let local_s = ov.site - root_sf;
+                if (local_s < root_cnt && self.comp.site_nodes[local_s as usize].eq(cur)) {
+                    let ev_sv = self.comp.bundle.str_at(ov.event);
+                    if (is_matching_target_event(ev_sv, want_event)) {
+                        return ClickTarget {
+                            child_idx: -1,
+                            local_site: local_s,
+                            event_id: ov.event,
+                            each_rows: ArrayList<RecordRow>.new(),
+                        };
+                    }
+                }
+            }
+        }
+        if let ctx = self.comp.find_each_row_context_for_node(cur) {
+            if (ctx.owner < 0) {
+                for (var oi: usize = 0; oi < self.comp.bundle.onevs.len(); oi += 1) {
+                    let ov = &self.comp.bundle.onevs[oi];
+                    if (ov.site == root_sf + ctx.local_site) {
+                        let ev_sv = self.comp.bundle.str_at(ov.event);
+                        if (is_matching_target_event(ev_sv, want_event)) {
+                            return ClickTarget {
+                                child_idx: -1,
+                                local_site: ctx.local_site,
+                                event_id: ov.event,
+                                each_rows: move ctx.rows,
+                            };
+                        }
+                    }
+                }
+            }
+        }
+        if (cur.eq(self.root)) {
+            break;
+        }
+        match self.store.parent(cur) {
+            ok(p) => {
+                cur = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
+    }
+    return null;
+}
+
+fn SceneHost.find_clickable_target(self: &SceneHost, start: NodeId): ClickTarget? {
+    return self.find_event_target(start, "");
+}
+
+fn SceneHost.record_root_effects(self: &mut SceneHost, effects: ArrayList<HandlerEffect>) {
+    if (!self.has_comp || self.comp.comp_idx >= self.comp.bundle.comps.len()) {
+        return;
+    }
+    let comp = &self.comp.bundle.comps[self.comp.comp_idx];
+    var rem = move effects;
+    rem.as_mut_slice().reverse();
+    while let eff = rem.pop() {
+        match move eff {
+            .emit_event { event, args } => {
+                if ((event as u32) < comp.event_count) {
+                    let ev_rec = &self.comp.bundle.events[(comp.event_first + (event as u32)) as usize];
+                    let ev_name = self.comp.bundle.str_at(ev_rec.name);
+                    self.pending_events.push(
+                        UiEmittedEvent { name: String.from(ev_name), args: move args, }
+                    );
+                }
+            },
+            _ => {},
+        }
+    }
+}
+
+fn SceneHost.dispatch_target_event(self: &mut SceneHost, target: ClickTarget) {
+    let empty_args = ArrayList<Value>.new();
+    self.timestamp_ms += 16;
+    if (target.child_idx < 0) {
+        match self.comp.dispatch_event_with_rows(
+            target.local_site,
+            target.event_id,
+            &target.each_rows,
+            &empty_args,
+            &mut self.store,
+            &mut self.a11y,
+            self.timestamp_ms
+        ) {
+            ok(efs) => {
+                self.record_root_effects(move efs);
+            },
+            err(_) => {},
+        };
+    } else {
+        match self.comp.dispatch_child_event(
+            target.child_idx as usize,
+            target.local_site,
+            target.event_id,
+            &empty_args,
+            &mut self.store,
+            &mut self.a11y,
+            self.timestamp_ms
+        ) {
+            ok(efs) => {
+                self.record_root_effects(move efs);
+            },
+            err(_) => {},
+        };
+    }
+}
+
+fn SceneHost.sync_dnd_targets_rec(self: &mut SceneHost, slot: u32) {
+    let lf = self.store.link_at(slot).flags;
+    let st = self.store.style_at(slot);
+    if (st.display == DISPLAY_NONE || (lf & FLAG_VISIBLE) == 0 || (lf & FLAG_HIDDEN) != 0) {
+        return;
+    }
+    var accept = String.new();
+    if let pe = self.store.paint_ext_at(slot) {
+        if (!pe.drop_accept.is_empty()) {
+            accept = String.from(pe.drop_accept.view());
+        }
+    }
+    if (!accept.is_empty()) {
+        let nid = self.store.node_id_at(slot);
+        let b = *self.store.box_at(slot);
+        let pos = self.node_screen_pos(nid);
+        self.dnd.register_target(
+            DropTargetSpec {
+                node: nid,
+                bounds: RectF { x: pos[0], y: pos[1], w: b.w, h: b.h },
+                accept_mime: move accept,
+                enabled: true,
+            }
+        );
+    }
+    var ch = self.store.link_at(slot).first_child;
+    while (ch != NONE_SLOT) {
+        self.sync_dnd_targets_rec(ch);
+        ch = self.store.link_at(ch).next_sibling;
+    }
+}
+
+fn SceneHost.sync_dnd_targets(self: &mut SceneHost) {
+    self.dnd.clear_targets();
+    if (self.store.is_alive(self.root)) {
+        let rslot = self.root.index();
+        self.sync_dnd_targets_rec(rslot);
+    }
+}
+
+fn SceneHost.find_draggable_ancestor(self: &SceneHost, start: NodeId): NodeId {
+    var cur = start;
+    var depth: usize = 0;
+    while (cur.is_valid() && self.store.is_alive(cur) && depth < 32) {
+        if let pe = self.store.paint_ext_at(cur.index()) {
+            if (pe.draggable) {
+                return cur;
+            }
+        }
+        if (cur.eq(self.root)) {
+            break;
+        }
+        match self.store.parent(cur) {
+            ok(p) => {
+                cur = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
+        depth += 1;
+    }
+    return NodeId.invalid();
+}
+
+pub fn SceneHost.dispatch_os_files_dropped(
+    self: &mut SceneHost,
+    x: f32,
+    y: f32,
+    paths: &ArrayList<String>
+) {
+    self.dropped_os_files.clear();
+    for (var i: usize = 0; i < paths.len(); i += 1) {
+        self.dropped_os_files.push(String.from((*paths)[i].view()));
+    }
+    if (!self.store.is_alive(self.root) || !self.has_comp) {
+        return;
+    }
+    let hit = hit_test(&self.store, self.root, x, y);
+    if (!hit.is_valid()) {
+        return;
+    }
+    if let target = self.find_event_target(hit, "drop") {
+        self.dispatch_target_event(move target);
+        self.drain_comp_transitions();
+        self.needs_layout = true;
+        self.needs_paint = true;
+    }
+}
+
+pub fn SceneHost.take_dropped_os_files(self: &mut SceneHost): ArrayList<String> {
+    var out = ArrayList<String>.new();
+    for (var i: usize = 0; i < self.dropped_os_files.len(); i += 1) {
+        out.push(String.from(self.dropped_os_files[i].view()));
+    }
+    self.dropped_os_files.clear();
+    return move out;
+}
+
+pub fn SceneHost.node_screen_pos(self: &SceneHost, id: NodeId): f32[2] {
+    if (!self.store.is_alive(id)) {
+        return [0.0, 0.0];
+    }
+    var ax = self.store.box_at(id.index()).x;
+    var ay = self.store.box_at(id.index()).y;
+    var cur = id;
+    while (cur.is_valid()) {
+        var p_nid = NodeId.invalid();
+        match self.store.parent(cur) {
+            ok(p) => {
+                p_nid = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
+        if (!p_nid.is_valid() || !self.store.is_alive(p_nid)) {
+            break;
+        }
+        let pb = self.store.box_at(p_nid.index());
+        ax += pb.x - pb.scroll_x;
+        ay += pb.y - pb.scroll_y;
+        cur = p_nid;
+    }
+    return [ax, ay];
+}
+
+fn SceneHost.node_screen_left(self: &SceneHost, id: NodeId): f32 => self.node_screen_pos(id)[0];
+
+fn node_is_in_subtree(store: &NodeStore, root: NodeId, sub_root: NodeId, node: NodeId): bool {
+    if (!sub_root.is_valid() || !node.is_valid() || !store.is_alive(node)) {
+        return false;
+    }
+    var cur = node;
+    var depth: usize = 0;
+    while (cur.is_valid() && store.is_alive(cur) && depth < 64) {
+        if (cur.eq(sub_root)) {
+            return true;
+        }
+        if (cur.eq(root)) {
+            break;
+        }
+        match store.parent(cur) {
+            ok(p) => {
+                cur = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
+        depth += 1;
+    }
+    return false;
+}
+
+pub fn find_node_by_element_id_rec(store: &NodeStore, slot: u32, id_sv: StringView): NodeId {
+    if (id_sv.bytes().is_empty()) {
+        return NodeId.invalid();
+    }
+    if let pe = store.paint_ext_at(slot) {
+        if (pe.element_id == id_sv) {
+            return store.node_id_at(slot);
+        }
+    }
+    var ch = store.link_at(slot).first_child;
+    while (ch != NONE_SLOT) {
+        let found = find_node_by_element_id_rec(store, ch, id_sv);
+        if (found.is_valid()) {
+            return found;
+        }
+        ch = store.link_at(ch).next_sibling;
+    }
+    return NodeId.invalid();
+}
+
+pub fn SceneHost.take_escape_dismissed(self: &mut SceneHost): bool {
+    let was = self.last_escape_dismissed;
+    self.last_escape_dismissed = false;
+    return was;
+}
+
+fn SceneHost.dispatch_focus_change(
+    self: &mut SceneHost,
+    prev_focus: NodeId,
+    new_focus: NodeId
+) {
+    if (prev_focus.eq(new_focus)) {
+        return;
+    }
+    self.edit_bound_slot = NONE_SLOT;
+    self.text_scroll_x = 0.0;
+    self.text_scroll_y = 0.0;
+    self.text_selecting = false;
+    self.has_ime_caret = false;
+    discard self.edit.end_edit_and_flush();
+    if (!self.has_comp) {
+        return;
+    }
+    discard self.comp.edit_ctrl.end_edit_and_flush();
+    if (prev_focus.is_valid()) {
+        let blur_efs = self.comp.dispatch_node_event_effects(
+            prev_focus,
+            "blur",
+            &mut self.store,
+            &mut self.a11y,
+            self.timestamp_ms
+        );
+        self.record_root_effects(move blur_efs);
+    }
+    if (new_focus.is_valid()) {
+        let focus_efs = self.comp.dispatch_node_event_effects(
+            new_focus,
+            "focus",
+            &mut self.store,
+            &mut self.a11y,
+            self.timestamp_ms
+        );
+        self.record_root_effects(move focus_efs);
+    }
+    self.drain_comp_transitions();
+}
+
+struct PendingDismiss {
+    local_site: u32;
+    event_id: u32;
+}
+
+fn SceneHost.dismiss_overlays_outside(self: &mut SceneHost, hit: NodeId) {
+    if (!self.has_comp || !self.store.is_alive(self.root)) {
+        return;
+    }
+    let comp = self.comp.bundle.comps[self.comp.comp_idx];
+    let sf = comp.site_first;
+    var to_dismiss = ArrayList<PendingDismiss>.new();
+    for (var ls: u32 = 0; ls < (self.comp.site_nodes.len() as u32); ls += 1) {
+        let nid = self.comp.site_nodes[ls as usize];
+        if (!nid.is_valid() || !self.store.is_alive(nid)) {
+            continue;
+        }
+        let slot = nid.index();
+        let st = self.store.style_at(slot);
+        let lf = self.store.link_at(slot).flags;
+        if (st.display == DISPLAY_NONE || (lf & FLAG_VISIBLE) == 0 || (lf & FLAG_HIDDEN) != 0) {
+            continue;
+        }
+        var dis_mode: u8 = 0;
+        var anchor_id = String.new();
+        if let pe = self.store.paint_ext_at(slot) {
+            dis_mode = pe.dismiss_outside;
+            anchor_id = String.from(pe.anchor_target.view());
+        }
+        if (dis_mode == 2) {
+            continue;
+        }
+        let abs_s = sf + ls;
+        var ev_found: u32? = null;
+        for (var oi: usize = 0; oi < self.comp.bundle.onevs.len(); oi += 1) {
+            let ov = &self.comp.bundle.onevs[oi];
+            if (ov.site == abs_s && sv_eq(self.comp.bundle.str_at(ov.event), "dismiss")) {
+                ev_found = ov.event;
+                break;
+            }
+        }
+        if let ev_id = ev_found {
+            if (node_is_in_subtree(&self.store, self.root, nid, hit)) {
+                continue;
+            }
+            if (!anchor_id.is_empty()) {
+                let anid = find_node_by_element_id_rec(
+                    &self.store,
+                    self.root.index(),
+                    anchor_id.view()
+                );
+                if (anid.is_valid() && node_is_in_subtree(
+                    &self.store,
+                    self.root,
+                    anid,
+                    hit
+                )) {
+                    continue;
+                }
+            }
+            to_dismiss.push(PendingDismiss { local_site: ls, event_id: ev_id });
+        }
+    }
+    if (to_dismiss.is_empty()) {
+        return;
+    }
+    let empty_args = ArrayList<Value>.new();
+    var di = to_dismiss.len();
+    while (di > 0) {
+        di -= 1;
+        let item = to_dismiss[di];
+        if ((item.local_site as usize) < self.comp.site_nodes.len()) {
+            let nid = self.comp.site_nodes[item.local_site as usize];
+            if (nid.is_valid() && self.store.is_alive(nid)) {
+                match self.comp.dispatch_event(
+                    item.local_site,
+                    item.event_id,
+                    &empty_args,
+                    &mut self.store,
+                    &mut self.a11y,
+                    self.timestamp_ms
+                ) {
+                    ok(efs) => {
+                        self.record_root_effects(move efs);
+                    },
+                    err(_) => {},
+                };
+            }
+        }
+    }
+    self.drain_comp_transitions();
+    self.needs_layout = true;
+    self.needs_paint = true;
+}
+
+fn SceneHost.dismiss_top_overlay_escape(self: &mut SceneHost): bool {
+    if (!self.has_comp || !self.store.is_alive(self.root)) {
+        return false;
+    }
+    let comp = self.comp.bundle.comps[self.comp.comp_idx];
+    let sf = comp.site_first;
+    var ls = self.comp.site_nodes.len();
+    while (ls > 0) {
+        ls -= 1;
+        let nid = self.comp.site_nodes[ls];
+        if (!nid.is_valid() || !self.store.is_alive(nid)) {
+            continue;
+        }
+        let slot = nid.index();
+        let st = self.store.style_at(slot);
+        let lf = self.store.link_at(slot).flags;
+        if (st.display == DISPLAY_NONE || (lf & FLAG_VISIBLE) == 0 || (lf & FLAG_HIDDEN) != 0) {
+            continue;
+        }
+        let abs_s = sf + (ls as u32);
+        var ev_found: u32? = null;
+        for (var oi: usize = 0; oi < self.comp.bundle.onevs.len(); oi += 1) {
+            let ov = &self.comp.bundle.onevs[oi];
+            if (ov.site == abs_s && sv_eq(self.comp.bundle.str_at(ov.event), "dismiss")) {
+                ev_found = ov.event;
+                break;
+            }
+        }
+        if let ev_id = ev_found {
+            let empty_args = ArrayList<Value>.new();
+            match self.comp.dispatch_event(
+                ls as u32,
+                ev_id,
+                &empty_args,
+                &mut self.store,
+                &mut self.a11y,
+                self.timestamp_ms
+            ) {
+                ok(efs) => {
+                    self.record_root_effects(move efs);
+                },
+                err(_) => {},
+            };
+            self.drain_comp_transitions();
+            self.needs_layout = true;
+            self.needs_paint = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+fn SceneHost.find_slider_ancestor(self: &SceneHost, start: NodeId): NodeId {
+    if (!self.has_comp) {
+        return NodeId.invalid();
+    }
+    var cur = start;
+    var depth: usize = 0;
+    while (cur.is_valid() && self.store.is_alive(cur) && depth < 32) {
+        if (self.comp.elem_for_node(cur) == ELEM_SLIDER) {
+            return cur;
+        }
+        if (cur.eq(self.root)) {
+            break;
+        }
+        match self.store.parent(cur) {
+            ok(p) => {
+                cur = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
+        depth += 1;
+    }
+    return NodeId.invalid();
+}
+
+fn SceneHost.update_slider_from_x(self: &mut SceneHost, slider_nid: NodeId, screen_x: f32) {
+    if (!self.has_comp || !slider_nid.is_valid() || !self.store.is_alive(slider_nid)) {
+        return;
+    }
+    let slot = slider_nid.index();
+    let bw = self.store.box_at(slot).w;
+    if (bw <= 2.0) {
+        return;
+    }
+    let sx = self.node_screen_pos(slider_nid)[0];
+    var min_v: f32 = 0.0;
+    var max_v: f32 = 100.0;
+    var step_v: f32 = 1.0;
+    if let pe = self.store.paint_ext_at(slot) {
+        min_v = pe.slider_min;
+        max_v = pe.slider_max;
+        step_v = pe.slider_step;
+    }
+    if (max_v <= min_v) {
+        max_v = min_v + 100.0;
+    }
+    var t = (screen_x - sx) / bw;
+    if (t < 0.0) {
+        t = 0.0;
+    }
+    if (t > 1.0) {
+        t = 1.0;
+    }
+    var next_v = min_v + t * (max_v - min_v);
+    if (step_v > 0.0) {
+        let k = ((next_v - min_v) / step_v + 0.5) as i64;
+        next_v = min_v + (k as f32) * step_v;
+    }
+    if (next_v < min_v) {
+        next_v = min_v;
+    }
+    if (next_v > max_v) {
+        next_v = max_v;
+    }
+    self.timestamp_ms += 4;
+    if (self.comp.set_two_way_f64_for_node(
+        slider_nid,
+        next_v as f64,
+        &mut self.store,
+        &mut self.a11y,
+        self.timestamp_ms
+    )) {
+        self.needs_layout = true;
+        self.needs_paint = true;
+    }
+}
+
+pub fn SceneHost.dispatch_pointer_down(self: &mut SceneHost, x: f32, y: f32, button: u8) {
+    var click_ms = self.timestamp_ms;
+    if (self.now_ms > click_ms) {
+        click_ms = self.now_ms;
+    }
+    self.dispatch_pointer_down_at(x, y, button, click_ms);
+}
+
+fn SceneHost.try_begin_scrollbar_drag_rec(self: &mut SceneHost, slot: u32, x: f32, y: f32): bool {
+    let lf = self.store.link_at(slot).flags;
+    let st = *self.store.style_at(slot);
+    if (st.display == DISPLAY_NONE || (lf & FLAG_VISIBLE) == 0 || (lf & FLAG_HIDDEN) != 0) {
+        return false;
+    }
+    var ch = self.store.link_at(slot).last_child;
+    while (ch != NONE_SLOT) {
+        if (self.try_begin_scrollbar_drag_rec(ch, x, y)) {
+            return true;
+        }
+        ch = self.store.link_at(ch).prev_sibling;
+    }
+    if (st.overflow_y == OVERFLOW_SCROLL || st.overflow_y == OVERFLOW_AUTO) {
+        let nid = self.store.node_id_at(slot);
+        let sb = *self.store.box_at(slot);
+        let bounds = compute_scroll_content_bounds(&self.store, slot);
+        if (bounds[1] > sb.h + 1.0 && sb.w >= 12.0 && sb.h >= 12.0) {
+            let pos = self.node_screen_pos(nid);
+            if (x >= pos[0] + sb.w - 12.0 && x <= pos[0] + sb.w && y >= pos[1] && y <= pos[1] + sb.h) {
+                var thumb_h = sb.h * (sb.h / bounds[1]);
+                if (thumb_h < 20.0) {
+                    thumb_h = 20.0;
+                }
+                if (thumb_h > sb.h - 8.0) {
+                    thumb_h = sb.h - 8.0;
+                }
+                var eff_track = (sb.h - 8.0) - thumb_h;
+                if (eff_track < 1.0) {
+                    eff_track = 1.0;
+                }
+                self.active_scroll_node = nid;
+                self.active_scroll_start_y = y;
+                self.active_scroll_origin = sb.scroll_y;
+                self.active_scroll_track_h = eff_track;
+                self.active_scroll_max = bounds[1] - sb.h;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+pub fn SceneHost.dispatch_pointer_down_at(
+    self: &mut SceneHost,
+    x: f32,
+    y: f32,
+    button: u8,
+    click_ms: u64
+) {
+    if (!self.store.is_alive(self.root)) {
+        return;
+    }
+    let root_idx = self.root.index();
+    if (button == 1 && self.try_begin_scrollbar_drag_rec(root_idx, x, y)) {
+        self.captured_node = self.active_scroll_node;
+        self.needs_paint = true;
+        return;
+    }
+    self.focus_visible = false;
+    self.text_selecting = false;
+    let prev_focus = self.focus.focused;
+    let hit = hit_test(&self.store, self.root, x, y);
+    if (button == 1) {
+        self.dismiss_overlays_outside(hit);
+    }
+    let post_hit = hit_test(&self.store, self.root, x, y);
+    if (button == 1 && self.inspector.enabled) {
+        self.inspector.inspect_click(&self.store, self.root, x, y);
+        self.needs_paint = true;
+    }
+    if (post_hit.is_valid()) {
+        discard self.focus.capture_pointer(&self.store, post_hit);
+        self.captured_node = post_hit;
+        var did_focus = false;
+        var cur = post_hit;
+        while (cur.is_valid() && self.store.is_alive(cur)) {
+            if (self.focus.focus(&self.store, cur, false)) {
+                did_focus = true;
+                self.a11y_dirty = false;
+                self.uia_dirty = true;
+                discard self.a11y.publish(&self.store, self.root, self.focus.focused);
+                break;
+            }
+            if (cur.eq(self.root)) {
+                break;
+            }
+            match self.store.parent(cur) {
+                ok(p) => {
+                    cur = p;
+                },
+                err(_) => {
+                    break;
+                },
+            };
+        }
+        if (!did_focus && self.focus.focused.is_valid()) {
+            self.focus.blur();
+            self.a11y_dirty = false;
+            self.uia_dirty = true;
+            discard self.a11y.publish(&self.store, self.root, self.focus.focused);
+        }
+        let next_focus = self.focus.focused;
+        self.dispatch_focus_change(prev_focus, next_focus);
+        self.sync_interactive_states();
+        if (did_focus && self.focused_is_text_input() && self.store.is_alive(
+            self.focus.focused
+        )) {
+            self.ensure_edit_bound();
+            let pos = self.node_screen_pos(self.focus.focused);
+            let pad = self.store.style_at(self.focus.focused.index()).pad;
+            var rel_x = (x - (pos[0] + pad[3])) + self.text_scroll_x;
+            if (rel_x < 0.0) {
+                rel_x = 0.0;
+            }
+            var rel_y = (y - (pos[1] + pad[0])) + self.text_scroll_y;
+            if (rel_y < 0.0) {
+                rel_y = 0.0;
+            }
+            var streak: u8 = 1;
+            let dx = x - self.last_text_click_x;
+            let dy = y - self.last_text_click_y;
+            if (prev_focus.eq(self.focus.focused) && click_ms >= self.last_text_click_ms && (click_ms - self.last_text_click_ms) <= 450 && (dx * dx + dy * dy) <= 36.0) {
+                if (self.pending_click_streak == 1) {
+                    streak = 2;
+                } else if (self.pending_click_streak == 2) {
+                    streak = 3;
+                } else {
+                    streak = 1;
+                }
+            }
+            self.last_text_click_ms = click_ms;
+            self.last_text_click_x = x;
+            self.last_text_click_y = y;
+            self.pending_click_streak = streak;
+            self.pending_click_caret_x = rel_x;
+            self.pending_click_caret_y = rel_y;
+            self.pending_drag_caret_x = null;
+            self.pending_drag_caret_y = null;
+            if (button == 1 && streak == 1) {
+                self.text_selecting = true;
+            }
+            var blink_anchor = self.timestamp_ms;
+            if (self.now_ms > 0) {
+                blink_anchor = self.now_ms;
+            }
+            self.caret_blink_anchor_ms = blink_anchor;
+            self.caret_visible = true;
+            self.needs_paint = true;
+        }
+
+        if (button == 1) {
+            let slider_nid = self.find_slider_ancestor(post_hit);
+            if (slider_nid.is_valid()) {
+                self.active_slider_node = slider_nid;
+                self.update_slider_from_x(slider_nid, x);
+            } else {
+                let drag_nid = self.find_draggable_ancestor(post_hit);
+                if (drag_nid.is_valid()) {
+                    self.sync_dnd_targets();
+                    var pl = DragPayload.empty();
+                    pl.source = drag_nid;
+                    if let pe = self.store.paint_ext_at(drag_nid.index()) {
+                        if (!pe.drag_mime.is_empty()) {
+                            pl.mime = String.from(pe.drag_mime.view());
+                        } else {
+                            pl.mime = String.from("text/plain");
+                        }
+                        pl.label = String.from(pe.element_id.view());
+                    } else {
+                        pl.mime = String.from("text/plain");
+                    }
+                    self.dnd.begin_press(x, y, move pl);
+                }
+            }
+        }
+
+        if (button == 1 && self.has_comp) {
+            if let target = self.find_clickable_target(post_hit) {
+                self.dispatch_target_event(move target);
+                self.drain_comp_transitions();
+                self.last_click_clicks += 1;
+                self.needs_layout = true;
+                self.needs_paint = true;
+            }
+        }
+    } else {
+        self.focus.blur();
+        self.dispatch_focus_change(prev_focus, NodeId.invalid());
+        self.sync_interactive_states();
+        self.needs_paint = true;
+    }
+}
+
+pub fn SceneHost.dispatch_pointer_up(self: &mut SceneHost, x: f32, y: f32, button: u8) {
+    if (button == 1) {
+        let dev = self.dnd.release_pointer(x, y);
+        self.dnd_drop_hover = NodeId.invalid();
+        let target_nid = match dev {
+            .dropped { target } => target,
+            _ => NodeId.invalid(),
+        };
+        if (target_nid.is_valid() && self.has_comp) {
+            if let target = self.find_event_target(target_nid, "drop") {
+                self.dispatch_target_event(move target);
+                self.drain_comp_transitions();
+                self.needs_layout = true;
+                self.needs_paint = true;
+            }
+        }
+    }
+    self.active_scroll_node = NodeId.invalid();
+    self.active_slider_node = NodeId.invalid();
+    self.text_selecting = false;
+    self.pending_drag_caret_x = null;
+    self.pending_drag_caret_y = null;
+    self.focus.release_pointer();
+    self.captured_node = NodeId.invalid();
+    self.sync_interactive_states();
+}
+
+fn SceneHost.sync_comp_edit_state(self: &mut SceneHost) {
+    var txn = self.comp.begin_txn();
+    txn.set_value(
+        &self.comp.bundle,
+        self.comp.two_way_slot,
+        .str_val { v: String.from(self.comp.edit_ctrl.value()) }
+    );
+    discard self.comp.commit_txn(
+        move txn,
+        &mut self.store,
+        &mut self.a11y,
+        self.timestamp_ms
+    );
+}
+
+pub fn SceneHost.focused_is_multiline(self: &SceneHost): bool {
+    if (!self.focus.focused.is_valid()) {
+        return false;
+    }
+    let fk = self.focus.focused.repr();
+    for (var i: usize = 0; i < self.a11y.committed.nodes.len(); i += 1) {
+        let n = &self.a11y.committed.nodes[i];
+        if (n.a11y_id == fk && n.role == ROLE_MULTILINE_TEXT_INPUT) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn SceneHost.focused_is_slider(self: &SceneHost): bool {
+    if (!self.focus.focused.is_valid()) {
+        return false;
+    }
+    let fk = self.focus.focused.repr();
+    for (var i: usize = 0; i < self.a11y.committed.nodes.len(); i += 1) {
+        let n = &self.a11y.committed.nodes[i];
+        if (n.a11y_id == fk && n.role == ROLE_SLIDER) {
+            return true;
+        }
+    }
+    return false;
+}
+
+pub fn SceneHost.focused_is_text_input(self: &SceneHost): bool {
+    if (!self.focus.focused.is_valid()) {
+        return false;
+    }
+    let fk = self.focus.focused.repr();
+    for (var i: usize = 0; i < self.a11y.committed.nodes.len(); i += 1) {
+        let n = &self.a11y.committed.nodes[i];
+        if (n.a11y_id == fk && (n.role == ROLE_TEXT_INPUT || n.role == ROLE_MULTILINE_TEXT_INPUT)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+pub fn SceneHost.is_text_input_focused(self: &SceneHost): bool => self.focused_is_text_input();
+
+pub fn SceneHost.uses_comp_edit(self: &SceneHost): bool {
+    if (!self.has_comp || !self.comp.has_two_way) {
+        return false;
+    }
+    if (!self.focus.focused.is_valid()) {
+        return true;
+    }
+    if (!self.focused_is_text_input()) {
+        return false;
+    }
+    let es = self.comp.edit_site as usize;
+    if (es >= self.comp.site_nodes.len()) {
+        return true;
+    }
+    return self.comp.site_nodes[es].eq(self.focus.focused);
+}
+
+pub fn SceneHost.ensure_edit_bound(self: &mut SceneHost) {
+    if (!self.focused_is_text_input() || !self.store.is_alive(self.focus.focused) || self.uses_comp_edit()) {
+        return;
+    }
+    let fslot = self.focus.focused.index();
+    if (self.edit_bound_slot != fslot) {
+        self.edit_bound_slot = fslot;
+        self.text_scroll_x = 0.0;
+        self.edit = EditController.new();
+        if let te = self.store.text_ext_at(fslot) {
+            discard self.edit.host_set_value(te.text.view());
+            self.edit.move_end(false);
+        }
+    }
+}
+
+pub fn SceneHost.tick_caret_blink(self: &mut SceneHost, now_ms: u64): bool {
+    if (!self.focused_is_text_input()) {
+        if (self.caret_visible) {
+            self.caret_visible = false;
+        }
+        return false;
+    }
+    var elapsed: u64 = 0;
+    if (now_ms >= self.caret_blink_anchor_ms) {
+        elapsed = now_ms - self.caret_blink_anchor_ms;
+    }
+    let vis = ((elapsed / 530) % 2) == 0;
+    if (vis != self.caret_visible) {
+        self.caret_visible = vis;
+        self.needs_paint = true;
+        return true;
+    }
+    return false;
+}
+
+pub fn SceneHost.dispatch_text_str(self: &mut SceneHost, text: StringView) {
+    if (text.bytes().is_empty()) {
+        return;
+    }
+    if (text.bytes().len() == 1 && (text.bytes()[0] < 32 || text.bytes()[0] == 127)) {
+        return;
+    }
+    self.timestamp_ms += 8;
+    self.caret_blink_anchor_ms = self.timestamp_ms;
+    self.caret_visible = true;
+    if (self.uses_comp_edit()) {
+        discard self.comp.edit_ctrl.insert_text(text, self.timestamp_ms);
+        self.sync_comp_edit_state();
+        self.needs_layout = true;
+        self.needs_paint = true;
+        return;
+    }
+    if (self.focused_is_text_input() && self.store.is_alive(self.focus.focused)) {
+        self.ensure_edit_bound();
+        discard self.edit.insert_text(text, self.timestamp_ms);
+        discard self.store.set_node_text(self.focus.focused, self.edit.value());
+        if (self.has_comp) {
+            discard self.comp.set_two_way_str_for_node(
+                self.focus.focused,
+                self.edit.value(),
+                &mut self.store,
+                &mut self.a11y,
+                self.timestamp_ms
+            );
+        }
+        self.needs_layout = true;
+        self.needs_paint = true;
+    }
+}
+
+pub fn SceneHost.copy_focused_selection(self: &mut SceneHost): String? {
+    if (!self.focused_is_text_input()) {
+        return null;
+    }
+    var out = String.new();
+    if (self.uses_comp_edit()) {
+        out = self.comp.edit_ctrl.selected_text();
+    } else if (self.store.is_alive(self.focus.focused)) {
+        self.ensure_edit_bound();
+        out = self.edit.selected_text();
+    }
+    if (out.is_empty()) {
+        return null;
+    }
+    self.internal_clipboard = String.from(out.view());
+    self.pending_clipboard_write = String.from(out.view());
+    return move out;
+}
+
+pub fn SceneHost.cut_focused_selection(self: &mut SceneHost): String? {
+    if (!self.focused_is_text_input()) {
+        return null;
+    }
+    self.timestamp_ms += 8;
+    var out = String.new();
+    if (self.uses_comp_edit()) {
+        out = self.comp.edit_ctrl.cut(self.timestamp_ms);
+        if (!out.is_empty()) {
+            self.sync_comp_edit_state();
+            self.needs_layout = true;
+            self.needs_paint = true;
+        }
+    } else if (self.store.is_alive(self.focus.focused)) {
+        self.ensure_edit_bound();
+        out = self.edit.cut(self.timestamp_ms);
+        if (!out.is_empty()) {
+            discard self.store.set_node_text(self.focus.focused, self.edit.value());
+            if (self.has_comp) {
+                discard self.comp.set_two_way_str_for_node(
+                    self.focus.focused,
+                    self.edit.value(),
+                    &mut self.store,
+                    &mut self.a11y,
+                    self.timestamp_ms
+                );
+            }
+            self.needs_layout = true;
+            self.needs_paint = true;
+        }
+    }
+    if (out.is_empty()) {
+        return null;
+    }
+    self.internal_clipboard = String.from(out.view());
+    self.pending_clipboard_write = String.from(out.view());
+    return move out;
+}
+
+pub fn SceneHost.paste_text(self: &mut SceneHost, text: StringView): bool {
+    if (!self.focused_is_text_input() || text.bytes().is_empty()) {
+        return false;
+    }
+    self.timestamp_ms += 8;
+    self.caret_blink_anchor_ms = self.timestamp_ms;
+    self.caret_visible = true;
+    if (self.uses_comp_edit()) {
+        if (self.comp.edit_ctrl.insert_text(text, self.timestamp_ms)) {
+            self.sync_comp_edit_state();
+            self.needs_layout = true;
+            self.needs_paint = true;
+            return true;
+        }
+        return false;
+    }
+    if (self.store.is_alive(self.focus.focused)) {
+        self.ensure_edit_bound();
+        if (self.edit.insert_text(text, self.timestamp_ms)) {
+            discard self.store.set_node_text(self.focus.focused, self.edit.value());
+            if (self.has_comp) {
+                discard self.comp.set_two_way_str_for_node(
+                    self.focus.focused,
+                    self.edit.value(),
+                    &mut self.store,
+                    &mut self.a11y,
+                    self.timestamp_ms
+                );
+            }
+            self.needs_layout = true;
+            self.needs_paint = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+pub fn SceneHost.paste_internal_clipboard(self: &mut SceneHost): bool {
+    let cb = String.from(self.internal_clipboard.view());
+    return self.paste_text(cb.view());
+}
+
+pub fn SceneHost.take_clipboard_write(self: &mut SceneHost): String? {
+    var out: String? = null;
+    if let pending = &self.pending_clipboard_write {
+        out = String.from(pending.view());
+    }
+    self.pending_clipboard_write = null;
+    return move out;
+}
+
+pub fn SceneHost.take_paste_pending(self: &mut SceneHost): bool {
+    let p = self.paste_pending;
+    self.paste_pending = false;
+    return p;
+}
+
+pub fn SceneHost.dispatch_ime_start(self: &mut SceneHost) {
+    if (!self.focused_is_text_input()) {
+        return;
+    }
+    self.dispatch_ime_preedit("", 0);
+}
+
+pub fn SceneHost.dispatch_ime_preedit(
+    self: &mut SceneHost,
+    preview: StringView,
+    cursor: usize
+) {
+    if (!self.focused_is_text_input()) {
+        return;
+    }
+    if (self.uses_comp_edit()) {
+        self.comp.edit_ctrl.ime_update(preview, cursor);
+    } else if (self.store.is_alive(self.focus.focused)) {
+        self.ensure_edit_bound();
+        self.edit.ime_update(preview, cursor);
+    }
+    self.caret_visible = true;
+    self.needs_paint = true;
+}
+
+pub fn SceneHost.dispatch_ime_commit(self: &mut SceneHost, committed: StringView) {
+    if (!self.focused_is_text_input()) {
+        return;
+    }
+    self.timestamp_ms += 8;
+    self.caret_blink_anchor_ms = self.timestamp_ms;
+    self.caret_visible = true;
+    if (self.uses_comp_edit()) {
+        discard self.comp.edit_ctrl.ime_commit(committed, self.timestamp_ms);
+        self.sync_comp_edit_state();
+        self.needs_layout = true;
+        self.needs_paint = true;
+        return;
+    }
+    if (self.store.is_alive(self.focus.focused)) {
+        self.ensure_edit_bound();
+        discard self.edit.ime_commit(committed, self.timestamp_ms);
+        discard self.store.set_node_text(self.focus.focused, self.edit.value());
+        if (self.has_comp) {
+            discard self.comp.set_two_way_str_for_node(
+                self.focus.focused,
+                self.edit.value(),
+                &mut self.store,
+                &mut self.a11y,
+                self.timestamp_ms
+            );
+        }
+        self.needs_layout = true;
+        self.needs_paint = true;
+    }
+}
+
+pub fn SceneHost.dispatch_ime_end(self: &mut SceneHost) {
+    if (self.uses_comp_edit()) {
+        self.comp.edit_ctrl.ime_cancel();
+    } else {
+        self.edit.ime_cancel();
+    }
+    self.needs_paint = true;
+}
+
+pub fn SceneHost.ime_caret_screen_rect(self: &SceneHost): f32[4]? {
+    if (!self.has_ime_caret) {
+        return null;
+    }
+    return self.ime_caret_rect;
+}
+
+pub fn SceneHost.set_ime_preedit(self: &mut SceneHost, text: StringView, cursor: usize) {
+    self.dispatch_ime_preedit(text, cursor);
+}
+
+pub fn SceneHost.clear_ime_preedit(self: &mut SceneHost) {
+    self.dispatch_ime_end();
+}
+
+pub fn SceneHost.commit_ime_text(self: &mut SceneHost, text: StringView) {
+    self.dispatch_ime_commit(text);
+}
+
+pub fn SceneHost.is_ime_composing(self: &SceneHost): bool {
+    if (!self.focused_is_text_input()) {
+        return false;
+    }
+    if (self.uses_comp_edit()) {
+        return self.comp.edit_ctrl.is_composing();
+    }
+    return self.edit.is_composing();
+}
+
+pub fn SceneHost.dispatch_char(self: &mut SceneHost, ch: u32) {
+    if (ch < 32 || ch == 127) {
+        return;
+    }
+    var buf: u8[4] = [0; 4];
+    var blen: usize = 1;
+    if (ch < 0x80) {
+        buf[0] = ch as u8;
+    } else if (ch < 0x800) {
+        buf[0] = (0xC0 | (ch >> 6)) as u8;
+        buf[1] = (0x80 | (ch & 0x3F)) as u8;
+        blen = 2;
+    } else if (ch < 0x1_0000) {
+        buf[0] = (0xE0 | (ch >> 12)) as u8;
+        buf[1] = (0x80 | ((ch >> 6) & 0x3F)) as u8;
+        buf[2] = (0x80 | (ch & 0x3F)) as u8;
+        blen = 3;
+    } else {
+        buf[0] = (0xF0 | (ch >> 18)) as u8;
+        buf[1] = (0x80 | ((ch >> 12) & 0x3F)) as u8;
+        buf[2] = (0x80 | ((ch >> 6) & 0x3F)) as u8;
+        buf[3] = (0x80 | (ch & 0x3F)) as u8;
+        blen = 4;
+    }
+    let s = String.from_utf8_lossy((&buf)[0..blen]);
+    self.dispatch_text_str(s.view());
+}
+
+pub fn SceneHost.take_keys(self: &mut SceneHost, out: &mut ArrayList<u32>) {
+    out.clear();
+    for (var i: usize = 0; i < self.recent_keys.len(); i += 1) {
+        out.push(self.recent_keys[i]);
+    }
+    self.recent_keys.clear();
+}
+
+pub fn SceneHost.dispatch_key_up(self: &mut SceneHost, key: u32) {
+    if (key == 0x10 || key == 0xA0 || key == 0xA1 || key == 0xFFE1 || key == 0xFFE2) {
+        self.held_mods = self.held_mods & ~MOD_SHIFT;
+    } else if (key == 0x11 || key == 0xA2 || key == 0xA3 || key == 0xFFE3 || key == 0xFFE4) {
+        self.held_mods = self.held_mods & ~MOD_CTRL;
+    } else if (key == 0x12 || key == 0xA4 || key == 0xA5 || key == 0xFFE9 || key == 0xFFEA) {
+        self.held_mods = self.held_mods & ~MOD_ALT;
+    }
+}
+
+fn SceneHost.apply_edit_key(self: &mut SceneHost, key: u32, mods: u8): bool {
+    let shift = (mods & MOD_SHIFT) != 0;
+    let ctrl = (mods & MOD_CTRL) != 0;
+    let is_ml = self.focused_is_multiline();
+    let is_bs = key == 8 || key == 0xFF08;
+    let is_del = key == 0x2E || key == 0xFFFF;
+    let is_left = key == 0x25 || key == 0xFF51;
+    let is_right = key == 0x27 || key == 0xFF53;
+    let is_up = is_ml && (key == 0x26 || key == 0xFF52);
+    let is_down = is_ml && (key == 0x28 || key == 0xFF54);
+    let is_enter = is_ml && (key == 13 || key == 0xFF0D);
+    let is_home = key == 0x24 || key == 0xFF50;
+    let is_end = key == 0x23 || key == 0xFF57;
+    let is_ctrl_a = ctrl && (key == 65 || key == 97);
+    let is_ctrl_c = ctrl && (key == 67 || key == 99);
+    let is_ctrl_x = ctrl && (key == 88 || key == 120);
+    let is_ctrl_v = ctrl && (key == 86 || key == 118);
+    let is_ctrl_z = ctrl && (key == 90 || key == 122);
+    let is_ctrl_y = ctrl && (key == 89 || key == 121);
+    if (!is_bs && !is_del && !is_left && !is_right && !is_up && !is_down && !is_enter && !is_home && !is_end && !is_ctrl_a && !is_ctrl_c && !is_ctrl_x && !is_ctrl_v && !is_ctrl_z && !is_ctrl_y) {
+        return false;
+    }
+
+    let comp_mode = self.uses_comp_edit();
+    if (!comp_mode && !(self.focused_is_text_input() && self.store.is_alive(self.focus.focused))) {
+        return false;
+    }
+    if (!comp_mode) {
+        self.ensure_edit_bound();
+    }
+
+    if (is_ctrl_c) {
+        discard self.copy_focused_selection();
+        return true;
+    }
+    if (is_ctrl_x) {
+        discard self.cut_focused_selection();
+        return true;
+    }
+    if (is_ctrl_v) {
+        self.paste_pending = true;
+        return true;
+    }
+
+    self.timestamp_ms += 8;
+    self.caret_blink_anchor_ms = self.timestamp_ms;
+    self.caret_visible = true;
+    var text_mutated = false;
+
+    if (comp_mode) {
+        if (is_bs) {
+            text_mutated = self.comp.edit_ctrl.backspace(self.timestamp_ms);
+        } else if (is_del) {
+            text_mutated = self.comp.edit_ctrl.delete_forward(self.timestamp_ms);
+        } else if (is_enter) {
+            text_mutated = self.comp.edit_ctrl.insert_text("\n", self.timestamp_ms);
+        } else if (is_up) {
+            self.comp.edit_ctrl.move_up(shift);
+        } else if (is_down) {
+            self.comp.edit_ctrl.move_down(shift);
+        } else if (is_left) {
+            if (ctrl) {
+                self.comp.edit_ctrl.move_word_left(shift);
+            } else {
+                self.comp.edit_ctrl.move_left(shift);
+            }
+        } else if (is_right) {
+            if (ctrl) {
+                self.comp.edit_ctrl.move_word_right(shift);
+            } else {
+                self.comp.edit_ctrl.move_right(shift);
+            }
+        } else if (is_home) {
+            self.comp.edit_ctrl.move_home(shift);
+        } else if (is_end) {
+            self.comp.edit_ctrl.move_end(shift);
+        } else if (is_ctrl_a) {
+            self.comp.edit_ctrl.select_all();
+        } else if (is_ctrl_z) {
+            text_mutated = self.comp.edit_ctrl.undo();
+        } else if (is_ctrl_y) {
+            text_mutated = self.comp.edit_ctrl.redo();
+        }
+        if (text_mutated) {
+            self.sync_comp_edit_state();
+            self.needs_layout = true;
+        }
+    } else {
+        if (is_bs) {
+            text_mutated = self.edit.backspace(self.timestamp_ms);
+        } else if (is_del) {
+            text_mutated = self.edit.delete_forward(self.timestamp_ms);
+        } else if (is_enter) {
+            text_mutated = self.edit.insert_text("\n", self.timestamp_ms);
+        } else if (is_up) {
+            self.edit.move_up(shift);
+        } else if (is_down) {
+            self.edit.move_down(shift);
+        } else if (is_left) {
+            if (ctrl) {
+                self.edit.move_word_left(shift);
+            } else {
+                self.edit.move_left(shift);
+            }
+        } else if (is_right) {
+            if (ctrl) {
+                self.edit.move_word_right(shift);
+            } else {
+                self.edit.move_right(shift);
+            }
+        } else if (is_home) {
+            self.edit.move_home(shift);
+        } else if (is_end) {
+            self.edit.move_end(shift);
+        } else if (is_ctrl_a) {
+            self.edit.select_all();
+        } else if (is_ctrl_z) {
+            text_mutated = self.edit.undo();
+        } else if (is_ctrl_y) {
+            text_mutated = self.edit.redo();
+        }
+        if (text_mutated) {
+            discard self.store.set_node_text(self.focus.focused, self.edit.value());
+            if (self.has_comp) {
+                discard self.comp.set_two_way_str_for_node(
+                    self.focus.focused,
+                    self.edit.value(),
+                    &mut self.store,
+                    &mut self.a11y,
+                    self.timestamp_ms
+                );
+            }
+            self.needs_layout = true;
+        }
+    }
+    self.needs_paint = true;
+    return true;
+}
+
+fn SceneHost.ensure_action_id(self: &mut SceneHost, action_name: StringView): ActionId {
+    for (var i: usize = 0; i < self.action_names.len(); i += 1) {
+        if (sv_eq(self.action_names[i].view(), action_name)) {
+            return ActionId.from_u32((i + 1) as u32);
+        }
+    }
+    self.action_names.push(String.from(action_name));
+    return ActionId.from_u32(self.action_names.len() as u32);
+}
+
+pub fn SceneHost.bind_action_key(
+    self: &mut SceneHost,
+    context: StringView,
+    key: u32,
+    mods: u8,
+    action_name: StringView
+): u32 {
+    let aid = self.ensure_action_id(action_name);
+    self.action_reg_ctxs.push(String.from(context));
+    self.action_reg_names.push(String.from(action_name));
+    self.keymap.bind(context, KeyStroke { key: key, mods: mods }, aid);
+    return aid.raw();
+}
+
+pub fn SceneHost.bind_action_chord(
+    self: &mut SceneHost,
+    context: StringView,
+    k1: u32,
+    m1: u8,
+    k2: u32,
+    m2: u8,
+    action_name: StringView,
+): u32 {
+    let aid = self.ensure_action_id(action_name);
+    self.action_reg_ctxs.push(String.from(context));
+    self.action_reg_names.push(String.from(action_name));
+    self.keymap.bind_chord(
+        context,
+        KeyStroke { key: k1, mods: m1 },
+        KeyStroke { key: k2, mods: m2 },
+        aid
+    );
+    return aid.raw();
+}
+
+pub fn SceneHost.rebuild_key_context_stack(self: &mut SceneHost) {
+    self.ctx_stack.clear();
+    if (!self.store.is_alive(self.root)) {
+        return;
+    }
+    var cur = self.focus.focused;
+    if (!cur.is_valid() || !self.store.is_alive(cur)) {
+        cur = self.root;
+    }
+    var depth: usize = 0;
+    while (cur.is_valid() && self.store.is_alive(cur) && depth < 64) {
+        if let pe = self.store.paint_ext_at(cur.index()) {
+            if (!pe.key_context.is_empty()) {
+                self.ctx_stack.push(pe.key_context.view());
+            }
+        }
+        if (cur.eq(self.root)) {
+            break;
+        }
+        match self.store.parent(cur) {
+            ok(p) => {
+                cur = p;
+            },
+            err(_) => {
+                break;
+            },
+        };
+        depth += 1;
+    }
+}
+
+pub fn SceneHost.list_available_actions(self: &mut SceneHost): ArrayList<String> {
+    self.rebuild_key_context_stack();
+    var out = ArrayList<String>.new();
+    for (var i: usize = 0; i < self.action_reg_names.len(); i += 1) {
+        let ctx_sv = self.action_reg_ctxs[i].view();
+        if (!ctx_sv.bytes().is_empty() && !self.ctx_stack.contains(ctx_sv)) {
+            continue;
+        }
+        let nm_sv = self.action_reg_names[i].view();
+        var seen = false;
+        for (var j: usize = 0; j < out.len(); j += 1) {
+            if (sv_eq(out[j].view(), nm_sv)) {
+                seen = true;
+                break;
+            }
+        }
+        if (!seen) {
+            out.push(String.from(nm_sv));
+        }
+    }
+    return move out;
+}
+
+pub fn SceneHost.dispatch_key_down(self: &mut SceneHost, key: u32, mods: u8) {
+    if (key == 0x10 || key == 0xA0 || key == 0xA1 || key == 0xFFE1 || key == 0xFFE2) {
+        self.held_mods = self.held_mods | MOD_SHIFT;
+    } else if (key == 0x11 || key == 0xA2 || key == 0xA3 || key == 0xFFE3 || key == 0xFFE4) {
+        self.held_mods = self.held_mods | MOD_CTRL;
+    } else if (key == 0x12 || key == 0xA4 || key == 0xA5 || key == 0xFFE9 || key == 0xFFEA) {
+        self.held_mods = self.held_mods | MOD_ALT;
+    }
+    let m = mods | self.held_mods;
+    self.recent_keys.push(key);
+    if (key == 0x7B || key == 0xFFC9) {
+        discard self.inspector.toggle();
+        self.needs_paint = true;
+        return;
+    }
+    if (key == 27 || key == 0xFF1B) {
+        if (self.dismiss_top_overlay_escape()) {
+            self.last_escape_dismissed = true;
+            return;
+        }
+    }
+    if (key == 9 || key == 0xFF09) {
+        let prev_focus = self.focus.focused;
+        self.focus_visible = true;
+        discard self.focus.tab_move(&self.store, self.root, (m & MOD_SHIFT) != 0);
+        self.a11y_dirty = false;
+        self.uia_dirty = true;
+        discard self.a11y.publish(&self.store, self.root, self.focus.focused);
+        let next_focus = self.focus.focused;
+        self.scroll_node_into_view(next_focus);
+        self.dispatch_focus_change(prev_focus, next_focus);
+        self.sync_interactive_states();
+        if (self.focused_is_text_input()) {
+            self.ensure_edit_bound();
+            self.caret_blink_anchor_ms = self.timestamp_ms;
+            self.caret_visible = true;
+        }
+        self.needs_paint = true;
+        return;
+    }
+    if (self.focused_is_slider() && self.has_comp && self.store.is_alive(self.focus.focused)) {
+        let sl_left = key == 0x25 || key == 0xFF51;
+        let sl_right = key == 0x27 || key == 0xFF53;
+        if (sl_left || sl_right) {
+            let slot = self.focus.focused.index();
+            var min_v: f32 = 0.0;
+            var max_v: f32 = 100.0;
+            var step_v: f32 = 1.0;
+            var cur_v: f32 = 0.0;
+            if let pe = self.store.paint_ext_at(slot) {
+                min_v = pe.slider_min;
+                max_v = pe.slider_max;
+                step_v = pe.slider_step;
+                cur_v = pe.slider_val;
+            }
+            if (step_v <= 0.0) {
+                step_v = 1.0;
+            }
+            var delta = step_v;
+            if ((m & MOD_SHIFT) != 0) {
+                delta *= 10.0;
+            }
+            var next_v = cur_v - delta;
+            if (sl_right) {
+                next_v = cur_v + delta;
+            }
+            if (next_v < min_v) {
+                next_v = min_v;
+            }
+            if (next_v > max_v) {
+                next_v = max_v;
+            }
+            self.timestamp_ms += 8;
+            discard self.comp.set_two_way_f64_for_node(
+                self.focus.focused,
+                next_v as f64,
+                &mut self.store,
+                &mut self.a11y,
+                self.timestamp_ms
+            );
+            self.needs_layout = true;
+            self.needs_paint = true;
+            return;
+        }
+    }
+    if (self.apply_edit_key(key, m)) {
+        return;
+    }
+    self.rebuild_key_context_stack();
+    let act_match = self.keymap.resolve_stack(
+        &self.ctx_stack,
+        KeyStroke { key: key, mods: m }
+    );
+    let aid_raw = match act_match {
+        .action { id } => id.raw(),
+        _ => 0,
+    };
+    if (aid_raw > 0 && (aid_raw as usize) <= self.action_names.len() && self.has_comp) {
+        var ev_name = String.from("action.");
+        ev_name.push_str(self.action_names[(aid_raw - 1) as usize].view());
+        var start = self.focus.focused;
+        if (!start.is_valid() || !self.store.is_alive(start)) {
+            start = self.root;
+        }
+        if let target = self.find_event_target(start, ev_name.view()) {
+            self.dispatch_target_event(move target);
+            self.drain_comp_transitions();
+            self.needs_layout = true;
+            self.needs_paint = true;
+        }
+    }
+}

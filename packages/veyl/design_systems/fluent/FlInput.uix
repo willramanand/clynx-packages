@@ -1,0 +1,142 @@
+@ui 1
+@component fluent.FlInput
+@prop string label = "Label"
+@prop string hint = ""
+@prop string error = ""
+@prop string appearance = "outline"
+@slot default
+
+@derived bool is_darker = appearance == "filled-darker"
+@derived bool is_lighter = appearance == "filled-lighter"
+@derived bool is_underline = appearance == "underline"
+@derived bool has_error = !empty(error)
+@derived bool has_hint = !has_error && !empty(hint)
+@derived bool sh_out_err = !is_darker && !is_lighter && !is_underline && has_error
+@derived bool sh_dark_ok = is_darker && !has_error
+@derived bool sh_dark_err = is_darker && has_error
+@derived bool sh_light_ok = is_lighter && !has_error
+@derived bool sh_under_ok = is_underline && !has_error
+
+<column class="fl-field">
+  @if (!empty(label)) {
+    <text class="fl-field-label">@label</text>
+  }
+  <row
+    class="fl-field-shell"
+    class:sh-out-err="sh_out_err"
+    class:sh-dark-ok="sh_dark_ok"
+    class:sh-dark-err="sh_dark_err"
+    class:sh-light-ok="sh_light_ok"
+    class:sh-under-ok="sh_under_ok">
+    <slot class="fl-field-slot"/>
+  </row>
+  @if (has_error) {
+    <text class="fl-field-err">@error</text>
+  } else {
+    @if (has_hint) {
+      <text class="fl-field-hint">@hint</text>
+    }
+  }
+</column>
+
+<style>
+.fl-field {
+  gap: 4px;
+  align-items: stretch;
+}
+.fl-field-label {
+  font-family: var(--fl-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fl-fg-1);
+}
+.fl-field-shell {
+  min-width: 170px;
+  height: 32px;
+  padding: 0px 10px;
+  border-radius: var(--fl-radius-md);
+  background-color: var(--fl-bg-1);
+  border: 1px solid var(--fl-stroke-1);
+  box-shadow: 0 1px 0 var(--fl-stroke-bottom);
+  align-items: center;
+  transition: border-color 110ms ease-out;
+}
+.fl-field-shell:focus-within {
+  box-shadow: 0 2px 0 var(--fl-compound-brand-bg);
+}
+.fl-field-shell.sh-out-err {
+  border-color: var(--fl-danger-border);
+  box-shadow: 0 2px 0 var(--fl-danger-fg);
+}
+.fl-field-shell.sh-dark-ok {
+  background-color: var(--fl-bg-3);
+  border-width: 0px;
+  border-bottom-width: 1px;
+  border-color: var(--fl-stroke-bottom);
+  box-shadow: none;
+}
+.fl-field-shell.sh-dark-ok:focus-within {
+  border-width: 0px;
+  border-bottom-width: 2px;
+  border-color: var(--fl-compound-brand-bg);
+  box-shadow: none;
+}
+.fl-field-shell.sh-dark-err {
+  background-color: var(--fl-bg-3);
+  border-width: 0px;
+  border-bottom-width: 2px;
+  border-color: var(--fl-danger-fg);
+  box-shadow: none;
+}
+.fl-field-shell.sh-light-ok {
+  background-color: var(--fl-bg-1);
+  border-width: 0px;
+  border-bottom-width: 1px;
+  border-color: var(--fl-stroke-bottom);
+  box-shadow: none;
+}
+.fl-field-shell.sh-light-ok:focus-within {
+  border-width: 0px;
+  border-bottom-width: 2px;
+  border-color: var(--fl-compound-brand-bg);
+  box-shadow: none;
+}
+.fl-field-shell.sh-under-ok {
+  background-color: transparent;
+  border-radius: var(--fl-radius-none);
+  border-width: 0px;
+  border-bottom-width: 1px;
+  border-color: var(--fl-stroke-bottom);
+  box-shadow: none;
+  padding: 0px 4px;
+}
+.fl-field-shell.sh-under-ok:focus-within {
+  border-width: 0px;
+  border-bottom-width: 2px;
+  border-color: var(--fl-compound-brand-bg);
+  box-shadow: none;
+}
+.fl-field-slot {
+  flex-grow: 1;
+  flex-direction: row;
+  align-items: center;
+}
+.fl-input-native {
+  flex-grow: 1;
+  height: 26px;
+  background-color: transparent;
+  color: var(--fl-fg-1);
+  font-family: var(--fl-font-sans);
+  font-size: 14px;
+}
+.fl-field-hint {
+  font-family: var(--fl-font-sans);
+  font-size: 12px;
+  color: var(--fl-fg-3);
+}
+.fl-field-err {
+  font-family: var(--fl-font-sans);
+  font-size: 12px;
+  color: var(--fl-danger-fg);
+}
+</style>

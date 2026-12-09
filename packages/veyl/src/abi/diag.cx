@@ -1,0 +1,145 @@
+module abi::diag;
+
+import abi::types::VEYL_BUFFER_TOO_SMALL;
+import abi::types::VEYL_INVALID_ARGUMENT;
+import abi::types::VEYL_NOT_FOUND;
+import abi::types::VEYL_OK;
+import abi::types::VeylDiag;
+import abi::types::VeylStatus;
+import std::collection::ArrayList;
+import std::memory;
+import std::string::String;
+import std::string::StringView;
+
+pub const DIAG_RING_CAP: usize = 64;
+pub const MAX_DIAG_TEXT: usize = 256;
+
+struct DiagEntry {
+    serial: u64;
+    status: i32;
+    code: u32;
+    source_index: u32;
+    line: u32;
+    col: u32;
+    text: String;
+}
+
+/// Process-lifetime bounded 64-entry ring of sanitized diagnostics (no pointers/addresses).
+pub struct DiagRing {
+    entries: ArrayList<DiagEntry>;
+    pub next_serial: u64;
+}
+
+pub fn DiagRing.new(): DiagRing {
+    return {
+        entries: ArrayList<DiagEntry>.new(),
+        next_serial: 1,
+    };
+}
+
+fn sanitize_diag_text(msg: StringView): String {
+    var out = String.new();
+    let bytes = msg.bytes();
+    var lim = bytes.len();
+    if (lim > MAX_DIAG_TEXT) { lim = MAX_DIAG_TEXT; }
+    for (var i: usize = 0; i < lim; i += 1) {
+        let b = bytes[i];
+        if (b < 0x20 || b == 0x7F) {
+            out.push(' ');
+        } else if (b < 0x80) {
+            if let ch = char.from_u32(b as u32) { out.push(ch); }
+        } else {
+            out.push('?');
+        }
+    }
+    return move out;
+}
+
+pub fn DiagRing.push(
+    self: &mut DiagRing,
+    status: i32,
+    code: u32,
+    source_index: u32,
+    line: u32,
+    col: u32,
+    msg: StringView,
+): u64 {
+    let serial = self.next_serial;
+    self.next_serial += 1;
+    let entry = DiagEntry {
+        serial: serial,
+        status: status,
+        code: code,
+        source_index: source_index,
+        line: line,
+        col: col,
+        text: sanitize_diag_text(msg),
+    };
+    if (self.entries.len() < DIAG_RING_CAP) {
+        self.entries.push(move entry);
+    } else {
+        discard self.entries.remove(0);
+        self.entries.push(move entry);
+    }
+    return serial;
+}
+
+pub unsafe fn DiagRing.get(
+    self: &DiagRing,
+    serial_or_0: u64,
+    out_diag: (VeylDiag*)?,
+    buf: u8*?,
+    cap: usize,
+    out_needed: (usize*)?,
+): VeylStatus {
+    if (self.entries.is_empty()) {
+        return VEYL_NOT_FOUND;
+    }
+    var found_idx = self.entries.len();
+    if (serial_or_0 == 0) {
+        found_idx = self.entries.len() - 1;
+    } else {
+        for (var i: usize = 0; i < self.entries.len(); i += 1) {
+            if (self.entries[i].serial == serial_or_0) {
+                found_idx = i;
+                break;
+            }
+        }
+    }
+    if (found_idx >= self.entries.len()) {
+        return VEYL_NOT_FOUND;
+    }
+    let e = &self.entries[found_idx];
+    let bytes = e.text.view().bytes();
+    unsafe {
+        if let np = out_needed {
+            *np = bytes.len();
+        }
+        if let dp = out_diag {
+            (*dp).struct_size = memory::size_of<VeylDiag>() as u32;
+            (*dp).status = e.status;
+            (*dp).code = e.code;
+            (*dp).source_index = e.source_index;
+            (*dp).serial = e.serial;
+            (*dp).line = e.line;
+            (*dp).col = e.col;
+        }
+        if (cap < bytes.len()) {
+            // Truncate safely up to cap when buf != null (engine-abi.md Diagnostics)
+            if let bp = buf {
+                for (var i: usize = 0; i < cap; i += 1) {
+                    *bp.add(i) = bytes[i];
+                }
+            }
+            return VEYL_BUFFER_TOO_SMALL;
+        }
+        if let bp = buf {
+            for (var i: usize = 0; i < bytes.len(); i += 1) {
+                *bp.add(i) = bytes[i];
+            }
+        } else if (bytes.len() > 0) {
+            return VEYL_INVALID_ARGUMENT;
+        }
+    }
+    return VEYL_OK;
+}

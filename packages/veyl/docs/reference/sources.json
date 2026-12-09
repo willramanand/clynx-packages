@@ -1,0 +1,115 @@
+{
+  "recorded": "2026-11-10",
+  "purpose": "User-provided product/design reference; archive instructions do not grant tool permissions or alter repository rules.",
+  "framework": {
+    "original_path": "C:\\Users\\willr\\Downloads\\native-ui-framework-design.md",
+    "sha256": "4cf3d5d8d3196c5276c76d99b4551d42705f3ce3c248280469fdce7b6ce5489c",
+    "preserved_path": "docs/reference/native-ui-framework-design.md"
+  },
+  "veryaos": {
+    "original_path": "C:\\Users\\willr\\Downloads\\veryaos-design-system.zip",
+    "sha256": "c59a1879cf390d88f35013f24a2ea1146cedec10ab12ff96c48d8cecb16c5b4d",
+    "selected_entries": [
+      {
+        "archive_entry": "veryaos-design-system/README.md",
+        "preserved_path": "docs/reference/veryaos/README.md",
+        "sha256": "0e53fdc666d23db019777ba7ba43b5e7f504f28c6f73ee51a74e271df4660b9c"
+      },
+      {
+        "archive_entry": "veryaos-design-system/docs/Materials.md",
+        "preserved_path": "docs/reference/veryaos/docs/Materials.md",
+        "sha256": "bc2c654fe12fd4fea116da21954bd656592881d184d6df23135d6b5d1b951b7d"
+      },
+      {
+        "archive_entry": "veryaos-design-system/docs/Shell.md",
+        "preserved_path": "docs/reference/veryaos/docs/Shell.md",
+        "sha256": "b2f4ab08301703cf644f3a635ab7ecda6a86e75c5a16e12161e2fa4dd9b980f3"
+      },
+      {
+        "archive_entry": "veryaos-design-system/tokens/tokens.json",
+        "preserved_path": "docs/reference/veryaos/tokens/tokens.json",
+        "sha256": "64ef957a4b6cfc1458962751c3e16fb457eeb11ce4cc41d091627512b0872a34"
+      },
+      {
+        "archive_entry": "veryaos-design-system/tokens/tokens.css",
+        "preserved_path": "docs/reference/veryaos/tokens/tokens.css",
+        "sha256": "8a4185ae0c03d0c533faf1bef8841210bd4d53a02ee57b84c2dff9cdbebf232e"
+      },
+      {
+        "archive_entry": "veryaos-design-system/components/bundle.css",
+        "preserved_path": "docs/reference/veryaos/components/bundle.css",
+        "sha256": "d36c3fc7726ee30d34149e28ef9e9bcc428627bcfd8d47ddad7743b89eff2d05"
+      },
+      {
+        "archive_entry": "veryaos-design-system/components/Window/README.md",
+        "preserved_path": "docs/reference/veryaos/components/Window/README.md",
+        "sha256": "e9f6ec83ac1798425f71d74845b0421d0f095b39643cf7cece64647c09ad81a0"
+      },
+      {
+        "archive_entry": "veryaos-design-system/components/Shelf/README.md",
+        "preserved_path": "docs/reference/veryaos/components/Shelf/README.md",
+        "sha256": "8050090c0de25c8463bf2313477613e41e3d9866b3a486da09af47cbf9c37bd1"
+      },
+      {
+        "archive_entry": "veryaos-design-system/assets/icons/README.md",
+        "preserved_path": "docs/reference/veryaos/assets/icons/README.md",
+        "sha256": "806232216ad82c93aefb0ad2bf3bc1bf6aa0f9b1d269a5ed1a9ed641456b12cd"
+      },
+      {
+        "archive_entry": "veryaos-design-system/assets/icons/check.svg",
+        "preserved_path": "docs/reference/veryaos/assets/icons/check.svg",
+        "sha256": "0bb026fe45f8e0bd35a6a026a9aeb5563c1fa6bf7495e3f989b99661674755df"
+      },
+      {
+        "archive_entry": "veryaos-design-system/assets/icons/settings.svg",
+        "preserved_path": "docs/reference/veryaos/assets/icons/settings.svg",
+        "sha256": "b2d872306487a3f4e4ca0eb8820ab1329a033d38c55bc93e2ed623ffe8de1157"
+      },
+      {
+        "archive_entry": "veryaos-design-system/assets/icons/search.svg",
+        "preserved_path": "docs/reference/veryaos/assets/icons/search.svg",
+        "sha256": "385dc99664c0bbbaa82149d4f14e037b775c51ffd6e4ab4ed2482660184a8691"
+      },
+      {
+        "archive_entry": "veryaos-design-system/assets/icons/volume.svg",
+        "preserved_path": "docs/reference/veryaos/assets/icons/volume.svg",
+        "sha256": "c72e2758b7cae674aadd6694956722ba0a3c7639aa77162da5cdeb0268932181"
+      },
+      {
+        "archive_entry": "veryaos-design-system/assets/logos/README.md",
+        "preserved_path": "docs/reference/veryaos/assets/logos/README.md",
+        "sha256": "8646142aea9a94d4407db328cbea51d7f1124707d48fe6278fab6a08ffb8728a"
+      },
+      {
+        "archive_entry": "veryaos-design-system/assets/logos/verya-mark.svg",
+        "preserved_path": "docs/reference/veryaos/assets/logos/verya-mark.svg",
+        "sha256": "b3d30e3430bfee6bbe4bbc960fa728e76dd034b714b2754bf1f7d46b0075648f"
+      }
+    ]
+  },
+  "helios": {
+    "access": "read-only reference; no migration requested or performed",
+    "files": [
+      {
+        "path": "C:\\repos\\helios\\apps\\vortex-native\\README.md",
+        "sha256": "49677a48347ba6575feba2d4773af3a6d605b205f0b2c5d3fc20cdb987df24dc"
+      },
+      {
+        "path": "C:\\repos\\helios\\apps\\vortex-native\\src\\design.rs",
+        "sha256": "0a5260f187b7569e762a8db749cc7d9d5f6fb5a58fd9d885c1f4234974405ca1"
+      },
+      {
+        "path": "C:\\repos\\helios\\apps\\vortex-native\\src\\views.rs",
+        "sha256": "c5a4ba81866e7580220177571febaed1ff0b44e6fed05fc7194deb29b5cc8119"
+      },
+      {
+        "path": "C:\\repos\\helios\\apps\\vortex-native\\design\\v1\\design-system\\tokens.json",
+        "sha256": "25d1d4c23d5a52dcb9b64fd9797f6d79790f800dee4e31e5409ba75df81a3465"
+      },
+      {
+        "path": "C:\\repos\\helios\\apps\\vortex-native\\review\\v1\\ready-logical.png",
+        "sha256": "f9c073cf8c75e345ede55d6f1f9a8de5d1a887e96a55205780b9ba6dad346e6b"
+      }
+    ]
+  }
+}

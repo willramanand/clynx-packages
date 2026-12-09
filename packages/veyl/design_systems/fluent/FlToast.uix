@@ -1,0 +1,118 @@
+@ui 1
+@component fluent.FlToast
+@prop bool open = false
+@prop string title = "Build Complete"
+@prop string body = "All validation checks passed."
+@prop string intent = "info"
+@prop string action_label = ""
+@prop bool floating = false
+@event action()
+@event dismiss()
+
+@derived bool is_success = intent == "success"
+@derived bool is_warning = intent == "warning"
+@derived bool is_error = intent == "error"
+
+<box class="fl-toast-host" class:is-floating="floating">
+  @if (open) {
+    <column class="fl-toast">
+      <row class="fl-toast-head">
+        <box class="fl-toast-dot" class:is-success="is_success" class:is-warning="is_warning" class:is-error="is_error"/>
+        <text class="fl-toast-title">@title</text>
+        @if (!empty(action_label)) {
+          <button class="fl-toast-act" aria-label="@action_label" on:click="emit action()">
+            <text class="fl-toast-act-txt">@action_label</text>
+          </button>
+        }
+        <button class="fl-toast-close" aria-label="Dismiss toast" on:click="emit dismiss()">
+          <svg class="fl-toast-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M6 6l12 12"/>
+            <path d="M18 6 6 18"/>
+          </svg>
+        </button>
+      </row>
+      @if (!empty(body)) {
+        <text class="fl-toast-body">@body</text>
+      }
+    </column>
+  }
+</box>
+
+<style>
+.fl-toast-host {
+  flex-shrink: 0;
+}
+.fl-toast-host.is-floating {
+  position: fixed;
+  right: 24px;
+  bottom: 20px;
+  z-index: 150;
+}
+.fl-toast {
+  width: 328px;
+  padding: 12px 14px;
+  gap: 4px;
+  border-radius: var(--fl-radius-md);
+  background-color: var(--fl-bg-1);
+  border: 1px solid var(--fl-stroke-1);
+  box-shadow: 0 8px 20px var(--fl-shadow-16);
+  align-items: stretch;
+}
+.fl-toast-head {
+  gap: 8px;
+  align-items: center;
+}
+.fl-toast-dot {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: var(--fl-radius-pill);
+  background-color: var(--fl-brand-bg);
+}
+.fl-toast-dot.is-success { background-color: var(--fl-success-fg); }
+.fl-toast-dot.is-warning { background-color: var(--fl-warning-fg); }
+.fl-toast-dot.is-error { background-color: var(--fl-danger-fg); }
+.fl-toast-title {
+  flex-grow: 1;
+  font-family: var(--fl-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fl-fg-1);
+}
+.fl-toast-act {
+  height: 24px;
+  padding: 0px 8px;
+  flex-shrink: 0;
+  border-radius: var(--fl-radius-md);
+  background-color: transparent;
+  align-items: center;
+}
+.fl-toast-act:hover { background-color: var(--fl-bg-subtle-hover); }
+.fl-toast-act-txt {
+  font-family: var(--fl-font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fl-brand-fg-1);
+}
+.fl-toast-close {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: var(--fl-radius-md);
+  background-color: transparent;
+  align-items: center;
+  justify-content: center;
+}
+.fl-toast-close:hover { background-color: var(--fl-bg-subtle-hover); }
+.fl-toast-svg {
+  width: 13px;
+  height: 13px;
+  color: var(--fl-fg-2);
+}
+.fl-toast-body {
+  padding-left: 18px;
+  font-family: var(--fl-font-sans);
+  font-size: 12px;
+  color: var(--fl-fg-2);
+}
+</style>

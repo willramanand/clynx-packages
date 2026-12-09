@@ -1,0 +1,32 @@
+{
+  "components": [
+    "MaterialTokens.uix",
+    "MdButton.uix",
+    "MdIconButton.uix",
+    "MdFab.uix",
+    "MdSegmentedButton.uix",
+    "MdChip.uix",
+    "MdSwitch.uix",
+    "MdCheckbox.uix",
+    "MdRadio.uix",
+    "MdTextField.uix",
+    "MdSearchBar.uix",
+    "MdSlider.uix",
+    "MdProgress.uix",
+    "MdTopAppBar.uix",
+    "MdTabs.uix",
+    "MdNavRailItem.uix",
+    "MdNavBarItem.uix",
+    "MdNavDrawerItem.uix",
+    "MdBadge.uix",
+    "MdDivider.uix",
+    "MdListItem.uix",
+    "MdCard.uix",
+    "MdDialog.uix",
+    "MdSnackbar.uix",
+    "MdMenu.uix",
+    "MdTooltip.uix",
+    "MdSideSheet.uix",
+    "MaterialShowcase.uix"
+  ]
+}

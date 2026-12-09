@@ -1,0 +1,66 @@
+@ui 1
+@component material.MdNavDrawerItem
+@prop string label = "Inbox"
+@prop string badge = ""
+@prop bool active = false
+@event select()
+
+<button class="md-ndrawer-item" class:is-active="active" aria-label="@label" on:click="emit select()">
+  <box class="md-ndrawer-dot" class:is-active="active"/>
+  <text class="md-ndrawer-label" class:is-active="active">@label</text>
+  @if (!empty(badge)) {
+    <text class="md-ndrawer-badge" class:is-active="active">@badge</text>
+  }
+</button>
+
+<style>
+.md-ndrawer-item {
+  height: 48px;
+  padding: 0px 20px 0px 16px;
+  gap: 12px;
+  border-radius: var(--md-shape-full);
+  background-color: transparent;
+  align-items: center;
+  transition: background-color 140ms ease-out;
+}
+.md-ndrawer-item:hover {
+  background-color: var(--md-surface-hover);
+}
+.md-ndrawer-item.is-active {
+  background-color: var(--md-secondary-container);
+}
+.md-ndrawer-item.is-active:hover {
+  background-color: var(--md-tonal-hover);
+}
+.md-ndrawer-dot {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-on-surface-variant);
+}
+.md-ndrawer-dot.is-active {
+  background-color: var(--md-on-secondary-container);
+}
+.md-ndrawer-label {
+  flex-grow: 1;
+  font-family: var(--md-font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--md-on-surface-variant);
+}
+.md-ndrawer-label.is-active {
+  font-weight: 600;
+  color: var(--md-on-secondary-container);
+}
+.md-ndrawer-badge {
+  font-family: var(--md-font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-on-surface-variant);
+}
+.md-ndrawer-badge.is-active {
+  color: var(--md-on-secondary-container);
+}
+</style>

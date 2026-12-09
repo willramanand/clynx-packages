@@ -1,0 +1,100 @@
+/* VeryaOS — generated from tokens.json */
+:root, [data-theme="light"] {
+  --desktop: #e3eae9;
+  --surface-base: #f4f6f6;
+  --surface-raised: #ffffff;
+  --surface-sunken: #eaeeef;
+  --surface-hover: #e6ebec;
+  --surface-pressed: #dbe2e3;
+  --glass-pane: rgba(246, 249, 249, 0.80);
+  --glass-float: rgba(252, 253, 253, 0.72);
+  --glass-solid: #f7f9f9;
+  --glass-edge: rgba(16, 26, 28, 0.10);
+  --ink: #111a1c;
+  --ink-muted: #4c5a5e;
+  --ink-faint: #6d7b7f;
+  --line: #d5dcde;
+  --line-strong: #7c8a8e;
+  --accent: #0b7a70;
+  --accent-hover: #08665e;
+  --accent-pressed: #065650;
+  --accent-soft: #d2eeea;
+  --on-accent: #ffffff;
+  --ember: #b8431f;
+  --ember-soft: #fbe2d8;
+  --on-ember: #ffffff;
+  --success: #1d7a3b;
+  --warning: #8a5a00;
+  --danger: #b42318;
+  --on-danger: #ffffff;
+  --scrim: rgba(10, 16, 18, 0.32);
+  --rim: inset 0 1px 0 rgba(255, 255, 255, 0.90), inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+  --elevation-1: 0 1px 2px rgba(16, 26, 28, 0.06), 0 0 0 1px rgba(16, 26, 28, 0.04);
+  --elevation-2: 0 10px 30px rgba(16, 26, 28, 0.14), 0 2px 6px rgba(16, 26, 28, 0.08);
+  --elevation-3: 0 18px 50px rgba(16, 26, 28, 0.20), 0 4px 10px rgba(16, 26, 28, 0.10);
+  --focus-ring: 0 0 0 2px #f4f6f6, 0 0 0 4px #0b7a70;
+}
+[data-theme="dark"] {
+  --desktop: #0b1113;
+  --surface-base: #161c1e;
+  --surface-raised: #1f2729;
+  --surface-sunken: #11171a;
+  --surface-hover: #263033;
+  --surface-pressed: #2e3a3d;
+  --glass-pane: rgba(26, 34, 37, 0.78);
+  --glass-float: rgba(30, 39, 42, 0.72);
+  --glass-solid: #1b2326;
+  --glass-edge: rgba(0, 0, 0, 0.50);
+  --ink: #edf3f3;
+  --ink-muted: #a2b0b3;
+  --ink-faint: #7d8d91;
+  --line: #2b3538;
+  --line-strong: #6b7c80;
+  --accent: #3fd0bc;
+  --accent-hover: #68dccb;
+  --accent-pressed: #2fb6a4;
+  --accent-soft: #123b37;
+  --on-accent: #03201c;
+  --ember: #ff8d68;
+  --ember-soft: #43201a;
+  --on-ember: #2a0d04;
+  --success: #62d48c;
+  --warning: #f2c04d;
+  --danger: #ff7b6f;
+  --on-danger: #2d0604;
+  --scrim: rgba(0, 0, 0, 0.55);
+  --rim: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --elevation-1: 0 1px 2px rgba(0, 0, 0, 0.40);
+  --elevation-2: 0 12px 36px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.40);
+  --elevation-3: 0 20px 56px rgba(0, 0, 0, 0.65), 0 4px 10px rgba(0, 0, 0, 0.45);
+  --focus-ring: 0 0 0 2px #161c1e, 0 0 0 4px #3fd0bc;
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 22px;
+  --radius-pill: 999px;
+  --blur-pane: 24px;
+  --blur-float: 36px;
+  --font-sans: "Geist", "Segoe UI Variable", system-ui, -apple-system, sans-serif;
+  --font-mono: "Geist Mono", "Cascadia Code", ui-monospace, monospace;
+}
+.display { font-family: var(--font-sans); font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing:-0.02em;}
+.title-large { font-family: var(--font-sans); font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing:-0.01em;}
+.title { font-family: var(--font-sans); font-size: 20px; line-height: 28px; font-weight: 600; }
+.subtitle { font-family: var(--font-sans); font-size: 16px; line-height: 22px; font-weight: 600; }
+.body { font-family: var(--font-sans); font-size: 14px; line-height: 20px; font-weight: 400; }
+.body-strong { font-family: var(--font-sans); font-size: 14px; line-height: 20px; font-weight: 600; }
+.caption { font-family: var(--font-sans); font-size: 12px; line-height: 16px; font-weight: 400; }
+.mono { font-family: var(--font-mono); font-size: 13px; line-height: 20px; font-weight: 400; }

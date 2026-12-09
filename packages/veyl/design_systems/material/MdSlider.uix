@@ -1,0 +1,127 @@
+@ui 1
+@component material.MdSlider
+@prop string label = "Slider"
+@prop string value_text = "60%"
+@prop f64 fill_px = 120.0
+@prop bool disabled = false
+@event step_down()
+@event step_up()
+
+<column class="md-slider" class:is-disabled="disabled">
+  <row class="md-slider-head">
+    <text class="md-slider-label">@label</text>
+    <row class="md-slider-pill">
+      <text class="md-slider-pill-txt">@value_text</text>
+    </row>
+  </row>
+  <row class="md-slider-row">
+    <button class="md-slider-btn" aria-label="Decrease" on:click="if (!disabled) { emit step_down() }">
+      <text class="md-slider-btn-txt">-</text>
+    </button>
+    <row class="md-slider-track-wrap">
+      <box class="md-slider-active" style:width="fill_px"/>
+      <box class="md-slider-handle"/>
+      <row class="md-slider-inactive">
+        <box class="md-slider-stop"/>
+      </row>
+    </row>
+    <button class="md-slider-btn" aria-label="Increase" on:click="if (!disabled) { emit step_up() }">
+      <text class="md-slider-btn-txt">+</text>
+    </button>
+  </row>
+</column>
+
+<style>
+.md-slider {
+  gap: 8px;
+  align-items: stretch;
+}
+.md-slider.is-disabled {
+  opacity: 0.38;
+}
+.md-slider-head {
+  justify-content: space-between;
+  align-items: center;
+}
+.md-slider-label {
+  font-family: var(--md-font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--md-on-surface);
+}
+.md-slider-pill {
+  height: 24px;
+  padding: 0px 10px;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-inverse-surface);
+  align-items: center;
+  justify-content: center;
+}
+.md-slider-pill-txt {
+  font-family: var(--md-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--md-inverse-on-surface);
+}
+.md-slider-row {
+  height: 36px;
+  gap: 8px;
+  align-items: center;
+}
+.md-slider-btn {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-surface-container-high);
+  border: 1px solid var(--md-outline-variant);
+  justify-content: center;
+  align-items: center;
+}
+.md-slider-btn:hover {
+  background-color: var(--md-surface-container-highest);
+}
+.md-slider-btn-txt {
+  font-family: var(--md-font-sans);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--md-on-surface);
+}
+.md-slider-track-wrap {
+  flex-grow: 1;
+  min-width: 120px;
+  height: 32px;
+  gap: 4px;
+  align-items: center;
+}
+.md-slider-active {
+  height: 14px;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-primary);
+}
+.md-slider-handle {
+  width: 4px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-primary);
+}
+.md-slider-inactive {
+  flex-grow: 1;
+  min-width: 8px;
+  height: 14px;
+  padding-right: 5px;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-secondary-container);
+  align-items: center;
+  justify-content: flex-end;
+}
+.md-slider-stop {
+  width: 4px;
+  height: 4px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-primary);
+}
+</style>

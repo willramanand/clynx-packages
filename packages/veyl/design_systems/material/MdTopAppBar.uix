@@ -1,0 +1,103 @@
+@ui 1
+@component material.MdTopAppBar
+@prop string title = "Title"
+@prop string subtitle = ""
+@prop string variant = "small"
+@prop bool scrolled = false
+@prop bool show_nav = false
+@slot default
+@event nav_click()
+
+@derived bool is_center = variant == "center"
+
+<row class="md-topbar" class:is-scrolled="scrolled">
+  <row class="md-topbar-left">
+    @if (show_nav) {
+      <button class="md-topbar-nav" aria-label="Navigation menu" on:click="emit nav_click()">
+        <svg class="md-topbar-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M4 7h16"/>
+          <path d="M4 12h16"/>
+          <path d="M4 17h16"/>
+        </svg>
+      </button>
+    }
+    @if (!is_center) {
+      <column class="md-topbar-copy">
+        <text class="md-topbar-title">@title</text>
+        @if (!empty(subtitle)) {
+          <text class="md-topbar-sub">@subtitle</text>
+        }
+      </column>
+    }
+  </row>
+  @if (is_center) {
+    <row class="md-topbar-center">
+      <text class="md-topbar-title">@title</text>
+    </row>
+  }
+  <slot class="md-topbar-acts"/>
+</row>
+
+<style>
+.md-topbar {
+  min-height: 56px;
+  padding: 6px 12px 6px 16px;
+  gap: 12px;
+  flex-shrink: 0;
+  background-color: var(--md-surface);
+  border-bottom-width: 1px;
+  border-color: transparent;
+  align-items: center;
+  justify-content: space-between;
+}
+.md-topbar.is-scrolled {
+  background-color: var(--md-surface-container);
+  border-color: var(--md-outline-variant);
+}
+.md-topbar-left {
+  gap: 10px;
+  align-items: center;
+}
+.md-topbar-nav {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: var(--md-shape-full);
+  background-color: transparent;
+  align-items: center;
+  justify-content: center;
+}
+.md-topbar-nav:hover {
+  background-color: var(--md-surface-hover);
+}
+.md-topbar-svg {
+  width: 20px;
+  height: 20px;
+  color: var(--md-on-surface);
+}
+.md-topbar-copy {
+  gap: 2px;
+}
+.md-topbar-title {
+  font-family: var(--md-font-sans);
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--md-on-surface);
+}
+.md-topbar-center {
+  flex-grow: 1;
+  justify-content: center;
+  align-items: center;
+}
+.md-topbar-sub {
+  font-family: var(--md-font-sans);
+  font-size: 12px;
+  color: var(--md-on-surface-variant);
+}
+.md-topbar-acts {
+  flex-direction: row;
+  gap: 8px;
+  flex-shrink: 0;
+  align-items: center;
+}
+</style>

@@ -1,0 +1,41 @@
+{
+  "format": 1,
+  "module": "veyl_framework",
+  "api_id": 2,
+  "major": 1,
+  "minor": 0,
+  "structs": {
+    "VeylValue": { "size": 24 },
+    "VeylEvent": { "size": 48 },
+    "VeylMountDesc": { "size": 16 },
+    "VeylReloadReport": { "size": 24 }
+  },
+  "kinds": {
+    "VEYL_KIND_BUNDLE": 16,
+    "VEYL_KIND_COMPONENT": 17,
+    "VEYL_KIND_INSTANCE": 18,
+    "VEYL_KIND_MODEL": 19
+  },
+  "table": [
+    { "name": "bundle_load", "since_minor": 0 },
+    { "name": "bundle_reload", "since_minor": 0 },
+    { "name": "component_find", "since_minor": 0 },
+    { "name": "mount", "since_minor": 0 },
+    { "name": "unmount", "since_minor": 0 },
+    { "name": "batch_begin", "since_minor": 0 },
+    { "name": "batch_commit", "since_minor": 0 },
+    { "name": "batch_abort", "since_minor": 0 },
+    { "name": "set_bool", "since_minor": 0 },
+    { "name": "get_bool", "since_minor": 0 },
+    { "name": "set_i64", "since_minor": 0 },
+    { "name": "get_i64", "since_minor": 0 },
+    { "name": "set_f64", "since_minor": 0 },
+    { "name": "get_f64", "since_minor": 0 },
+    { "name": "set_string", "since_minor": 0 },
+    { "name": "get_string", "since_minor": 0 },
+    { "name": "on", "since_minor": 0 },
+    { "name": "on_change", "since_minor": 0 },
+    { "name": "off", "since_minor": 0 },
+    { "name": "set_theme", "since_minor": 0 }
+  ]
+}

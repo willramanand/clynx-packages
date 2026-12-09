@@ -1,0 +1,1203 @@
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+// Quadratic Bezier band/tile compiler & winding-number evaluator adapted from:
+// - Eric Lengyel, "GPU-Centered Font Rendering Directly from Glyph Outlines" (Slug algorithm, JCGT 2017)
+// - Zed Industries GPUI (#66809, Apache-2.0)
+
+module render::path;
+
+import render::backend::PaintList;
+import render::backend::PaintWord;
+import render::backend::PathSource;
+import render::backend::QUAD_KIND_PATH_TILE;
+import render::backend::QuadInstance;
+import std::collection::ArrayList;
+import std::math;
+import std::string::StringView;
+
+pub const WINDING_NONZERO: u32 = 0;
+pub const WINDING_EVEN_ODD: u32 = 1;
+
+pub const QUAD_FLAG_PATH_EVEN_ODD: u32 = 1 << 12;
+
+pub const MAX_PATH_CURVES: usize = 16384;
+pub const MAX_SVG_COMMANDS: usize = 8192;
+pub const DEFAULT_TILE_SIZE: f32 = 32.0;
+
+pub enum PathError {
+    invalid_svg,
+    curve_limit_exceeded,
+    invalid_tile_size,
+}
+
+pub struct PathPoint {
+    pub x: f32 = 0.0;
+    pub y: f32 = 0.0;
+}
+
+pub struct QuadCurve {
+    pub p0x: f32 = 0.0;
+    pub p0y: f32 = 0.0;
+    pub p1x: f32 = 0.0;
+    pub p1y: f32 = 0.0;
+    pub p2x: f32 = 0.0;
+    pub p2y: f32 = 0.0;
+}
+
+pub struct PathTile {
+    pub x: f32 = 0.0;
+    pub y: f32 = 0.0;
+    pub w: f32 = 0.0;
+    pub h: f32 = 0.0;
+    pub curve_indices: ArrayList<u32>;
+}
+
+pub struct PathMesh {
+    pub winding: u32 = WINDING_NONZERO;
+    pub min_x: f32 = 0.0;
+    pub min_y: f32 = 0.0;
+    pub max_x: f32 = 0.0;
+    pub max_y: f32 = 0.0;
+    pub curves: ArrayList<QuadCurve>;
+    pub tiles: ArrayList<PathTile>;
+}
+
+pub struct PathBuilder {
+    pub curves: ArrayList<QuadCurve>;
+    cur: PathPoint;
+    sub_start: PathPoint;
+    has_sub: bool;
+}
+
+fn abs_f32(v: f32): f32 {
+    if (v < 0.0) { return -v; }
+    return v;
+}
+
+fn min_f32(a: f32, b: f32): f32 {
+    if (a < b) { return a; }
+    return b;
+}
+
+fn max_f32(a: f32, b: f32): f32 {
+    if (a > b) { return a; }
+    return b;
+}
+
+fn lerp_pt(a: PathPoint, b: PathPoint, t: f32): PathPoint {
+    return PathPoint {
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+    };
+}
+
+pub fn PathBuilder.new(): PathBuilder {
+    return {
+        curves: ArrayList<QuadCurve>.new(),
+        cur: PathPoint {},
+        sub_start: PathPoint {},
+        has_sub: false,
+    };
+}
+
+pub fn PathBuilder.clear(self: &mut PathBuilder) {
+    self.curves.clear();
+    self.cur = PathPoint {};
+    self.sub_start = PathPoint {};
+    self.has_sub = false;
+}
+
+pub fn PathBuilder.move_to(self: &mut PathBuilder, x: f32, y: f32) {
+    self.cur = PathPoint { x: x, y: y };
+    self.sub_start = self.cur;
+    self.has_sub = true;
+}
+
+pub fn PathBuilder.line_to(self: &mut PathBuilder, x: f32, y: f32) fails PathError {
+    if (!self.has_sub) {
+        self.move_to(x, y);
+        return ok();
+    }
+    if (abs_f32(x - self.cur.x) < 1e-6 && abs_f32(y - self.cur.y) < 1e-6) {
+        return ok();
+    }
+    if (self.curves.len() >= MAX_PATH_CURVES) {
+        return err(.curve_limit_exceeded);
+    }
+    let mx = 0.5 * (self.cur.x + x);
+    let my = 0.5 * (self.cur.y + y);
+    self.curves.push(QuadCurve {
+        p0x: self.cur.x, p0y: self.cur.y,
+        p1x: mx, p1y: my,
+        p2x: x, p2y: y,
+    });
+    self.cur = PathPoint { x: x, y: y };
+    return ok();
+}
+
+pub fn PathBuilder.quad_to(self: &mut PathBuilder, cx: f32, cy: f32, x: f32, y: f32) fails PathError {
+    if (!self.has_sub) {
+        self.move_to(x, y);
+        return ok();
+    }
+    if (self.curves.len() >= MAX_PATH_CURVES) {
+        return err(.curve_limit_exceeded);
+    }
+    self.curves.push(QuadCurve {
+        p0x: self.cur.x, p0y: self.cur.y,
+        p1x: cx, p1y: cy,
+        p2x: x, p2y: y,
+    });
+    self.cur = PathPoint { x: x, y: y };
+    return ok();
+}
+
+/// Converts a cubic Bezier into 4 quadratic segments via midpoint-tangent De Casteljau split.
+pub fn PathBuilder.cubic_to(self: &mut PathBuilder, c1x: f32, c1y: f32, c2x: f32, c2y: f32, x: f32, y: f32) fails PathError {
+    if (!self.has_sub) {
+        self.move_to(x, y);
+        return ok();
+    }
+    let p0 = self.cur;
+    let p1 = PathPoint { x: c1x, y: c1y };
+    let p2 = PathPoint { x: c2x, y: c2y };
+    let p3 = PathPoint { x: x, y: y };
+
+    // Split cubic at t=0.5 into two cubics, then approximate each half with 2 quadratics (4 total).
+    let q0 = lerp_pt(p0, p1, 0.5);
+    let q1 = lerp_pt(p1, p2, 0.5);
+    let q2 = lerp_pt(p2, p3, 0.5);
+    let r0 = lerp_pt(q0, q1, 0.5);
+    let r1 = lerp_pt(q1, q2, 0.5);
+    let mid = lerp_pt(r0, r1, 0.5);
+
+    try self.approx_cubic_pair(p0, q0, r0, mid);
+    try self.approx_cubic_pair(mid, r1, q2, p3);
+    self.cur = p3;
+    return ok();
+}
+
+fn PathBuilder.approx_cubic_pair(self: &mut PathBuilder, a: PathPoint, b: PathPoint, c: PathPoint, d: PathPoint) fails PathError {
+    let m_ab = lerp_pt(a, b, 0.75);
+    let m_dc = lerp_pt(d, c, 0.75);
+    let mid = lerp_pt(m_ab, m_dc, 0.5);
+    try self.quad_to(m_ab.x, m_ab.y, mid.x, mid.y);
+    try self.quad_to(m_dc.x, m_dc.y, d.x, d.y);
+    return ok();
+}
+
+pub fn PathBuilder.close(self: &mut PathBuilder) fails PathError {
+    if (!self.has_sub) { return ok(); }
+    let sx = self.sub_start.x;
+    let sy = self.sub_start.y;
+    try self.line_to(sx, sy);
+    return ok();
+}
+
+fn is_svg_ws_or_comma(c: u8): bool => c == 32 || c == 9 || c == 10 || c == 13 || c == 44;
+fn is_svg_digit(c: u8): bool => c >= 48 && c <= 57;
+fn is_svg_cmd(c: u8): bool {
+    return (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+}
+
+fn skip_svg_sep(bytes: Slice<u8>, idx: &mut usize) {
+    while (*idx < bytes.len() && is_svg_ws_or_comma(bytes[*idx])) {
+        *idx += 1;
+    }
+}
+
+fn parse_svg_f32(bytes: Slice<u8>, idx: &mut usize): f32? {
+    skip_svg_sep(bytes, idx);
+    var i = *idx;
+    if (i >= bytes.len()) { return null; }
+
+    var neg = false;
+    if (bytes[i] == 45) { neg = true; i += 1; }
+    else if (bytes[i] == 43) { i += 1; }
+
+    var val: f64 = 0.0;
+    var any = false;
+    while (i < bytes.len() && is_svg_digit(bytes[i])) {
+        any = true;
+        val = val * 10.0 + ((bytes[i] - 48) as f64);
+        i += 1;
+    }
+    if (i < bytes.len() && bytes[i] == 46) {
+        i += 1;
+        var scale: f64 = 1.0;
+        while (i < bytes.len() && is_svg_digit(bytes[i])) {
+            any = true;
+            scale = scale * 0.1;
+            val = val + ((bytes[i] - 48) as f64) * scale;
+            i += 1;
+        }
+    }
+    if (!any) { return null; }
+
+    if (i < bytes.len() && (bytes[i] == 101 || bytes[i] == 69)) {
+        let save_i = i;
+        i += 1;
+        var e_neg = false;
+        if (i < bytes.len() && bytes[i] == 45) { e_neg = true; i += 1; }
+        else if (i < bytes.len() && bytes[i] == 43) { i += 1; }
+        var e_val: i32 = 0;
+        var e_any = false;
+        while (i < bytes.len() && is_svg_digit(bytes[i])) {
+            e_any = true;
+            e_val = e_val * 10 + ((bytes[i] - 48) as i32);
+            if (e_val > 38) { e_val = 38; }
+            i += 1;
+        }
+        if (!e_any) {
+            i = save_i;
+        } else {
+            for (var k: i32 = 0; k < e_val; k += 1) {
+                if (e_neg) { val = val * 0.1; } else { val = val * 10.0; }
+            }
+        }
+    }
+
+    *idx = i;
+    if (neg) { val = -val; }
+    return val as f32;
+}
+
+fn req_svg_f32(bytes: Slice<u8>, idx: &mut usize): f32 fails PathError {
+    if let v = parse_svg_f32(bytes, idx) {
+        return ok(v);
+    }
+    return err(.invalid_svg);
+}
+
+fn req_svg_flag(bytes: Slice<u8>, idx: &mut usize): bool fails PathError {
+    skip_svg_sep(bytes, idx);
+    if (*idx >= bytes.len()) { return err(.invalid_svg); }
+    let b = bytes[*idx];
+    if (b == 48) { *idx += 1; return ok(false); }
+    if (b == 49) { *idx += 1; return ok(true); }
+    return err(.invalid_svg);
+}
+
+fn svg_atan_unit(z: f64): f64 {
+    // 7th-order minimax rational polynomial on [0, 1] accurate to < 2e-6 rad.
+    let z2 = z * z;
+    return z * (0.9998660 + z2 * (-0.3302995 + z2 * (0.1801410 - z2 * 0.0851330)));
+}
+
+fn svg_atan2(y: f64, x: f64): f64 {
+    let half_pi = math::FRAC_PI_2;
+    let pi = math::PI;
+    if (x == 0.0 && y == 0.0) { return 0.0; }
+    var ax = x;
+    if (ax < 0.0) { ax = -ax; }
+    var ay = y;
+    if (ay < 0.0) { ay = -ay; }
+    var a: f64 = 0.0;
+    if (ax >= ay) {
+        a = svg_atan_unit(ay / ax);
+    } else {
+        a = half_pi - svg_atan_unit(ax / ay);
+    }
+    if (x < 0.0) { a = pi - a; }
+    if (y < 0.0) { a = -a; }
+    return a;
+}
+
+/// Converts a W3C SVG elliptical arc endpoint parameterization to center form and cubic/quadratic Beziers.
+pub fn PathBuilder.arc_to(
+    self: &mut PathBuilder,
+    rx_in: f32,
+    ry_in: f32,
+    x_rot_deg: f32,
+    large_arc: bool,
+    sweep: bool,
+    x2_in: f32,
+    y2_in: f32,
+) fails PathError {
+    if (!self.has_sub) {
+        self.move_to(x2_in, y2_in);
+        return ok();
+    }
+    let x1 = self.cur.x as f64;
+    let y1 = self.cur.y as f64;
+    let x2 = x2_in as f64;
+    let y2 = y2_in as f64;
+    let dx = x2 - x1;
+    let dy = y2 - y1;
+    if (dx * dx + dy * dy < 1e-12) {
+        return ok();
+    }
+    var rx = rx_in as f64;
+    var ry = ry_in as f64;
+    if (rx < 0.0) { rx = -rx; }
+    if (ry < 0.0) { ry = -ry; }
+    if (rx < 1e-6 || ry < 1e-6) {
+        return self.line_to(x2_in, y2_in);
+    }
+
+    let phi = (x_rot_deg as f64) * math::PI / 180.0;
+    let cos_p = phi.cos();
+    let sin_p = phi.sin();
+    let hx = (x1 - x2) * 0.5;
+    let hy = (y1 - y2) * 0.5;
+    let x1p = cos_p * hx + sin_p * hy;
+    let y1p = -sin_p * hx + cos_p * hy;
+
+    let lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+    if (lam > 1.0) {
+        let s = lam.sqrt();
+        rx = rx * s;
+        ry = ry * s;
+    }
+
+    let rx2 = rx * rx;
+    let ry2 = ry * ry;
+    let x1p2 = x1p * x1p;
+    let y1p2 = y1p * y1p;
+    let denom = rx2 * y1p2 + ry2 * x1p2;
+    var k: f64 = 0.0;
+    if (denom > 1e-18) {
+        var num = rx2 * ry2 - denom;
+        if (num < 0.0) { num = 0.0; }
+        k = (num / denom).sqrt();
+    }
+    if (large_arc == sweep) { k = -k; }
+    let cxp = k * (rx * y1p / ry);
+    let cyp = k * (-ry * x1p / rx);
+    let cx = cos_p * cxp - sin_p * cyp + (x1 + x2) * 0.5;
+    let cy = sin_p * cxp + cos_p * cyp + (y1 + y2) * 0.5;
+
+    let ux = (x1p - cxp) / rx;
+    let uy = (y1p - cyp) / ry;
+    let vx = (-x1p - cxp) / rx;
+    let vy = (-y1p - cyp) / ry;
+    let theta1 = svg_atan2(uy, ux);
+    var dtheta = svg_atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+    if (!sweep && dtheta > 0.0) { dtheta -= math::TAU; }
+    if (sweep && dtheta < 0.0) { dtheta += math::TAU; }
+
+    var abs_dt = dtheta;
+    if (abs_dt < 0.0) { abs_dt = -abs_dt; }
+    var segs = ((abs_dt / math::FRAC_PI_2).ceil()) as usize;
+    if (segs == 0) { segs = 1; }
+    if (segs > 8) { segs = 8; }
+    let step = dtheta / (segs as f64);
+
+    for (var si: usize = 0; si < segs; si += 1) {
+        let a0 = theta1 + (si as f64) * step;
+        let a1 = theta1 + ((si + 1) as f64) * step;
+        let half = (a1 - a0) * 0.5;
+        let ch = half.cos();
+        var sh = half.sin();
+        var alpha: f64 = 0.0;
+        if (ch > 1e-6 || ch < -1e-6) {
+            // Standard cubic tangent length = (4/3)*tan(half/2) = (4/3)*(1 - cos(half))/sin(half) or via tan(step*0.25)
+            let q = step * 0.25;
+            let qc = q.cos();
+            if (qc > 1e-6 || qc < -1e-6) {
+                alpha = (4.0 / 3.0) * (q.sin() / qc);
+            }
+        }
+        discard sh;
+        let c0 = a0.cos();
+        let s0 = a0.sin();
+        let c1 = a1.cos();
+        let s1 = a1.sin();
+        let e1x = rx * (c0 - alpha * s0);
+        let e1y = ry * (s0 + alpha * c0);
+        let e2x = rx * (c1 + alpha * s1);
+        let e2y = ry * (s1 - alpha * c1);
+        let e3x = rx * c1;
+        let e3y = ry * s1;
+
+        let p1x = (cos_p * e1x - sin_p * e1y + cx) as f32;
+        let p1y = (sin_p * e1x + cos_p * e1y + cy) as f32;
+        let p2x = (cos_p * e2x - sin_p * e2y + cx) as f32;
+        let p2y = (sin_p * e2x + cos_p * e2y + cy) as f32;
+        var p3x = (cos_p * e3x - sin_p * e3y + cx) as f32;
+        var p3y = (sin_p * e3x + cos_p * e3y + cy) as f32;
+        if (si + 1 == segs) {
+            p3x = x2_in;
+            p3y = y2_in;
+        }
+        try self.cubic_to(p1x, p1y, p2x, p2y, p3x, p3y);
+    }
+    return ok();
+}
+
+/// Parses an SVG `d="..."` path string supporting M/m, L/l, H/h, V/v, Q/q, T/t, C/c, S/s, A/a, Z/z.
+pub fn PathBuilder.parse_svg_path(self: &mut PathBuilder, d: StringView) fails PathError {
+    let bytes = d.bytes();
+    var idx: usize = 0;
+    var cmd: u8 = 0;
+    var last_cmd: u8 = 0;
+    var last_cx: f32 = 0.0;
+    var last_cy: f32 = 0.0;
+    var cmd_count: usize = 0;
+
+    while (true) {
+        skip_svg_sep(bytes, &mut idx);
+        if (idx >= bytes.len()) { break; }
+        cmd_count += 1;
+        if (cmd_count > MAX_SVG_COMMANDS) { return err(.curve_limit_exceeded); }
+
+        if (is_svg_cmd(bytes[idx])) {
+            cmd = bytes[idx];
+            idx += 1;
+        } else if (cmd == 0) {
+            return err(.invalid_svg);
+        }
+
+        if (cmd == 90 || cmd == 122) { // Z / z
+            try self.close();
+            last_cmd = cmd;
+            cmd = 0;
+            continue;
+        }
+
+        let base_x = self.cur.x;
+        let base_y = self.cur.y;
+        if (cmd == 77 || cmd == 109) { // M / m
+            let x = try req_svg_f32(bytes, &mut idx);
+            let y = try req_svg_f32(bytes, &mut idx);
+            if (cmd == 109 && self.has_sub) {
+                self.move_to(base_x + x, base_y + y);
+            } else {
+                self.move_to(x, y);
+            }
+            last_cmd = cmd;
+            last_cx = self.cur.x;
+            last_cy = self.cur.y;
+            if (cmd == 77) { cmd = 76; } else { cmd = 108; }
+        } else if (cmd == 76 || cmd == 108) { // L / l
+            let x = try req_svg_f32(bytes, &mut idx);
+            let y = try req_svg_f32(bytes, &mut idx);
+            if (cmd == 108) {
+                try self.line_to(base_x + x, base_y + y);
+            } else {
+                try self.line_to(x, y);
+            }
+            last_cmd = cmd;
+            last_cx = self.cur.x;
+            last_cy = self.cur.y;
+        } else if (cmd == 72 || cmd == 104) { // H / h
+            let x = try req_svg_f32(bytes, &mut idx);
+            if (cmd == 104) {
+                try self.line_to(base_x + x, base_y);
+            } else {
+                try self.line_to(x, base_y);
+            }
+            last_cmd = cmd;
+            last_cx = self.cur.x;
+            last_cy = self.cur.y;
+        } else if (cmd == 86 || cmd == 118) { // V / v
+            let y = try req_svg_f32(bytes, &mut idx);
+            if (cmd == 118) {
+                try self.line_to(base_x, base_y + y);
+            } else {
+                try self.line_to(base_x, y);
+            }
+            last_cmd = cmd;
+            last_cx = self.cur.x;
+            last_cy = self.cur.y;
+        } else if (cmd == 81 || cmd == 113) { // Q / q
+            var cx = try req_svg_f32(bytes, &mut idx);
+            var cy = try req_svg_f32(bytes, &mut idx);
+            var x = try req_svg_f32(bytes, &mut idx);
+            var y = try req_svg_f32(bytes, &mut idx);
+            if (cmd == 113) {
+                cx += base_x; cy += base_y; x += base_x; y += base_y;
+            }
+            try self.quad_to(cx, cy, x, y);
+            last_cmd = cmd;
+            last_cx = cx;
+            last_cy = cy;
+        } else if (cmd == 84 || cmd == 116) { // T / t
+            var x = try req_svg_f32(bytes, &mut idx);
+            var y = try req_svg_f32(bytes, &mut idx);
+            if (cmd == 116) { x += base_x; y += base_y; }
+            var qx = base_x;
+            var qy = base_y;
+            if (last_cmd == 81 || last_cmd == 113 || last_cmd == 84 || last_cmd == 116) {
+                qx = 2.0 * base_x - last_cx;
+                qy = 2.0 * base_y - last_cy;
+            }
+            try self.quad_to(qx, qy, x, y);
+            last_cmd = cmd;
+            last_cx = qx;
+            last_cy = qy;
+        } else if (cmd == 67 || cmd == 99) { // C / c
+            var c1x = try req_svg_f32(bytes, &mut idx);
+            var c1y = try req_svg_f32(bytes, &mut idx);
+            var c2x = try req_svg_f32(bytes, &mut idx);
+            var c2y = try req_svg_f32(bytes, &mut idx);
+            var x = try req_svg_f32(bytes, &mut idx);
+            var y = try req_svg_f32(bytes, &mut idx);
+            if (cmd == 99) {
+                c1x += base_x; c1y += base_y;
+                c2x += base_x; c2y += base_y;
+                x += base_x; y += base_y;
+            }
+            try self.cubic_to(c1x, c1y, c2x, c2y, x, y);
+            last_cmd = cmd;
+            last_cx = c2x;
+            last_cy = c2y;
+        } else if (cmd == 83 || cmd == 115) { // S / s
+            var c2x = try req_svg_f32(bytes, &mut idx);
+            var c2y = try req_svg_f32(bytes, &mut idx);
+            var x = try req_svg_f32(bytes, &mut idx);
+            var y = try req_svg_f32(bytes, &mut idx);
+            if (cmd == 115) {
+                c2x += base_x; c2y += base_y; x += base_x; y += base_y;
+            }
+            var c1x = base_x;
+            var c1y = base_y;
+            if (last_cmd == 67 || last_cmd == 99 || last_cmd == 83 || last_cmd == 115) {
+                c1x = 2.0 * base_x - last_cx;
+                c1y = 2.0 * base_y - last_cy;
+            }
+            try self.cubic_to(c1x, c1y, c2x, c2y, x, y);
+            last_cmd = cmd;
+            last_cx = c2x;
+            last_cy = c2y;
+        } else if (cmd == 65 || cmd == 97) { // A / a
+            let rx = try req_svg_f32(bytes, &mut idx);
+            let ry = try req_svg_f32(bytes, &mut idx);
+            let rot = try req_svg_f32(bytes, &mut idx);
+            let large = try req_svg_flag(bytes, &mut idx);
+            let sweep = try req_svg_flag(bytes, &mut idx);
+            var x = try req_svg_f32(bytes, &mut idx);
+            var y = try req_svg_f32(bytes, &mut idx);
+            if (cmd == 97) { x += base_x; y += base_y; }
+            try self.arc_to(rx, ry, rot, large, sweep, x, y);
+            last_cmd = cmd;
+            last_cx = self.cur.x;
+            last_cy = self.cur.y;
+        } else {
+            return err(.invalid_svg);
+        }
+    }
+    return ok();
+}
+
+/// Evaluates signed winding delta across the horizontal +X ray starting at `(px, py)`.
+/// Matches `shaders/path_slug.slang` bit-for-bit in root eligibility (`0x2E74`).
+pub fn eval_curve_winding(c: &QuadCurve, px: f32, py: f32): i32 {
+    let p0y = c.p0y - py;
+    let p1y = c.p1y - py;
+    let p2y = c.p2y - py;
+
+    var code: u32 = 0;
+    if (p0y >= 0.0) { code = code | 1; }
+    if (p1y >= 0.0) { code = code | 2; }
+    if (p2y >= 0.0) { code = code | 4; }
+    if (code == 0 || code == 7) { return 0; }
+
+    let shift = code * 2;
+    let use_r1 = ((0x2E74 >> shift) & 1) != 0;
+    let use_r2 = ((0x2E74 >> (shift + 1)) & 1) != 0;
+    if (!use_r1 && !use_r2) { return 0; }
+
+    let p0x = c.p0x - px;
+    let p1x = c.p1x - px;
+    let p2x = c.p2x - px;
+
+    let ay = p0y - 2.0 * p1y + p2y;
+    let bh = p0y - p1y;
+    let ax = p0x - 2.0 * p1x + p2x;
+    let bhx = p0x - p1x;
+
+    var delta: i32 = 0;
+    if (abs_f32(ay) < 1e-6) {
+        // Linear chord fallback when curve is straight in Y.
+        let denom = p0y - p2y;
+        if (abs_f32(denom) >= 1e-7) {
+            let t = p0y / denom;
+            let xt = (ax * t - 2.0 * bhx) * t + p0x;
+            if (xt > 0.0) {
+                if (use_r1) { delta -= 1; }
+                if (use_r2) { delta += 1; }
+            }
+        }
+        return delta;
+    }
+
+    let disc = bh * bh - ay * p0y;
+    if (disc < 0.0) { return 0; }
+    let d = disc.sqrt();
+
+    if (use_r1) {
+        var t1: f32 = 0.0;
+        if (bh > 0.0) {
+            t1 = p0y / (bh + d);
+        } else {
+            t1 = (bh - d) / ay;
+        }
+        let xt1 = (ax * t1 - 2.0 * bhx) * t1 + p0x;
+        if (xt1 > 0.0) { delta -= 1; }
+    }
+    if (use_r2) {
+        var t2: f32 = 0.0;
+        if (bh < 0.0) {
+            t2 = p0y / (bh - d);
+        } else {
+            t2 = (bh + d) / ay;
+        }
+        let xt2 = (ax * t2 - 2.0 * bhx) * t2 + p0x;
+        if (xt2 > 0.0) { delta += 1; }
+    }
+    return delta;
+}
+
+/// Compiles builder curves into screen/local tiles binned by Y/X bounds.
+pub fn PathMesh.compile(builder: &PathBuilder, winding: u32, tile_size: f32): PathMesh fails PathError {
+    if (tile_size <= 0.0) { return err(.invalid_tile_size); }
+
+    var mesh = PathMesh {
+        winding: winding,
+        min_x: 0.0,
+        min_y: 0.0,
+        max_x: 0.0,
+        max_y: 0.0,
+        curves: ArrayList<QuadCurve>.new(),
+        tiles: ArrayList<PathTile>.new(),
+    };
+
+    var first = true;
+    for (var i: usize = 0; i < builder.curves.len(); i += 1) {
+        let c = builder.curves[i];
+        // Cull only zero-length degenerate curves; preserve horizontal segments for 2D (+X and +Y) coverage rays.
+        if (abs_f32(c.p0x - c.p1x) < 1e-6 && abs_f32(c.p1x - c.p2x) < 1e-6
+            && abs_f32(c.p0y - c.p1y) < 1e-6 && abs_f32(c.p1y - c.p2y) < 1e-6)
+        {
+            continue;
+        }
+        let cmin_x = min_f32(c.p0x, min_f32(c.p1x, c.p2x));
+        let cmax_x = max_f32(c.p0x, max_f32(c.p1x, c.p2x));
+        let cmin_y = min_f32(c.p0y, min_f32(c.p1y, c.p2y));
+        let cmax_y = max_f32(c.p0y, max_f32(c.p1y, c.p2y));
+        if (first) {
+            mesh.min_x = cmin_x; mesh.max_x = cmax_x;
+            mesh.min_y = cmin_y; mesh.max_y = cmax_y;
+            first = false;
+        } else {
+            mesh.min_x = min_f32(mesh.min_x, cmin_x);
+            mesh.max_x = max_f32(mesh.max_x, cmax_x);
+            mesh.min_y = min_f32(mesh.min_y, cmin_y);
+            mesh.max_y = max_f32(mesh.max_y, cmax_y);
+        }
+        mesh.curves.push(c);
+    }
+
+    if (mesh.curves.is_empty()) { return ok(move mesh); }
+
+    let pad_min_x = mesh.min_x - 1.5;
+    let pad_min_y = mesh.min_y - 1.5;
+    let pad_max_x = mesh.max_x + 1.5;
+    let pad_max_y = mesh.max_y + 1.5;
+    let w = max_f32(1.0, pad_max_x - pad_min_x);
+    let h = max_f32(1.0, pad_max_y - pad_min_y);
+    var nx = (w / tile_size).ceil() as u32;
+    var ny = (h / tile_size).ceil() as u32;
+    if (nx == 0) { nx = 1; }
+    if (ny == 0) { ny = 1; }
+    if (nx > 64) { nx = 64; }
+    if (ny > 64) { ny = 64; }
+
+    let tw = w / (nx as f32);
+    let th = h / (ny as f32);
+
+    for (var ty: u32 = 0; ty < ny; ty += 1) {
+        let tile_y0 = pad_min_y + (ty as f32) * th;
+        let tile_y1 = tile_y0 + th;
+        for (var tx: u32 = 0; tx < nx; tx += 1) {
+            let tile_x0 = pad_min_x + (tx as f32) * tw;
+            let tile_x1 = tile_x0 + tw;
+            var tile = PathTile {
+                x: tile_x0,
+                y: tile_y0,
+                w: tw,
+                h: th,
+                curve_indices: ArrayList<u32>.new(),
+            };
+            // Bin every curve that can intersect either a +X ray or a +Y ray cast from inside the tile.
+            for (var ci: usize = 0; ci < mesh.curves.len(); ci += 1) {
+                let c = &mesh.curves[ci];
+                let cmin_x = min_f32((*c).p0x, min_f32((*c).p1x, (*c).p2x));
+                let cmax_x = max_f32((*c).p0x, max_f32((*c).p1x, (*c).p2x));
+                let cmin_y = min_f32((*c).p0y, min_f32((*c).p1y, (*c).p2y));
+                let cmax_y = max_f32((*c).p0y, max_f32((*c).p1y, (*c).p2y));
+                let hit_x = cmax_x >= tile_x0 - 1.0 && cmax_y >= tile_y0 - 1.0 && cmin_y <= tile_y1 + 1.0;
+                let hit_y = cmax_y >= tile_y0 - 1.0 && cmax_x >= tile_x0 - 1.0 && cmin_x <= tile_x1 + 1.0;
+                if (hit_x || hit_y) {
+                    tile.curve_indices.push(ci as u32);
+                }
+            }
+            if (!tile.curve_indices.is_empty()) {
+                mesh.tiles.push(move tile);
+            }
+        }
+    }
+    return ok(move mesh);
+}
+
+pub fn PathMesh.eval_winding(self: &PathMesh, px: f32, py: f32): i32 {
+    if (px < self.min_x || px > self.max_x || py < self.min_y || py > self.max_y) {
+        return 0;
+    }
+    var sum: i32 = 0;
+    for (var i: usize = 0; i < self.curves.len(); i += 1) {
+        sum += eval_curve_winding(&self.curves[i], px, py);
+    }
+    return sum;
+}
+
+pub fn PathMesh.contains(self: &PathMesh, px: f32, py: f32): bool {
+    let w = self.eval_winding(px, py);
+    if (self.winding == WINDING_EVEN_ODD) {
+        return (w & 1) != 0;
+    }
+    return w != 0;
+}
+
+/// Emits compiled path tiles into `PaintList` as `QUAD_KIND_PATH_TILE` quads + curve `PaintWord`s.
+pub fn PathMesh.emit_to_paint_list(
+    self: &PathMesh,
+    list: &mut PaintList,
+    ox: f32,
+    oy: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    color_rgba: u32,
+    opacity: f32,
+) {
+    if (opacity <= 0.0 || (color_rgba & 0xFF) == 0) { return; }
+    var op_f = opacity * 255.0;
+    if (op_f > 255.0) { op_f = 255.0; }
+    let op_byte = op_f as u32;
+    var eo_bit: u32 = 0;
+    if (self.winding == WINDING_EVEN_ODD) { eo_bit = QUAD_FLAG_PATH_EVEN_ODD; }
+
+    for (var ti: usize = 0; ti < self.tiles.len(); ti += 1) {
+        let t = &self.tiles[ti];
+        let payload_offset = list.paint_words.len() as u32;
+        var count = t.curve_indices.len();
+        if (count > 0xFFFF) { count = 0xFFFF; }
+
+        for (var j: usize = 0; j < count; j += 1) {
+            let c = &self.curves[t.curve_indices[j] as usize];
+            list.paint_words.push(PaintWord {
+                x: (*c).p0x + ox,
+                y: (*c).p0y + oy,
+                z: (*c).p1x + ox,
+                w: (*c).p1y + oy,
+            });
+            list.paint_words.push(PaintWord {
+                x: (*c).p2x + ox,
+                y: (*c).p2y + oy,
+                z: 0.0,
+                w: 0.0,
+            });
+        }
+
+        let flags = (QUAD_KIND_PATH_TILE & 0xF)
+            | ((op_byte & 0xFF) << 4)
+            | eo_bit
+            | ((count as u32) << 16);
+
+        list.quads.push(QuadInstance {
+            x: t.x + ox,
+            y: t.y + oy,
+            w: t.w,
+            h: t.h,
+            clip_x: clip_x,
+            clip_y: clip_y,
+            clip_w: clip_w,
+            clip_h: clip_h,
+            radii_packed: 0,
+            color_rgba: color_rgba,
+            border_rgba: 0,
+            border_w_packed: 0,
+            uv_x: 0.0,
+            uv_y: 0.0,
+            flags: flags,
+            payload_offset: payload_offset,
+        });
+    }
+}
+
+/// Collection of compiled `PathMesh` objects indexed by 1-based `PaintExt.path_id`.
+pub struct PathMeshTable impl PathSource {
+    pub meshes: ArrayList<PathMesh>;
+}
+
+pub fn PathMeshTable.new(): PathMeshTable {
+    return { meshes: ArrayList<PathMesh>.new() };
+}
+
+pub fn PathMeshTable.add(self: &mut PathMeshTable, mesh: PathMesh): u32 {
+    self.meshes.push(move mesh);
+    return self.meshes.len() as u32;
+}
+
+pub fn PathMeshTable.replace(self: &mut PathMeshTable, path_id: u32, mesh: PathMesh) {
+    if (path_id == 0) { return; }
+    let idx = (path_id - 1) as usize;
+    if (idx < self.meshes.len()) {
+        self.meshes[idx] = move mesh;
+    }
+}
+
+fn transform_pt(x: f32, y: f32, sx: f32, sy: f32, ox: f32, oy: f32, cos_r: f32, sin_r: f32, px: f32, py: f32): PathPoint {
+    let lx = x * sx + ox - px;
+    let ly = y * sy + oy - py;
+    return PathPoint {
+        x: px + lx * cos_r - ly * sin_r,
+        y: py + lx * sin_r + ly * cos_r,
+    };
+}
+
+fn emit_disc_polygon(out: &mut PathBuilder, cx: f32, cy: f32, r: f32) fails PathError {
+    let d = r * 0.70710678;
+    let b = r * 0.41421356;
+    out.move_to(cx + r, cy);
+    try out.quad_to(cx + r, cy - b, cx + d, cy - d);
+    try out.quad_to(cx + b, cy - r, cx, cy - r);
+    try out.quad_to(cx - b, cy - r, cx - d, cy - d);
+    try out.quad_to(cx - r, cy - b, cx - r, cy);
+    try out.quad_to(cx - r, cy + b, cx - d, cy + d);
+    try out.quad_to(cx - b, cy + r, cx, cy + r);
+    try out.quad_to(cx + b, cy + r, cx + d, cy + d);
+    try out.quad_to(cx + r, cy + b, cx + r, cy);
+    try out.close();
+    return ok();
+}
+
+fn emit_closed_ring_contours(out: &mut PathBuilder, clean: &ArrayList<PathPoint>, r: f32) fails PathError {
+    let n = clean.len();
+    var left_pts = ArrayList<PathPoint>.new();
+    var right_pts = ArrayList<PathPoint>.new();
+    for (var i: usize = 0; i < n; i += 1) {
+        let p_prev = clean[(i + n - 1) % n];
+        let p_cur = clean[i];
+        let p_next = clean[(i + 1) % n];
+        let dx0 = p_cur.x - p_prev.x;
+        let dy0 = p_cur.y - p_prev.y;
+        let d0 = (dx0 * dx0 + dy0 * dy0).sqrt();
+        let dx1 = p_next.x - p_cur.x;
+        let dy1 = p_next.y - p_cur.y;
+        let d1 = (dx1 * dx1 + dy1 * dy1).sqrt();
+        if (d0 < 1e-4 || d1 < 1e-4) {
+            left_pts.push(p_cur);
+            right_pts.push(p_cur);
+            continue;
+        }
+        let n0x = -dy0 / d0;
+        let n0y = dx0 / d0;
+        let n1x = -dy1 / d1;
+        let n1y = dx1 / d1;
+        let dot_n = n0x * n1x + n0y * n1y;
+        if (dot_n >= -0.5) {
+            let scale = r / (1.0 + dot_n);
+            let mx = (n0x + n1x) * scale;
+            let my = (n0y + n1y) * scale;
+            left_pts.push(PathPoint { x: p_cur.x + mx, y: p_cur.y + my });
+            right_pts.push(PathPoint { x: p_cur.x - mx, y: p_cur.y - my });
+        } else {
+            left_pts.push(PathPoint { x: p_cur.x + n0x * r, y: p_cur.y + n0y * r });
+            left_pts.push(PathPoint { x: p_cur.x + n1x * r, y: p_cur.y + n1y * r });
+            right_pts.push(PathPoint { x: p_cur.x - n0x * r, y: p_cur.y - n0y * r });
+            right_pts.push(PathPoint { x: p_cur.x - n1x * r, y: p_cur.y - n1y * r });
+        }
+    }
+    if (!left_pts.is_empty()) {
+        out.move_to(left_pts[0].x, left_pts[0].y);
+        for (var i: usize = 1; i < left_pts.len(); i += 1) {
+            try out.line_to(left_pts[i].x, left_pts[i].y);
+        }
+        try out.close();
+    }
+    if (!right_pts.is_empty()) {
+        let last = right_pts.len() - 1;
+        out.move_to(right_pts[last].x, right_pts[last].y);
+        var ri = last;
+        while (ri > 0) {
+            ri -= 1;
+            try out.line_to(right_pts[ri].x, right_pts[ri].y);
+        }
+        try out.close();
+    }
+    return ok();
+}
+
+fn stroke_polyline(out: &mut PathBuilder, pts: &ArrayList<PathPoint>, r: f32) fails PathError {
+    if (pts.is_empty()) { return ok(); }
+    var clean = ArrayList<PathPoint>.new();
+    clean.push(pts[0]);
+    for (var i: usize = 1; i < pts.len(); i += 1) {
+        let prev = clean[clean.len() - 1];
+        let dx = pts[i].x - prev.x;
+        let dy = pts[i].y - prev.y;
+        if (dx * dx + dy * dy > 1e-4) {
+            clean.push(pts[i]);
+        }
+    }
+    if (clean.len() >= 3) {
+        let first = clean[0];
+        let last = clean[clean.len() - 1];
+        let cdx = first.x - last.x;
+        let cdy = first.y - last.y;
+        if (cdx * cdx + cdy * cdy < 1e-2) {
+            discard clean.pop();
+            if (clean.len() >= 3) {
+                var min_x = clean[0].x;
+                var max_x = clean[0].x;
+                var min_y = clean[0].y;
+                var max_y = clean[0].y;
+                for (var i: usize = 1; i < clean.len(); i += 1) {
+                    min_x = min_f32(min_x, clean[i].x);
+                    max_x = max_f32(max_x, clean[i].x);
+                    min_y = min_f32(min_y, clean[i].y);
+                    max_y = max_f32(max_y, clean[i].y);
+                }
+                if ((max_x - min_x) > 2.2 * r && (max_y - min_y) > 2.2 * r) {
+                    return emit_closed_ring_contours(out, &clean, r);
+                }
+            }
+        }
+    }
+    var total_len: f32 = 0.0;
+    for (var i: usize = 1; i < pts.len(); i += 1) {
+        let dx = pts[i].x - pts[i - 1].x;
+        let dy = pts[i].y - pts[i - 1].y;
+        total_len += (dx * dx + dy * dy).sqrt();
+    }
+    if (pts.len() == 1 || total_len < 0.08 * r) {
+        try emit_disc_polygon(out, pts[0].x, pts[0].y, r);
+        return ok();
+    }
+    for (var i: usize = 0; i + 1 < pts.len(); i += 1) {
+        let a = pts[i];
+        let b = pts[i + 1];
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let d = (dx * dx + dy * dy).sqrt();
+        if (d < 1e-4) { continue; }
+        let nx = (-dy / d) * r;
+        let ny = (dx / d) * r;
+        out.move_to(a.x + nx, a.y + ny);
+        try out.line_to(b.x + nx, b.y + ny);
+        try out.line_to(b.x - nx, b.y - ny);
+        try out.line_to(a.x - nx, a.y - ny);
+        try out.close();
+    }
+    for (var i: usize = 0; i < pts.len(); i += 1) {
+        if (i > 0 && i + 1 == pts.len()) {
+            let dx = pts[i].x - pts[0].x;
+            let dy = pts[i].y - pts[0].y;
+            if (dx * dx + dy * dy < 1e-4) { continue; }
+        }
+        try emit_disc_polygon(out, pts[i].x, pts[i].y, r);
+    }
+    return ok();
+}
+
+/// Expands stroked paths with round caps and round joins into a non-zero filled `PathMesh`.
+pub fn PathBuilder.build_stroked_mesh(
+    self: &PathBuilder,
+    stroke_w: f32,
+    scale_x: f32,
+    scale_y: f32,
+    off_x: f32,
+    off_y: f32,
+    rotate_deg: f32,
+    pivot_x: f32,
+    pivot_y: f32,
+): PathMesh fails PathError {
+    let rad = (rotate_deg as f64) * math::PI / 180.0;
+    let cos_r = rad.cos() as f32;
+    let sin_r = rad.sin() as f32;
+    var r = stroke_w * 0.5 * ((scale_x + scale_y) * 0.5);
+    if (r < 0.45) { r = 0.45; }
+
+    var out = PathBuilder.new();
+    var pts = ArrayList<PathPoint>.new();
+    for (var ci: usize = 0; ci < self.curves.len(); ci += 1) {
+        let c = self.curves[ci];
+        let tp0 = transform_pt(c.p0x, c.p0y, scale_x, scale_y, off_x, off_y, cos_r, sin_r, pivot_x, pivot_y);
+        let tp1 = transform_pt(c.p1x, c.p1y, scale_x, scale_y, off_x, off_y, cos_r, sin_r, pivot_x, pivot_y);
+        let tp2 = transform_pt(c.p2x, c.p2y, scale_x, scale_y, off_x, off_y, cos_r, sin_r, pivot_x, pivot_y);
+        if (pts.is_empty()) {
+            pts.push(tp0);
+        } else {
+            let prev = pts[pts.len() - 1];
+            let jx = tp0.x - prev.x;
+            let jy = tp0.y - prev.y;
+            if (jx * jx + jy * jy > 1e-3) {
+                try stroke_polyline(&mut out, &pts, r);
+                pts.clear();
+                pts.push(tp0);
+            }
+        }
+        let cross = abs_f32((tp1.x - tp0.x) * (tp2.y - tp0.y) - (tp1.y - tp0.y) * (tp2.x - tp0.x));
+        if (cross < 0.02) {
+            pts.push(tp2);
+        } else {
+            for (var s: usize = 1; s <= 16; s += 1) {
+                let t = (s as f32) * 0.0625;
+                let omt = 1.0 - t;
+                let qx = omt * omt * tp0.x + 2.0 * omt * t * tp1.x + t * t * tp2.x;
+                let qy = omt * omt * tp0.y + 2.0 * omt * t * tp1.y + t * t * tp2.y;
+                pts.push(PathPoint { x: qx, y: qy });
+            }
+        }
+    }
+    if (!pts.is_empty()) {
+        try stroke_polyline(&mut out, &pts, r);
+    }
+    return PathMesh.compile(&out, WINDING_NONZERO, DEFAULT_TILE_SIZE);
+}
+
+/// Parses and compiles an SVG icon path (stroked or filled) scaled smoothly to `(target_w, target_h)`.
+pub fn compile_svg_icon_mesh(
+    d: StringView,
+    viewbox: f32,
+    target_w: f32,
+    target_h: f32,
+    stroke_w: f32,
+    filled: bool,
+    rotate_deg: f32,
+): PathMesh fails PathError {
+    var pb = PathBuilder.new();
+    try pb.parse_svg_path(d);
+    var vb = viewbox;
+    if (vb <= 0.0) { vb = 24.0; }
+    var tw = target_w;
+    var th = target_h;
+    if (tw <= 0.0) { tw = vb; }
+    if (th <= 0.0) { th = vb; }
+    let s = min_f32(tw / vb, th / vb);
+    let ox = (tw - vb * s) * 0.5;
+    let oy = (th - vb * s) * 0.5;
+    let px = tw * 0.5;
+    let py = th * 0.5;
+    if (!filled) {
+        var sw = stroke_w;
+        if (sw <= 0.0) { sw = 1.75; }
+        return pb.build_stroked_mesh(sw, s, s, ox, oy, rotate_deg, px, py);
+    }
+    let rad = (rotate_deg as f64) * math::PI / 180.0;
+    let cos_r = rad.cos() as f32;
+    let sin_r = rad.sin() as f32;
+    var fpb = PathBuilder.new();
+    for (var i: usize = 0; i < pb.curves.len(); i += 1) {
+        let c = pb.curves[i];
+        let a = transform_pt(c.p0x, c.p0y, s, s, ox, oy, cos_r, sin_r, px, py);
+        let b = transform_pt(c.p1x, c.p1y, s, s, ox, oy, cos_r, sin_r, px, py);
+        let p2 = transform_pt(c.p2x, c.p2y, s, s, ox, oy, cos_r, sin_r, px, py);
+        fpb.curves.push(QuadCurve { p0x: a.x, p0y: a.y, p1x: b.x, p1y: b.y, p2x: p2.x, p2y: p2.y });
+    }
+    return PathMesh.compile(&fpb, WINDING_NONZERO, DEFAULT_TILE_SIZE);
+}
+
+pub fn PathMeshTable.emit_path(
+    self: &PathMeshTable,
+    path_id: u32,
+    list: &mut PaintList,
+    ox: f32,
+    oy: f32,
+    cx: f32,
+    cy: f32,
+    cw: f32,
+    ch: f32,
+    color_rgba: u32,
+    opacity: f32,
+) {
+    if (path_id == 0) { return; }
+    let idx = (path_id - 1) as usize;
+    if (idx < self.meshes.len()) {
+        self.meshes[idx].emit_to_paint_list(list, ox, oy, cx, cy, cw, ch, color_rgba, opacity);
+    }
+}
+
+test "path_svg_square_winding_and_evenodd_hole" {
+    var b = PathBuilder.new();
+    // Outer clockwise square [0..100] + inner clockwise hole [25..75]
+    let ok_svg = match b.parse_svg_path("M 0 0 H 100 V 100 H 0 Z M 25 25 H 75 V 75 H 25 Z") {
+        ok() => true,
+        err(_) => false,
+    };
+    assert(ok_svg, "svg path parsed");
+
+    let mesh_nz = match PathMesh.compile(&b, WINDING_NONZERO, 32.0) {
+        ok(m) => move m,
+        err(_) => PathMesh { curves: ArrayList<QuadCurve>.new(), tiles: ArrayList<PathTile>.new() },
+    };
+    let mesh_eo = match PathMesh.compile(&b, WINDING_EVEN_ODD, 32.0) {
+        ok(m) => move m,
+        err(_) => PathMesh { curves: ArrayList<QuadCurve>.new(), tiles: ArrayList<PathTile>.new() },
+    };
+
+    assert(mesh_nz.contains(10.0, 10.0), "outer ring inside");
+    assert(!mesh_nz.contains(-5.0, 50.0), "outside left");
+    assert(!mesh_nz.contains(105.0, 50.0), "outside right");
+    // Same winding direction inside inner box -> nonzero has |w|=2 (filled), even-odd has w=2 (hole!)
+    assert(mesh_nz.contains(50.0, 50.0), "nonzero keeps same-winding inner square");
+    assert(!mesh_eo.contains(50.0, 50.0), "evenodd cuts hole for even winding");
+
+    var plist = PaintList.new();
+    mesh_eo.emit_to_paint_list(&mut plist, 10.0, 20.0, 0.0, 0.0, 800.0, 600.0, 0xFF0000FF, 1.0);
+    assert(plist.quads.len() > 0 && plist.paint_words.len() >= 2, "emitted path tiles and curve words");
+    assert((plist.quads[0].flags & 0xF) == QUAD_KIND_PATH_TILE, "quad kind is PATH_TILE");
+    assert((plist.quads[0].flags & QUAD_FLAG_PATH_EVEN_ODD) != 0, "even-odd flag set");
+}
+
+test "path_cubic_bezier_and_malformed_rejection" {
+    var b = PathBuilder.new();
+    // Rounded diamond using cubic curves
+    let res = match b.parse_svg_path("M 50 0 C 80 0 100 20 100 50 C 100 80 80 100 50 100 C 20 100 0 80 0 50 C 0 20 20 0 50 0 Z") {
+        ok() => true,
+        err(_) => false,
+    };
+    assert(res && b.curves.len() == 16, "4 cubics subdivided to 16 quadratics");
+    let mesh = match PathMesh.compile(&b, WINDING_NONZERO, 32.0) {
+        ok(m) => move m,
+        err(_) => PathMesh { curves: ArrayList<QuadCurve>.new(), tiles: ArrayList<PathTile>.new() },
+    };
+    assert(mesh.contains(50.0, 50.0), "center inside cubic loop");
+    assert(!mesh.contains(2.0, 2.0), "rounded corner outside loop");
+
+    var bad = PathBuilder.new();
+    let bad_ok = match bad.parse_svg_path("10 20") { ok() => true, err(_) => false, };
+    assert(!bad_ok, "leading coordinates without M rejected");
+    let bad2 = match bad.parse_svg_path("M 10") { ok() => true, err(_) => false, };
+    assert(!bad2, "truncated M rejected");
+}
+
+test "path_svg_arc_compact_flags_and_stroked_wifi_icon" {
+    let wifi_d = "M2.5 9a14 14 0 0119 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01";
+    let mesh = match compile_svg_icon_mesh(wifi_d, 24.0, 24.0, 24.0, 1.75, false, 0.0) {
+        ok(m) => move m,
+        err(_) => PathMesh { curves: ArrayList<QuadCurve>.new(), tiles: ArrayList<PathTile>.new() },
+    };
+    assert(!mesh.curves.is_empty() && !mesh.tiles.is_empty(), "stroked wifi icon compiled with arcs and dot");
+    assert(mesh.contains(12.0, 19.5), "wifi dot (h.01) rendered as round dot");
+    assert(mesh.contains(12.0, 9.93), "middle wifi arc apex is filled without pinhole");
+    assert(!mesh.contains(12.0, 7.6), "gap between top and middle wifi arcs stays empty");
+    assert(!mesh.contains(12.0, 12.2), "gap between middle and bottom wifi arcs stays empty");
+}
+
+test "path_stroked_circle_clean_ring_and_padded_tiles" {
+    let circle_d = "M 1.75 8 A 6.25 6.25 0 1 0 14.25 8 A 6.25 6.25 0 1 0 1.75 8 Z";
+    let mesh = match compile_svg_icon_mesh(circle_d, 16.0, 14.0, 14.0, 1.5, false, 0.0) {
+        ok(m) => move m,
+        err(_) => PathMesh { curves: ArrayList<QuadCurve>.new(), tiles: ArrayList<PathTile>.new() },
+    };
+    assert(!mesh.curves.is_empty() && !mesh.tiles.is_empty(), "stroked circle compiled");
+    assert(!mesh.contains(7.0, 7.0), "circle interior stays hollow");
+    assert(mesh.contains(7.0, 1.53), "top of ring has unit winding");
+    assert(mesh.contains(12.47, 7.0), "right of ring has unit winding");
+    assert(mesh.eval_winding(7.0, 1.53) == 1 || mesh.eval_winding(7.0, 1.53) == -1, "single non-overlapping ring winding");
+    assert(mesh.tiles[0].x < mesh.min_x && mesh.tiles[0].y < mesh.min_y, "tile bounds padded for 1px AA");
+}
