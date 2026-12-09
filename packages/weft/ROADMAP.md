@@ -10,6 +10,13 @@ Design: `docs/architecture/weft.md`. Steps gate on build + touched tests; networ
 - [ ] E4 Sign-off: pass list parity, bench A/B within noise, `clynx check` clean
   - manual: build one app against weft end to end
 
+## std follow-ups (found during M0, cairn)
+- [ ] F1 503-on-saturation path closes with unread request → Windows RST, client loses 503 (pre-existing; flakes
+  `test_http_concurrent_shutdown_wildcard_stream` exit 22, base 2/120). Fix: shutdown(write) + bounded drain
+  (≤4 KiB / ≤50 ms) off accept thread before close (server.cx ~2539).
+- [ ] F2 cairn `main` doesn't build on Linux (`src/daemon.cpp:1865` waitpid, `src/codegen/pool.cpp:137` parse_count)
+  → blocks Linux runs for weft + syn.
+
 ## M1 — App model
 - [ ] D7 eager route validation via Host
 - [ ] D1 Host builder + lifecycle

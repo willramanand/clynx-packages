@@ -5,7 +5,7 @@ Security review (doc §11 checklist) at every step that touches native calls, na
 reviewer effort high for those steps.
 
 ## M0 — std prerequisites (cairn worktree, user-approved) + core types
-- [ ] SP cairn std: S-P1 `memory::secure_zero`, S-P2 `OpenOptions.regular_only`, S-P3 `File.final_path`,
+- [x] SP cairn std (merged to cairn main 4b4af9f5b, 2026-12-08): S-P1 `memory::secure_zero`, S-P2 `OpenOptions.regular_only`, S-P3 `File.final_path`,
   S-P4 `File.metadata` (doc §10)
   - accept: `secure_zero` O2 disassembly keeps the stores (test fails when the loop is made non-volatile);
     `regular_only` on a FIFO returns `invalid_input` without blocking (1 s watchdog), on a dir `is_a_directory`;
@@ -44,6 +44,9 @@ reviewer effort high for those steps.
 - [ ] S8 Sign-off v0.1 (Windows store + directory source on Windows/Linux)
   - auto: `clynx test` on windows-x64, linux-x64; `clynx check` all profiles
   - manual: Credential Manager UI shows `com.vortex.launcher/...` entry; sign-out removes it
+
+- [ ] SP-L POSIX run of std primitives. Linux done 2026-12-08 (WSL, throwaway cruxc + 2 local compiler patches,
+  see weft ROADMAP F2). macOS left (F_GETPATH, stat layout): required before M3.
 
 ## M2 — Linux Secret Service
 - [ ] S9 libsecret backend via `std::dylib` (`libsecret-1.so.0`, `libglib-2.0.so.0`) (§6.4)

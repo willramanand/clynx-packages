@@ -1,7 +1,8 @@
 # Syn state
 
 Current: design approved 2026-12-08 (doc §12 Q1–Q3, Q5 resolved per recommendation; Q4 waits for macOS host).
-SP in progress: cairn worktree branch `syn/sp-std-primitives` (S-P1..S-P4, doc §10).
+SP done: S-P1..S-P4 merged to cairn main (4b4af9f5b, local, unpushed). Windows + Linux (WSL) run, macOS checked.
+Windows `create_new` on existing dir now → already_exists (documented contract).
 Next: S0 skeleton → S1–S3 → M1.
 
 Key paths:
