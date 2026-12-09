@@ -8,7 +8,7 @@ line 2, §12).
 Next: S5 `DirectorySource` (§5.4, §6.5), then S6 Windows service ACL check.
 
 Gate: `python tools/check.py --clynx C:/repos/cairn/build-release/clynx.exe` = 6 targets × (`check`, `check --test`)
-+ `tests/reject` compile-fail fixtures + `clynx test` (17 inline tests + 5 programs; `native_store` writes to the
++ `tests/reject` compile-fail fixtures + `clynx test` (20 inline tests + 5 programs; `native_store` writes to the
 real Credential Manager in a random `dev.clynx.syn-test.r<hex>` namespace and removes it).
 
 Key paths:

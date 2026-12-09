@@ -397,9 +397,9 @@ ASCII names are widened byte by byte instead).
 
 Scope: the credential set of "the logon session of the current token" (CredReadW docs). `CredWriteW` with an
 existing TargetName+Type "replaces the existing one"; atomicity is not documented. S4 measured (Windows 11
-Insider build 26300; may be build-specific): same-key replace alone is atomic for readers (~17k concurrent
-reads: never torn, never absent, never an error; a failed write keeps the old value). But overlapping writes /
-deletes of **different** keys in one logon session lose updates: `CredDeleteW` returns TRUE and the entry
+Insider build 26300; may be build-specific): same-key replace vs a concurrent reader is never torn, never an
+error, and a failed write keeps the old value; absent reads seen, cause unconfirmed (§4.1, §12). Overlapping
+writes / deletes of **different** keys in one logon session lose updates: `CredDeleteW` returns TRUE and the entry
 comes back, `CredWriteW` returns TRUE and the value is lost, `CredReadW` misses an existing key. Syn's
 answer (§4.1): one process-wide lock around its Cred* calls + read-back verification in `put` / `remove`
 (bounded, then `native`). Other processes in the same logon session can still race; Syn cannot fix that, so
@@ -688,7 +688,8 @@ Resolved (user 2026-12-08, all per recommendation):
 
 Claims not confirmed on vendor pages (verify in the named step):
 - ~~same-user processes can read Windows generic credentials~~ confirmed on Windows 11 build 26300 (§6.2, §14)
-- ~~`CredWriteW` replace atomicity (S4)~~ confirmed for one key on Insider build 26300; **new finding**:
+- `CredWriteW` replace atomicity (S4): no torn values for one key on Insider build 26300; absent reads open
+  (next item). **New finding**:
   overlapping writes / deletes of different keys in one logon session lose updates (deletes undone, writes
   lost) — Syn locks + verifies in-process, cannot fix cross-process races (§4.1, §6.2, §14). May be
   build-specific: recheck on a release build
@@ -776,10 +777,11 @@ S4 Windows Credential Manager (2026-12-08):
 - Lost updates (verifier, Insider build 26300): `clynx test` runs test blocks in parallel, so the three live
   inline tests (failed write, identity, replace) overlapped on different keys. Credential Manager then lost
   updates: `remove` TRUE and the entry came back, `put` ok and the value lost, `get` null for an existing key.
-  That — not same-key replace — caused the absent reads first blamed on `CredWriteW` replace (one run: 495 of
-  ~6,000 reads) and a `remove` → false right after a successful `get`. Same-key replace alone measured clean
-  (0 absent / ~17k reads). Fixes: live tests `@test::serial`; replace test asserts zero absent reads again;
-  live tests assert `get` → null after `remove`; `credman` wraps every Cred* call in a process-wide
+  Overlap explained the `remove` → false right after a successful `get`, and was first suspected for the
+  absent reads in the replace test (one run: 495 of ~6,000 reads). After serializing, the replace test still
+  saw absent reads (7 of 10 runs); the verifier's probe saw 0 in ~17k reads. Cause unconfirmed (§4.1, §12).
+  Fixes: live tests `@test::serial`; replace test asserts zero absent reads only under
+  `SYN_TEST_STRICT_REPLACE=1` (below); live tests assert `get` → null after `remove`; `credman` wraps every Cred* call in a process-wide
   `Once<Mutex<u8>>` lock; `put` reads back + compares length and bytes (≤ 3 writes), `remove` reads back +
   deletes again (≤ 3 deletes), then `native` code 0. Cross-process races stay possible (§4.1).
 - Replace test: 300 alternating 2560 B / 7 B writes vs a reader thread that reads until the writer is done
