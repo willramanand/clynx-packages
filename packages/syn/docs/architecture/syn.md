@@ -382,14 +382,16 @@ UTF-16 names via `std::string::utf16` (as `std::os::windows::eventlog` does, `ev
 | `ERROR_NOT_FOUND` (1168) | `get` → `null`, `remove` → `false` |
 | `ERROR_NO_SUCH_LOGON_SESSION` (1312) | `unavailable` ("Network logon sessions do not have an associated credential set"; also seen for some service accounts — unverified on MS Learn) |
 | `ERROR_ACCESS_DENIED` (5) | `access_denied` |
-| `ERROR_INVALID_PARAMETER`, `ERROR_BAD_USERNAME`, `ERROR_INVALID_FLAGS` | `native` (Syn validated first; indicates a Syn bug) |
+| `ERROR_INVALID_PARAMETER`, `ERROR_BAD_USERNAME`, `ERROR_INVALID_FLAGS` | `native` (Syn validated first; indicates a Syn bug). Observed: an unknown `CredWriteW` flag bit returns 87, not `ERROR_INVALID_FLAGS` (S4) |
 
 Scope: the credential set of "the logon session of the current token" (CredReadW docs). `CredWriteW` with an
 existing TargetName+Type "replaces the existing one"; atomicity is not documented (single LSA call; treated as
-all-or-nothing, tested in S4). Security: protected against other users. **Not** protected against other
-processes running as the same user — Microsoft documents no per-application ACL on generic credentials, so any
-same-user process can `CredReadW` the entry (Syn claims no isolation; vendor page silent, see §12). TargetName,
-UserName, Comment and write time are visible to same-user processes and in Control Panel.
+all-or-nothing; S4: 300 alternating 2560 B / 7 B rewrites against a concurrent reader, no torn or missing read,
+and a failed write keeps the old value). Security: protected against other users. **Not** protected against
+other processes running as the same user — Microsoft documents no per-application ACL on generic credentials;
+S4 confirmed an unrelated same-user process (PowerShell P/Invoke) reads a Syn entry's blob in clear (Syn claims
+no isolation). TargetName, UserName, Comment and write time are visible to same-user processes, `cmdkey /list`
+and Control Panel.
 
 Docs: [CredWriteW](https://learn.microsoft.com/en-us/windows/win32/api/wincred/nf-wincred-credwritew),
 [CredReadW](https://learn.microsoft.com/en-us/windows/win32/api/wincred/nf-wincred-credreadw),
@@ -668,8 +670,10 @@ Resolved (user 2026-12-08, all per recommendation):
 - Q5 Accepted, documented: unsigned macOS CLI may re-prompt after upgrade under `.allow`, gets `locked` under `.never`.
 
 Claims not confirmed on vendor pages (verify in the named step):
-- same-user processes can read Windows generic credentials; `CredWriteW` replace atomicity (S4)
-- `ERROR_NO_SUCH_LOGON_SESSION` for service accounts beyond network logons (S4)
+- ~~same-user processes can read Windows generic credentials; `CredWriteW` replace atomicity (S4)~~ confirmed
+  on Windows 11 build 26300 (§6.2, §14)
+- `ERROR_NO_SUCH_LOGON_SESSION` for service accounts beyond network logons (S4): **still unverified** — needs an
+  elevated run (S4U task / service); registering an S4U task as a standard user is `Access is denied`
 - file-keychain ACL re-prompt after rebuilding an unsigned binary; which flag suppresses it; SSH-session
   keychain behaviour; OSStatus numeric values (S12, S13)
 - libsecret sync store prompting on a locked collection; `SecretValue` wiping; soname `libsecret-1.so.0`
@@ -723,6 +727,38 @@ M0 (S0–S3, 2026-12-08):
 - Compiler issue seen (cairn): `if let v = found` with `found: SecretBytes?` bound by `ok(found)` should be
   E0205 (needs `move` / `&found`) and is in a plain function, but inside nested `for` loops over arrays it
   reached lowering as E9000 "unchecked resource copy reached lowering". Tests use `if let v = &found`.
+
+S4 Windows Credential Manager (2026-12-08):
+- `src/backend/win32/credman.cx` (`@target::os("windows")`): private `c struct CredentialW` (x64/ARM64 layout pinned
+  by `static_assert`: 80 B, blob at 40, UserName at 72) + `extern C` Cred* / `GetLastError`. `advapi32` via
+  `[target.windows-x64|arm64] libraries` in `clynx.toml` (lock digest changed with it).
+- No private `Backend` type (deviation from §7): the Windows backend is stateless, so `Store` keeps a `provider`
+  field and dispatches with `@target::os("windows") { .. }` blocks; other targets fall through to `unavailable`
+  (never constructed: `open_with` refuses `.native` there). Revisit when M2 needs per-store `Library` state.
+- Names widened byte-by-byte to UTF-16 instead of `std::string::utf16`: validated names are lowercase ASCII, so
+  the widening is exact and has no failure path. Names are not secret: not wiped.
+- `put` points `CredentialBlob` at the caller's slice (no staging copy, nothing to wipe). `get`: `take_blob`
+  checks `CredentialBlobSize` against 2560 before touching the bytes (over → `too_large`, reported block still
+  wiped, no copy), copies into an exact-capacity `SecretBytes`, wipes the LSA block with `secure_zero`, then
+  `CredFree` runs on every path (`take_blob` returns `SecretBytes?`, never fails or panics on input). NULL blob
+  with size > 0 → `native`.
+- Error map (`map_win32`, inline test): 1312 → `unavailable`, 5 → `access_denied`, rest → `native` + raw code.
+  `ERROR_NOT_FOUND` is handled before it (`get` null, `remove` false).
+- Vendor checks on Windows 11 build 26300: an unknown `CredWriteW` flag bit gives 87 (`ERROR_INVALID_PARAMETER`),
+  not the documented `ERROR_INVALID_FLAGS`; `Persist = 0` gives 87; both leave the old value readable. A
+  PowerShell P/Invoke `CredReadW` (other process, same user) read a Syn blob in clear plus UserName / Comment /
+  Persist = 2 — no per-app isolation, as §6.2 says. Replacement: 300 alternating 2560 B / 7 B writes vs a
+  concurrent reader thread, zero torn / missing reads.
+- Not verified: `ERROR_NO_SUCH_LOGON_SESSION` under a service / S4U logon (§12): needs elevation. Manual check:
+  register an S4U scheduled task (elevated) running a program that does `put` + `remove`; expect `unavailable`
+  and no hang. ROADMAP S4 second acceptance line stays open for that run.
+- Tests: inline (`credman.cx`: map, blob copy + wipe, oversize refused + wiped, NULL blob, failed write keeps
+  old value, raw identity read-back per §5.2) and `tests/native_store.cx` (random namespace
+  `dev.clynx.syn-test.r<hex>`, every key removed + confirmed absent at the end). Wipe and cap guards shown to
+  fail on mutated code (wipe line removed → "source wiped" fails; cap check removed → "oversize blob refused"
+  fails). Unicode names are outside §5.1 → `invalid_name` (keys and namespace), tested.
+- The `.native` → `unavailable` assertion moved from `tests/memory_store.cx` to `tests/native_store.cx`'s
+  posix branch.
 
 S5 `DirectorySource` (2026-12-08):
 - `src/directory.cx`, portable (no per-OS file). `directory(path)` = `fs::canonical` + `fs::metadata` is-dir

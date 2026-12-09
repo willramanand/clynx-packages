@@ -24,11 +24,12 @@ reviewer effort high for those steps.
   - accept: put/get/remove/replace semantics identical to §5.5 table; `remove` twice → `false` second time
 
 ## M1 — Windows + directory source (first shippable: v0.1)
-- [ ] S4 Windows Credential Manager backend: `CredWriteW` / `CredReadW` / `CredDeleteW`, `advapi32` (§6.2)
+- [x] S4 (2026-12-08) Windows Credential Manager backend: `CredWriteW` / `CredReadW` / `CredDeleteW`, `advapi32` (§6.2)
   - accept: round trip 0, 1, 2560 bytes; 2561 → `too_large` before any native call; value with embedded zeros
     and all 256 byte values; replace keeps newest; failed write (forced `ERROR_INVALID_PARAMETER`) leaves old
     value readable; `get` missing → `null`; `remove` missing → `ok(false)`; `CredRead` buffer wiped before `CredFree`
   - accept: run under a service with no logon session (`ERROR_NO_SUCH_LOGON_SESSION`) → `unavailable`, no hang
+    — **manual, open**: needs elevation (S4U task / service); mapping unit-tested, live run pending (§14 S4)
 - [x] S5 (2026-12-08) `DirectorySource` (portable, on SP): leaf grammar, `regular_only` open, `final_path` containment, bounded read (§5.4, §6.5)
   - accept (linux-x64 + windows-x64): exact bytes (embedded NUL, no trailing newline, CRLF kept); `get` missing →
     `null`, `require` → `missing`; > cap → `too_large`; FIFO / dir → `untrusted`, no hang; absolute symlink out of

@@ -5,8 +5,9 @@ Keychain, Linux Secret Service) plus a read-only source for mounted secret direc
 credentials, Docker / Kubernetes secrets). Design: [`docs/architecture/syn.md`](docs/architecture/syn.md).
 
 Status: M0 core (see [`ROADMAP.md`](ROADMAP.md)). Landed: `SecretBytes`, `Error` / `ErrorKind`, name
-validation, the in-process `Provider.memory` store. Native backends and `DirectorySource` come in M1+;
-until then `syn::open` (native) returns `ErrorKind.unavailable`.
+validation, the in-process `Provider.memory` store, the Windows Credential Manager backend. Linux /
+macOS native backends come in M2 / M3; until then `syn::open` (native) there returns
+`ErrorKind.unavailable`.
 
 ```crux
 import syn;
