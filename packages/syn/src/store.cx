@@ -1,0 +1,141 @@
+// Store, StoreOptions, Interaction, Provider (design §3, §4.1, §4.2, §5.3).
+module store;
+
+import backend::memory::MemoryBackend;
+import error::Error;
+import error::ErrorKind;
+import name::key_ok;
+import name::namespace_ok;
+import secret::SecretBytes;
+import std::ops as ops;
+import std::string::String;
+import std::string::StringView;
+
+/// Largest value a store accepts, on every OS (Windows `CRED_MAX_CREDENTIAL_BLOB_SIZE`).
+/// Checked before any native call.
+pub const MAX_VALUE_LEN: usize = 2560;
+
+/// Whether a store call may show UI or wait for the user (unlock prompt, keychain ACL dialog).
+pub enum Interaction impl ops::Eq {
+    /// Never prompt: a store that needs unlock / approval fails `locked`. Default (CLI, CI).
+    never,
+    /// May prompt (GUI apps).
+    allow,
+}
+
+/// Which provider backs the store. `.native` never falls back to `.memory`.
+pub enum Provider impl ops::Eq {
+    /// The OS store (Credential Manager / Keychain / Secret Service).
+    native,
+    /// In-process map, dropped with the `Store`, never persisted: a test double.
+    memory,
+}
+
+/// Equality on `Interaction`.
+pub fn Interaction.eq(self: &Self, other: &Self): bool {
+    return match *self {
+        .never => match *other {
+            .never => true,
+            .allow => false,
+        },
+        .allow => match *other {
+            .never => false,
+            .allow => true,
+        },
+    };
+}
+
+/// Equality on `Provider`.
+pub fn Provider.eq(self: &Self, other: &Self): bool {
+    return match *self {
+        .native => match *other {
+            .native => true,
+            .memory => false,
+        },
+        .memory => match *other {
+            .native => false,
+            .memory => true,
+        },
+    };
+}
+
+/// How to open a store. `StoreOptions { .. }` = native provider, `Interaction.never`.
+pub struct StoreOptions {
+    pub interaction: Interaction = .never;
+    pub provider: Provider = .native;
+}
+
+/// One namespace in one provider. `&self` methods; no mutable state after `open`.
+pub struct Store {
+    ns: String;
+    policy: Interaction;
+    memory: MemoryBackend;
+}
+
+/// Opens `namespace` in the native store with `Interaction.never`.
+pub fn open(namespace: StringView): Store fails Error {
+    return open_with(namespace, &StoreOptions { .. });
+}
+
+/// Opens `namespace` with `options`. Validates the namespace; never contacts a daemon and
+/// never prompts.
+pub fn open_with(namespace: StringView, options: &StoreOptions): Store fails Error {
+    if (!namespace_ok(namespace.bytes())) {
+        return err(Error.of(ErrorKind.invalid_name));
+    }
+    match options.provider {
+        .memory => {
+            return ok(
+                Store {
+                    ns: String.from(namespace),
+                    policy: options.interaction,
+                    memory: MemoryBackend.new(),
+                }
+            );
+        },
+        // Native backends land in M1 (Windows), M2 (Linux), M3 (macOS).
+        .native => {
+            return err(Error.of(ErrorKind.unavailable));
+        },
+    }
+}
+
+fn check_key(key: StringView) fails Error {
+    if (!key_ok(key.bytes())) {
+        return err(Error.of(ErrorKind.invalid_name));
+    }
+    return ok();
+}
+
+/// The stored value, or `null` when the entry is confirmed absent.
+pub fn Store.get(self: &Self, key: StringView): SecretBytes? fails Error {
+    try check_key(key);
+    return ok(self.memory.get(key));
+}
+
+/// Creates or replaces the entry with `value` (0..=`MAX_VALUE_LEN` bytes, any byte values).
+/// A failed `put` leaves the old value intact.
+pub fn Store.put(self: &Self, key: StringView, value: Slice<u8>) fails Error {
+    try check_key(key);
+    if (value.len() > MAX_VALUE_LEN) {
+        return err(Error.of(ErrorKind.too_large));
+    }
+    self.memory.put(key, value);
+    return ok();
+}
+
+/// Deletes the entry. `true` = an entry was deleted, `false` = there was none (retry-safe).
+pub fn Store.remove(self: &Self, key: StringView): bool fails Error {
+    try check_key(key);
+    return ok(self.memory.remove(key));
+}
+
+/// The validated namespace.
+pub fn Store.namespace(self: &Self): StringView {
+    return self.ns.view();
+}
+
+/// The interaction policy the store was opened with.
+pub fn Store.interaction(self: &Self): Interaction {
+    return self.policy;
+}

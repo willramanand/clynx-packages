@@ -1,0 +1,22 @@
+// Clynx Syn: OS credential stores + mounted-secret directories (docs/architecture/syn.md).
+module lib;
+
+pub import error::Error;
+pub import error::ErrorKind;
+pub import name::KEY_MAX_LEN;
+pub import name::LEAF_MAX_LEN;
+pub import name::NAMESPACE_MAX_LEN;
+pub import name::NAMESPACE_MIN_LEN;
+pub import name::validate_key;
+pub import name::validate_leaf;
+pub import name::validate_namespace;
+pub import secret::SecretBytes;
+pub import store::Interaction;
+pub import store::MAX_VALUE_LEN;
+pub import store::Provider;
+pub import store::Store;
+pub import store::StoreOptions;
+pub import store::open;
+pub import store::open_with;
+
+test "package builds" {}

@@ -136,15 +136,13 @@ pub fn open_with(namespace: StringView, options: &StoreOptions): Store fails Err
 pub fn directory<ref P: PathLike>(path: P): DirectorySource fails Error;
 pub const MAX_VALUE_LEN: usize = 2560;
 
-pub struct StoreOptions { pub interaction: Interaction = .never; pub provider: Provider = .native;
-                          pub macos_data_protection: bool = false; }
+pub struct StoreOptions { pub interaction: Interaction = .never; pub provider: Provider = .native; }
 pub enum Interaction { never, allow }
 pub enum Provider { native, memory }                     // memory = in-process test double, never persisted
 
 pub fn Store.get(self: &Self, key: StringView): SecretBytes? fails Error;
 pub fn Store.put(self: &Self, key: StringView, value: Slice<u8>) fails Error;
 pub fn Store.remove(self: &Self, key: StringView): bool fails Error;      // true = an entry was deleted
-pub fn Store.backend(self: &Self): Backend;                               // .credential_manager, .keychain_file, ...
 
 pub fn DirectorySource.get(self: &Self, name: StringView): SecretBytes? fails Error;
 pub fn DirectorySource.require(self: &Self, name: StringView): SecretBytes fails Error;
@@ -192,11 +190,13 @@ Read-only by type: no write method.
 
 ```crux
 pub struct SecretBytes impl fmt::Describe {
-    bytes: ArrayList<u8>;          // private; exact capacity, never grown in place
+    bytes: ArrayList<u8>;          // private; never grown in place
 }
 
 drop fn SecretBytes(self: &mut SecretBytes) {
-    memory::secure_zero(self.bytes.as_mut_slice());   // std S-P1 (§10)
+    // Whole block, spare capacity included: resize_zeroed(capacity) (no realloc), then
+    // secure_zero over it (std S-P1, §10). Same path for `wipe`.
+    wipe_block(&mut self.bytes);
 }
 
 pub fn SecretBytes.description(self: &Self): StringView {
@@ -226,7 +226,7 @@ Wipe primitive: `std::memory::secure_zero` (S-P1, §10): volatile stores + `comp
 
 | Memory | Wiped? |
 |---|---|
-| `SecretBytes` heap buffer, on drop / `wipe` / `strip_final_newline` tail | yes |
+| `SecretBytes` heap buffer up to its capacity (not only `len`), on drop / `wipe`; `strip_final_newline` tail at once | yes |
 | Syn-internal staging: Win32 `CREDENTIALW.CredentialBlob` returned by `CredReadW` (wiped before `CredFree`); directory read buffer (read straight into the `SecretBytes` allocation, exact size from `fstat`; a grow = alloc new, copy, wipe old) | yes |
 | macOS `CFData` from `SecItemCopyMatching` (immutable, owned by CoreFoundation); `CFData` Syn creates for `put` (created with `CFDataCreateWithBytesNoCopy` over the caller's slice + `kCFAllocatorNull`, so no extra copy) | no / n.a. |
 | libsecret `SecretValue` (library-owned, immutable, refcounted; docs promise wiping only for `secret_password_free` / `_wipe`, not `secret_value_unref`) | no (unverified whether libsecret wipes) |
@@ -252,7 +252,7 @@ caller knows which name it asked for). Mapping per backend: §6 tables.
 | `locked` | store/item needs unlock or user approval and interaction is `.never` (or no UI available) | ask user / use other auth |
 | `canceled` | user dismissed the prompt (`.allow` only) | stay signed out |
 | `unavailable` | provider absent: library missing, no session bus, no Secret Service, no logon session, no keychain | headless path |
-| `unsupported` | backend cannot do the request (e.g. `.macos_data_protection` on a backend without it) | bug / config |
+| `unsupported` | backend cannot do the request (reserved for options added later, e.g. an M3 data-protection opt-in on a backend without it) | bug / config |
 | `untrusted` | directory entry is not a regular file, or resolves outside the directory | fix deployment |
 | `io` | other filesystem error (`code` = errno / Win32) | retry / report |
 | `native` | other provider error (`code` raw) | report |
@@ -301,6 +301,11 @@ host names / emails themselves (`invalid_name` tells them).
 - Leaf grammar: `[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}` — no separator, cannot start with `.` (so `.`, `..`, `..data`,
   `..2025_01_01...` and dotfiles are unreachable). Case follows the filesystem (exact on Linux; Windows is
   case-insensitive — documented, not normalized).
+- Windows-portable on every OS: no trailing `.` (Windows strips it, so `token.` would open `token`; a trailing space
+  is already outside the grammar) and no reserved device stem, any case, bare or with an extension: `CON`, `PRN`,
+  `AUX`, `NUL`, `COM0`-`COM9`, `LPT0`-`LPT9` (`nul.txt`, `Com1.log`). The stem is the leaf up to its first `.`.
+  Reason: Win32 maps these names to devices in every directory, so `get("CON")` would open the console and can block;
+  a leaf accepted on Linux must also be safe on Windows. Near-misses (`console`, `com10`, `x.nul`) stay valid.
 - Trust: the **directory is trusted** (the deployment created it); the **lookup name is not** (it may come from
   config). Containment therefore comes from the leaf grammar, plus a check on the *opened* handle, all with std
   primitives (§10):
@@ -386,7 +391,8 @@ Calls: `SecItemCopyMatching` (`kSecReturnData`, `kSecMatchLimitOne`), `SecItemUp
 `CFDataCreateWithBytesNoCopy`). Loaded with `Library.open("/System/Library/Frameworks/Security.framework/Security")`
 (absolute path; manual 17 line 612 lists system frameworks as a search root) — no ObjC runtime needed.
 
-Two keychains, chosen explicitly (`StoreOptions.macos_data_protection`, default `false`):
+Two keychains. v1 uses the file keychain only; the data-protection opt-in is not in the v1 API (§13, §14) and
+lands in M3 as an additive `StoreOptions` field with default `false`, once a macOS host can exercise it:
 
 | | File keychain (default) | Data protection keychain (opt-in) |
 |---|---|---|
@@ -518,7 +524,7 @@ packages/syn/
   src/secret.cx              SecretBytes (wipe = std::memory::secure_zero)
   src/error.cx               Error, ErrorKind
   src/name.cx                namespace / key / leaf validation
-  src/store.cx               Store, StoreOptions, Interaction, Provider, Backend enum
+  src/store.cx               Store, StoreOptions, Interaction, Provider
   src/directory.cx           DirectorySource (portable half: cap, grammar)
   src/backend/memory.cx
   src/backend/win32/credman.cx      @target::os("windows") — extern C CredWriteW/CredReadW/CredDeleteW/CredFree
@@ -665,9 +671,43 @@ Claims not confirmed on vendor pages (verify in the named step):
 (portable, on std S-P1..S-P4).** That serves W3 on every OS and W1/W2 on Windows; Linux (M2) and macOS (M3, blocked on
 cairn macOS host) follow without API change. Removed from v1, with reasons:
 
-- `Store.backend()` — keep only if the CLI needs it for diagnostics; otherwise drop (Error already says why).
-- `StoreOptions.macos_data_protection` — can't be exercised until M3; add then (additive field with default).
+- `Store.backend()` (and the public `Backend` enum) — dropped (Error already says why); add only if the CLI needs
+  it for diagnostics.
+- `StoreOptions.macos_data_protection` — dropped: can't be exercised until M3; add then (additive field with default).
 - `DirectorySource.with_max_len` — default 64 KiB covers tokens and PEM; add on first real need.
 - `SecretBytes.strip_final_newline` — kept: without it every W3 caller re-implements it with a copy.
 - `Provider.memory` — kept: the cheapest way for W1/W2 to test sign-in/out logic in headless CI.
 - provider interface, `create_if_absent`, enumeration, identity keys, cloud vaults — out (D7, D11, §9).
+
+## 14. Implementation notes
+
+M0 (S0–S3, 2026-12-08):
+- Entry module is `module lib;` (toolchain convention, `clynx new --lib`); callers still `import syn;`.
+  Files per §7: `secret.cx`, `error.cx`, `name.cx`, `store.cx`, `backend/memory.cx`.
+- `Error.description()` = fixed kind text (`"syn: locked"`): `Describe` returns a borrowed `StringView`, so a
+  `Copy` error cannot format its `code` into it. `code` stays a public field.
+- `ErrorKind`, `Interaction`, `Provider` implement `ops::Eq` (enums need a hand-written `eq`).
+- Extra public items: `validate_namespace` / `validate_key` / `validate_leaf`, `NAMESPACE_MIN_LEN` / `_MAX_LEN`,
+  `KEY_MAX_LEN`, `LEAF_MAX_LEN`, `Store.namespace()`, `Store.interaction()`, `Error.of(kind)`.
+  `SecretBytes.from_list` is `pub(pkg)` (backends read straight into the list).
+- `StoreOptions.macos_data_protection`, `Store.backend()` and the public `Backend` enum dropped per §13 (review
+  fix: no v1 surface that cannot be exercised; both are additive later). `.native` → `unavailable` until M1 lands
+  a backend.
+- Memory store: `Mutex<Map<String, SecretBytes>>`; `get` returns a copy, replaced / removed values wipe on drop
+  (inline test in `backend/memory.cx` with the `pub(pkg)` test-only `FreeSpy` / `filled` from `secret.cx`).
+- Language-enforced (tested): not `Copy` (`let b = a;` → E0205, `T: Copy` bound → E0102), no `==` (E0102),
+  no `clone` (E0100), private field unreachable (E0111), `meta::fields` from another package sees 0 fields,
+  `$"{s}"` prints `SecretBytes(redacted)`. Drop / reassignment wipe proven with a spying allocator that reads
+  the block at `free`; `wipe` / `strip_final_newline` proven by raw-pointer reads (inline tests, `secret.cx`).
+- Drop / `wipe` zero the whole capacity, not only `len()`: S4/S5 staging buffers (and `truncate`) can leave old
+  bytes in spare capacity. Reached soundly with `ArrayList.resize_zeroed(capacity)` (never reallocates) then
+  `secure_zero`, so `from_list` needs no `capacity == len` precondition. Tested with a stale 48-byte tail
+  (spy at `free` + raw-pointer read); both tests fail on the old len-only wipe.
+- Leaf grammar tightened beyond §5.4's original regex (review fix): Windows device stems (`CON`, `nul.txt`,
+  `COM0-9`, `LPT0-9`, any case) and a trailing `.` are rejected on every OS. `tests/names.cx` covers them plus
+  near-misses; the leaf list fails (exit 301) on the old validator. S5 acceptance: `get("CON")` must not block.
+- Compile-fail fixtures: `tests/reject/*.cx` (`// expect-error: E####`), run by `tools/check.py` with all
+  six `--target` checks and `clynx test`.
+- Compiler issue seen (cairn): `if let v = found` with `found: SecretBytes?` bound by `ok(found)` should be
+  E0205 (needs `move` / `&found`) and is in a plain function, but inside nested `for` loops over arrays it
+  reached lowering as E9000 "unchecked resource copy reached lowering". Tests use `if let v = &found`.
