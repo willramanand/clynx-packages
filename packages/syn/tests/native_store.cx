@@ -1,6 +1,7 @@
 // Provider.native (ROADMAP S4, design §6.2, §5.2, §5.3, §5.5). Windows: live round trips against
 // the user's Credential Manager in a fresh random namespace `dev.clynx.syn-test.r<hex>`; every key
-// the test writes is removed again at the end (also after a failing case). Other targets: `.native`
+// the test writes is removed again at the end (also after a failing case), and each run first sweeps
+// `dev.clynx.syn-test.*` entries older than 10 minutes (left by crashed runs). Other targets: `.native`
 // is `unavailable` until M2 / M3 and never falls back to `.memory`.
 //
 // Covered: 0 / 1 / 2560 B round trip; 2561 B -> too_large before any native call, old value
@@ -425,8 +426,100 @@ fn run(store: &syn::Store, ns: StringView): i32 {
     return r;
 }
 
+// ---- stale-entry sweep (Windows) -----------------------------------------------------------
+// A crashed run (or a killed `clynx test`) leaves `dev.clynx.syn-test.*` entries behind. Each run
+// first deletes those last written more than 10 minutes ago; younger ones may belong to a run in
+// progress in another worktree. Raw Win32 here only: the test is not part of the package.
+
+@target::os("windows")
+c struct SweepFileTime {
+    low: u32;
+    high: u32;
+}
+
+/// `CREDENTIALW` (same layout as `src/backend/win32/credman.cx`).
+@target::os("windows")
+c struct SweepCredential {
+    flags: u32;
+    kind: u32;
+    target_name: u16*?;
+    comment: u16*?;
+    last_written: SweepFileTime;
+    blob_size: u32;
+    blob: u8*?;
+    persist: u32;
+    attribute_count: u32;
+    attributes: void*?;
+    target_alias: u16*?;
+    user_name: u16*?;
+}
+
+@target::os("windows")
+extern C fn CredEnumerateW(
+    filter: const u16*,
+    flags: u32,
+    count: u32*,
+    credentials: ((SweepCredential*)*?)*
+): c_int;
+@target::os("windows")
+extern C fn CredDeleteW(target_name: const u16*, kind: u32, flags: u32): c_int;
+@target::os("windows")
+extern C fn CredFree(buffer: void*);
+@target::os("windows")
+extern C fn GetSystemTimeAsFileTime(out: SweepFileTime*);
+
+/// 10 minutes in FILETIME ticks (100 ns).
+const SWEEP_MIN_AGE: u64 = 10 * 60 * 10_000_000;
+/// Bound on the enumerated list the sweep walks (trust boundary: the count comes from Windows).
+const SWEEP_MAX: u32 = 100_000;
+
+@target::os("windows")
+fn ticks(t: SweepFileTime): u64 {
+    return ((t.high as u64) << 32) | (t.low as u64);
+}
+
+/// Deletes `dev.clynx.syn-test.*` entries older than `SWEEP_MIN_AGE`. Returns how many it deleted.
+@target::os("windows")
+fn sweep_stale(): u32 {
+    let pattern = "dev.clynx.syn-test.*";
+    var filter = ArrayList<u16>.with_capacity(pattern.byte_len() + 1);
+    for (c in pattern.bytes()) {
+        filter.push(*c as u16);
+    }
+    filter.push(0);
+    var now = SweepFileTime { low: 0, high: 0 };
+    var count: u32 = 0;
+    var list: (SweepCredential*)*? = null;
+    var deleted: u32 = 0;
+    unsafe {
+        GetSystemTimeAsFileTime(&raw mut now);
+        if (CredEnumerateW(filter.as_slice().as_ptr(), 0, &raw mut count, &raw mut list) == 0) {
+            return 0; // ERROR_NOT_FOUND: nothing to sweep
+        }
+        if let items = list {
+            let n = if (count > SWEEP_MAX) { SWEEP_MAX } else { count };
+            let cutoff = ticks(now);
+            var i: u32 = 0;
+            while (i < n) {
+                let c = items.add(i as usize).read();
+                let written = ticks((*c).last_written);
+                if (written + SWEEP_MIN_AGE < cutoff) {
+                    if let name = (*c).target_name {
+                        if (CredDeleteW(name.cast_const(), (*c).kind, 0) != 0) {
+                            deleted += 1;
+                        }
+                    }
+                }
+                i += 1;
+            }
+            CredFree(items.cast<void>());
+        }
+    }
+    return deleted;
+}
 @target::os("windows")
 fn native_main(): i32 {
+    discard sweep_stale();
     let ns = fresh_namespace();
     match syn::open(ns.view()) {
         ok(store) => {
