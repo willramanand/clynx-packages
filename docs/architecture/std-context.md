@@ -415,5 +415,11 @@ Deviations from §4 / §6, all accepted in review:
   Lazy: 1000 idle scopes → 0 new fds / handles; 1000 waited → one each; dropped → 0 left (both OSes).
 - Known gaps, documented in code: a failed one-shot Windows cancel send (WSAENOBUFS only) leaves a no-deadline wait
   blocked until its socket is ready; each consumed `Waiter` interrupt makes a new wake object (gone with the sql split).
-  The Linux EINTR path is reviewed, not exercised by a test. The sql wire fixtures that cover the Waiter wrapper need
-  vendored libs → run them in the nightly before phase 1 ends.
+  The Linux EINTR path is reviewed, not exercised by a test.
+- Review round 3: tests create the wake object up front (`diagnostic_wake_signalled`) → no 1 ms race; a missing wake
+  port on Windows fails instead of skipping. Send socket also bound to 127.0.0.1 with `SO_EXCLUSIVEADDRUSE`. macOS
+  `posix_errno` reads `__error()`.
+- **D1.2-7:** pub `net::wait::{DiagnosticWaiter, DiagnosticInterrupter}` (diag family, unstable) forward to the
+  `pub(std)` Waiter so `tests/std_os/net/waiter.cx` can pin its guarantees (pending kept, merge, consume → re-block,
+  flood = one, re-arm, orphan). Deleted with Waiter in the sql split (C11). Sql wire suites (batch_unit, mysql_conn,
+  pg_copy_notify_unit, tds_conn, wire_fake) 5/5 with `CRUX_INTERNAL_VENDOR_ROOT=<main build>/vendor-stage`.
