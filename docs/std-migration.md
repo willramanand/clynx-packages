@@ -17,17 +17,17 @@ Add dep `weft = { path = ".../clynx-packages/packages/weft" }` in `clynx.toml`. 
 |---|---|---|
 | `std::http::App`, `RouteTemplate`, `RouteMeta`, `Next`, `MiddlewareFn`, `PipelineStage`, `PipelineOutcome`, `ConfigError`, `ConfigErrorKind` | `weft::App`, `weft::RouteTemplate`, … (same names) | planned (E2/E3) |
 | `std::http::RequestContext` | `weft::RequestContext` | planned (E2/E3) |
-| `RequestContext` is a plain struct | now a `ref struct`: use as local / `&mut` param only; cannot store in a struct field, static, or boxed closure | branch (E1) |
+| `RequestContext` is a plain struct | now a `ref struct`: use as local / `&mut` param only; cannot store in a struct field, static, or boxed closure | main (E1) |
 | `std::http::controller` (annotations `@controller::Get{..}` etc., `Json`, `Created`, `NoContent`, `HttpProblem`, `IntoResponse`, `ControllerGroup`, `register*`) | `weft::controller` (annotation form unchanged, `controller` now = `weft::controller`) | planned |
 | `std::http::middleware::{CorsConfig, apply_cors, SecurityHeadersConfig, apply_security_headers}` | `weft::middleware::*` | planned |
 | `std::http::static_files::{StaticConfig, StaticDir, StaticAssets}` | `weft::static_files::*` | planned |
 | `std::http::static_files::mime_for_path` | `std::http::types::mime_for_path` (stays in std, module moves) | planned |
 | `App.serve*`, `try_serve*`, `serve_tls*`, `serve_tls_reloadable`, `serve_listener` | same methods on `weft::App` | planned |
-| `std::http::h3::serve(app, …)`, `serve_with_drain`, `serve_endpoint*` taking `AtomicShared<App>` | `weft::h3::serve*` (same signatures); std h3 keeps closure-handler `serve_handler*` | branch (E1) / planned |
-| `std::http::ShutdownToken` | `std::http::server::ShutdownToken` (re-exported from `std::http`); later replaced by `std::context` (§4) | branch (E1) |
-| `std::http::is_valid_header_name` / `_value` were `pub(std)` | now `pub` (additive) | branch (E1) |
-| `ctx.body_was_read` (pub mutable field of `RequestContext`) | `ctx.body_was_read()` (read-only accessor; field gone) | branch (E1) |
-| `App.emit_server_event(kind, remote_addr, detail, status_code)` | `App.emit_server_event(&ServerEvent)` (build with `ServerEvent.of(..)`); same shape on `ExchangeHandler` / `Server` | branch (E1) |
+| `std::http::h3::serve(app, …)`, `serve_with_drain`, `serve_endpoint*` taking `AtomicShared<App>` | `weft::h3::serve*` (same signatures); std h3 keeps closure-handler `serve_handler*` | main (E1) / planned |
+| `std::http::ShutdownToken` | `std::http::server::ShutdownToken` (re-exported from `std::http`); later replaced by `std::context` (§4) | main (E1) |
+| `std::http::is_valid_header_name` / `_value` were `pub(std)` | now `pub` (additive) | main (E1) |
+| `ctx.body_was_read` (pub mutable field of `RequestContext`) | `ctx.body_was_read()` (read-only accessor; field gone) | main (E1) |
+| `App.emit_server_event(kind, remote_addr, detail, status_code)` | `App.emit_server_event(&ServerEvent)` (build with `ServerEvent.of(..)`); same shape on `ExchangeHandler` / `Server` | main (E1) |
 
 Low-level users with no framework: `std::http::server::Server.new(|ex: &mut Exchange| -> Response { .. })` gives the
 transport (keep-alive, TLS, h2, limits, shutdown) without `App`.

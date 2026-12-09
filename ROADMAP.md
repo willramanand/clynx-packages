@@ -115,6 +115,9 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
      `ColReader`) inline across package boundaries. If not → compiler change (e.g. cross-package inline summaries /
      `@inline` bodies exported in package metadata). Constraint: no language-feature break, no build-time slowdown
      (measure clean + incremental build times A/B). Must land before sql split phase B.
+     Measured: dep callees >192 B not inlined (std gets 700 B) → 793 B loop helper 1.34x slower cross-unit;
+     `--lto=thin` is really full LTO (3.4x clean). Plan = copy model v2, cairn `docs/architecture/xpkg-inline.md`
+     (A1-A7). A1-A2 building.
 3. sql split (warp + drivers), then packages (skein, knot, shuttle, ...). G0 toolchain separately; G0.2 needs the
    user's hosting decision.
 
