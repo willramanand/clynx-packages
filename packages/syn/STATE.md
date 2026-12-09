@@ -1,13 +1,14 @@
 # Syn state
 
-Current: M0 done (S0–S3, 2026-12-08). Package builds on cairn main (stdlib with S-P1..S-P4).
+Current: M0 done + review fixes merged (cd8ea89c, 2026-12-08): capacity wipe, device-name reject, v1 API trimmed.
+S4 + S5 in parallel builders. Package builds on cairn main (stdlib with S-P1..S-P4).
 Landed: `SecretBytes`, `Error` / `ErrorKind`, name validation, `Provider.memory` store. `.native` → `unavailable`
 until S4. Implementation notes + deviations: design doc §14.
 Next: M1 S4 Windows Credential Manager backend (`src/backend/win32/credman.cx`, doc §6.2, §5.2, §5.5), then S5
 `DirectorySource` (§5.4, §6.5).
 
 Gate: `python tools/check.py --clynx C:/repos/cairn/build-release/clynx.exe` = 6 targets × (`check`, `check --test`)
-+ `tests/reject` compile-fail fixtures + `clynx test` (7 inline tests + 4 programs).
++ `tests/reject` compile-fail fixtures + `clynx test` (11 inline tests + 4 programs).
 
 Key paths:
 - Design: `docs/architecture/syn.md` (API §3, names/sizes §5, backends §6, std primitives §10, impl notes §14)
