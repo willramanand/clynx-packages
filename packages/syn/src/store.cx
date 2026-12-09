@@ -2,6 +2,8 @@
 module store;
 
 import backend::memory::MemoryBackend;
+@target::os("windows")
+import backend::win32::credman;
 import error::Error;
 import error::ErrorKind;
 import name::key_ok;
@@ -69,6 +71,8 @@ pub struct StoreOptions {
 pub struct Store {
     ns: String;
     policy: Interaction;
+    provider: Provider;
+    // Used by `.memory` only (empty map for `.native`).
     memory: MemoryBackend;
 }
 
@@ -78,26 +82,32 @@ pub fn open(namespace: StringView): Store fails Error {
 }
 
 /// Opens `namespace` with `options`. Validates the namespace; never contacts a daemon and
-/// never prompts.
+/// never prompts. `.native` = Windows Credential Manager on Windows; `unavailable` elsewhere
+/// until M2 (Linux) / M3 (macOS).
 pub fn open_with(namespace: StringView, options: &StoreOptions): Store fails Error {
     if (!namespace_ok(namespace.bytes())) {
         return err(Error.of(ErrorKind.invalid_name));
     }
-    match options.provider {
-        .memory => {
-            return ok(
-                Store {
-                    ns: String.from(namespace),
-                    policy: options.interaction,
-                    memory: MemoryBackend.new(),
-                }
-            );
-        },
-        // Native backends land in M1 (Windows), M2 (Linux), M3 (macOS).
-        .native => {
-            return err(Error.of(ErrorKind.unavailable));
-        },
+    if (options.provider == Provider.native && !native_available()) {
+        return err(Error.of(ErrorKind.unavailable));
     }
+    return ok(
+        Store {
+            ns: String.from(namespace),
+            policy: options.interaction,
+            provider: options.provider,
+            memory: MemoryBackend.new(),
+        }
+    );
+}
+
+/// True on targets with a native backend. Windows: Credential Manager is part of the OS (advapi32
+/// is linked); a missing logon session shows on the first call (`unavailable`).
+fn native_available(): bool {
+    @target::os("windows") {
+        return true;
+    }
+    return false;
 }
 
 fn check_key(key: StringView) fails Error {
@@ -110,7 +120,13 @@ fn check_key(key: StringView) fails Error {
 /// The stored value, or `null` when the entry is confirmed absent.
 pub fn Store.get(self: &Self, key: StringView): SecretBytes? fails Error {
     try check_key(key);
-    return ok(self.memory.get(key));
+    if (self.provider == Provider.memory) {
+        return ok(self.memory.get(key));
+    }
+    @target::os("windows") {
+        return credman::get(self.ns.view(), key);
+    }
+    return err(Error.of(ErrorKind.unavailable));
 }
 
 /// Creates or replaces the entry with `value` (0..=`MAX_VALUE_LEN` bytes, any byte values).
@@ -120,14 +136,26 @@ pub fn Store.put(self: &Self, key: StringView, value: Slice<u8>) fails Error {
     if (value.len() > MAX_VALUE_LEN) {
         return err(Error.of(ErrorKind.too_large));
     }
-    self.memory.put(key, value);
-    return ok();
+    if (self.provider == Provider.memory) {
+        self.memory.put(key, value);
+        return ok();
+    }
+    @target::os("windows") {
+        return credman::put(self.ns.view(), key, value);
+    }
+    return err(Error.of(ErrorKind.unavailable));
 }
 
 /// Deletes the entry. `true` = an entry was deleted, `false` = there was none (retry-safe).
 pub fn Store.remove(self: &Self, key: StringView): bool fails Error {
     try check_key(key);
-    return ok(self.memory.remove(key));
+    if (self.provider == Provider.memory) {
+        return ok(self.memory.remove(key));
+    }
+    @target::os("windows") {
+        return credman::remove(self.ns.view(), key);
+    }
+    return err(Error.of(ErrorKind.unavailable));
 }
 
 /// The validated namespace.
