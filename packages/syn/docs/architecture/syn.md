@@ -180,6 +180,9 @@ pub enum ErrorKind { invalid_name, too_large, missing, access_denied, locked, ca
   silent success. Concurrent writes from **other processes** in the same logon session can still lose or
   resurrect entries; Syn cannot fix cross-process races. Callers doing sign-out should verify (`get` → null)
   and retry or report. Values are never torn.
+- `get` contract on Windows: `get` may return null for an existing key while any write happens in the logon
+  session — including (measured here) during a same-key replace with no other Syn writer. Cause unconfirmed
+  (a cross-process writer, or same-key replace not atomic for readers); the contract is the same either way.
 
 ### 4.2 `Provider.memory`
 
@@ -689,6 +692,11 @@ Claims not confirmed on vendor pages (verify in the named step):
   overlapping writes / deletes of different keys in one logon session lose updates (deletes undone, writes
   lost) — Syn locks + verifies in-process, cannot fix cross-process races (§4.1, §6.2, §14). May be
   build-specific: recheck on a release build
+- Same-key replace vs a concurrent reader, no other Syn writer: absent reads still seen on this machine (7 of
+  10 `clynx test` runs, 1 of 6 inline-only runs); the verifier's probe measured 0 absent in ~17k reads. Cause
+  unconfirmed (cross-process writer in the logon session, or same-key non-atomicity); `get` may return null
+  for an existing key while any write happens (§4.1). Investigate on a quiet machine with
+  `SYN_TEST_STRICT_REPLACE=1`
 - `ERROR_NO_SUCH_LOGON_SESSION` for service accounts beyond network logons (S4): **still unverified** — needs an
   elevated run (S4U task / service); registering an S4U task as a standard user is `Access is denied`
 - file-keychain ACL re-prompt after rebuilding an unsigned binary; which flag suppresses it; SSH-session
@@ -778,6 +786,13 @@ S4 Windows Credential Manager (2026-12-08):
   (both values must be seen); the first version (fixed 300 reads) finished long before the writer and barely
   overlapped. Its threads call the unlocked `write_raw` / `read_unlocked`: through `put` / `get` the
   process lock serializes them and the reader never overlaps a write (measured: overlap assert fails).
+  Asserted: no failed write, no torn value, no error, both values seen. Absent reads are printed
+  (`syn replace test: absent reads = N`) and asserted zero only with `SYN_TEST_STRICT_REPLACE=1` (lead
+  decision: after serial tests, 7 of 10 runs still saw absent reads here).
+- Probe parity: `write_raw` writes `Type = CRED_TYPE_GENERIC`, `Persist = CRED_PERSIST_LOCAL_MACHINE`,
+  `CredWriteW` flags 0 — the same Type / Persist the verifier's C# probe used (per its report; the probe source
+  in `C:/repos/tmp/s4v` was deleted, so its flags / Comment / UserName could not be compared). Syn also sets
+  `Comment = "clynx-syn/1"` and `UserName = key`, no attributes, no alias.
 - TODO: move the replace test back to `std::thread` (out of raw `CreateThread`) once the cairn thread E0102
   bug below is fixed (tracked by the F3 builder).
 - Not verified: `ERROR_NO_SUCH_LOGON_SESSION` under a service / S4U logon (§12): needs elevation. Manual check:
