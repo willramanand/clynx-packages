@@ -447,3 +447,32 @@ Deviations from §4 / §6, all accepted in review:
   owner thread is blocked in `reactor.wait` then, Windows may wait on a closed (reusable) handle. Rule: drop a polled
   `Done` on its polling thread or while that reactor is not waiting. Code doc line + manual 26 rewrap + test docstring
   = phase-end nit batch. Real fix (deferred close via the reactor) → phase 5 with the wheel.
+
+### Step 1.4 (Phase 1 end; cairn main `a1912cbde`, verifier PASS)
+
+- Landed: `os::windows::service` main fn takes `&Context` (SCM stop/shutdown → `CancelSource.cancel` on the dispatcher
+  thread, hooks run there); `ServiceStopToken` deleted (rg = 0). `os::signal::cancel_on(signals, canceller)` →
+  `SignalCancel`: POSIX handler = atomics + one non-blocking self-pipe write; a `signal-cancel` watcher thread runs the
+  cancel; drop restores the previous disposition and joins the watcher. Phase-end nit batch done.
+- Cancel latency: Windows mean 92 / worst 146 µs; Linux ~25 / 42 µs (gate < 50 ms scaled).
+- Decisions: **D1.4-1** `cancel_on` shares the single process signal slot with `SignalListener` (2nd → `already_exists`).
+  **D1.4-2** Windows hangup-only set → inert `SignalCancel`. **D1.4-3** console mode fails `.os_error` if the hook
+  cannot install (old code ran silently without it). **D1.4-4** later signals in the set are swallowed until drop;
+  Windows: a Ctrl-C arriving while an earlier one is unconsumed goes to the default handler (force-quit; kept, same as
+  `SignalListener`). **D1.4-5** one watcher thread per `cancel_on`; wait error → stop watching; drop blocks while an
+  in-flight cancel's hooks run → never drop it from a hook of that scope (self-join). **D1.4-6** tests run with
+  `CREATE_NO_WINDOW` on their own console.
+- Review fix: the POSIX handler ignored the install mask (any of the 3 signals cancelled); now an atomic mask is checked in
+  the handler, with a regression test (SIGINT ignored + `cancel_on([.hangup])` → raise SIGINT → scope not cancelled;
+  fails on the old code). The stale-handler race the mask also closes is covered by review only, with no test (like
+  the 1.2 EINTR note).
+- Security review (9c1c07ecd..a1912cbde), fixed: POSIX handler vs uninstall fd-reuse race (busy counter + atomic swap of
+  the write end, close after drain); Windows ctrl handler vs drop closed-handle race (`WIN_BUSY` drain); partial-install
+  restore. Both races are covered by review only. Checked OK: wake Share/Transfer, Windows loopback wake pair (127.0.0.1,
+  exclusive bind, connected), `drain_foreign` under lock, `SignalCancel` wake handle outlives the join. Accepted: lost
+  wake on WSAENOBUFS; cross-thread `Done` drop (1.3, phase 5).
+- Phase 1 gate: Windows 19/19 (vendor env); Linux 17 OK + 1 skip (Windows-only service). **Hardening debt:**
+  `test_std_sql_pool_waiter_wakes` does not run on Linux: no Linux vendored sqlite (the recipe allow-list rejects
+  `unlink` / `utimes`) → fix the vendor recipe in a follow-up.
+- Carry (code nits, next touch of the files): `stdlib/std/os.cx:5` doc line is 136 cols; there is no test for the
+  `run_service_or_console` `.os_error` path (hold a `SignalListener`, expect `.os_error`).
