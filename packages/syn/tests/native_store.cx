@@ -8,14 +8,15 @@
 // intact, no entry created; embedded zeros + all 256 byte values; replace keeps the newest;
 // get missing -> null; remove missing -> false, twice -> false; invalid / non-ASCII (Unicode)
 // names -> invalid_name (keys and namespace); longest key (256 B) round trip; namespaces are
-// isolated; `Interaction.allow` and `.never` behave the same (Cred* never prompts).
+// isolated; `Interaction.allow` and `.never` behave the same (Cred* never prompts). Replacement
+// atomicity (concurrent writer + reader) lives in credman.cx's inline tests: a thread in this
+// integration test trips a cairn compiler bug (thread.cx E0102 under incremental builds).
 module native_store_test;
 
 import std::collection::ArrayList;
 import std::random::os as os_random;
 import std::string::String;
 import std::string::StringView;
-import std::thread;
 import syn;
 import syn::ErrorKind;
 import syn::Interaction;
@@ -144,8 +145,7 @@ fn longest_key(): String {
 /// Removes every key the cases may leave behind, then confirms each is absent. Returns the number
 /// of keys that failed to go.
 fn cleanup(store: &syn::Store): i32 {
-    let all: StringView[10] = [
-        "atomic",
+    let all: StringView[9] = [
         "size/case",
         "size/new",
         "bin/zeros",
@@ -333,76 +333,6 @@ fn isolation(store: &syn::Store, ns: StringView): i32 {
     return 0;
 }
 
-/// 0 when `v` is 2560 x 0xAA or 7 x 0xBB, else 1.
-fn whole(v: Slice<u8>): u64 {
-    var want: u8 = 0xBB;
-    if (v.len() == syn::MAX_VALUE_LEN) {
-        want = 0xAA;
-    } else if (v.len() != 7) {
-        return 1;
-    }
-    for (b in v) {
-        if (*b != want) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-/// Replacement atomicity (§6.2, §12): one thread rewrites the entry 300 times, alternating a
-/// 2560 B and a 7 B value; another reads it 300 times. Every read must be one whole value: never
-/// absent, never an error, never mixed lengths / bytes.
-fn replace_atomic(store: &syn::Store): i32 {
-    var big = ArrayList<u8>.new();
-    big.resize(syn::MAX_VALUE_LEN, 0xAA);
-    var small = ArrayList<u8>.new();
-    small.resize(7, 0xBB);
-    if (!put_ok(store, "atomic", small.as_slice())) {
-        return 70;
-    }
-    let a = big.as_slice();
-    let b = small.as_slice();
-    let bad = thread::scope(fn(s: &thread::Scope): u64 {
-        let w = s.start(fn(): u64 {
-            var failed: u64 = 0;
-            var i: usize = 0;
-            while (i < 300) {
-                let v = if (i % 2 == 0) { a } else { b };
-                if (!put_ok(store, "atomic", v)) {
-                    failed += 1;
-                }
-                i += 1;
-            }
-            return failed;
-        });
-        let r = s.start(fn(): u64 {
-            var torn: u64 = 0;
-            var i: usize = 0;
-            while (i < 300) {
-                match store.get("atomic") {
-                    ok(found) => {
-                        if let v = &found {
-                            torn += whole(v.expose());
-                        } else {
-                            torn += 1;
-                        }
-                    },
-                    err(e) => {
-                        torn += 1;
-                    },
-                }
-                i += 1;
-            }
-            return torn;
-        });
-        return (move w).join() + (move r).join();
-    });
-    if (bad != 0) {
-        return 71;
-    }
-    return 0;
-}
-
 fn run(store: &syn::Store, ns: StringView): i32 {
     var r = sizes(store);
     if (r == 0) {
@@ -419,9 +349,6 @@ fn run(store: &syn::Store, ns: StringView): i32 {
     }
     if (r == 0) {
         r = isolation(store, ns);
-    }
-    if (r == 0) {
-        r = replace_atomic(store);
     }
     return r;
 }

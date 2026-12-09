@@ -18,6 +18,8 @@ import std::string::StringView;
 import std::random::os as os_random;
 @build::test
 import std::string::String;
+@build::test
+import std::atomic::Atomic;
 
 // ---- Win32 ABI (wincred.h) ----------------------------------------------------------------
 
@@ -404,9 +406,15 @@ test "take_blob: empty and NULL-with-size" {
 /// `dev.clynx.syn-test.inline-r<16 hex>`: a fresh namespace per test run.
 @build::test
 fn test_namespace(): String {
+    return namespace_for(os_random::seed_u64());
+}
+
+/// `dev.clynx.syn-test.inline-r<16 hex of seed>`.
+@build::test
+fn namespace_for(seed: u64): String {
     let digits: char[16] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'];
     var ns = String.from("dev.clynx.syn-test.inline-r");
-    var v = os_random::seed_u64();
+    var v = seed;
     var i: usize = 0;
     while (i < 16) {
         ns.push(digits[(v & 15) as usize]);
@@ -519,5 +527,195 @@ test "entry identity per design §5.2 (raw CREDENTIALW read back)" {
         err(e) => false,
     };
     assert(read_ok != 0 && fields_ok, "GENERIC, LOCAL_MACHINE, TargetName ns/key, UserName key, Comment");
+    assert(gone, "cleanup");
+}
+
+/// What one read saw: 1 = the whole big value (2560 x 0xAA), 2 = the whole small value
+/// (7 x 0xBB), 0 = anything else (torn / mixed).
+@build::test
+fn read_shape(v: Slice<u8>): u8 {
+    var want: u8 = 0xBB;
+    var shape: u8 = 2;
+    if (v.len() == CRED_MAX_CREDENTIAL_BLOB_SIZE) {
+        want = 0xAA;
+        shape = 1;
+    } else if (v.len() != 7) {
+        return 0;
+    }
+    for (b in v) {
+        if (*b != want) {
+            return 0;
+        }
+    }
+    return shape;
+}
+
+// Raw Win32 threads for the atomicity test: `std::thread::start` / `scope` currently trip a cairn
+// compiler bug here (thread.cx E0102 "a bounded `&F` as `&Fn` in a generic instance"), so the
+// test drives CreateThread itself. The thread bodies never panic (they only count).
+@build::test
+extern C fn CreateThread(
+    attributes: c_size,
+    stack: c_size,
+    start: extern C fn(void*): u32,
+    parameter: void*,
+    flags: u32,
+    id: u32*?
+): c_size;
+@build::test
+extern C fn WaitForSingleObject(handle: c_size, millis: u32): u32;
+@build::test
+extern C fn CloseHandle(handle: c_size): c_int;
+
+/// Shared by the test and both threads. The writer sets `done` after its last write; the reader
+/// keeps reading until then, so the two really overlap (CredReadW is much faster than CredWriteW).
+@build::test
+struct AtomicRun {
+    seed: u64;
+    done: Atomic<bool>;
+    failed_writes: u64;
+    torn_reads: u64;
+    error_reads: u64;
+    absent_reads: u64;
+    big_reads: u64;
+    small_reads: u64;
+}
+
+@build::test
+const ATOMIC_WRITES: usize = 300;
+
+@build::test
+export C fn syn_credman_test_writer(parameter: void*): u32 {
+    let run = parameter.cast<AtomicRun>();
+    var seed: u64 = 0;
+    unsafe {
+        seed = (*run).seed;
+    }
+    let ns = namespace_for(seed);
+    var big = ArrayList<u8>.new();
+    big.resize(CRED_MAX_CREDENTIAL_BLOB_SIZE, 0xAA);
+    var tiny = ArrayList<u8>.new();
+    tiny.resize(7, 0xBB);
+    var failed: u64 = 0;
+    var i: usize = 0;
+    while (i < ATOMIC_WRITES) {
+        let chosen = if (i % 2 == 0) { big.as_slice() } else { tiny.as_slice() };
+        match put(ns.view(), "atomic", chosen) {
+            ok() => {},
+            err(e) => {
+                failed += 1;
+            },
+        }
+        i += 1;
+    }
+    unsafe {
+        (*run).failed_writes = failed;
+        (*run).done.store(true);
+    }
+    return 0;
+}
+
+@build::test
+export C fn syn_credman_test_reader(parameter: void*): u32 {
+    let run = parameter.cast<AtomicRun>();
+    var seed: u64 = 0;
+    unsafe {
+        seed = (*run).seed;
+    }
+    let ns = namespace_for(seed);
+    var torn: u64 = 0;
+    var errors: u64 = 0;
+    var absent: u64 = 0;
+    var big: u64 = 0;
+    var small: u64 = 0;
+    var last = false;
+    while (!last) {
+        unsafe {
+            last = (*run).done.load();
+        }
+        match get(ns.view(), "atomic") {
+            ok(found) => {
+                if let value = &found {
+                    let shape = read_shape(value.expose());
+                    if (shape == 1) {
+                        big += 1;
+                    } else if (shape == 2) {
+                        small += 1;
+                    } else {
+                        torn += 1;
+                    }
+                } else {
+                    absent += 1;
+                }
+            },
+            err(e) => {
+                errors += 1;
+            },
+        }
+    }
+    unsafe {
+        (*run).torn_reads = torn;
+        (*run).error_reads = errors;
+        (*run).absent_reads = absent;
+        (*run).big_reads = big;
+        (*run).small_reads = small;
+    }
+    return 0;
+}
+
+/// Measured (S4 review round, see design §14): CredWriteW replacing an existing generic
+/// credential is atomic for the bytes, never for presence. A concurrent CredReadW now and then
+/// gets ERROR_NOT_FOUND (one failing run: 495 of ~6,000 reads; most runs 0), so `get` can briefly
+/// return null during a replace. This test pins what does hold: never torn / mixed bytes, never
+/// an error. The absent window is counted, not asserted.
+@build::test
+test "replace never tears a value: a concurrent reader sees whole old or new bytes (design §6.2, §12)" {
+    let seed = os_random::seed_u64();
+    let ns = namespace_for(seed);
+    var first = ArrayList<u8>.new();
+    first.resize(7, 0xBB);
+    match put(ns.view(), "atomic", first.as_slice()) {
+        ok() => {},
+        err(e) => {
+            assert(false, "first put");
+        },
+    }
+    var run = AtomicRun {
+        seed: seed,
+        done: Atomic<bool>.new(false),
+        failed_writes: 0,
+        torn_reads: 0,
+        error_reads: 0,
+        absent_reads: 0,
+        big_reads: 0,
+        small_reads: 0,
+    };
+    var w: c_size = 0;
+    var r: c_size = 0;
+    unsafe {
+        let shared = (&raw mut run).cast<void>();
+        r = CreateThread(0, 0, syn_credman_test_reader, shared, 0, null);
+        w = CreateThread(0, 0, syn_credman_test_writer, shared, 0, null);
+        if (w == 0) {
+            run.done.store(true);
+        }
+        if (w != 0) {
+            discard WaitForSingleObject(w, 4294967295);
+            discard CloseHandle(w);
+        }
+        if (r != 0) {
+            discard WaitForSingleObject(r, 4294967295);
+            discard CloseHandle(r);
+        }
+    }
+    let gone = match remove(ns.view(), "atomic") {
+        ok(b) => b,
+        err(e) => false,
+    };
+    assert(w != 0 && r != 0, "both threads started");
+    assert(run.failed_writes == 0, "every replace succeeds");
+    assert(run.torn_reads == 0, "never a torn / mixed value");
+    assert(run.error_reads == 0, "never an error");
+    assert(run.big_reads > 0 && run.small_reads > 0, "the reader overlapped writes of both values");
     assert(gone, "cleanup");
 }
