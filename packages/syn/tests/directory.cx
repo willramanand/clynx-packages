@@ -592,6 +592,65 @@ fn swap_race(src: &DirectorySource, dir: &Path): i32 {
     return 0;
 }
 
+/// Docker swarm on Windows: the secrets dir holds links into a sibling dir; `directory`
+/// refuses them, `directory_within` the common root accepts them and still refuses a link
+/// out of the root. Exit 130-139.
+fn within(root: &Path): i32 {
+    let swarm = root.view().join("swarm");
+    let secrets = swarm.view().join("secrets");
+    let internal = swarm.view().join("internal");
+    if (!mkdir(swarm.view()) || !mkdir(secrets.view()) || !mkdir(internal.view())) {
+        return 130;
+    }
+    if (!write(&internal, "tok", "swarm".bytes()) || !write(&secrets, "own", "own".bytes())) {
+        return 131;
+    }
+    if (!link_file(internal.view().join("tok"), secrets.view().join("tok"))) {
+        return no_symlinks();
+    }
+    let narrow = match syn::directory(secrets.view()) {
+        ok(s) => move s,
+        err(_e) => {
+            return 132;
+        },
+    };
+    if (!get_fails(&narrow, "tok", ErrorKind.untrusted)) {
+        return 133;
+    }
+    let wide = match syn::directory_within(secrets.view(), swarm.view()) {
+        ok(s) => move s,
+        err(_e) => {
+            return 134;
+        },
+    };
+    if (holds(&wide, "tok", "swarm".bytes()) != 0 || holds(&wide, "own", "own".bytes()) != 0) {
+        return 135;
+    }
+    // Lookups stay leaves of the dir, and links out of the root still fail.
+    if (!get_fails(&wide, "..", ErrorKind.invalid_name) || !absent(&wide, "internal")) {
+        return 136;
+    }
+    let out = root.view().join("outside");
+    if (!link_file(out.view().join("secret"), secrets.view().join("esc"))) {
+        return 137;
+    }
+    if (!get_fails(&wide, "esc", ErrorKind.untrusted)) {
+        return 138;
+    }
+    // The root must hold the dir.
+    match syn::directory_within(secrets.view(), internal.view()) {
+        ok(_s) => {
+            return 139;
+        },
+        err(e) => {
+            if (e.kind != ErrorKind.untrusted) {
+                return 139;
+            }
+        },
+    }
+    return 0;
+}
+
 /// A relative dir path resolves against the current directory. Exit 140-144.
 fn relative_root(root: &Path): i32 {
     let saved = match env::current_dir() {
@@ -761,6 +820,10 @@ fn run(root: &Path): i32 {
         return r;
     }
     r = swap_race(&src, &dir);
+    if (r != 0) {
+        return r;
+    }
+    r = within(root);
     if (r != 0) {
         return r;
     }

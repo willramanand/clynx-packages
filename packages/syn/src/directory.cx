@@ -31,9 +31,11 @@ pub const DIRECTORY_MAX_LEN: usize = 65536;
 /// A trusted directory of secret files, one secret per file, looked up by leaf name.
 /// Read-only; caches nothing (call `get` again to see a rotated file).
 pub struct DirectorySource {
-    // Canonical (absolute, symlink-free) at construction; every opened file must resolve
-    // under it.
+    // Canonical (absolute, symlink-free) at construction.
     dir: Path;
+    // Canonical containment root: every opened file must resolve under it. `dir` itself for
+    // `directory`; a wider trusted tree for `directory_within`.
+    root: Path;
     max_len: usize;
 }
 
@@ -44,6 +46,26 @@ fn fs_error(e: &io::Error): Error {
         _ => ErrorKind.io,
     };
     return Error { kind: kind, code: e.code as i64 };
+}
+
+// Canonical path of an existing directory.
+fn canonical_dir(path: PathView): Path fails Error {
+    let dir = match fs::canonical(path) {
+        ok(p) => move p,
+        err(e) => {
+            return err(fs_error(&e));
+        },
+    };
+    let meta = match fs::metadata(dir.view()) {
+        ok(m) => m,
+        err(e) => {
+            return err(fs_error(&e));
+        },
+    };
+    if (!meta.is_dir()) {
+        return err(Error.of(ErrorKind.io));
+    }
+    return ok(move dir);
 }
 
 // Interim until cairn `fix/path-verbatim-prefix-eq` (std `starts_with` matches a verbatim
@@ -86,29 +108,29 @@ fn contained(real: PathView, root: PathView): bool {
 }
 
 /// Opens the directory at `path` (resolved with `fs::canonical`). Nothing is read yet.
+/// Every file read must resolve inside this directory.
 /// @fails io (`code` = OS error) when the path does not exist, cannot be resolved, or is
 /// not a directory (`code` 0); access_denied when the OS refuses to resolve it.
 pub fn directory<ref P: PathLike>(path: P): DirectorySource fails Error {
-    return directory_view(path.as_path_view());
+    let dir = try canonical_dir(path.as_path_view());
+    let root = dir.view().to_path();
+    return ok(DirectorySource { dir: move dir, root: move root, max_len: DIRECTORY_MAX_LEN });
 }
 
-fn directory_view(path: PathView): DirectorySource fails Error {
-    let dir = match fs::canonical(path) {
-        ok(p) => move p,
-        err(e) => {
-            return err(fs_error(&e));
-        },
-    };
-    let meta = match fs::metadata(dir.view()) {
-        ok(m) => m,
-        err(e) => {
-            return err(fs_error(&e));
-        },
-    };
-    if (!meta.is_dir()) {
-        return err(Error.of(ErrorKind.io));
+/// `directory`, with containment checked against `root` (a trusted tree holding the
+/// directory) instead of the directory itself: for mounts whose entries are links to a
+/// sibling directory, as Docker swarm secrets on Windows (`C:\ProgramData\Docker\secrets\<name>`
+/// links into `C:\ProgramData\Docker\internal\secrets`; root `C:\ProgramData\Docker`).
+/// Lookup names are still single leaves of `path`.
+/// @fails io / access_denied as `directory`, for `path` or `root`.
+/// @fails untrusted when `path` does not resolve inside `root`.
+pub fn directory_within<ref P: PathLike, ref Q: PathLike>(path: P, root: Q): DirectorySource fails Error {
+    let dir = try canonical_dir(path.as_path_view());
+    let base = try canonical_dir(root.as_path_view());
+    if (!contained(dir.view(), base.view())) {
+        return err(Error.of(ErrorKind.untrusted));
     }
-    return ok(DirectorySource { dir: move dir, max_len: DIRECTORY_MAX_LEN });
+    return ok(DirectorySource { dir: move dir, root: move base, max_len: DIRECTORY_MAX_LEN });
 }
 
 /// The canonical directory path (diagnostics; not secret).
@@ -122,7 +144,8 @@ pub fn DirectorySource.path(self: &Self): PathView from self {
 /// @fails invalid_name when `name` fails the leaf grammar (design §5.4: no separator, no
 /// leading `.`, no Windows device stem, no trailing `.`), before any file system call.
 /// @fails untrusted when the entry is not a regular file (directory, FIFO, socket, device) or
-/// the opened file resolves outside the directory (a symlink out of it).
+/// the opened file resolves outside the directory (or the `directory_within` root): a
+/// symlink out of it.
 /// @fails too_large when the file holds more than 64 KiB (`DIRECTORY_MAX_LEN`).
 /// @fails access_denied / io for other OS failures (`code` = errno / Win32 error).
 pub fn DirectorySource.get(self: &Self, name: StringView): SecretBytes? fails Error {
@@ -226,11 +249,11 @@ fn DirectorySource.read_once(self: &Self, path: PathView, again: &mut bool): Sec
         },
     };
     // Containment on the opened object, not the name: no check/use race, and a symlink (or
-    // junction) that leads out of the directory is refused. Relative links inside it (the
+    // junction) that leads out of the root is refused. Relative links inside it (the
     // Kubernetes `name -> ..data/name` layout) pass.
     match file.final_path() {
         ok(real) => {
-            if (!contained(real.view(), self.dir.view())) {
+            if (!contained(real.view(), self.root.view())) {
                 return err(Error.of(ErrorKind.untrusted));
             }
         },
@@ -393,7 +416,7 @@ fn Scripted.attempt(self: &mut Self, src: &DirectorySource, path: PathView, agai
 
 @build::test
 fn fake_source(): DirectorySource {
-    return DirectorySource { dir: Path.from("."), max_len: 1 };
+    return DirectorySource { dir: Path.from("."), root: Path.from("."), max_len: 1 };
 }
 
 // 0 = "new"; 1 = null; 2 = error; plus the attempt count * 10.
