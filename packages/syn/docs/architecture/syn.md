@@ -173,6 +173,9 @@ pub enum ErrorKind { invalid_name, too_large, missing, access_denied, locked, ca
 - `open` validates, loads the provider library, resolves symbols. It does **not** contact the daemon and never
   prompts. Library/symbol failure → `unavailable` at `open`; bus / daemon / logon-session failure → first call.
 - No `require` on `Store`: every W1/W2 caller treats absence as a normal state (signed out / not logged in).
+- `get` and concurrent replace: Windows Credential Manager: during a concurrent put that replaces an existing
+  key, get may briefly return null (CredWriteW replace not atomic for readers). Values are never torn. Measured
+  in S4 (§6.2, §14); accepted, no retry.
 
 ### 4.2 `Provider.memory`
 
@@ -758,9 +761,10 @@ S4 Windows Credential Manager (2026-12-08):
   reads), the rest saw none. The first version of this test (fixed 300 reads, finished long before the
   writer, since `CredReadW` is far faster than `CredWriteW`) barely overlapped and reported "no missing read";
   the review-round rewrite exposed it. The test now asserts no torn value, no error, and that both values were
-  seen; absent reads are counted, not asserted. Open design call: accept (document "`get` may return null
-  during a concurrent replace" in §4) or have `get` retry `ERROR_NOT_FOUND` once — a retry narrows, never
-  closes, the window.
+  seen; absent reads are counted, not asserted. Lead decision: documented in §4.1, no retry (a retry
+  narrows, never closes, the window).
+- TODO: move the replace test back to `std::thread` (out of raw `CreateThread`) once the cairn thread E0102
+  bug below is fixed (tracked by the F3 builder).
 - Not verified: `ERROR_NO_SUCH_LOGON_SESSION` under a service / S4U logon (§12): needs elevation. Manual check:
   register an S4U scheduled task (elevated) running a program that does `put` + `remove`; expect `unavailable`
   and no hang. ROADMAP S4 second acceptance line stays open for that run.

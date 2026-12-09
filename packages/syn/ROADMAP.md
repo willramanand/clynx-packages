@@ -30,6 +30,8 @@ reviewer effort high for those steps.
     value readable; `get` missing → `null`; `remove` missing → `ok(false)`; `CredRead` buffer wiped before `CredFree`
   - accept: run under a service with no logon session (`ERROR_NO_SUCH_LOGON_SESSION`) → `unavailable`, no hang
     — **manual, open**: needs elevation (S4U task / service); mapping unit-tested, live run pending (§14 S4)
+  - [ ] follow-up: move the replace test (`credman.cx` inline, raw `CreateThread`) back to `std::thread` once the
+    cairn thread E0102 bug is fixed (F3 builder has it; §14 S4)
 - [x] S5 (2026-12-08) `DirectorySource` (portable, on SP): leaf grammar, `regular_only` open, `final_path` containment, bounded read (§5.4, §6.5)
   - accept (linux-x64 + windows-x64): exact bytes (embedded NUL, no trailing newline, CRLF kept); `get` missing →
     `null`, `require` → `missing`; > cap → `too_large`; FIFO / dir → `untrusted`, no hang; absolute symlink out of

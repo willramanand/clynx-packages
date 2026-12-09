@@ -149,6 +149,9 @@ fn blob_error(size: u32): Error {
 
 /// The stored value, or null when `CredReadW` reports `ERROR_NOT_FOUND`. Caller validated names.
 /// The returned block is always wiped (blob) and freed (`CredFree`), on every exit.
+///
+/// Windows Credential Manager: during a concurrent put that replaces an existing key, get may
+/// briefly return null (CredWriteW replace not atomic for readers). Values are never torn.
 pub(pkg) fn get(namespace: StringView, key: StringView): SecretBytes? fails Error {
     let target = target_name(namespace, key);
     var cred: CredentialW*? = null;
