@@ -101,3 +101,9 @@ Add deps as needed: `pg`, `mysql`, `mssql` (drivers), `sqlnative` (URL preset), 
 | E4 | `random::os::fill` (panics), `generate()` with hidden RNG | `random::OsRng impl Rng`, `try_fill fails`; `generate(&mut rng)` |
 | E5/P9 | `Client` hard-wired TCP + DNS, closed `RedirectPolicy` | `net::Dialer`, `net::dns::Resolver`, `Client.with_dialer`, `RedirectPolicy.custom` |
 | P1/P4/P7 | `std::validate`, `std::dylib::reload`, maybe `std::jobs` | packages (validate → weft) |
+
+## 6. Behaviour changes (same API)
+
+| API | Old behaviour | New behaviour | Status |
+|---|---|---|---|
+| `PathView.starts_with` / `strip_prefix` (and `Path` forms) on Windows-style paths | verbatim prefix ≠ plain prefix: `\\?\C:\a\b` does not start with `C:\a`, `\\?\UNC\srv\shr\x` not with `\\srv\shr` | verbatim drive / UNC prefix matches its plain form, both directions (drive letter case ignored); drive-relative `C:a` never matches `\\?\C:`; a verbatim server / share holding `/` never matches; `Path` `==` stays bytewise. Migrate: drop own `\\?\` stripping done only so containment checks pass (long `canonical` / `final_path` results come back verbatim) | branch (cairn `fix/path-verbatim-prefix-eq`) |
