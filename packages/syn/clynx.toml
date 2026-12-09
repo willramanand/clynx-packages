@@ -2,3 +2,9 @@
 entry = 'src/lib.cx'
 name = 'syn'
 version = '0.1.0'
+
+[target.windows-x64]
+libraries = ['advapi32']
+
+[target.windows-arm64]
+libraries = ['advapi32']

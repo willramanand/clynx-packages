@@ -260,17 +260,7 @@ fn options(): i32 {
             return 63;
         },
     }
-    // .native never falls back to .memory: no native backend before M1 -> unavailable.
-    match syn::open("dev.clynx.pkg") {
-        ok(s) => {
-            return 64;
-        },
-        err(e) => {
-            if (e.kind != ErrorKind.unavailable) {
-                return 65;
-            }
-        },
-    }
+    // `.native` (and its `unavailable` on targets without a backend): tests/native_store.cx.
     return 0;
 }
 

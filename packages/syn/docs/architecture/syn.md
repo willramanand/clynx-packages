@@ -173,6 +173,16 @@ pub enum ErrorKind { invalid_name, too_large, missing, access_denied, locked, ca
 - `open` validates, loads the provider library, resolves symbols. It does **not** contact the daemon and never
   prompts. Library/symbol failure → `unavailable` at `open`; bus / daemon / logon-session failure → first call.
 - No `require` on `Store`: every W1/W2 caller treats absence as a normal state (signed out / not logged in).
+- Windows lost updates: Credential Manager (measured on Windows 11 Insider build 26300; may be build-specific)
+  loses updates when writes / deletes of *different* keys overlap in one logon session. Syn serializes its own
+  Cred* calls behind a process-wide lock and verifies: `put` reads back and compares (≤ 3 writes), `remove`
+  reads back and deletes again if the entry came back (≤ 3 deletes); past that → `native` (code 0), never a
+  silent success. Concurrent writes from **other processes** in the same logon session can still lose or
+  resurrect entries; Syn cannot fix cross-process races. Callers doing sign-out should verify (`get` → null)
+  and retry or report. Values are never torn.
+- `get` contract on Windows: `get` may return null for an existing key while any write happens in the logon
+  session — including (measured here) during a same-key replace with no other Syn writer. Cause unconfirmed
+  (a cross-process writer, or same-key replace not atomic for readers); the contract is the same either way.
 
 ### 4.2 `Provider.memory`
 
@@ -375,21 +385,29 @@ belongs to W4 (§9).
 
 `CredWriteW(&CREDENTIALW{ Type=CRED_TYPE_GENERIC, TargetName, CredentialBlobSize, CredentialBlob, Persist }, 0)`,
 `CredReadW(target, CRED_TYPE_GENERIC, 0, &out)` + copy + wipe blob + `CredFree`, `CredDeleteW(target, CRED_TYPE_GENERIC, 0)`.
-UTF-16 names via `std::string::utf16` (as `std::os::windows::eventlog` does, `eventlog.cx:55-70`).
+UTF-16 names via `std::string::utf16` (as `std::os::windows::eventlog` does, `eventlog.cx:55-70`) (S4: see §14 —
+ASCII names are widened byte by byte instead).
 
 | Win32 result | Syn |
 |---|---|
 | `ERROR_NOT_FOUND` (1168) | `get` → `null`, `remove` → `false` |
 | `ERROR_NO_SUCH_LOGON_SESSION` (1312) | `unavailable` ("Network logon sessions do not have an associated credential set"; also seen for some service accounts — unverified on MS Learn) |
 | `ERROR_ACCESS_DENIED` (5) | `access_denied` |
-| `ERROR_INVALID_PARAMETER`, `ERROR_BAD_USERNAME`, `ERROR_INVALID_FLAGS` | `native` (Syn validated first; indicates a Syn bug) |
+| `ERROR_INVALID_PARAMETER`, `ERROR_BAD_USERNAME`, `ERROR_INVALID_FLAGS` | `native` (Syn validated first; indicates a Syn bug). Observed: an unknown `CredWriteW` flag bit returns 87, not `ERROR_INVALID_FLAGS` (S4) |
 
 Scope: the credential set of "the logon session of the current token" (CredReadW docs). `CredWriteW` with an
-existing TargetName+Type "replaces the existing one"; atomicity is not documented (single LSA call; treated as
-all-or-nothing, tested in S4). Security: protected against other users. **Not** protected against other
-processes running as the same user — Microsoft documents no per-application ACL on generic credentials, so any
-same-user process can `CredReadW` the entry (Syn claims no isolation; vendor page silent, see §12). TargetName,
-UserName, Comment and write time are visible to same-user processes and in Control Panel.
+existing TargetName+Type "replaces the existing one"; atomicity is not documented. S4 measured (Windows 11
+Insider build 26300; may be build-specific): same-key replace vs a concurrent reader is never torn, never an
+error, and a failed write keeps the old value; absent reads seen, cause unconfirmed (§4.1, §12). Overlapping
+writes / deletes of **different** keys in one logon session lose updates: `CredDeleteW` returns TRUE and the entry
+comes back, `CredWriteW` returns TRUE and the value is lost, `CredReadW` misses an existing key. Syn's
+answer (§4.1): one process-wide lock around its Cred* calls + read-back verification in `put` / `remove`
+(bounded, then `native`). Other processes in the same logon session can still race; Syn cannot fix that, so
+callers doing sign-out should verify (§14). Security: protected against other users. **Not** protected against
+other processes running as the same user — Microsoft documents no per-application ACL on generic credentials;
+S4 confirmed an unrelated same-user process (PowerShell P/Invoke) reads a Syn entry's blob in clear (Syn claims
+no isolation). TargetName, UserName, Comment and write time are visible to same-user processes, `cmdkey /list`
+and Control Panel.
 
 Docs: [CredWriteW](https://learn.microsoft.com/en-us/windows/win32/api/wincred/nf-wincred-credwritew),
 [CredReadW](https://learn.microsoft.com/en-us/windows/win32/api/wincred/nf-wincred-credreadw),
@@ -548,7 +566,8 @@ packages/syn/
 ```
 
 Each `backend/<os>/*.cx` declares the same private `Backend` type; `store.cx` imports it under the matching
-`@target`, as veyl `lib.cx:143-162` does for its platform modules. All raw `extern C` / symbol tables stay private
+`@target`, as veyl `lib.cx:143-162` does for its platform modules (S4: see §14 — the stateless Windows backend
+has no `Backend` type; `Store` dispatches on its `provider` field). All raw `extern C` / symbol tables stay private
 to their backend file (veyl AGENTS rule: raw OS ABI private).
 
 ## 8. Decision record
@@ -668,8 +687,19 @@ Resolved (user 2026-12-08, all per recommendation):
 - Q5 Accepted, documented: unsigned macOS CLI may re-prompt after upgrade under `.allow`, gets `locked` under `.never`.
 
 Claims not confirmed on vendor pages (verify in the named step):
-- same-user processes can read Windows generic credentials; `CredWriteW` replace atomicity (S4)
-- `ERROR_NO_SUCH_LOGON_SESSION` for service accounts beyond network logons (S4)
+- ~~same-user processes can read Windows generic credentials~~ confirmed on Windows 11 build 26300 (§6.2, §14)
+- `CredWriteW` replace atomicity (S4): no torn values for one key on Insider build 26300; absent reads open
+  (next item). **New finding**:
+  overlapping writes / deletes of different keys in one logon session lose updates (deletes undone, writes
+  lost) — Syn locks + verifies in-process, cannot fix cross-process races (§4.1, §6.2, §14). May be
+  build-specific: recheck on a release build
+- Same-key replace vs a concurrent reader, no other Syn writer: absent reads still seen on this machine (7 of
+  10 `clynx test` runs, 1 of 6 inline-only runs); the verifier's probe measured 0 absent in ~17k reads. Cause
+  unconfirmed (cross-process writer in the logon session, or same-key non-atomicity); `get` may return null
+  for an existing key while any write happens (§4.1). Investigate on a quiet machine with
+  `SYN_TEST_STRICT_REPLACE=1`
+- `ERROR_NO_SUCH_LOGON_SESSION` for service accounts beyond network logons (S4): **still unverified** — needs an
+  elevated run (S4U task / service); registering an S4U task as a standard user is `Access is denied`
 - file-keychain ACL re-prompt after rebuilding an unsigned binary; which flag suppresses it; SSH-session
   keychain behaviour; OSStatus numeric values (S12, S13)
 - libsecret sync store prompting on a locked collection; `SecretValue` wiping; soname `libsecret-1.so.0`
@@ -723,6 +753,73 @@ M0 (S0–S3, 2026-12-08):
 - Compiler issue seen (cairn): `if let v = found` with `found: SecretBytes?` bound by `ok(found)` should be
   E0205 (needs `move` / `&found`) and is in a plain function, but inside nested `for` loops over arrays it
   reached lowering as E9000 "unchecked resource copy reached lowering". Tests use `if let v = &found`.
+
+S4 Windows Credential Manager (2026-12-08):
+- `src/backend/win32/credman.cx` (`@target::os("windows")`): private `c struct CredentialW` (x64/ARM64 layout pinned
+  by `static_assert`: 80 B, blob at 40, UserName at 72) + `extern C` Cred* / `GetLastError`. `advapi32` via
+  `[target.windows-x64|arm64] libraries` in `clynx.toml` (lock digest changed with it).
+- No private `Backend` type (deviation from §7): the Windows backend is stateless, so `Store` keeps a `provider`
+  field and dispatches with `@target::os("windows") { .. }` blocks; other targets fall through to `unavailable`
+  (never constructed: `open_with` refuses `.native` there). Revisit when M2 needs per-store `Library` state.
+- Names widened byte-by-byte to UTF-16 instead of `std::string::utf16`: validated names are lowercase ASCII, so
+  the widening is exact and has no failure path. Names are not secret: not wiped.
+- `put` points `CredentialBlob` at the caller's slice (no staging copy, nothing to wipe). `get`: `take_blob`
+  checks `CredentialBlobSize` against 2560 before touching the bytes (over → `too_large`, reported block still
+  wiped, no copy), copies into an exact-capacity `SecretBytes`, wipes the LSA block with `secure_zero`, then
+  `CredFree` runs on every path (`take_blob` returns `SecretBytes?`, never fails or panics on input). NULL blob
+  with size > 0 → `native`.
+- Error map (`map_win32`, inline test): 1312 → `unavailable`, 5 → `access_denied`, rest → `native` + raw code.
+  `ERROR_NOT_FOUND` is handled before it (`get` null, `remove` false).
+- Vendor checks on Windows 11 build 26300: an unknown `CredWriteW` flag bit gives 87 (`ERROR_INVALID_PARAMETER`),
+  not the documented `ERROR_INVALID_FLAGS`; `Persist = 0` gives 87; both leave the old value readable. A
+  PowerShell P/Invoke `CredReadW` (other process, same user) read a Syn blob in clear plus UserName / Comment /
+  Persist = 2 — no per-app isolation, as §6.2 says.
+- Lost updates (verifier, Insider build 26300): `clynx test` runs test blocks in parallel, so the three live
+  inline tests (failed write, identity, replace) overlapped on different keys. Credential Manager then lost
+  updates: `remove` TRUE and the entry came back, `put` ok and the value lost, `get` null for an existing key.
+  Overlap explained the `remove` → false right after a successful `get`, and was first suspected for the
+  absent reads in the replace test (one run: 495 of ~6,000 reads). After serializing, the replace test still
+  saw absent reads (7 of 10 runs); the verifier's probe saw 0 in ~17k reads. Cause unconfirmed (§4.1, §12).
+  Fixes: live tests `@test::serial`; replace test asserts zero absent reads only under
+  `SYN_TEST_STRICT_REPLACE=1` (below); live tests assert `get` → null after `remove`; `credman` wraps every Cred* call in a process-wide
+  `Once<Mutex<u8>>` lock; `put` reads back + compares length and bytes (≤ 3 writes), `remove` reads back +
+  deletes again (≤ 3 deletes), then `native` code 0. Cross-process races stay possible (§4.1).
+- Replace test: 300 alternating 2560 B / 7 B writes vs a reader thread that reads until the writer is done
+  (both values must be seen); the first version (fixed 300 reads) finished long before the writer and barely
+  overlapped. Its threads call the unlocked `write_raw` / `read_unlocked`: through `put` / `get` the
+  process lock serializes them and the reader never overlaps a write (measured: overlap assert fails).
+  Asserted: no failed write, no torn value, no error, both values seen. Absent reads are printed
+  (`syn replace test: absent reads = N`) and asserted zero only with `SYN_TEST_STRICT_REPLACE=1` (lead
+  decision: after serial tests, 7 of 10 runs still saw absent reads here).
+- Probe parity: `write_raw` writes `Type = CRED_TYPE_GENERIC`, `Persist = CRED_PERSIST_LOCAL_MACHINE`,
+  `CredWriteW` flags 0 — the same Type / Persist the verifier's C# probe used (per its report; the probe source
+  in `C:/repos/tmp/s4v` was deleted, so its flags / Comment / UserName could not be compared). Syn also sets
+  `Comment = "clynx-syn/1"` and `UserName = key`, no attributes, no alias.
+- TODO: move the replace test back to `std::thread` (out of raw `CreateThread`) once the cairn thread E0102
+  bug below is fixed (tracked by the F3 builder).
+- Not verified: `ERROR_NO_SUCH_LOGON_SESSION` under a service / S4U logon (§12): needs elevation. Manual check:
+  register an S4U scheduled task (elevated) running a program that does `put` + `remove`; expect `unavailable`
+  and no hang. ROADMAP S4 second acceptance line stays open for that run.
+- Tests: inline (`credman.cx`: map, blob copy + wipe, oversize refused + wiped, NULL blob, failed write keeps
+  old value, raw identity read-back per §5.2) and `tests/native_store.cx` (random namespace
+  `dev.clynx.syn-test.r<hex>`, every key removed + confirmed absent at the end). Wipe and cap guards shown to
+  fail on mutated code (wipe line removed → "source wiped" fails; cap check removed → "oversize blob refused"
+  fails). Unicode names are outside §5.1 → `invalid_name` (keys and namespace), tested.
+- The `.native` → `unavailable` assertion moved from `tests/memory_store.cx` to `tests/native_store.cx`'s
+  posix branch.
+- Review fixes: success of `CredWriteW` / `CredDeleteW` is decided by the `BOOL` (`write_outcome` /
+  `delete_outcome`), so FALSE with `GetLastError() == 0` is `native` code 0, not success (unit test fails on the
+  old last-error logic). `credman::put` refuses > 2560 B itself (`too_large`, no `u32` truncation).
+  `native_store` sweeps `dev.clynx.syn-test.*` entries older than 10 min (`CredEnumerateW`, count capped at
+  100k) before its run; younger entries may be a concurrent run's. Manual: `cmdkey /delete:<target>`.
+- Toolchain bug (cairn `build-release/clynx.exe` of 2026-12-08 19:52): any `std::thread::start` / `scope`
+  closure in this package's tests fails to compile with `thread.cx:243:35` (or `:526:35` for `scope`) `E0102
+  internal: a bounded &F as &Fn in a generic instance got std::thread::$closure0$env<R, F>` — reproduced with a
+  6-line `thread::start(fn [move x](): u64 { ... })` test; `clynx clean` / fresh cache dir do not help;
+  `--no-incremental` gets past it but then `tests/memory_store.cx` hits `E9000 internal error: negative local
+  symbol in borrow checking` (also with the newer `build/clynx.exe`). So the replacement test lives in
+  `credman.cx`'s inline tests and starts its two threads with raw `CreateThread` (`export C fn` bodies that only
+  count, never panic). Move it back to `std::thread` once cairn fixes the bug.
 
 S5 `DirectorySource` (2026-12-08):
 - `src/directory.cx`, portable (no per-OS file). `directory(path)` = `fs::canonical` + `fs::metadata` is-dir
