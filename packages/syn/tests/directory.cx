@@ -4,7 +4,8 @@
 // Windows device names, trailing dot) -> invalid_name before any open, a directory or FIFO entry
 // -> untrusted without blocking, a symlink out of the directory -> untrusted, the Kubernetes
 // `name -> ..data/name`, `..data -> ..ts` layout accepted.
-// Exit code = first failing check; 0 = pass. Prints `skip:` lines for host limits.
+// Exit code = first failing check; 0 = pass. A host that cannot create symlinks fails (89)
+// unless `SYN_TEST_ALLOW_NO_SYMLINK=1` (then the symlink checks print `skip:`).
 module directory_test;
 
 import std::collection::ArrayList;
@@ -383,18 +384,40 @@ fn fifo(src: &DirectorySource, dir: &Path): i32 {
     return 0;
 }
 
+/// The host cannot create a symlink: fail (exit 89) unless `SYN_TEST_ALLOW_NO_SYMLINK=1`
+/// says to skip, so a CI host without symlink rights cannot pass the containment tests
+/// silently.
+fn no_symlinks(): i32 {
+    if (symlink_opt_out()) {
+        discard io::println("skip: symlink tests: host cannot create symlinks, SYN_TEST_ALLOW_NO_SYMLINK=1");
+        return 0;
+    }
+    discard io::println("FAIL: host cannot create symlinks (Windows: Developer Mode or admin); set SYN_TEST_ALLOW_NO_SYMLINK=1 to skip those tests");
+    return 89;
+}
+
+/// `SYN_TEST_ALLOW_NO_SYMLINK` is exactly `1`.
+fn symlink_opt_out(): bool {
+    match env::var_os("SYN_TEST_ALLOW_NO_SYMLINK") {
+        ok(v) => {
+            if let s = &v {
+                return same(s.as_bytes(), "1".bytes());
+            }
+            return false;
+        },
+        err(_e) => {
+            return false;
+        },
+    }
+}
+
 fn links(src: &DirectorySource, dir: &Path, outside: &Path): i32 {
     if (!write(outside, "secret", "outside".bytes())) {
         return 90;
     }
     // Absolute symlink out of the directory.
-    match fs::symlink_file(outside.view().join("secret"), dir.view().join("leak")) {
-        ok() => {},
-        err(e) => {
-            discard io::println("skip: symlinks: host cannot create them (Windows needs Developer Mode or admin)");
-            discard e;
-            return 0;
-        },
+    if (!link_file(outside.view().join("secret"), dir.view().join("leak"))) {
+        return no_symlinks();
     }
     if (!get_fails(src, "leak", ErrorKind.untrusted)) {
         return 91;
@@ -569,6 +592,71 @@ fn swap_race(src: &DirectorySource, dir: &Path): i32 {
     return 0;
 }
 
+/// A relative dir path resolves against the current directory. Exit 140-144.
+fn relative_root(root: &Path): i32 {
+    let saved = match env::current_dir() {
+        ok(c) => move c,
+        err(_e) => {
+            return 140;
+        },
+    };
+    match env::set_current_dir(root.view()) {
+        ok() => {},
+        err(_e) => {
+            return 141;
+        },
+    }
+    var r = 0;
+    match syn::directory(PathView.new("creds")) {
+        ok(src) => {
+            if (holds(&src, "plain", "abcd".bytes()) != 0) {
+                r = 142;
+            }
+        },
+        err(_e) => {
+            r = 143;
+        },
+    }
+    // Restore before anything else (the root is deleted at the end; Windows cannot delete a
+    // current directory).
+    match env::set_current_dir(Path.from_os(move saved).view()) {
+        ok() => {},
+        err(_e) => {
+            return 144;
+        },
+    }
+    return r;
+}
+
+/// The dir path is itself a symlink to the real dir: the source resolves it once, and files
+/// inside the real dir pass containment. Exit 145-148.
+fn symlinked_root(root: &Path, dir: &Path): i32 {
+    let alias = root.view().join("creds-link");
+    if (!link_dir(dir.view(), alias.view())) {
+        return no_symlinks();
+    }
+    let src = match syn::directory(alias.view()) {
+        ok(s) => move s,
+        err(_e) => {
+            return 145;
+        },
+    };
+    if (holds(&src, "plain", "abcd".bytes()) != 0) {
+        return 146;
+    }
+    // path() names the real dir, not the link.
+    let real = match fs::canonical(dir.view()) {
+        ok(p) => move p,
+        err(_e) => {
+            return 147;
+        },
+    };
+    if (!same(src.path().as_bytes(), real.as_bytes())) {
+        return 148;
+    }
+    return 0;
+}
+
 fn constructor(root: &Path, dir: &Path): i32 {
     match syn::directory(root.view().join("nope")) {
         ok(_s) => {
@@ -604,7 +692,7 @@ fn run(root: &Path): i32 {
     if (r != 0) {
         return r;
     }
-    // Relative, non-canonical spelling: the source resolves it.
+    // Absolute but non-canonical spelling (`<root>/creds/../creds`): the source resolves it.
     var spelled = dir.view().join("..");
     spelled.push("creds");
     let src = match syn::directory(spelled.view()) {
@@ -642,6 +730,14 @@ fn run(root: &Path): i32 {
         return r;
     }
     r = swap_race(&src, &dir);
+    if (r != 0) {
+        return r;
+    }
+    r = relative_root(root);
+    if (r != 0) {
+        return r;
+    }
+    r = symlinked_root(root, &dir);
     if (r != 0) {
         return r;
     }
