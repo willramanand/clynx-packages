@@ -117,7 +117,10 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
      (measure clean + incremental build times A/B). Must land before sql split phase B.
      Measured: dep callees >192 B not inlined (std gets 700 B) → 793 B loop helper 1.34x slower cross-unit;
      `--lto=thin` is really full LTO (3.4x clean). Plan = copy model v2, cairn `docs/architecture/xpkg-inline.md`
-     (A1-A7). A1-A2 building.
+     (A1-A7). A1-A2 merged; A3 building.
+   - **G0.5 std snapshot covers async std (found 2026-12-08):** `serialize_std_snapshot` refuses any std unit with
+     async fns → programs using `std::net::async_tcp` etc. never get the warm std snapshot (slower builds). Lift
+     refusal; drop audit (`CRUX_INTERNAL_STD_SNAPSHOT_STRICT`) then guards async op env instances. Build-time A/B.
 3. sql split (warp + drivers), then packages (skein, knot, shuttle, ...). G0 toolchain separately; G0.2 needs the
    user's hosting decision.
 
