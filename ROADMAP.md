@@ -17,8 +17,12 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 
 ## G1 — std: cross-cutting foundations
 
-- [ ] G1.1 `std::context`: cancellation + deadline token, threaded through net / io waits / sql / http client / server.
-      Unifies `ShutdownToken`, `SqlCancel`, `ServiceStopToken`. (Go `context`, .NET `CancellationToken`.)
+- [ ] G1.0 Vocabulary audit (first, before any lane designs): list every concept std models more than once
+      (cancel / stop tokens, raw `*_ns` integers vs `Duration`, cert / key types, uuid / decimal, byte sinks not on
+      `io::Writer`, ...). Output = one canonical type per concept + migration list. Every lane design uses it.
+- [ ] G1.1 `std::context`: ONE cancellation + deadline type for all of std, the way `io::Reader` / `io::Writer` are
+      shared. It replaces `http::ShutdownToken`, `sql::SqlCancel`, `os::windows::ServiceStopToken` (and the timeout
+      knobs) everywhere; nothing keeps a private token. (Go `context`, .NET `CancellationToken`.)
 - [ ] G1.2 `std::time::zone`: IANA tzdata (embedded snapshot + system db), `ZonedDateTime`, offsets, RFC 3339 / 9557
       parse + format, DST-correct arithmetic.
 - [ ] G1.3 Lift `Uuid` (v4 / v7 generate, parse) → `std::uuid`, `Decimal` (arithmetic, rounding) → `std::math::decimal`;
@@ -77,6 +81,10 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
      (avoid 3-way conflicts in http / sql).
 3. sql split (warp + drivers), then packages (skein, knot, shuttle, ...). G0 toolchain separately; G0.2 needs the
    user's hosting decision.
+
+**Shared vocabulary rule (user 2026-12-08):** one common concept = one std type used everywhere (context, reader /
+writer, duration, uuid, certificate, ...). No module-local stand-ins; packages (weft, syn, sql drivers) take the std
+type too.
 
 **Design bar, every item:** idiomatic Clynx (fails / try, linear + drop for resources, `ref struct` borrows,
 `meta`-driven typed decode where it fits), easy default path in a few lines, cross-platform (Windows + Linux tested;
