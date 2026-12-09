@@ -377,3 +377,27 @@ phases 2–3 = follow-up phases in lane A (re-check sites at phase start).
 | C16 | `packages/rhift`, `packages/veyl` differ from `C:/repos/rhift`, `C:/repos/veyl` | audit counted the standalone repos; user picks which copy is canonical before M |
 | C17 | `Clock` param in context (testable deadlines) | no; context uses `Instant.now()`; `time::Clock` in lane B for app code |
 | C18 | keep `std-vocabulary.md` | yes, as V1–V28 detail; this doc owns V1 / V2-twins / V29–V38 |
+
+## 11. Implementation notes
+
+### Step 1.1 (cairn branch `std/g1-context`, reviewed PASS)
+
+Deviations from §4 / §6, all accepted in review:
+- `Context` field is `due`, not `deadline`: fields + methods share one namespace (E0101 vs `deadline()`).
+- No `unsafe Share / Transfer` on public types. Only internal `State` opts in; `Context`, `CancelSource`, `Canceller`,
+  `DoneHook` infer theirs from it (pinned by a test that moves a `Context` clone + `DoneHook` into `thread::start`).
+- Hooks fire on **cancel only**, never on a deadline passing alone. `on_done` on an already-done ctx (incl. passed
+  deadline) runs inline with that reason; on an uncancellable ctx it returns an inert hook and drops `f` (Go `AfterFunc`
+  on `Background`).
+- `Reason.to_io_error`: cancelled → `.cancelled`, deadline_exceeded → `.timed_out`, code 0. No OS error maps to `cancelled`.
+- `hook_raw` + `hook_waker` (pub(std)) landed in 1.1, not 1.2. `hook_raw` contract: drop waits for a running call,
+  **except** a drop on the canceller thread from inside a hook; there `data` must outlive the call (1.2 builds on this).
+- `Context.wait(null)` never returns null: on reaching `due` it returns `reason()` (review fix; guard = 40k near-deadline waits).
+- `Done.poll`: first pending poll registers `hook_waker` → cancel wakes the task; deadline wake is still 1.3. Open for
+  1.3: re-register when the executor polls with a different waker (`will_wake`).
+- Unlink test measures process memory (slab not public); Windows + Linux, skipped on macOS.
+- Std-os tests now get `CRUX_TEST_SCALE_PCT` (host load scale) so timing bounds scale; others ignore it.
+- Bench (§4.4, median ns, Windows): is_done none 0.82 / cancellable 0.91 / +deadline 17.98 (≈ 1 clock read);
+  with_timeout 19.55; clone 8.87; on_done + drop 60.91 (incl. closure box; slab path ≤ this); CancelSource new + drop 68.28.
+- Known risks, documented: detached hook capturing a ctx on the same state leaks until cancel (only via `memory::forget`);
+  slab never shrinks (bounded by peak live hooks); a callback blocking on the thread dropping its hook deadlocks.
