@@ -16,6 +16,9 @@ Design: `docs/architecture/weft.md`. Steps gate on build + touched tests; networ
   (≤4 KiB / ≤50 ms) off accept thread before close (server.cx ~2539).
 - [ ] F2 cairn `main` doesn't build on Linux (`src/daemon.cpp:1865` waitpid, `src/codegen/pool.cpp:137` parse_count)
   → blocks Linux runs for weft + syn.
+- [ ] F3 compiler ICE E9000 "unchecked resource copy reached lowering": `if let v = found` (found: non-Copy `T?` from
+  `ok(found)` match) nested in `for` over arrays; plain fn gives E0205 correctly. Repro
+  `C:/repos/tmp/syn-ice/names_e9000_repro.cx` (found by syn S3).
 
 ## M1 — App model
 - [ ] D7 eager route validation via Host

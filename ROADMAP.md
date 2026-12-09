@@ -1,0 +1,69 @@
+# Clynx ecosystem roadmap (std gaps + first-party packages)
+
+Gap scan 2026-12-08 against Go / .NET standard libraries plus ecosystem. Rule: **std** gets unopinionated building blocks
+(batteries included, no forced route); **packages** get app-shaping frameworks, big protocol clients, codegen stacks.
+Per-package detail lives in `packages/<name>/ROADMAP.md`. Each item needs a design doc before it is built.
+
+Verified absent in std (grep 2026-12-08): time zones, general cancellation context, public x509, archive (tar/zip),
+csv / xml / toml / yaml, websocket, big integers, templating, terminal API, metrics / tracing, smtp, jwt / oauth,
+protobuf / msgpack / cbor. `Uuid` + `Decimal` exist only inside `std::sql::types`. Toolchain: local-path deps only, no
+registry (`cairn/docs/manual/02-toolchain.md:214`).
+
+## G0 — Toolchain (cairn) — biggest unlock
+
+- [ ] G0.1 Versioned deps: git + registry sources, semver ranges, lock resolution. Without this, packages here can't be
+      consumed by version → blocks the whole ecosystem.
+- [ ] G0.2 Registry service + `clynx publish` (index, checksums, yank). Needs a hosting decision (user).
+
+## G1 — std: cross-cutting foundations
+
+- [ ] G1.1 `std::context`: cancellation + deadline token, threaded through net / io waits / sql / http client / server.
+      Unifies `ShutdownToken`, `SqlCancel`, `ServiceStopToken`. (Go `context`, .NET `CancellationToken`.)
+- [ ] G1.2 `std::time::zone`: IANA tzdata (embedded snapshot + system db), `ZonedDateTime`, offsets, RFC 3339 / 9557
+      parse + format, DST-correct arithmetic.
+- [ ] G1.3 Lift `Uuid` (v4 / v7 generate, parse) → `std::uuid`, `Decimal` (arithmetic, rounding) → `std::math::decimal`;
+      sql re-exports. Do before the sql split.
+- [ ] G1.4 `std::math::big`: `BigInt` / `BigUint` (+ rational later). Also serves rsa, sql numeric.
+- [ ] G1.5 `std::diag`: vendor-neutral metrics (counter / gauge / histogram) + tracing spans / activity, no-op default,
+      listener interface (.NET `System.Diagnostics` model). Exporters = package.
+
+## G2 — std: formats + data
+
+- [ ] G2.1 `std::encoding::csv` (RFC 4180 streaming reader / writer, typed rows via `meta`).
+- [ ] G2.2 `std::encoding::xml` (streaming pull reader, writer, escaping; no DTD fetch, entity bound = trust boundary).
+- [ ] G2.3 `std::encoding::toml` (the manifest format; typed decode like `json::typed`).
+- [ ] G2.4 `std::encoding::{base32, pem}`; html / xml escape primitives.
+- [ ] G2.5 `std::archive::{tar, zip}` (reader / writer, zip-slip + bomb bounds, uses compress).
+
+## G3 — std: net + security
+
+- [ ] G3.1 `std::crypto::x509`: parse, chain verify, CSR, self-signed generate (aws-lc). Unblocks mTLS, ACME, dev certs.
+- [ ] G3.2 `std::http::websocket` (RFC 6455 client + server upgrade on `std::http::server` Exchange; RFC 8441 over h2).
+- [ ] G3.3 `std::net::dns`: resolver for SRV / TXT / MX / CAA, system config, timeouts (beyond `resolve_host`).
+- [ ] G3.4 `std::net::smtp` client (STARTTLS, AUTH) + MIME message builder.
+
+## G4 — std: terminal
+
+- [ ] G4.1 `std::term`: is_terminal, size, raw mode, ANSI / VT styles, Windows console VT enable. TUI framework = pkg.
+
+## P — first-party packages (this repo)
+
+| Pkg | Scope | Status |
+| --- | --- | --- |
+| weft | web framework (MVC, DI, config, auth, OpenAPI) | M0 in progress |
+| syn | secret storage | M1 in progress |
+| warp + pg / mysql / mssql | sql framework + drivers split from std::sql | design pass |
+| shuttle | gRPC + protobuf: `protoc` plugin / `meta` codegen, h2 transport | — |
+| skein | templating (text + auto-escaped html), feeds weft D13 views | — |
+| knot | auth tokens: JOSE / JWT, OAuth2 + OIDC client, feeds weft D11 | — |
+| spool | background jobs: queues, retries, cron schedules, durable store | — |
+| loom | CLI framework (subcommands, completion, help) + TUI widgets on `std::term` | — |
+| tally | OpenTelemetry exporters for `std::diag` (OTLP over http / grpc) | after G1.5 |
+| clients | redis, nats, kafka, amqp, s3-compatible object store (sigv4) — one pkg each | — |
+| i18n | locale data (CLDR), number / date / plural formatting, message catalogs | — |
+| image | png / jpeg / webp / gif codecs (lift veyl png / qoi) | — |
+
+## Order
+
+G0.1 → G1.1 + G1.3 (before sql split) → G1.2 → G3.1 → G2.* / G3.2 → skein + knot (weft M2–M3 need them) → shuttle →
+rest. G0.2 needs the user's hosting decision.
