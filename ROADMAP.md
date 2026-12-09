@@ -27,6 +27,9 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
       Registry (G0.2) reuses the same resolver later.
 - [ ] G0.2 Registry service + `clynx publish` (index, checksums, yank). Needs a hosting decision (user).
 
+- [ ] G0.4 Linux (+ later macOS) CI for cairn: no `.github/workflows` today → F2-class breaks go unseen. Also loosen
+      the exact clang `23.1.1` pin to an accepted patch range (or a documented override); write the Linux build doc.
+
 ## G1 — std: cross-cutting foundations
 
 - [ ] G1.0 Vocabulary audit (first, before any lane designs): list every concept std models more than once
