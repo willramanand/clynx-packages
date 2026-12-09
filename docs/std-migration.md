@@ -63,3 +63,39 @@ Add deps as needed: `pg`, `mysql`, `mssql` (drivers), `sqlnative` (URL preset), 
 | `sql::types::Uuid` | `std::uuid::Uuid` (sql re-exports during transition) | planned (G1.3) |
 | `sql::types::Decimal` | `std::math::decimal::Decimal` | planned (G1.3) |
 | `sql` `Secret` | std `SecretBytes` (syn S17) | planned |
+
+## 5. G1.0 audit changes (design `docs/architecture/std-vocabulary.md`; IDs = its rows; all planned)
+
+| ID | Old | New |
+|---|---|---|
+| V1 | `http::ShutdownToken`, `sql::SqlCancel`, `ServiceStopToken`, `cancel_handle()` | `std::context::Cancel` (+ `http::server::Drain` for conn counting); `io::ErrorKind.cancelled` |
+| V2/N5/N10 | `set_timeout_ns`, `*_timeout_ms(i32)`, `query_timeout_secs`, `max_age_secs: u64`, `connect_timeout` vs `connect_*_timeout` twins | `timeout: Duration?` (relative) / `deadline: Instant?` (absolute); one fn with `timeout` param |
+| V3 | `os::wait::WaitResult`, bool-returning waits | `os::wait::WaitOutcome{ready, timed_out, interrupted}` |
+| V4 | `net::wait::Interest`, `task::poll::READABLE/WRITABLE`, `task::SOCKET_*` u32 | `io::Interest` + `Flags<Interest>` |
+| V5 | `raw_socket(): usize`, `WaitHandle.as_raw` | `os::AsRawHandle.raw_handle(): os::RawHandle` |
+| V6 | `sql::Uuid` (parse fails SqlError) | `std::uuid::Uuid` (v4 / v7, own parse error) |
+| V7 | `sql::Decimal` | `std::math::decimal::Decimal` |
+| V8 | `sql::{Date, Time, Timestamp, ZonedStamp}`, `DateTime.utc_offset_secs: i32` | `time::{Date, TimeOfDay, LocalDateTime, UtcOffset}`, `DateTime` uses `UtcOffset` |
+| V9 | `SetCookie.expires(StringView)`, `max_age(i64)`, `http_date_now_string` | `expires(SystemTime)`, `max_age(Duration)`, `time::httpdate::{format, parse}` |
+| V10 | `Metadata.modified_sec / modified_nsec` | `Metadata.modified(): SystemTime` |
+| V11 | `sql::wire::Secret`, `crypto::x25519::Secret`, `crypto::cleanse` | `memory::SecretBytes`, `x25519::StaticSecret`, `memory::secure_zero` |
+| V12 | `net::quic::tls::{Identity, Trust, ServerConfig, ClientConfig}` | `net::tls::*` (h3 client gains CA / system trust) |
+| V13 | `TlsSession.protocol_version(): StringView` | returns `tls::ProtocolVersion` |
+| V14 | pg `sslrootcert/sslcert/sslkey` paths, mysql / mssql `ssl_*_pem` | `tls: tls::ClientConfig?` on each driver config |
+| V15 | `P256PublicKey`, `RsaPublicKey`, `verify_* : bool fails` | `<alg>::VerifyingKey / SigningKey`; verify `fails Error.bad_signature` only; pub `from_pem` |
+| V16 | `hmac::Algorithm`, `rsa::OaepHash`, `RsaSigHash`; Blake3 `finish_xof(&Self)` | `crypto::HashAlg`; `crypto::Digest` iface; xof takes `&mut Self` |
+| V17/E2 | gzip one-shot `max_out: usize`; lz4 / zstd own level types; `CompressConfig.enable_*` bools | `compress::{Encoder, Decoder, Level, Limits}`; streaming gzip; `CompressConfig.codecs` list |
+| V18 | `PgCopyOut.next_chunk`, `TlsSession.read/write`, `BodyStream` / multipart `read_chunk`, `net::async_tcp::{AsyncRead, AsyncWrite}` | `io::Read / Write` impls; `io::{AsyncRead, AsyncWrite}` |
+| V19 | `http::client::ParsedUrl`, `QueryParam`, sql url `Param` | `net::url::{Url, QueryPair}` |
+| V20 | `Request.remote_addr: String`, `ServerEvent.remote_addr: String` | `net::SocketAddr?` |
+| V21 | `Pool.sqlite(StringView)`, `UnixAddr` / log file paths as `StringView` | `PathLike` |
+| V23 | `TlsError.io_kind`, parse fns failing `SqlError` | full `io::Error` cause; per-type parse errors; `string::Parse` impls (addr, Url, Uuid, Decimal, DateTime) |
+| V24 | `AsyncIoResult<T>`, `AsyncTlsResult<T>`, `sql::AsyncOp / AsyncResultOp` | `Result<T, E>`; `task::BoxOp<T>` |
+| V25/N6 | ad-hoc `next()` on Rows / Watcher / SignalListener (sync vs async names mixed) | `iter::TryIterator`, `task::Stream`; async methods `_async` suffix |
+| V26/P2 | `log::LoggerSink` enum, `RotatingSink` | `log::{Handler, Record, Value}`; rotation → package |
+| V27/N2/N9/N11 | `read_file(path, alloc)`, `new_in`/`using` dups, options `.new()`, `ascii::to_lower` free fn, `fs::debounce::WatchEvent` | `using` default + `_in` suffix; options `.default()`; `u8` methods; `fs::watch::WatchEvent` |
+| V28/N7 | `to_text()`, `ClientResponse.http_version: String` | `fmt::Display` + `to_string()`; `http::Version` |
+| E1 | `Connection.open_sqlite*`, `connect_odbc*`, `Pool.sqlite / odbc` | `SqliteConfig` / `OdbcConfig` via `sql::Connection.connect(&cfg)` |
+| E4 | `random::os::fill` (panics), `generate()` with hidden RNG | `random::OsRng impl Rng`, `try_fill fails`; `generate(&mut rng)` |
+| E5/P9 | `Client` hard-wired TCP + DNS, closed `RedirectPolicy` | `net::Dialer`, `net::dns::Resolver`, `Client.with_dialer`, `RedirectPolicy.custom` |
+| P1/P4/P7 | `std::validate`, `std::dylib::reload`, maybe `std::jobs` | packages (validate → weft) |
