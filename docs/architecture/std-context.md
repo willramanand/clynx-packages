@@ -474,5 +474,27 @@ Deviations from §4 / §6, all accepted in review:
 - Phase 1 gate: Windows 19/19 (vendor env); Linux 17 OK + 1 skip (Windows-only service). **Hardening debt:**
   `test_std_sql_pool_waiter_wakes` does not run on Linux: no Linux vendored sqlite (the recipe allow-list rejects
   `unlink` / `utimes`) → fix the vendor recipe in a follow-up.
-- Carry (code nits, next touch of the files): `stdlib/std/os.cx:5` doc line is 136 cols; there is no test for the
+- Carry (code nits, phase 2 end): `stdlib/std/os.cx:5` doc line is 136 cols; there is no test for the
   `run_service_or_console` `.os_error` path (hold a `SignalListener`, expect `.os_error`).
+
+### Step 2.1 (cairn main `92c895f61`, reviewer PASS)
+
+- Landed: `TcpStream.connect(&ctx, addr)` / `connect_addrs` / `connect_host`, `UnixStream.connect(&ctx, path)` /
+  `connect_addr`; sync `_timeout` twins gone (async twins → 2.3). Non-blocking connect + `net::wait::wait(.writable,
+  &ctx)` + `SO_ERROR`; `Context.none()` keeps the old blocking body.
+- Cancel latency on a black-hole connect (x20): Windows mean 305 µs / worst 389 µs; Linux 70-82 / ≤ 161 µs. A 200 ms
+  deadline → `timed_out` at 203 ms (Windows) / 200 ms (Linux).
+- Decisions: **D2.1-1** `Context.never_done()` stays `pub(std)`; `none()` → plain blocking connect. **D2.1-2**
+  `connect_addrs` gives each attempt a Go-style share (≥ 2 s, never past the deadline) and stops at once on cancel.
+  **D2.1-3** tls `ClientContext.connect_tcp` passes `Context.none()` (ctx param later). **D2.1-4** grep gate covers method
+  names; sql / http `connect_timeout` config fields stay. **D2.1-5** black hole = loopback listener with backlog 1
+  filled by unaccepted connects. **D2.1-6** the unix backlog cancel case is skipped on Windows (WSAENOBUFS at once).
+  **D2.1-7** a deadline error is kind `timed_out` with code 0 (was ETIMEDOUT / WSAETIMEDOUT). **D2.1-8**
+  `resolve_host` stays ctx-less (G3.3). **D2.1-9** unix EAGAIN retry pauses 2 ms → cancel latency ≤ ~2 ms there.
+- Known limits: `getaddrinfo` cannot be interrupted (ctx checked before + after DNS); WSAPoll before Windows 10 2004
+  misses a failed connect.
+- **Hardening debt (pre-existing, found here):** POSIX `SO_RCVTIMEO` read returns EAGAIN → `would_block` instead of
+  `timed_out` (Linux `test_std_net_tcp` exit 49, `http_client` exit 61); Windows `test_std_net_unix` AF_UNIX EOF-read
+  flake (WSAETIMEDOUT, ~4-7/60 runs, also on main). Linux sql tests need the Linux vendored sqlite (1.4 debt).
+- Carry nit: `tests/std_os/net/connect_cancel.cx:304-308` comment, the localhost case may hit the `::1` attempt, not
+  the black hole.

@@ -67,8 +67,8 @@ Add deps as needed: `pg`, `mysql`, `mssql` (drivers), `sqlnative` (URL preset), 
 | — | new `os::signal::cancel_on(signals, canceller): SignalCancel fails io::Error` (re-exported from `std::os`); shares the one process signal slot with `SignalListener` (2nd → `already_exists`) | landed (cairn main `a1912cbde`, step 1.4) |
 | `net::wait::{Waiter, Interrupter}` | `net::wait::wait(sock, interest, &ctx)` + `CancelSource` (old types now `pub(std)`, sql only, gone at the split) | landed (cairn main, step 1.2) |
 | `net::wait::WaitOutcome` (`ready / timed_out / interrupted`) | `os::wait::WaitOutcome` (`ready / timed_out / cancelled`), re-exported as `net::wait::WaitOutcome`; `.interrupted` → `.cancelled` | landed (cairn main, step 1.2) |
-| `TcpStream.connect_timeout/connect_addrs_timeout/connect_host_timeout`, `connect`, `connect_host` | `TcpStream.connect(&ctx, addr)`, `connect_addrs(&ctx, addrs)`, `connect_host(&ctx, host, port)`; timeout = `&Context.timeout(d)` | planned (G1.1 `std::context`) |
-| `UnixStream.connect(_addr)(_timeout)` | `UnixStream.connect(&ctx, path)`, `connect_addr(&ctx, &addr)` | planned (G1.1 `std::context`) |
+| `TcpStream.connect_timeout/connect_addrs_timeout/connect_host_timeout`, `connect`, `connect_host` | `TcpStream.connect(&ctx, addr)`, `connect_addrs(&ctx, addrs)`, `connect_host(&ctx, host, port)`; timeout = `&Context.timeout(d)`, no timeout = `&Context.none()`; deadline error is now kind `timed_out` code 0 (was the OS ETIMEDOUT / WSAETIMEDOUT code) | landed (cairn main `92c895f61`, step 2.1) |
+| `UnixStream.connect(_addr)(_timeout)` | `UnixStream.connect(&ctx, path)`, `connect_addr(&ctx, &addr)` | landed (cairn main `92c895f61`, step 2.1) |
 | `AsyncTcpStream.connect(_timeout/_addrs_timeout/_host_timeout)` | `AsyncTcpStream.connect(&ctx, ..)` / `connect_addrs` / `connect_host` | planned (G1.1 `std::context`) |
 | `TcpListener/UdpSocket.wait_readable(timeout): bool` | `wait_readable(&ctx): os::wait::WaitOutcome` | planned (G1.1 `std::context`) |
 | `http::Client.send/get/post_bytes/post_json(..)` | first param `ctx: &Context`; `total_timeout` kept (min with ctx) | planned (G1.1 `std::context`) |
