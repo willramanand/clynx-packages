@@ -440,3 +440,10 @@ Deviations from §4 / §6, all accepted in review:
   (2 state-mutex locks, Windows `recvfrom` drain, epoll DEL+ADD / AFD cancel + IOCTL) and `Sleep` re-registers its timer
   per poll. 2.3 polls `Done` per socket event of a ctx-aware leaf, so this is per-I/O cost. If it matters, re-register
   only after the watch fired or the waker changed (needs a fired query on `Registration`, or a `Done`-owned wake flag).
+  Also measure the Windows mixed path: a pending deadline `Done` holds a WaitHandle (timer) + a socket watch together →
+  every blocking `OsReactor.wait` takes the RegisterWaitForSingleObject / UnregisterWaitEx path (was fast path 1).
+- **Known risk (reactor-level, inherited from `timer::Sleep`):** once polled under an `OsReactor`, a `Done` dropped on
+  another thread only queues the reactor release while its timer handle / last wake-object ref close at once; if the
+  owner thread is blocked in `reactor.wait` then, Windows may wait on a closed (reusable) handle. Rule: drop a polled
+  `Done` on its polling thread or while that reactor is not waiting. Code doc line + manual 26 rewrap + test docstring
+  = phase-end nit batch. Real fix (deferred close via the reactor) → phase 5 with the wheel.
