@@ -13,6 +13,8 @@ import secret::SecretBytes;
 import std::collection::ArrayList;
 import std::memory;
 import std::string::StringView;
+import std::sync::Mutex;
+import std::sync::Once;
 
 @build::test
 import std::random::os as os_random;
@@ -147,12 +149,29 @@ fn blob_error(size: u32): Error {
 
 // ---- calls ---------------------------------------------------------------------------------
 
+/// Serializes every Syn Cred* call in this process. Measured on Windows 11 Insider build 26300
+/// (design §6.2, §14): when writes / deletes of *different* keys overlap in one logon session,
+/// Credential Manager loses updates (a `CredDeleteW` returns TRUE and the entry comes back, a
+/// `CredWriteW` returns TRUE and the value is lost, `CredReadW` misses an existing key). The lock
+/// closes that for in-process callers; other processes in the same logon session can still race.
+static CRED_LOCK: Once<Mutex<u8>> = Once.new();
+
+/// Write + read-back / delete + read-back attempts before `put` / `remove` give up.
+const VERIFY_TRIES: u32 = 3;
+
 /// The stored value, or null when `CredReadW` reports `ERROR_NOT_FOUND`. Caller validated names.
 /// The returned block is always wiped (blob) and freed (`CredFree`), on every exit.
 ///
-/// Windows Credential Manager: during a concurrent put that replaces an existing key, get may
-/// briefly return null (CredWriteW replace not atomic for readers). Values are never torn.
+/// Concurrent writes from *other processes* in the same logon session can still make an existing
+/// entry read as missing (lost update, design §6.2); Syn cannot fix cross-process races.
 pub(pkg) fn get(namespace: StringView, key: StringView): SecretBytes? fails Error {
+    let lock = CRED_LOCK.get_or_init(fn(): Mutex<u8> => Mutex<u8>.new(0));
+    var _guard = lock.lock();
+    return read_unlocked(namespace, key);
+}
+
+/// `get` without the lock (callers hold it).
+fn read_unlocked(namespace: StringView, key: StringView): SecretBytes? fails Error {
     let target = target_name(namespace, key);
     var cred: CredentialW*? = null;
     var code: u32 = 0;
@@ -186,15 +205,45 @@ pub(pkg) fn get(namespace: StringView, key: StringView): SecretBytes? fails Erro
     return err(map_win32(code));
 }
 
-/// Create-or-replace in one `CredWriteW` (old value intact on failure). Caller validated names and
-/// the size; checked again here (defence in depth: `CredentialBlobSize` is a `u32`, and a value
-/// over the cap must never be truncated into it). The blob points straight at the caller's slice:
-/// no staging copy.
+/// Whether `found` holds exactly `want` (length + bytes; our own data, so not constant-time).
+fn holds(found: &SecretBytes, want: Slice<u8>): bool {
+    let b = found.expose();
+    if (b.len() != want.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < b.len()) {
+        if (b[i] != want[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+/// Create-or-replace with `CredWriteW` (old value intact on failure), then read back and compare;
+/// a lost write is retried, at most `VERIFY_TRIES` writes, then `native` code 0. Caller validated
+/// names and the size; checked again here (defence in depth: `CredentialBlobSize` is a `u32`, and
+/// a value over the cap must never be truncated into it). The blob points straight at the
+/// caller's slice: no staging copy.
 pub(pkg) fn put(namespace: StringView, key: StringView, value: Slice<u8>) fails Error {
     if (value.len() > CRED_MAX_CREDENTIAL_BLOB_SIZE) {
         return err(Error { kind: ErrorKind.too_large, code: 0 });
     }
-    return write_raw(namespace, key, value, 0, CRED_PERSIST_LOCAL_MACHINE);
+    let lock = CRED_LOCK.get_or_init(fn(): Mutex<u8> => Mutex<u8>.new(0));
+    var _guard = lock.lock();
+    var tries: u32 = 0;
+    while (tries < VERIFY_TRIES) {
+        try write_raw(namespace, key, value, 0, CRED_PERSIST_LOCAL_MACHINE);
+        let back = try read_unlocked(namespace, key);
+        if let v = &back {
+            if (holds(v, value)) {
+                return ok();
+            }
+        }
+        tries += 1;
+    }
+    return err(Error { kind: ErrorKind.native, code: 0 });
 }
 
 /// `CredWriteW` outcome. The `BOOL` alone decides: FALSE with `last_error` 0 (Windows set no
@@ -218,8 +267,8 @@ fn delete_outcome(result: c_int, last_error: u32): bool fails Error {
     return err(map_win32(last_error));
 }
 
-/// `put` with a raw `CredWriteW` flags word and `Persist` value (tests force a failing write with a
-/// bad one). Caller checked `value.len() <= CRED_MAX_CREDENTIAL_BLOB_SIZE`.
+/// One `CredWriteW` with a raw flags word and `Persist` value (tests force a failing write with a
+/// bad one). No lock, no read-back. Caller checked `value.len() <= CRED_MAX_CREDENTIAL_BLOB_SIZE`.
 fn write_raw(
     namespace: StringView,
     key: StringView,
@@ -260,8 +309,8 @@ fn write_raw(
     return write_outcome(result, code);
 }
 
-/// `true` = deleted, `false` = `ERROR_NOT_FOUND`. Caller validated names.
-pub(pkg) fn remove(namespace: StringView, key: StringView): bool fails Error {
+/// One `CredDeleteW`, no lock, no read-back.
+fn delete_raw(namespace: StringView, key: StringView): bool fails Error {
     let target = target_name(namespace, key);
     var result: c_int = 0;
     var code: u32 = 0;
@@ -272,6 +321,27 @@ pub(pkg) fn remove(namespace: StringView, key: StringView): bool fails Error {
         }
     }
     return delete_outcome(result, code);
+}
+
+/// `true` = deleted, `false` = `ERROR_NOT_FOUND`. A delete that reports TRUE is read back; an entry
+/// that came back is deleted again, at most `VERIFY_TRIES` deletes, then `native` code 0 (never a
+/// silent success). Caller validated names.
+pub(pkg) fn remove(namespace: StringView, key: StringView): bool fails Error {
+    let lock = CRED_LOCK.get_or_init(fn(): Mutex<u8> => Mutex<u8>.new(0));
+    var _guard = lock.lock();
+    var deleted = false;
+    var tries: u32 = 0;
+    while (tries < VERIFY_TRIES) {
+        if (try delete_raw(namespace, key)) {
+            deleted = true;
+        }
+        let back = try read_unlocked(namespace, key);
+        if (back == null) {
+            return ok(deleted);
+        }
+        tries += 1;
+    }
+    return err(Error { kind: ErrorKind.native, code: 0 });
 }
 
 // ---- tests ---------------------------------------------------------------------------------
@@ -452,7 +522,19 @@ fn write_code(ns: StringView, flags: u32, persist: u32): i64 {
     };
 }
 
+/// `get` reports the key missing (ok null), i.e. a delete really took.
 @build::test
+fn absent(ns: StringView, key: StringView): bool {
+    return match get(ns, key) {
+        ok(found) => found == null,
+        err(e) => false,
+    };
+}
+
+// Live tests run serially: `clynx test` runs test blocks in parallel, and Credential Manager loses
+// updates when writes to different keys overlap (design §6.2, §14).
+@build::test
+@test::serial
 test "failed CredWriteW (bad Persist / bad flags -> ERROR_INVALID_PARAMETER) leaves the old value" {
     let ns = test_namespace();
     match put(ns.view(), "k", "old".bytes()) {
@@ -475,6 +557,7 @@ test "failed CredWriteW (bad Persist / bad flags -> ERROR_INVALID_PARAMETER) lea
     assert(bad_flags == 87, "bad flags -> ERROR_INVALID_PARAMETER (native)");
     assert(kept, "old value readable after both failed writes");
     assert(gone, "cleanup removed the entry");
+    assert(absent(ns.view(), "k"), "entry stays gone after remove");
 }
 
 @build::test
@@ -496,6 +579,7 @@ fn wide_eq(p: u16*?, text: StringView): bool {
 }
 
 @build::test
+@test::serial
 test "entry identity per design §5.2 (raw CREDENTIALW read back)" {
     let ns = test_namespace();
     match put(ns.view(), "a/b", "v".bytes()) {
@@ -531,6 +615,7 @@ test "entry identity per design §5.2 (raw CREDENTIALW read back)" {
     };
     assert(read_ok != 0 && fields_ok, "GENERIC, LOCAL_MACHINE, TargetName ns/key, UserName key, Comment");
     assert(gone, "cleanup");
+    assert(absent(ns.view(), "a/b"), "entry stays gone after remove");
 }
 
 /// What one read saw: 1 = the whole big value (2560 x 0xAA), 2 = the whole small value
@@ -666,13 +751,12 @@ export C fn syn_credman_test_reader(parameter: void*): u32 {
     return 0;
 }
 
-/// Measured (S4 review round, see design §14): CredWriteW replacing an existing generic
-/// credential is atomic for the bytes, never for presence. A concurrent CredReadW now and then
-/// gets ERROR_NOT_FOUND (one failing run: 495 of ~6,000 reads; most runs 0), so `get` can briefly
-/// return null during a replace. This test pins what does hold: never torn / mixed bytes, never
-/// an error. The absent window is counted, not asserted.
+/// Same-key replace against a concurrent reader: every read is one whole value (never torn, never
+/// absent, never an error). Serial: overlapping live tests on other keys made Credential Manager
+/// lose updates, which earlier showed up here as absent reads (design §14).
 @build::test
-test "replace never tears a value: a concurrent reader sees whole old or new bytes (design §6.2, §12)" {
+@test::serial
+test "replace is atomic: a concurrent reader sees whole old or new bytes (design §6.2, §12)" {
     let seed = os_random::seed_u64();
     let ns = namespace_for(seed);
     var first = ArrayList<u8>.new();
@@ -719,6 +803,8 @@ test "replace never tears a value: a concurrent reader sees whole old or new byt
     assert(run.failed_writes == 0, "every replace succeeds");
     assert(run.torn_reads == 0, "never a torn / mixed value");
     assert(run.error_reads == 0, "never an error");
+    assert(run.absent_reads == 0, "never absent");
     assert(run.big_reads > 0 && run.small_reads > 0, "the reader overlapped writes of both values");
     assert(gone, "cleanup");
+    assert(absent(ns.view(), "atomic"), "entry stays gone after remove");
 }
