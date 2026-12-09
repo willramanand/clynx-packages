@@ -372,7 +372,7 @@ phases 2–3 = follow-up phases in lane A (re-check sites at phase start).
 | C10 | wake object per thread vs per source | per source, lazy, readable forever (no thread-locals in std) |
 | C11 | `Waiter` / `Interrupter` fate | pub(std) until sql split, then delete |
 | C12 | DNS cancel now vs G3.3 | G3.3 (lane D); ctx check before / after until then |
-| C13 | async deadline: OS timer per op vs wheel | per op now; wheel phase 5, A/B |
+| C13 | async deadline: OS timer per op vs wheel | per op now (Windows cap ~63 pending per reactor, §11 1.3); wheel phase 5 lifts it, A/B |
 | C14 | per-connection cancel for `Exchange.context()` | no (alloc per conn); server ctx + handler deadline |
 | C15 | spec §12 cancellation-representation gate | leaf IO = `cancelled` / `timed_out` kind in the op's error; builder adds one line to spec; task scopes stay M6 |
 | C16 | `packages/rhift`, `packages/veyl` differ from `C:/repos/rhift`, `C:/repos/veyl` | audit counted the standalone repos; user picks which copy is canonical before M |
@@ -423,3 +423,20 @@ Deviations from §4 / §6, all accepted in review:
   `pub(std)` Waiter so `tests/std_os/net/waiter.cx` can pin its guarantees (pending kept, merge, consume → re-block,
   flood = one, re-arm, orphan). Deleted with Waiter in the sql split (C11). Sql wire suites (batch_unit, mysql_conn,
   pg_copy_notify_unit, tds_conn, wire_fake) 5/5 with `CRUX_INTERNAL_VENDOR_ROOT=<main build>/vendor-stage`.
+
+### Step 1.3 (cairn branch `std/g1-context`)
+
+- Landed: `Done` wakes on cancel (waker hook, moved on `will_wake` change) and on the deadline (one `timer::Sleep` under
+  an `OsReactor`); under a reactor it also watches the scope's wake object so `run_local` needs no polling slice;
+  `PollWaker.to_waker`.
+- **Known risk (review):** on Windows an `OsReactor` waits on at most 63 handles (`MAX_WAIT_HANDLES - 1`, `sys/windows.cx`
+  `watch_handle`); each pending deadline wait (a `Done` with a deadline or a `timer::Sleep`) takes one. The 64th gets
+  no deadline wake: `run_local` finishes it only on cancel; a polling executor still sees `reason()`. Each pending poll
+  retries the timer (create + close an OS timer per poll while capped). Documented in the `Done` doc + manual 26-async.
+  Linux: one timerfd each, bounded by the fd limit.
+- **C13 requirement:** the phase-5 timer wheel must lift the per-reactor deadline-wait cap (many concurrent ctx deadlines
+  share one OS timer); A/B the 64+ concurrent deadline case on Windows.
+- **Measure in 2.3 / phase 5 A/B:** `Done.watch_cancel` drops and re-registers the wake-object watch on every pending poll
+  (2 state-mutex locks, Windows `recvfrom` drain, epoll DEL+ADD / AFD cancel + IOCTL) and `Sleep` re-registers its timer
+  per poll. 2.3 polls `Done` per socket event of a ctx-aware leaf, so this is per-I/O cost. If it matters, re-register
+  only after the watch fired or the waker changed (needs a fired query on `Registration`, or a `Done`-owned wake flag).
