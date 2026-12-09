@@ -134,6 +134,7 @@ module syn;
 pub fn open(namespace: StringView): Store fails Error;                       // interaction .never
 pub fn open_with(namespace: StringView, options: &StoreOptions): Store fails Error;
 pub fn directory<ref P: PathLike>(path: P): DirectorySource fails Error;
+pub fn directory_within<ref P: PathLike, ref Q: PathLike>(path: P, root: Q): DirectorySource fails Error;
 pub const MAX_VALUE_LEN: usize = 2560;
 
 pub struct StoreOptions { pub interaction: Interaction = .never; pub provider: Provider = .native; }
@@ -180,10 +181,15 @@ an interface (§8 D7). It is selected explicitly; `.native` failing never switch
 
 ### 4.3 `DirectorySource`
 
-Holds the directory's canonical path (`fs::canonical` at construction; must be a directory, else `io`).
-No directory handle: the directory is trusted (§5.4), so a parent rename is not in the threat model.
-Read-only by type: no write method.
-`get` = confirmed absent (`ENOENT` / `ERROR_FILE_NOT_FOUND` on the leaf) → `null`; everything else → error.
+Holds the directory's canonical path (`fs::canonical` at construction; must be a directory, else `io`) and a
+canonical containment root: the directory itself (`directory`), or a trusted tree holding it
+(`directory_within(path, root)`, for mounts whose entries link into a sibling dir: Docker swarm on Windows,
+§6.5; a dir outside the root → `untrusted`). No directory handle: the directory is trusted (§5.4), so a parent
+rename is not in the threat model. Read-only by type: no write method.
+`get` = confirmed absent (`ENOENT` / `ERROR_FILE_NOT_FOUND`) → `null`; everything else → error. "Confirmed" =
+two opens: a Kubernetes `..data` swap can fail one open with `ENOENT` (the walk went through `..data` into the
+old `..<ts>` dir while kubelet deleted it), so a first `not_found` (or a file unlinked before `final_path`)
+retries once; the second answer stands. Cost: a truly absent name costs two failed opens.
 `require` = `get` + `missing`.
 
 ### 4.4 `SecretBytes`
@@ -315,7 +321,7 @@ host names / emails themselves (`invalid_name` tells them).
   opts.regular_only = true;                          // S-P2: FIFO / device / dir fail, open never blocks
   var file = try File.open_with(self.dir.view().join(leaf), &opts);
   let real = try file.final_path();                  // S-P3: path of the opened object
-  if (!real.view().starts_with(self.dir.view())) {   // component-wise (path.cx:904-908)
+  if (!real.view().starts_with(self.root.view())) {  // component-wise; root = dir unless directory_within
       return err(Error { kind: .untrusted, code: 0 });
   }
   let size = (try file.metadata()).size;             // S-P4: exact-capacity buffer, cap check
@@ -324,6 +330,12 @@ host names / emails themselves (`invalid_name` tells them).
   (Kubernetes `token -> ..data/token`, `..data -> ..<timestamp>`) pass; absolute links out of it fail `untrusted`.
   No `O_NOFOLLOW`: it would reject the k8s layout, and `openat2(RESOLVE_BENEATH)` is Linux ≥ 5.6 only
   ([openat2(2)](https://man7.org/linux/man-pages/man2/openat2.2.html)).
+  Windows long paths: `final_path` of a file past 260 bytes comes back `\\?\C:\...` while the root may be plain;
+  std `starts_with` treats the two as one prefix (cairn `fix/path-verbatim-prefix-eq`); until that is on the
+  toolchain Syn also compares both sides with `\\?\` dropped (`plain_form`, `directory.cx`).
+- Hard links: a hard link in the directory to a file elsewhere passes containment (`final_path` names the
+  link's own path). Inside the trust model: creating one needs write access to the directory, which only the
+  deployment has (a writer can plant any file there anyway).
 - Bytes are returned exactly: no trimming, no encoding check, CRLF kept. `strip_final_newline()` is an explicit,
   in-place opt-in for operator-typed files (`echo token > file`).
 - One `get` = one open + read to EOF on one handle → one version of the file. Size cap enforced while reading
@@ -492,7 +504,7 @@ Docs: [libsecret API](https://gnome.pages.gitlab.gnome.org/libsecret/),
 |---|---|---|---|---|---|
 | systemd `LoadCredential=` / `LoadCredentialEncrypted=` / `ImportCredential=` (not `SetCredential=` for secrets: docs say non-sensitive only) | operator (unit file, `systemd-creds encrypt`, TPM2 / host key) | "restricted to the service's user"; read-only, non-swappable ramfs | operator edits source + restarts; "immutable during the service runtime" | `$CREDENTIALS_DIRECTORY`, or specifier `%d` ("Credentials directory") in the unit | on service restart only |
 | Kubernetes secret volume | cluster operator (Secret object, ≤ 1 MiB) | container (mode from `defaultMode`); kubelet keeps data in tmpfs | `kubectl apply`; kubelet rewrites files via its atomic writer (`..data` symlink swap — upstream `atomic_writer.go`, not on the docs page) | mount path in pod spec → flag | next `get`, "eventually consistent": kubelet sync period + cache delay; **never** for `subPath` mounts; immutable Secrets never change |
-| Docker swarm secrets | operator (`docker secret create`, ≤ 500 KB, cannot be updated) | Linux: `/run/secrets/<name>`, in-memory fs; Windows: `C:\ProgramData\Docker\secrets`, **clear text on the container's root disk**; default readable by all in container | new secret name + `service update --secret-rm/--secret-add` (task restart) | `/run/secrets` | on restart |
+| Docker swarm secrets | operator (`docker secret create`, ≤ 500 KB, cannot be updated) | Linux: `/run/secrets/<name>`, in-memory fs; Windows: `C:\ProgramData\Docker\secrets`, **clear text on the container's root disk**; default readable by all in container | new secret name + `service update --secret-rm/--secret-add` (task restart) | Linux: `/run/secrets` → `syn::directory`. Windows: entries are symlinks into `C:\ProgramData\Docker\internal\secrets` (docs: "an implementation detail which should not be relied upon"), outside the dir → plain `directory` fails every `get` `untrusted`; use `syn::directory_within("C:\ProgramData\Docker\secrets", "C:\ProgramData\Docker")` | on restart |
 | Docker Compose secrets | operator (`file:` source on host) | bind-mounted single file at `/run/secrets/<name>` | host file; a host-side rename-replace is not seen (bind mount pins the inode) | `/run/secrets` | on container recreate |
 | Linux protected dir | operator / config mgmt | service user (`0700` dir, `0400` files, owner = service user) | operator, by atomic rename into place | config flag | next `get` |
 | Windows protected dir | operator / installer | ACL: `SYSTEM`, `Administrators`, `NT SERVICE\<svc>` read; inheritance off | operator, by atomic rename (`MoveFileEx REPLACE_EXISTING`) | config flag | next `get` |
@@ -754,3 +766,34 @@ S5 `DirectorySource` (2026-12-08):
   `tests/*.cx`, so POSIX-only test code is only compiled by a Linux `clynx test`.
 - Not tested here: Windows junctions (std has no junction constructor; a junction can only be a
   directory, which `regular_only` already refuses); Windows `CON` open behaviour itself (never reached).
+- Review fixes (2026-12-08):
+  - Open `not_found` also retries once (k8s `..data` swap: the walk through `..data` into the old `..<ts>`
+    dir can `ENOENT` as kubelet deletes it → a false `null`). One `again` flag covers both misses
+    (`read_twice`); §4.3.
+  - Windows long paths: std `canonical` / `final_path` drop `\\?\` only under 260 bytes, so a 300-byte file
+    under a 200-byte dir came back verbatim and failed `starts_with` against the plain root. Real fix in std:
+    cairn branch `fix/path-verbatim-prefix-eq` (`prefix_eq` treats `\\?\C:` ≡ `C:`, `\\?\UNC\s\h` ≡ `\\s\h`;
+    `docs/std-migration.md` §6). Interim here: `contained()` also compares both sides through `plain_form`
+    (drop `\\?\`; left as is if it holds `/`); remove once the toolchain has the std fix. Test `long_path`.
+  - `read_bounded(r, size_hint, cap)` (`pub(pkg)`, + `read_bounded_in` with an allocator) holds the read
+    loop; `grow_to` keeps the secret's allocator. A final `len > cap` check follows the loop (defensive: the
+    loop already stops at cap + 1). Inline tests with a `Trickle` reader: hint 0 + cap + 1 → `too_large`;
+    hint 0 + cap → exact; hint 3 + 100 bytes → exact, 6 frees through a spy allocator, all zero.
+  - `directory_within(path, root)`: containment against a canonical root that must hold the dir (else
+    `untrusted`). Docker docs confirm Windows swarm secrets are symlinks into
+    `C:\ProgramData\Docker\internal\secrets` (§6.5 row). Test `within`: link into a sibling dir under the
+    root accepted, refused by plain `directory`, link out of the root refused, root not holding the dir
+    refused.
+  - Hard links: §5.4 line (inside the trust model). Tests added: relative dir path (`set_current_dir`),
+    dir path that is itself a symlink (`path()` = the real dir). A host that cannot create symlinks now
+    fails (89) unless `SYN_TEST_ALLOW_NO_SYMLINK=1`.
+  - Mutation evidence (windows-x64, each alone): containment → 91; `plain_form` off → 153 (long path);
+    check against `dir` instead of `root` → 135; `directory_within` ctor check off → 139; read loop clamp at
+    cap → inline "cap + 1" test; `>=` cap → inline "exactly cap" test; both `too_large` checks off → inline
+    "cap + 1"; `grow_to` without wipe → inline "hint 3" + secret test; symlinks unavailable → 89, with the env
+    var → 0 with a `skip:` line. Earlier rows unchanged (60, 60, 81, 43). Retry: the POSIX race test hits
+    the window only by chance (the earlier "exit 124" was one such run; 8 + 8 Linux re-runs with each retry
+    removed passed), so the retry is now a seam: `read_twice<A: Attempt>` + `open_failed` /
+    `final_path_failed` classifiers, inline tests with a scripted `Attempt`. No `again` on open
+    `not_found` / on `final_path` `not_found` / no second attempt after ok / after err → each fails its
+    inline test.
