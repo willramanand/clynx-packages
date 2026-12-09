@@ -642,13 +642,12 @@ vs locked vs unavailable, `.never` with locked stores (Linux container with a lo
 replacement failure keeps old value, retry after kill between calls, headless startup for W3 in systemd VM /
 Docker / kind / Windows service. Wipe check: one O2 build + disassembly grep that the volatile store loop remains.
 
-Open questions for the user:
-- Q1 Accept the 2560 B portable cap (D1), or allow `StoreOptions.max_value_len` above it on macOS/Linux only?
-- Q2 Land S-P1..S-P4 in cairn as one std step before Syn M1 (recommended), and S-P7 (`SecretBytes` in std) now or
-  after Syn v0.1?
-- Q3 Ship v0.1 without Linux Secret Service (Windows store + directory source), or hold v0.1 for M2?
-- Q4 macOS `.never` mechanism for file-keychain ACL dialogs (§6.3) — needs a macOS machine to settle.
-- Q5 Accept that macOS W2 (unsigned CLI) may prompt after each upgrade under `.allow`, `locked` under `.never`?
+Resolved (user 2026-12-08, all per recommendation):
+- Q1 2560 B cap on every OS (D1). No per-OS override in v1.
+- Q2 S-P1..S-P4 land in cairn as one std step before Syn M1. S-P7 (`SecretBytes` in std) after Syn v0.1 (M4).
+- Q3 v0.1 ships without Linux Secret Service (Windows store + directory source); M2 follows.
+- Q4 Still open: needs a macOS host; settled in S13.
+- Q5 Accepted, documented: unsigned macOS CLI may re-prompt after upgrade under `.allow`, gets `locked` under `.never`.
 
 Claims not confirmed on vendor pages (verify in the named step):
 - same-user processes can read Windows generic credentials; `CredWriteW` replace atomicity (S4)

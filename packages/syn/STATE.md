@@ -1,7 +1,8 @@
 # Syn state
 
-Current: design draft done (2026-12-08), awaiting user review. No code, no manifest yet.
-Next: user answers doc §12 Q1–Q5 → SP (cairn std primitives S-P1..S-P4, doc §10) → S0 skeleton.
+Current: design approved 2026-12-08 (doc §12 Q1–Q3, Q5 resolved per recommendation; Q4 waits for macOS host).
+SP in progress: cairn worktree branch `syn/sp-std-primitives` (S-P1..S-P4, doc §10).
+Next: S0 skeleton → S1–S3 → M1.
 
 Key paths:
 - Design: `docs/architecture/syn.md` (API §3, names/sizes §5, backends §6, std primitives §10, open Qs §12)
