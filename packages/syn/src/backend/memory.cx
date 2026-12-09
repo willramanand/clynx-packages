@@ -8,6 +8,11 @@ import std::string::String;
 import std::string::StringView;
 import std::sync::Mutex;
 
+@build::test
+import secret::filled;
+@build::test
+import secret::spy;
+
 /// Key -> value for one namespace. The lock lets one `Store` serve several threads like the
 /// native backends.
 pub(pkg) struct MemoryBackend {
@@ -39,4 +44,31 @@ pub(pkg) fn MemoryBackend.remove(self: &Self, key: StringView): bool {
     let name = String.from(key);
     var guard = self.entries.lock();
     return guard.get_mut().remove(&name) != null;
+}
+
+// ---- tests: replaced / removed values are wiped before their block is freed ---------------
+
+/// Stores `value` (spy-allocated) under `key`, bypassing `put`, which copies into a fresh heap
+/// block the spy cannot see.
+@build::test
+fn put_spied(backend: &MemoryBackend, key: StringView, value: SecretBytes) {
+    var guard = backend.entries.lock();
+    discard guard.get_mut().insert(String.from(key), move value);
+}
+
+@build::test
+test "put-replace and remove wipe the old value before it is freed" {
+    let s = spy();
+    let backend = MemoryBackend.new();
+
+    put_spied(&backend, "a", SecretBytes.from_list(filled(&s, 64)));
+    backend.put("a", "replacement".bytes());
+    assert(s.get().frees.load() == 1, "replaced value freed");
+    assert(s.get().nonzero_at_free.load() == 0, "replaced value wiped");
+
+    put_spied(&backend, "b", SecretBytes.from_list(filled(&s, 64)));
+    assert(backend.remove("b"));
+    assert(s.get().frees.load() == 2, "removed value freed");
+    assert(s.get().nonzero_at_free.load() == 0, "removed value wiped");
+    assert(!backend.remove("b"));
 }

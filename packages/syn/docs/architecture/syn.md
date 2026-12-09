@@ -687,7 +687,8 @@ M0 (S0–S3, 2026-12-08):
   `SecretBytes.from_list` is `pub(pkg)` (backends read straight into the list).
 - `StoreOptions.macos_data_protection` + `Store.backend()` kept per §3 (§13 suggested dropping them);
   `.memory` + `macos_data_protection` → `unsupported`. `.native` → `unavailable` until M1 lands a backend.
-- Memory store: `Mutex<Map<String, SecretBytes>>`; `get` returns a copy, replaced / removed values wipe on drop.
+- Memory store: `Mutex<Map<String, SecretBytes>>`; `get` returns a copy, replaced / removed values wipe on drop
+  (inline test in `backend/memory.cx` with the `pub(pkg)` test-only `FreeSpy` / `filled` from `secret.cx`).
 - Language-enforced (tested): not `Copy` (`let b = a;` → E0205, `T: Copy` bound → E0102), no `==` (E0102),
   no `clone` (E0100), private field unreachable (E0111), `meta::fields` from another package sees 0 fields,
   `$"{s}"` prints `SecretBytes(redacted)`. Drop / reassignment wipe proven with a spying allocator that reads
