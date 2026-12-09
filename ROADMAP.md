@@ -117,12 +117,26 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
      (measure clean + incremental build times A/B). Must land before sql split phase B.
      Measured: dep callees >192 B not inlined (std gets 700 B) → 793 B loop helper 1.34x slower cross-unit;
      `--lto=thin` is really full LTO (3.4x clean). Plan = copy model v2, cairn `docs/architecture/xpkg-inline.md`
-     (A1-A7). A1-A2 merged; A3 building.
+     (A1-A7). A1-A3 merged (dep budget parked 192); quiet-host perf window running → C1 / C3 decisions.
    - **G0.5 std snapshot covers async std (found 2026-12-08):** `serialize_std_snapshot` refuses any std unit with
      async fns → programs using `std::net::async_tcp` etc. never get the warm std snapshot (slower builds). Lift
      refusal; drop audit (`CRUX_INTERNAL_STD_SNAPSHOT_STRICT`) then guards async op env instances. Build-time A/B.
-3. sql split (warp + drivers), then packages (skein, knot, shuttle, ...). G0 toolchain separately; G0.2 needs the
-   user's hosting decision.
+3. sql split (warp + drivers). G0 toolchain separately.
+4. **M — consumer migration (user 2026-12-09): after the G1–G4 sweep + std reworks (vocabulary, context, sql split)
+   land, bring every consumer to the new designs + standards.** One crew step per repo / package, own worktree.
+   - Scope: vortex-crux, veyl, rhift, and every package in this repo (weft, syn, warp + drivers, any later pkg).
+     ProjectThoth not in scope unless the user adds it.
+   - Each step: apply every `docs/std-migration.md` row that touches the repo; swap module-local stand-ins for the
+     canonical std type (shared vocabulary rule: context, reader / writer, duration, uuid, decimal, certificate, term,
+     diag, ...); adopt new std modules where the repo hand-rolls them (csv / toml / base32 / pem / x509 / dns / term);
+     deps via G0.1 git deps + lock; design-bar check (fails / try, linear + drop, `ref struct`, `meta` decode).
+   - Gate per repo: its own build + test gate green on Windows + Linux; perf A/B vs pre-migration on its hot paths
+     (no regression; vortex-crux frame time, veyl render / text, rhift + sql benches); user-visible repos get a live
+     run (vortex-crux game boot, veyl sample app).
+   - Order: packages in this repo first (closest to std), then veyl → rhift → vortex-crux (biggest, last).
+   - Done = migration doc rows each marked applied per consumer; leftover gaps found → new G rows, not local
+     workarounds.
+5. New packages (skein, knot, shuttle, ...).
 
 **Shared vocabulary rule (user 2026-12-08):** one common concept = one std type used everywhere (context, reader /
 writer, duration, uuid, certificate, ...). No module-local stand-ins; packages (weft, syn, sql drivers) take the std
