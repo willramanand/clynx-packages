@@ -1,0 +1,852 @@
+// DirectorySource (ROADMAP S5, design §4.3, §5.4, §6.5) against real files in a fresh temp dir:
+// exact bytes (NUL, CRLF kept, no trimming), empty file, missing -> null / require -> missing,
+// cap and cap + 1 bytes, strip_final_newline, bad lookup names (separators, leading dot, `..`,
+// Windows device names, trailing dot) -> invalid_name before any open, a directory or FIFO entry
+// -> untrusted without blocking, a symlink out of the directory -> untrusted, the Kubernetes
+// `name -> ..data/name`, `..data -> ..ts` layout accepted.
+// Exit code = first failing check; 0 = pass. A host that cannot create symlinks fails (89)
+// unless `SYN_TEST_ALLOW_NO_SYMLINK=1` (then the symlink checks print `skip:`).
+module directory_test;
+
+import std::collection::ArrayList;
+import std::env;
+import std::fs;
+import std::io;
+import std::path::Path;
+import std::path::PathLike;
+import std::path::PathView;
+import std::string::StringView;
+import std::time::SystemTime;
+import syn;
+import syn::DIRECTORY_MAX_LEN;
+import syn::DirectorySource;
+import syn::ErrorKind;
+
+@target::family("posix")
+import std::process::Command;
+
+fn same(a: Slice<u8>, b: Slice<u8>): bool {
+    if (a.len() != b.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < a.len()) {
+        if (a[i] != b[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn push_decimal(out: &mut ArrayList<u8>, v: u64) {
+    var digits: u8[20] = [0; 20];
+    var n: usize = 0;
+    var x = v;
+    while (true) {
+        digits[n] = b'0' + ((x % 10) as u8);
+        n += 1;
+        x = x / 10;
+        if (x == 0) {
+            break;
+        }
+    }
+    while (n > 0) {
+        n -= 1;
+        out.push(digits[n]);
+    }
+}
+
+/// `<temp>/syn-dir-<secs>-<nanos>` (fresh: created here, removed at the end).
+fn fresh_root(): Path? {
+    let tmp = match env::temp_dir() {
+        ok(t) => move t,
+        err(_e) => {
+            return null;
+        },
+    };
+    let now = SystemTime.now();
+    var name = ArrayList<u8>.new();
+    name.extend_from_slice("syn-dir-".bytes());
+    push_decimal(&mut name, now.unix_secs() as u64);
+    name.push(b'-');
+    push_decimal(&mut name, now.subsec_nanos() as u64);
+    var root = Path.from_os(move tmp);
+    root.push(PathView.from_bytes(name.as_slice()));
+    return match fs::create_dir_all(root.view()) {
+        ok() => move root,
+        err(_e) => null,
+    };
+}
+
+fn write(dir: &Path, leaf: StringView, bytes: Slice<u8>): bool {
+    return match fs::write_file(dir.view().join(leaf), bytes) {
+        ok() => true,
+        err(_e) => false,
+    };
+}
+
+fn mkdir<ref P: PathLike>(p: P): bool {
+    return match fs::create_dir(p.as_path_view()) {
+        ok() => true,
+        err(_e) => false,
+    };
+}
+
+fn link_file<ref P: PathLike, ref Q: PathLike>(original: P, link: Q): bool {
+    return match fs::symlink_file(original.as_path_view(), link.as_path_view()) {
+        ok() => true,
+        err(_e) => false,
+    };
+}
+
+fn link_dir<ref P: PathLike, ref Q: PathLike>(original: P, link: Q): bool {
+    return match fs::symlink_dir(original.as_path_view(), link.as_path_view()) {
+        ok() => true,
+        err(_e) => false,
+    };
+}
+
+/// 0 = `get` returned exactly `want`; 1 = null; 2 = other bytes; 3 = error.
+fn holds(src: &DirectorySource, name: StringView, want: Slice<u8>): i32 {
+    match src.get(name) {
+        ok(found) => {
+            if let v = &found {
+                if (same(v.expose(), want)) {
+                    return 0;
+                }
+                return 2;
+            }
+            return 1;
+        },
+        err(_e) => {
+            return 3;
+        },
+    }
+}
+
+/// True when `get(name)` fails with `kind`.
+fn get_fails(src: &DirectorySource, name: StringView, kind: ErrorKind): bool {
+    return match src.get(name) {
+        ok(_found) => false,
+        err(e) => e.kind == kind,
+    };
+}
+
+fn absent(src: &DirectorySource, name: StringView): bool {
+    return match src.get(name) {
+        ok(found) => found == null,
+        err(_e) => false,
+    };
+}
+
+fn exact_bytes(src: &DirectorySource, dir: &Path): i32 {
+    // NUL inside, CRLF in the middle and at the end, high bytes: returned as stored.
+    let raw: u8[9] = [b't', 0, b'k', b'\r', b'\n', 0xFF, b'x', b'\r', b'\n'];
+    if (!write(dir, "token", raw[0..9])) {
+        return 10;
+    }
+    if (holds(src, "token", raw[0..9]) != 0) {
+        return 11;
+    }
+    if (!write(dir, "plain", "abc".bytes())) {
+        return 12;
+    }
+    if (holds(src, "plain", "abc".bytes()) != 0) {
+        return 13;
+    }
+    // require returns the same bytes.
+    match src.require("plain") {
+        ok(v) => {
+            if (!same(v.expose(), "abc".bytes())) {
+                return 14;
+            }
+        },
+        err(_e) => {
+            return 15;
+        },
+    }
+    // Empty file = present, zero bytes (not null).
+    if (!write(dir, "empty", "".bytes())) {
+        return 16;
+    }
+    match src.get("empty") {
+        ok(found) => {
+            if let v = &found {
+                if (!v.is_empty()) {
+                    return 17;
+                }
+            } else {
+                return 18;
+            }
+        },
+        err(_e) => {
+            return 19;
+        },
+    }
+    // A rewrite is seen on the next get (no cache).
+    if (!write(dir, "plain", "abcd".bytes())) {
+        return 20;
+    }
+    if (holds(src, "plain", "abcd".bytes()) != 0) {
+        return 21;
+    }
+    return 0;
+}
+
+fn missing(src: &DirectorySource): i32 {
+    if (!absent(src, "no-such-token")) {
+        return 30;
+    }
+    match src.require("no-such-token") {
+        ok(_v) => {
+            return 31;
+        },
+        err(e) => {
+            if (e.kind != ErrorKind.missing || e.code != 0) {
+                return 32;
+            }
+        },
+    }
+    return 0;
+}
+
+fn filled(n: usize): ArrayList<u8> {
+    var out = ArrayList<u8>.with_capacity(n);
+    var i: usize = 0;
+    while (i < n) {
+        out.push((i % 251) as u8);
+        i += 1;
+    }
+    return move out;
+}
+
+fn sizes(src: &DirectorySource, dir: &Path): i32 {
+    let at_cap = filled(DIRECTORY_MAX_LEN);
+    if (!write(dir, "at-cap", at_cap.as_slice())) {
+        return 40;
+    }
+    if (holds(src, "at-cap", at_cap.as_slice()) != 0) {
+        return 41;
+    }
+    let over = filled(DIRECTORY_MAX_LEN + 1);
+    if (!write(dir, "over-cap", over.as_slice())) {
+        return 42;
+    }
+    if (!get_fails(src, "over-cap", ErrorKind.too_large)) {
+        return 43;
+    }
+    match src.require("over-cap") {
+        ok(_v) => {
+            return 44;
+        },
+        err(e) => {
+            if (e.kind != ErrorKind.too_large) {
+                return 45;
+            }
+        },
+    }
+    return 0;
+}
+
+fn newline(src: &DirectorySource, dir: &Path): i32 {
+    if (!write(dir, "crlf", "tok\r\n".bytes()) || !write(dir, "lf", "tok\n".bytes())) {
+        return 50;
+    }
+    // get keeps the newline; strip_final_newline removes exactly one.
+    if (holds(src, "crlf", "tok\r\n".bytes()) != 0) {
+        return 51;
+    }
+    match src.require("crlf") {
+        ok(v) => {
+            var s = move v;
+            if (!s.strip_final_newline() || !same(s.expose(), "tok".bytes())) {
+                return 52;
+            }
+            if (s.strip_final_newline()) {
+                return 53;
+            }
+        },
+        err(_e) => {
+            return 54;
+        },
+    }
+    match src.require("lf") {
+        ok(v) => {
+            var s = move v;
+            if (!s.strip_final_newline() || !same(s.expose(), "tok".bytes())) {
+                return 55;
+            }
+        },
+        err(_e) => {
+            return 56;
+        },
+    }
+    return 0;
+}
+
+/// Each name fails `invalid_name` on every OS, before any file system call.
+fn bad_names(src: &DirectorySource, dir: &Path): i32 {
+    // Files that a bad name would reach if it were joined: `..data`, `.hidden`, `a/b`.
+    discard write(dir, ".hidden", "x".bytes());
+    discard write(dir, "..data", "x".bytes());
+    discard fs::create_dir(dir.view().join("a"));
+    discard write(&dir.view().join("a"), "b", "x".bytes());
+    let names: StringView[21] = [
+        "", ".", "..", "..data", ".hidden", "a/b", "a\\b", "/etc/passwd", "../outside",
+        "C:token", "tok en",
+        // Windows device names (any case, bare or with an extension) and a trailing dot.
+        "CON", "con", "nul.txt", "Com1.log", "PRN", "aux", "LPT9", "COM0", "token.", "nul",
+    ];
+    for (name in names) {
+        if (!get_fails(src, *name, ErrorKind.invalid_name)) {
+            return 60;
+        }
+        match src.require(*name) {
+            ok(_v) => {
+                return 61;
+            },
+            err(e) => {
+                if (e.kind != ErrorKind.invalid_name) {
+                    return 62;
+                }
+            },
+        }
+    }
+    // Near misses stay valid (absent here).
+    let fine: StringView[4] = ["console", "com10", "x.nul", "token.txt"];
+    for (name in fine) {
+        if (!absent(src, *name)) {
+            return 63;
+        }
+    }
+    return 0;
+}
+
+@target::os("windows")
+fn device_files(dir: &Path): i32 {
+    discard dir;
+    return 0;
+}
+
+/// Linux: a regular file really named `CON` / `nul.txt` / `token.` exists and is still refused,
+/// so a leaf accepted on Linux is also safe on Windows.
+@target::family("posix")
+fn device_files(dir: &Path): i32 {
+    if (!write(dir, "CON", "x".bytes()) || !write(dir, "nul.txt", "x".bytes())
+        || !write(dir, "token.", "x".bytes())) {
+        return 70;
+    }
+    return 0;
+}
+
+fn not_regular(src: &DirectorySource, dir: &Path): i32 {
+    if (!mkdir(dir.view().join("subdir"))) {
+        return 80;
+    }
+    if (!get_fails(src, "subdir", ErrorKind.untrusted)) {
+        return 81;
+    }
+    return fifo(src, dir);
+}
+
+@target::os("windows")
+fn fifo(src: &DirectorySource, dir: &Path): i32 {
+    discard src;
+    discard dir;
+    return 0;
+}
+
+/// A FIFO with no writer: `get` must fail at once (an open without `regular_only` blocks here).
+@target::family("posix")
+fn fifo(src: &DirectorySource, dir: &Path): i32 {
+    let p = dir.view().join("pipe");
+    var made = false;
+    match Command.new("/usr/bin/mkfifo").arg_os(p.as_os_str()).start() {
+        ok(child) => {
+            var c = move child;
+            match c.wait() {
+                ok(status) => {
+                    made = status.success();
+                },
+                err(_e) => {},
+            }
+        },
+        err(_e) => {},
+    }
+    if (!made) {
+        discard io::println("skip: mkfifo not available");
+        return 0;
+    }
+    if (!get_fails(src, "pipe", ErrorKind.untrusted)) {
+        return 85;
+    }
+    return 0;
+}
+
+/// The host cannot create a symlink: fail (exit 89) unless `SYN_TEST_ALLOW_NO_SYMLINK=1`
+/// says to skip, so a CI host without symlink rights cannot pass the containment tests
+/// silently.
+fn no_symlinks(): i32 {
+    if (symlink_opt_out()) {
+        discard io::println("skip: symlink tests: host cannot create symlinks, SYN_TEST_ALLOW_NO_SYMLINK=1");
+        return 0;
+    }
+    discard io::println("FAIL: host cannot create symlinks (Windows: Developer Mode or admin); set SYN_TEST_ALLOW_NO_SYMLINK=1 to skip those tests");
+    return 89;
+}
+
+/// `SYN_TEST_ALLOW_NO_SYMLINK` is exactly `1`.
+fn symlink_opt_out(): bool {
+    match env::var_os("SYN_TEST_ALLOW_NO_SYMLINK") {
+        ok(v) => {
+            if let s = &v {
+                return same(s.as_bytes(), "1".bytes());
+            }
+            return false;
+        },
+        err(_e) => {
+            return false;
+        },
+    }
+}
+
+fn links(src: &DirectorySource, dir: &Path, outside: &Path): i32 {
+    if (!write(outside, "secret", "outside".bytes())) {
+        return 90;
+    }
+    // Absolute symlink out of the directory.
+    if (!link_file(outside.view().join("secret"), dir.view().join("leak"))) {
+        return no_symlinks();
+    }
+    if (!get_fails(src, "leak", ErrorKind.untrusted)) {
+        return 91;
+    }
+    // Relative symlink climbing out with `..`.
+    var up = Path.from("..");
+    up.push("outside");
+    up.push("secret");
+    if (!link_file(up.view(), dir.view().join("leak2"))) {
+        return 92;
+    }
+    if (!get_fails(src, "leak2", ErrorKind.untrusted)) {
+        return 93;
+    }
+    // Directory symlink out of the directory, then a file link through it.
+    if (!link_dir(outside.view(), dir.view().join("..out"))) {
+        return 94;
+    }
+    var via = Path.from("..out");
+    via.push("secret");
+    if (!link_file(via.view(), dir.view().join("leak3"))) {
+        return 95;
+    }
+    if (!get_fails(src, "leak3", ErrorKind.untrusted)) {
+        return 96;
+    }
+    // Kubernetes atomic-writer layout: token -> ..data/token, ..data -> ..2026_12_08 (relative).
+    let ts = dir.view().join("..2026_12_08");
+    if (!mkdir(ts.view()) || !write(&ts, "kube-token", "k8s".bytes())) {
+        return 97;
+    }
+    discard fs::remove_file(dir.view().join("..data")); // the plain file `bad_names` made
+    if (!link_dir(PathView.new("..2026_12_08"), dir.view().join("..data"))) {
+        return 98;
+    }
+    var target = Path.from("..data");
+    target.push("kube-token");
+    if (!link_file(target.view(), dir.view().join("kube-token"))) {
+        return 99;
+    }
+    if (holds(src, "kube-token", "k8s".bytes()) != 0) {
+        return 100;
+    }
+    return 0;
+}
+
+const SWAP_READS: usize = 10000;
+
+/// `..v<i>` (Kubernetes names its versions `..<timestamp>`).
+fn version_name(i: u64): ArrayList<u8> {
+    var name = ArrayList<u8>.new();
+    name.extend_from_slice("..v".bytes());
+    push_decimal(&mut name, i);
+    return move name;
+}
+
+/// Value of version `i`: 32 equal letters, `A` or `B`, so a mixed read would show both.
+fn version_value(i: u64): ArrayList<u8> {
+    var v = ArrayList<u8>.new();
+    var c: u8 = b'A';
+    if (i % 2 == 1) {
+        c = b'B';
+    }
+    var k: usize = 0;
+    while (k < 32) {
+        v.push(c);
+        k += 1;
+    }
+    return move v;
+}
+
+/// Version 0 of the Kubernetes layout: `..v0/swap-token`, `..swap -> ..v0`,
+/// `swap-token -> ..swap/swap-token` (all relative links).
+fn first_version(dir: &Path): bool {
+    let name = version_name(0);
+    let ver = dir.view().join(PathView.from_bytes(name.as_slice()));
+    let value = version_value(0);
+    if (!mkdir(ver.view()) || !write(&ver, "swap-token", value.as_slice())) {
+        return false;
+    }
+    if (!link_dir(PathView.from_bytes(name.as_slice()), dir.view().join("..swap"))) {
+        return false;
+    }
+    var link = Path.from("..swap");
+    link.push("swap-token");
+    return link_file(link.view(), dir.view().join("swap-token"));
+}
+
+/// The writer, as kubelet's atomic writer does it: new version dir, symlink `..swap-tmp` to it,
+/// rename over `..swap` (atomic), delete the old version dir. `$1` = the directory.
+const SWAPPER: StringView =
+    "cd \"$1\" || exit 9; A=$(printf '%32s' '' | tr ' ' A); B=$(printf '%32s' '' | tr ' ' B); i=1; while [ $i -le 1000 ]; do if [ $((i % 2)) -eq 0 ]; then v=$A; else v=$B; fi; mkdir \"..v$i\" || exit 1; printf '%s' \"$v\" > \"..v$i/swap-token\" || exit 2; ln -s \"..v$i\" ..swap-tmp || exit 3; mv -T ..swap-tmp ..swap || exit 4; rm -rf \"..v$((i - 1))\" || exit 5; i=$((i + 1)); done";
+
+/// Kubernetes rotation: a child process swaps `..swap` to a new version dir 1000 times and
+/// deletes the old one while this process reads; at least 10k reads, all of them while the
+/// writer runs. Every read must be exactly one version: never mixed, never an error, never
+/// absent. POSIX only (kubelet's writer is Linux; `mv -T` is GNU).
+@target::family("posix")
+fn swap_race(src: &DirectorySource, dir: &Path): i32 {
+    if (!first_version(dir)) {
+        return 120;
+    }
+    let a = version_value(0);
+    let b = version_value(1);
+    let cmd = Command.new("/bin/sh").arg("-c").arg(SWAPPER).arg("sh").arg_os(dir.as_os_str());
+    var writer = match cmd.start() {
+        ok(c) => move c,
+        err(_e) => {
+            return 129;
+        },
+    };
+    var bad: i32 = 0;
+    var n: usize = 0;
+    var running = true;
+    while (running || n < SWAP_READS) {
+        match src.get("swap-token") {
+            ok(found) => {
+                if let v = &found {
+                    if (!same(v.expose(), a.as_slice()) && !same(v.expose(), b.as_slice())) {
+                        bad = 122;
+                    }
+                } else {
+                    bad = 123;
+                }
+            },
+            err(_e) => {
+                bad = 124;
+            },
+        }
+        if (bad != 0) {
+            break;
+        }
+        n += 1;
+        if (running && n % 64 == 0) {
+            match writer.try_wait() {
+                ok(st) => {
+                    if let _done = st {
+                        running = false;
+                        if (n < SWAP_READS) {
+                            bad = 125; // writer finished before 10k reads: no overlap proof
+                        }
+                    }
+                },
+                err(_e) => {
+                    bad = 126;
+                },
+            }
+            if (bad != 0) {
+                break;
+            }
+        }
+    }
+    let status = match writer.wait() {
+        ok(s) => s,
+        err(_e) => {
+            return 127;
+        },
+    };
+    if (bad != 0) {
+        return bad;
+    }
+    if (!status.success()) {
+        return 128;
+    }
+    return 0;
+}
+
+@target::os("windows")
+fn swap_race(src: &DirectorySource, dir: &Path): i32 {
+    discard src;
+    discard dir;
+    return 0;
+}
+
+/// Docker swarm on Windows: the secrets dir holds links into a sibling dir; `directory`
+/// refuses them, `directory_within` the common root accepts them and still refuses a link
+/// out of the root. Exit 130-139.
+fn within(root: &Path): i32 {
+    let swarm = root.view().join("swarm");
+    let secrets = swarm.view().join("secrets");
+    let internal = swarm.view().join("internal");
+    if (!mkdir(swarm.view()) || !mkdir(secrets.view()) || !mkdir(internal.view())) {
+        return 130;
+    }
+    if (!write(&internal, "tok", "swarm".bytes()) || !write(&secrets, "own", "own".bytes())) {
+        return 131;
+    }
+    if (!link_file(internal.view().join("tok"), secrets.view().join("tok"))) {
+        return no_symlinks();
+    }
+    let narrow = match syn::directory(secrets.view()) {
+        ok(s) => move s,
+        err(_e) => {
+            return 132;
+        },
+    };
+    if (!get_fails(&narrow, "tok", ErrorKind.untrusted)) {
+        return 133;
+    }
+    let wide = match syn::directory_within(secrets.view(), swarm.view()) {
+        ok(s) => move s,
+        err(_e) => {
+            return 134;
+        },
+    };
+    if (holds(&wide, "tok", "swarm".bytes()) != 0 || holds(&wide, "own", "own".bytes()) != 0) {
+        return 135;
+    }
+    // Lookups stay leaves of the dir, and links out of the root still fail.
+    if (!get_fails(&wide, "..", ErrorKind.invalid_name) || !absent(&wide, "internal")) {
+        return 136;
+    }
+    let out = root.view().join("outside");
+    if (!link_file(out.view().join("secret"), secrets.view().join("esc"))) {
+        return 137;
+    }
+    if (!get_fails(&wide, "esc", ErrorKind.untrusted)) {
+        return 138;
+    }
+    // The root must hold the dir.
+    match syn::directory_within(secrets.view(), internal.view()) {
+        ok(_s) => {
+            return 139;
+        },
+        err(e) => {
+            if (e.kind != ErrorKind.untrusted) {
+                return 139;
+            }
+        },
+    }
+    return 0;
+}
+
+/// A relative dir path resolves against the current directory. Exit 140-144.
+fn relative_root(root: &Path): i32 {
+    let saved = match env::current_dir() {
+        ok(c) => move c,
+        err(_e) => {
+            return 140;
+        },
+    };
+    match env::set_current_dir(root.view()) {
+        ok() => {},
+        err(_e) => {
+            return 141;
+        },
+    }
+    var r = 0;
+    match syn::directory(PathView.new("creds")) {
+        ok(src) => {
+            if (holds(&src, "plain", "abcd".bytes()) != 0) {
+                r = 142;
+            }
+        },
+        err(_e) => {
+            r = 143;
+        },
+    }
+    // Restore before anything else (the root is deleted at the end; Windows cannot delete a
+    // current directory).
+    match env::set_current_dir(Path.from_os(move saved).view()) {
+        ok() => {},
+        err(_e) => {
+            return 144;
+        },
+    }
+    return r;
+}
+
+/// The dir path is itself a symlink to the real dir: the source resolves it once, and files
+/// inside the real dir pass containment. Exit 145-148.
+fn symlinked_root(root: &Path, dir: &Path): i32 {
+    let alias = root.view().join("creds-link");
+    if (!link_dir(dir.view(), alias.view())) {
+        return no_symlinks();
+    }
+    let src = match syn::directory(alias.view()) {
+        ok(s) => move s,
+        err(_e) => {
+            return 145;
+        },
+    };
+    if (holds(&src, "plain", "abcd".bytes()) != 0) {
+        return 146;
+    }
+    // path() names the real dir, not the link.
+    let real = match fs::canonical(dir.view()) {
+        ok(p) => move p,
+        err(_e) => {
+            return 147;
+        },
+    };
+    if (!same(src.path().as_bytes(), real.as_bytes())) {
+        return 148;
+    }
+    return 0;
+}
+
+/// A file path past 260 bytes: Windows `final_path` names it `\\?\C:\...` while the
+/// directory's canonical form is plain; containment must still match. ~200-byte dir +
+/// 100-byte leaf. Exit 150-153.
+fn long_path(root: &Path): i32 {
+    var deep = root.view().join("long");
+    let seg = "d123456789012345678901234567890123456789"; // 40 bytes
+    while (deep.len() < 200) {
+        deep.push(seg);
+    }
+    match fs::create_dir_all(deep.view()) {
+        ok() => {},
+        err(_e) => {
+            return 150;
+        },
+    }
+    let name = "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"; // 100
+    if (name.bytes().len() != 100 || !write(&deep, name, "long".bytes())) {
+        return 151;
+    }
+    let src = match syn::directory(deep.view()) {
+        ok(s) => move s,
+        err(_e) => {
+            return 152;
+        },
+    };
+    if (holds(&src, name, "long".bytes()) != 0) {
+        return 153;
+    }
+    return 0;
+}
+
+fn constructor(root: &Path, dir: &Path): i32 {
+    match syn::directory(root.view().join("nope")) {
+        ok(_s) => {
+            return 110;
+        },
+        err(e) => {
+            if (e.kind != ErrorKind.io || e.code == 0) {
+                return 111;
+            }
+        },
+    }
+    // A file is not a directory.
+    match syn::directory(dir.view().join("plain")) {
+        ok(_s) => {
+            return 112;
+        },
+        err(e) => {
+            if (e.kind != ErrorKind.io) {
+                return 113;
+            }
+        },
+    }
+    return 0;
+}
+
+fn run(root: &Path): i32 {
+    let dir = root.view().join("creds");
+    let outside = root.view().join("outside");
+    if (!mkdir(dir.view()) || !mkdir(outside.view())) {
+        return 2;
+    }
+    var r = device_files(&dir);
+    if (r != 0) {
+        return r;
+    }
+    // Absolute but non-canonical spelling (`<root>/creds/../creds`): the source resolves it.
+    var spelled = dir.view().join("..");
+    spelled.push("creds");
+    let src = match syn::directory(spelled.view()) {
+        ok(s) => move s,
+        err(_e) => {
+            return 3;
+        },
+    };
+    r = exact_bytes(&src, &dir);
+    if (r != 0) {
+        return r;
+    }
+    r = missing(&src);
+    if (r != 0) {
+        return r;
+    }
+    r = sizes(&src, &dir);
+    if (r != 0) {
+        return r;
+    }
+    r = newline(&src, &dir);
+    if (r != 0) {
+        return r;
+    }
+    r = bad_names(&src, &dir);
+    if (r != 0) {
+        return r;
+    }
+    r = not_regular(&src, &dir);
+    if (r != 0) {
+        return r;
+    }
+    r = links(&src, &dir, &outside);
+    if (r != 0) {
+        return r;
+    }
+    r = swap_race(&src, &dir);
+    if (r != 0) {
+        return r;
+    }
+    r = within(root);
+    if (r != 0) {
+        return r;
+    }
+    r = relative_root(root);
+    if (r != 0) {
+        return r;
+    }
+    r = symlinked_root(root, &dir);
+    if (r != 0) {
+        return r;
+    }
+    r = long_path(root);
+    if (r != 0) {
+        return r;
+    }
+    return constructor(root, &dir);
+}
+
+fn main(): i32 {
+    if let root = fresh_root() {
+        let r = run(&root);
+        discard fs::remove_dir_all(root.view());
+        return r;
+    }
+    return 1;
+}
