@@ -30,8 +30,11 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
       Worker off the download path) + D1 (SQLite: packages, versions, checksums, owners, yanks, hashed API tokens).**
       Sparse index (Cargo-style, one file per package) generated into R2 on publish. Auth: GitHub OAuth → scoped
       tokens. Publish checks: manifest + name rules, size caps, checksum, immutable versions, rate limit. Lock stores
-      checksum → registry compromise can't swap a pinned version. Reuses G0.1 resolver. Needs from user at build time:
-      `wrangler login` (interactive) + domain choice; deploy = confirm first. Design doc before build.
+      checksum → registry compromise can't swap a pinned version. Reuses G0.1 resolver. Domain (user 2026-12-08): subdomain
+      of `willram.dev` for now (default `pkg.willram.dev`; index + archives `static.pkg.willram.dev` or path split
+      decided in design). Registry URL configurable in clynx (default registry = config value, not hardcoded) →
+      later move to own domain = config change + redirect. Needs from user at build time: `wrangler login`
+      (interactive); deploy = confirm first. Design doc before build.
 
 - [ ] G0.4 Linux (+ later macOS) CI for cairn: no `.github/workflows` today → F2-class breaks go unseen. Also loosen
       the exact clang `23.1.1` pin to an accepted patch range (or a documented override); write the Linux build doc.
