@@ -56,11 +56,23 @@ Add deps as needed: `pg`, `mysql`, `mssql` (drivers), `sqlnative` (URL preset), 
 `memory::secure_zero`, `OpenOptions.regular_only`, `File.final_path`, `File.metadata`, `std::http::conditional`,
 `std::http::server` — main / branch. New modules from the gap sweep (G1–G4) land here as they ship.
 
-## 4. Shared-vocabulary changes (G1.0 audit in progress — rows added when the audit lands)
+## 4. Shared-vocabulary changes (G1.1 rows: design `docs/architecture/std-context.md` §8)
 
 | Old | New | Status |
 |---|---|---|
-| `http::ShutdownToken`, `sql::SqlCancel`, `os::windows::ServiceStopToken` | one `std::context` type | planned (G1.1) |
+| `http::ShutdownToken.new/clone/shutdown/is_shutdown` | `context::CancelSource.new()`, `.canceller()`, `.cancel()`, `ctx.is_done()` | planned (G1.1 `std::context`) |
+| `ShutdownToken.active_connections/wait_drained` | removed (private `Drain`); `serve_with_drain` still returns `bool` | planned (G1.1 `std::context`) |
+| `serve*(server, listener, &tok)`, `serve_conn_with_shutdown`, `serve_h2_conn_with_shutdown`, `Server.serve*` | same names, `ctx: &Context` param; `_with_shutdown` twins merged into `serve_conn` / `serve_h2_conn` | planned (G1.1 `std::context`) |
+| `os::windows::ServiceStopToken` (`is_stopped/request_stop/wait/wait_timeout/on_stop`), `run_service(fn(&ServiceStopToken))` | `fn(&Context)`; `is_done / Canceller.cancel / wait(null) / wait(t) / on_done(f).detach()` | planned (G1.1 `std::context`) |
+| `net::wait::{Waiter, Interrupter}` | `net::wait::wait(sock, interest, &ctx)` + `CancelSource` | planned (G1.1 `std::context`) |
+| `TcpStream.connect_timeout/connect_addrs_timeout/connect_host_timeout`, `connect`, `connect_host` | `TcpStream.connect(&ctx, addr)`, `connect_addrs(&ctx, addrs)`, `connect_host(&ctx, host, port)`; timeout = `&Context.timeout(d)` | planned (G1.1 `std::context`) |
+| `UnixStream.connect(_addr)(_timeout)` | `UnixStream.connect(&ctx, path)`, `connect_addr(&ctx, &addr)` | planned (G1.1 `std::context`) |
+| `AsyncTcpStream.connect(_timeout/_addrs_timeout/_host_timeout)` | `AsyncTcpStream.connect(&ctx, ..)` / `connect_addrs` / `connect_host` | planned (G1.1 `std::context`) |
+| `TcpListener/UdpSocket.wait_readable(timeout): bool` | `wait_readable(&ctx): os::wait::WaitOutcome` | planned (G1.1 `std::context`) |
+| `http::Client.send/get/post_bytes/post_json(..)` | first param `ctx: &Context`; `total_timeout` kept (min with ctx) | planned (G1.1 `std::context`) |
+| exhaustive `match` on `io::ErrorKind` / `HttpErrorKind` | add `.cancelled` arm | planned (G1.1 `std::context`) |
+| `sql::SqlCancel`, `cancel_handle()` | `Canceller` / `&Context` (after split) | planned (G1.1 `std::context`) |
+| vx `running: AtomicShared<Atomic<bool>>`, veyl `core::clock::{Instant, DurationNs, Clock}` | `CancelSource` / `Context`; `time::{Instant, Duration, Clock}` (M) | planned (G1.1 `std::context`) |
 | raw `*_ns` timeout ints (e.g. `sql` `set_timeout_ns`) | `time::Duration` | planned (G1.0) |
 | `sql::types::Uuid` | `std::uuid::Uuid` (sql re-exports during transition) | planned (G1.3) |
 | `sql::types::Decimal` | `std::math::decimal::Decimal` | planned (G1.3) |
@@ -70,7 +82,7 @@ Add deps as needed: `pg`, `mysql`, `mssql` (drivers), `sqlnative` (URL preset), 
 
 | ID | Old | New |
 |---|---|---|
-| V1 | `http::ShutdownToken`, `sql::SqlCancel`, `ServiceStopToken`, `cancel_handle()` | `std::context::Cancel` (+ `http::server::Drain` for conn counting); `io::ErrorKind.cancelled` |
+| V1 | cancel / stop tokens | see §4 `std::context` rows (design `docs/architecture/std-context.md`) |
 | V2/N5/N10 | `set_timeout_ns`, `*_timeout_ms(i32)`, `query_timeout_secs`, `max_age_secs: u64`, `connect_timeout` vs `connect_*_timeout` twins | `timeout: Duration?` (relative) / `deadline: Instant?` (absolute); one fn with `timeout` param |
 | V3 | `os::wait::WaitResult`, bool-returning waits | `os::wait::WaitOutcome{ready, timed_out, interrupted}` |
 | V4 | `net::wait::Interest`, `task::poll::READABLE/WRITABLE`, `task::SOCKET_*` u32 | `io::Interest` + `Flags<Interest>` |
