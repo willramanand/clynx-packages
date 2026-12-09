@@ -192,11 +192,13 @@ Read-only by type: no write method.
 
 ```crux
 pub struct SecretBytes impl fmt::Describe {
-    bytes: ArrayList<u8>;          // private; exact capacity, never grown in place
+    bytes: ArrayList<u8>;          // private; never grown in place
 }
 
 drop fn SecretBytes(self: &mut SecretBytes) {
-    memory::secure_zero(self.bytes.as_mut_slice());   // std S-P1 (§10)
+    // Whole block, spare capacity included: resize_zeroed(capacity) (no realloc), then
+    // secure_zero over it (std S-P1, §10). Same path for `wipe`.
+    wipe_block(&mut self.bytes);
 }
 
 pub fn SecretBytes.description(self: &Self): StringView {
@@ -226,7 +228,7 @@ Wipe primitive: `std::memory::secure_zero` (S-P1, §10): volatile stores + `comp
 
 | Memory | Wiped? |
 |---|---|
-| `SecretBytes` heap buffer, on drop / `wipe` / `strip_final_newline` tail | yes |
+| `SecretBytes` heap buffer up to its capacity (not only `len`), on drop / `wipe`; `strip_final_newline` tail at once | yes |
 | Syn-internal staging: Win32 `CREDENTIALW.CredentialBlob` returned by `CredReadW` (wiped before `CredFree`); directory read buffer (read straight into the `SecretBytes` allocation, exact size from `fstat`; a grow = alloc new, copy, wipe old) | yes |
 | macOS `CFData` from `SecItemCopyMatching` (immutable, owned by CoreFoundation); `CFData` Syn creates for `put` (created with `CFDataCreateWithBytesNoCopy` over the caller's slice + `kCFAllocatorNull`, so no extra copy) | no / n.a. |
 | libsecret `SecretValue` (library-owned, immutable, refcounted; docs promise wiping only for `secret_password_free` / `_wipe`, not `secret_value_unref`) | no (unverified whether libsecret wipes) |
@@ -690,6 +692,10 @@ M0 (S0–S3, 2026-12-08):
   no `clone` (E0100), private field unreachable (E0111), `meta::fields` from another package sees 0 fields,
   `$"{s}"` prints `SecretBytes(redacted)`. Drop / reassignment wipe proven with a spying allocator that reads
   the block at `free`; `wipe` / `strip_final_newline` proven by raw-pointer reads (inline tests, `secret.cx`).
+- Drop / `wipe` zero the whole capacity, not only `len()`: S4/S5 staging buffers (and `truncate`) can leave old
+  bytes in spare capacity. Reached soundly with `ArrayList.resize_zeroed(capacity)` (never reallocates) then
+  `secure_zero`, so `from_list` needs no `capacity == len` precondition. Tested with a stale 48-byte tail
+  (spy at `free` + raw-pointer read); both tests fail on the old len-only wipe.
 - Compile-fail fixtures: `tests/reject/*.cx` (`// expect-error: E####`), run by `tools/check.py` with all
   six `--target` checks and `clynx test`.
 - Compiler issue seen (cairn): `if let v = found` with `found: SecretBytes?` bound by `ok(found)` should be
