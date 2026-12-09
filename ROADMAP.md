@@ -95,19 +95,19 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 
 1. ~~Finish weft M0 + syn M1~~ → **paused (user 2026-12-09): rest of weft + syn moves after the std sweep (step 3).**
    Done so far: weft E1, syn M0 + S4 + S5 (merged, pushed). Compiler bug fixes found along the way continue anytime.
-2. **std gap sweep: all of G1–G4, 4 parallel lanes.** Each lane = own cairn worktree + branch, crew pipeline per item
-   (design doc → builder → reviewer → verifier where net / security / file format). Lanes rebase on cairn main before
-   each merge; `docs/std-index.md` regenerated, never hand-merged.
-   - **Lane A — runtime:** G1.1 context → G1.5 diag → G1.4 big → G4.1 term.
-   - **Lane B — types + time:** G1.3 uuid / decimal → G1.2 time zones → G2.3 toml.
-   - **Lane C — formats:** G2.4 base32 / escapes → G2.1 csv → G2.2 xml → G2.5 archive.
-   - **Lane D — net + security:** G2.4 pem → G3.1 x509 → G3.2 websocket → G3.3 dns → G3.4 smtp.
+2. **std gap sweep: all of G1–G4, max 2 parallel lanes (user 2026-12-09; was 4).** Each lane = own cairn worktree +
+   branch, crew pipeline per item (design doc → builder → reviewer → verifier where net / security / file format).
+   Lanes rebase on cairn main before each merge; `docs/std-index.md` regenerated, never hand-merged.
+   - **Lane 1 — runtime + net / security** (everything that touches net / IO signatures, so `std::context` threading
+     never races another lane): G1.1 context → G2.4 pem → G3.1 x509 → G3.2 websocket → G3.3 dns → G3.4 smtp →
+     G1.5 diag → G1.4 big → G4.1 term.
+   - **Lane 2 — formats + types + toolchain** (no net, disjoint files): G2.4 base32 / escapes → G1.3 uuid / decimal →
+     G2.1 csv → G1.2 time zones → G2.3 toml → G0.1 versioned git deps + semver + lock (user 2026-12-08: in the sweep;
+     cairn toolchain code) → G2.2 xml → G2.5 archive.
    - G1.1 lands the token type first, then threads through std net / http in the sweep (weft E2–E4 paused → no
      http conflict; weft moves the context-ready code later). std::sql threading waits for the sql split (step 4).
-   - **Lane E — toolchain:** G0.1 versioned git deps + semver + lock (user 2026-12-08: in the sweep).
-   - **Before lanes fork:** cairn F2 (Linux build) + F3 (E9000 ICE) fixed; cairn main pushed. G1.0 audit +
-     G1.1 context *type design* land first; lanes B–D take `std::context` in net / IO signatures from day one.
-     Lane C (formats) may start immediately.
+   - **Before lane 2 forks:** cairn F2 (Linux build) + F3 (E9000 ICE) fixed; cairn main pushed. G1.0 audit +
+     G1.1 context *type* (phase 1) landed. Lane 2 formats need no context and may start once those hold.
    - **Merges serialized** (one lane at a time, rebase first, regenerate std-index). **Perf A/B serialized** in a quiet
      window, never during parallel lane builds; only quiet-window numbers count.
    - Consumers (vortex-crux, ProjectThoth, veyl, rhift) migrate via `docs/std-migration.md`; breaking changes fine
