@@ -1,4 +1,4 @@
-// Store, StoreOptions, Interaction, Provider, Backend (design §3, §4.1, §4.2, §5.3).
+// Store, StoreOptions, Interaction, Provider (design §3, §4.1, §4.2, §5.3).
 module store;
 
 import backend::memory::MemoryBackend;
@@ -31,15 +31,6 @@ pub enum Provider impl ops::Eq {
     memory,
 }
 
-/// The backend a `Store` talks to.
-pub enum Backend impl ops::Eq {
-    memory,
-    credential_manager,
-    keychain_file,
-    keychain_data_protection,
-    secret_service,
-}
-
 /// Equality on `Interaction`.
 pub fn Interaction.eq(self: &Self, other: &Self): bool {
     return match *self {
@@ -68,33 +59,16 @@ pub fn Provider.eq(self: &Self, other: &Self): bool {
     };
 }
 
-fn Backend.ordinal(self: &Self): u32 {
-    return match *self {
-        .memory => 0,
-        .credential_manager => 1,
-        .keychain_file => 2,
-        .keychain_data_protection => 3,
-        .secret_service => 4,
-    };
-}
-
-/// Equality on `Backend` (`store.backend() == Backend.memory`).
-pub fn Backend.eq(self: &Self, other: &Self): bool {
-    return self.ordinal() == other.ordinal();
-}
-
 /// How to open a store. `StoreOptions { .. }` = native provider, `Interaction.never`.
 pub struct StoreOptions {
     pub interaction: Interaction = .never;
     pub provider: Provider = .native;
-    pub macos_data_protection: bool = false;
 }
 
 /// One namespace in one provider. `&self` methods; no mutable state after `open`.
 pub struct Store {
     ns: String;
     policy: Interaction;
-    kind: Backend;
     memory: MemoryBackend;
 }
 
@@ -111,14 +85,10 @@ pub fn open_with(namespace: StringView, options: &StoreOptions): Store fails Err
     }
     match options.provider {
         .memory => {
-            if (options.macos_data_protection) {
-                return err(Error.of(ErrorKind.unsupported));
-            }
             return ok(
                 Store {
                     ns: String.from(namespace),
                     policy: options.interaction,
-                    kind: Backend.memory,
                     memory: MemoryBackend.new(),
                 }
             );
@@ -158,11 +128,6 @@ pub fn Store.put(self: &Self, key: StringView, value: Slice<u8>) fails Error {
 pub fn Store.remove(self: &Self, key: StringView): bool fails Error {
     try check_key(key);
     return ok(self.memory.remove(key));
-}
-
-/// The backend this store talks to.
-pub fn Store.backend(self: &Self): Backend {
-    return self.kind;
 }
 
 /// The validated namespace.

@@ -11,7 +11,6 @@ pub import name::validate_key;
 pub import name::validate_leaf;
 pub import name::validate_namespace;
 pub import secret::SecretBytes;
-pub import store::Backend;
 pub import store::Interaction;
 pub import store::MAX_VALUE_LEN;
 pub import store::Provider;

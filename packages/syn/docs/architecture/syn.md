@@ -136,15 +136,13 @@ pub fn open_with(namespace: StringView, options: &StoreOptions): Store fails Err
 pub fn directory<ref P: PathLike>(path: P): DirectorySource fails Error;
 pub const MAX_VALUE_LEN: usize = 2560;
 
-pub struct StoreOptions { pub interaction: Interaction = .never; pub provider: Provider = .native;
-                          pub macos_data_protection: bool = false; }
+pub struct StoreOptions { pub interaction: Interaction = .never; pub provider: Provider = .native; }
 pub enum Interaction { never, allow }
 pub enum Provider { native, memory }                     // memory = in-process test double, never persisted
 
 pub fn Store.get(self: &Self, key: StringView): SecretBytes? fails Error;
 pub fn Store.put(self: &Self, key: StringView, value: Slice<u8>) fails Error;
 pub fn Store.remove(self: &Self, key: StringView): bool fails Error;      // true = an entry was deleted
-pub fn Store.backend(self: &Self): Backend;                               // .credential_manager, .keychain_file, ...
 
 pub fn DirectorySource.get(self: &Self, name: StringView): SecretBytes? fails Error;
 pub fn DirectorySource.require(self: &Self, name: StringView): SecretBytes fails Error;
@@ -254,7 +252,7 @@ caller knows which name it asked for). Mapping per backend: §6 tables.
 | `locked` | store/item needs unlock or user approval and interaction is `.never` (or no UI available) | ask user / use other auth |
 | `canceled` | user dismissed the prompt (`.allow` only) | stay signed out |
 | `unavailable` | provider absent: library missing, no session bus, no Secret Service, no logon session, no keychain | headless path |
-| `unsupported` | backend cannot do the request (e.g. `.macos_data_protection` on a backend without it) | bug / config |
+| `unsupported` | backend cannot do the request (reserved for options added later, e.g. an M3 data-protection opt-in on a backend without it) | bug / config |
 | `untrusted` | directory entry is not a regular file, or resolves outside the directory | fix deployment |
 | `io` | other filesystem error (`code` = errno / Win32) | retry / report |
 | `native` | other provider error (`code` raw) | report |
@@ -393,7 +391,8 @@ Calls: `SecItemCopyMatching` (`kSecReturnData`, `kSecMatchLimitOne`), `SecItemUp
 `CFDataCreateWithBytesNoCopy`). Loaded with `Library.open("/System/Library/Frameworks/Security.framework/Security")`
 (absolute path; manual 17 line 612 lists system frameworks as a search root) — no ObjC runtime needed.
 
-Two keychains, chosen explicitly (`StoreOptions.macos_data_protection`, default `false`):
+Two keychains. v1 uses the file keychain only; the data-protection opt-in is not in the v1 API (§13, §14) and
+lands in M3 as an additive `StoreOptions` field with default `false`, once a macOS host can exercise it:
 
 | | File keychain (default) | Data protection keychain (opt-in) |
 |---|---|---|
@@ -525,7 +524,7 @@ packages/syn/
   src/secret.cx              SecretBytes (wipe = std::memory::secure_zero)
   src/error.cx               Error, ErrorKind
   src/name.cx                namespace / key / leaf validation
-  src/store.cx               Store, StoreOptions, Interaction, Provider, Backend enum
+  src/store.cx               Store, StoreOptions, Interaction, Provider
   src/directory.cx           DirectorySource (portable half: cap, grammar)
   src/backend/memory.cx
   src/backend/win32/credman.cx      @target::os("windows") — extern C CredWriteW/CredReadW/CredDeleteW/CredFree
@@ -672,8 +671,9 @@ Claims not confirmed on vendor pages (verify in the named step):
 (portable, on std S-P1..S-P4).** That serves W3 on every OS and W1/W2 on Windows; Linux (M2) and macOS (M3, blocked on
 cairn macOS host) follow without API change. Removed from v1, with reasons:
 
-- `Store.backend()` — keep only if the CLI needs it for diagnostics; otherwise drop (Error already says why).
-- `StoreOptions.macos_data_protection` — can't be exercised until M3; add then (additive field with default).
+- `Store.backend()` (and the public `Backend` enum) — dropped (Error already says why); add only if the CLI needs
+  it for diagnostics.
+- `StoreOptions.macos_data_protection` — dropped: can't be exercised until M3; add then (additive field with default).
 - `DirectorySource.with_max_len` — default 64 KiB covers tokens and PEM; add on first real need.
 - `SecretBytes.strip_final_newline` — kept: without it every W3 caller re-implements it with a copy.
 - `Provider.memory` — kept: the cheapest way for W1/W2 to test sign-in/out logic in headless CI.
@@ -686,12 +686,13 @@ M0 (S0–S3, 2026-12-08):
   Files per §7: `secret.cx`, `error.cx`, `name.cx`, `store.cx`, `backend/memory.cx`.
 - `Error.description()` = fixed kind text (`"syn: locked"`): `Describe` returns a borrowed `StringView`, so a
   `Copy` error cannot format its `code` into it. `code` stays a public field.
-- `ErrorKind`, `Interaction`, `Provider`, `Backend` implement `ops::Eq` (enums need a hand-written `eq`).
+- `ErrorKind`, `Interaction`, `Provider` implement `ops::Eq` (enums need a hand-written `eq`).
 - Extra public items: `validate_namespace` / `validate_key` / `validate_leaf`, `NAMESPACE_MIN_LEN` / `_MAX_LEN`,
   `KEY_MAX_LEN`, `LEAF_MAX_LEN`, `Store.namespace()`, `Store.interaction()`, `Error.of(kind)`.
   `SecretBytes.from_list` is `pub(pkg)` (backends read straight into the list).
-- `StoreOptions.macos_data_protection` + `Store.backend()` kept per §3 (§13 suggested dropping them);
-  `.memory` + `macos_data_protection` → `unsupported`. `.native` → `unavailable` until M1 lands a backend.
+- `StoreOptions.macos_data_protection`, `Store.backend()` and the public `Backend` enum dropped per §13 (review
+  fix: no v1 surface that cannot be exercised; both are additive later). `.native` → `unavailable` until M1 lands
+  a backend.
 - Memory store: `Mutex<Map<String, SecretBytes>>`; `get` returns a copy, replaced / removed values wipe on drop
   (inline test in `backend/memory.cx` with the `pub(pkg)` test-only `FreeSpy` / `filled` from `secret.cx`).
 - Language-enforced (tested): not `Copy` (`let b = a;` → E0205, `T: Copy` bound → E0102), no `==` (E0102),

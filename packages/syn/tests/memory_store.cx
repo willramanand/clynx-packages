@@ -7,7 +7,6 @@ module memory_store_test;
 import std::collection::ArrayList;
 import std::string::StringView;
 import syn;
-import syn::Backend;
 import syn::ErrorKind;
 import syn::Interaction;
 import syn::Provider;
@@ -240,7 +239,7 @@ fn isolation(): i32 {
 
 fn options(): i32 {
     if let s = open_memory("dev.clynx.pkg") {
-        if (s.backend() != Backend.memory || s.interaction() != Interaction.never) {
+        if (s.interaction() != Interaction.never || s.namespace() != "dev.clynx.pkg") {
             return 60;
         }
     } else {
@@ -269,17 +268,6 @@ fn options(): i32 {
         err(e) => {
             if (e.kind != ErrorKind.unavailable) {
                 return 65;
-            }
-        },
-    }
-    let dp = StoreOptions { provider: Provider.memory, macos_data_protection: true, .. };
-    match syn::open_with("dev.clynx.pkg", &dp) {
-        ok(s) => {
-            return 66;
-        },
-        err(e) => {
-            if (e.kind != ErrorKind.unsupported) {
-                return 67;
             }
         },
     }
