@@ -75,7 +75,39 @@ It's grammar only (no dependency) → stays (follow-up F3).
 `sqlnative::{connect, connect_async, pool, pool_async}(url…)` = conn.cx:148 / async_sql.cx:1186+1211 / pool.cx:429 / 591-612.
 Order kept: sync connector parsed before first async connect (pool.cx:592).
 
-### 3.4 User rename table (17; mechanical, script in sqlnative README)
+### 3.4a Entry points: std interfaces, not package free fns (DECIDED 2026-12-08, supersedes §3.3 / §3.4 shape)
+
+Free fns per package were a workaround for no-extension-methods. The right shape (.NET `DbConnection` /
+`DbProviderFactory`, Go `driver.Connector` + `sql.OpenDB`): std owns the entry points, drivers implement std
+interfaces. Same call shape for first-party and third-party drivers; one place to learn.
+
+```clynx
+// std::sql
+pub interface Connect      { fn connect(self: &Self): Connection fails SqlError; }
+pub interface AsyncConnect { fn connect_async(self: &Self): AsyncResultOp<AsyncConnection>; }
+pub fn Connection.connect<C: Connect>(cfg: &C): Connection fails SqlError
+pub fn AsyncConnection.connect<C: AsyncConnect>(cfg: &C): AsyncResultOp<AsyncConnection>
+pub fn Pool.connect<C: Connect + Share>(cfg: &C, pool: PoolConfig): Pool fails SqlError
+pub fn Pool.connect_async<C: AsyncConnect + Connect + Share>(cfg: &C, pool: PoolConfig): AsyncResultOp<Pool>
+pub fn Connection.driver_mut<D: WireDriver>(self: &mut Self): &mut D?       // TypeId-checked (§3.2)
+pub struct Drivers  // explicit URL-scheme table, a value (no global); `Drivers.new().with(&pg::URL)...`
+pub fn Connection.connect_url(url: StringView, drivers: &Drivers): Connection fails SqlError  (+ async / pool)
+
+// user code
+let conn = try sql::Connection.connect(&pg::PgConfig { host: "db", .. });
+let pg = conn.driver_mut<pg::PgConn>();
+let conn2 = try sql::Connection.connect_url(url, &sqlnative::drivers());
+```
+
+`PgConfig` / `MySqlConfig` / `TdsConfig` implement `Connect` + `AsyncConnect` in their packages. `Drivers` = F2
+promoted into the split; `sqlnative` shrinks to a `drivers()` preset + re-exports. Exact generic bounds / `Drivers`
+storage (`own Fn` per scheme) settled in A2; if the compiler blocks a bound, report it as a compiler gap, don't
+fall back silently. Shared vocabulary rule: cancellation in these signatures uses `std::context` once G1.1 lands.
+
+### 3.4 User rename table (17; mechanical, script in sqlnative README) — SUPERSEDED by §3.4a
+New mapping: `connect_pg(&p)` / `connect_mysql` / `connect_tds` → `Connection.connect(&p)`; `as_pg()` →
+`driver_mut<PgConn>()`; `connect(url)` → `connect_url(url, &sqlnative::drivers())`; pools likewise. Old table kept
+for the migration script.
 | old | new |
 |---|---|
 | `Connection.connect(url)` / `AsyncConnection.connect(url)` | `sqlnative::connect(url)` / `sqlnative::connect_async(url)` |
@@ -205,7 +237,7 @@ negatives hold per package; `clynx check` clean on stdlib + packages.
 - Weft extraction touches the same test file and cairn branch → serialize C1 with weft step 3.
 
 ## 14. Open calls (default taken)
-1. Free fns in packages (§3.4) vs generic std shims (`Connection.connect_pg<C>` would keep 4 call forms but not `as_*`/url) → free fns.
+1. ~~Free fns in packages~~ → DECIDED: std interfaces + generic std entry points + `Drivers` value (§3.4a).
 2. Umbrella name `sqlnative`; driver package `mssql` (module root) holding `Tds*` types.
 3. TLS `_sql` fns renamed neutral (§4) vs kept.
 4. Seam transport helpers in std (public) vs `sqlwire` package → std.
