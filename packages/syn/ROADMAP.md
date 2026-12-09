@@ -35,6 +35,8 @@ reviewer effort high for those steps.
     dir → `untrusted`; k8s-style `name -> ..data/name`, `..data -> ..ts` layout accepted; `..data` swap + old dir
     delete during 10k reads → every read equals old or new value, never mixed, no spurious error;
     `..data` / `.x` / `a/b` as lookup names → `invalid_name`; `strip_final_newline` on `"tok\r\n"` → `"tok"`
+  - accept (windows-x64): `get("CON")` / `get("nul.txt")` / `get("token.")` → `invalid_name` at once, never block
+    (no open of the console / NUL device)
 - [ ] S6 Windows service ACL check: dir with inheritance off, read for `NT SERVICE\<svc>` only (§6.5)
   - accept: test service (virtual account) reads the token; another local user gets `access_denied`
 - [ ] S7 Examples + headless start: `examples/launcher`, `examples/cli`, `examples/server` (§3)

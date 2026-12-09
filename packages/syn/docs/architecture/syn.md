@@ -303,6 +303,11 @@ host names / emails themselves (`invalid_name` tells them).
 - Leaf grammar: `[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}` — no separator, cannot start with `.` (so `.`, `..`, `..data`,
   `..2025_01_01...` and dotfiles are unreachable). Case follows the filesystem (exact on Linux; Windows is
   case-insensitive — documented, not normalized).
+- Windows-portable on every OS: no trailing `.` (Windows strips it, so `token.` would open `token`; a trailing space
+  is already outside the grammar) and no reserved device stem, any case, bare or with an extension: `CON`, `PRN`,
+  `AUX`, `NUL`, `COM0`-`COM9`, `LPT0`-`LPT9` (`nul.txt`, `Com1.log`). The stem is the leaf up to its first `.`.
+  Reason: Win32 maps these names to devices in every directory, so `get("CON")` would open the console and can block;
+  a leaf accepted on Linux must also be safe on Windows. Near-misses (`console`, `com10`, `x.nul`) stay valid.
 - Trust: the **directory is trusted** (the deployment created it); the **lookup name is not** (it may come from
   config). Containment therefore comes from the leaf grammar, plus a check on the *opened* handle, all with std
   primitives (§10):
@@ -697,6 +702,9 @@ M0 (S0–S3, 2026-12-08):
   bytes in spare capacity. Reached soundly with `ArrayList.resize_zeroed(capacity)` (never reallocates) then
   `secure_zero`, so `from_list` needs no `capacity == len` precondition. Tested with a stale 48-byte tail
   (spy at `free` + raw-pointer read); both tests fail on the old len-only wipe.
+- Leaf grammar tightened beyond §5.4's original regex (review fix): Windows device stems (`CON`, `nul.txt`,
+  `COM0-9`, `LPT0-9`, any case) and a trailing `.` are rejected on every OS. `tests/names.cx` covers them plus
+  near-misses; the leaf list fails (exit 301) on the old validator. S5 acceptance: `get("CON")` must not block.
 - Compile-fail fixtures: `tests/reject/*.cx` (`// expect-error: E####`), run by `tools/check.py` with all
   six `--target` checks and `clynx test`.
 - Compiler issue seen (cairn): `if let v = found` with `found: SecretBytes?` bound by `ok(found)` should be

@@ -99,7 +99,34 @@ pub(pkg) fn key_ok(bytes: Slice<u8>): bool {
     return true;
 }
 
-/// Directory leaf: `[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}` (no separator, no leading dot).
+fn ascii_lower(b: u8): u8 {
+    if (b >= b'A' && b <= b'Z') {
+        return b + 32;
+    }
+    return b;
+}
+
+/// Windows reserved device stem, any case: `con`, `prn`, `aux`, `nul`, `com0`-`com9`,
+/// `lpt0`-`lpt9`. `stem` = the leaf up to its first `.` (Windows maps `nul.txt` to `NUL` too).
+fn is_device_stem(stem: Slice<u8>): bool {
+    let n = stem.len();
+    if (n != 3 && n != 4) {
+        return false;
+    }
+    let a = ascii_lower(stem[0]);
+    let b = ascii_lower(stem[1]);
+    let c = ascii_lower(stem[2]);
+    if (n == 3) {
+        return (a == b'c' && b == b'o' && c == b'n') || (a == b'p' && b == b'r' && c == b'n')
+            || (a == b'a' && b == b'u' && c == b'x') || (a == b'n' && b == b'u' && c == b'l');
+    }
+    let digit = stem[3] >= b'0' && stem[3] <= b'9';
+    return digit && ((a == b'c' && b == b'o' && c == b'm') || (a == b'l' && b == b'p' && c == b't'));
+}
+
+/// Directory leaf: `[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}` (no separator, no leading dot), no
+/// trailing dot (Windows strips it), and no Windows device stem (`CON`, `nul.txt`, `com1`), on
+/// every OS so a leaf that works on Linux works on Windows too (design §5.4).
 pub(pkg) fn leaf_ok(bytes: Slice<u8>): bool {
     let n = bytes.len();
     if (n == 0 || n > LEAF_MAX_LEN) {
@@ -108,15 +135,24 @@ pub(pkg) fn leaf_ok(bytes: Slice<u8>): bool {
     if (!is_leaf_first_byte(bytes[0])) {
         return false;
     }
+    var stem_len = n;
     var i: usize = 1;
     while (i < n) {
         let b = bytes[i];
-        if (!is_leaf_first_byte(b) && b != b'.') {
+        if (b == b'.') {
+            if (stem_len == n) {
+                stem_len = i;
+            }
+        } else if (!is_leaf_first_byte(b)) {
             return false;
         }
         i += 1;
     }
-    return true;
+    // Trailing space is already outside the grammar.
+    if (bytes[n - 1] == b'.') {
+        return false;
+    }
+    return !is_device_stem(bytes[0..stem_len]);
 }
 
 fn check(valid: bool) fails Error {
@@ -224,7 +260,7 @@ test "fuzz 10k random names per validator: no panic, accepted names hold the inv
             leaf_hits += 1;
             assert(n >= 1 && n <= LEAF_MAX_LEN);
             assert(only_ascii_lower_safe(bytes, true));
-            assert(bytes[0] != b'.');
+            assert(bytes[0] != b'.' && bytes[n - 1] != b'.');
             var i: usize = 0;
             while (i < n) {
                 assert(bytes[i] != b'/');

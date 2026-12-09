@@ -149,7 +149,7 @@ fn check_keys(): i32 {
 }
 
 fn check_leaves(): i32 {
-    let good: StringView[10] = [
+    let good: StringView[18] = [
         "registration-token",
         "telemetry-key",
         "TOKEN",
@@ -159,7 +159,16 @@ fn check_leaves(): i32 {
         "tls.crt",
         "a.b.c",
         "a..b",
-        "0"
+        "0",
+        // near-misses of Windows device names stay valid
+        "console",
+        "nul-token",
+        "com10",
+        "lpt",
+        "auxiliary.key",
+        "x.nul",
+        "con_",
+        "prn-1.txt"
     ];
     for (l_ref in good) {
         let l = *l_ref;
@@ -167,7 +176,23 @@ fn check_leaves(): i32 {
             return 300;
         }
     }
-    let bad: StringView[13] = [
+    let bad: StringView[29] = [
+        "CON", // Windows device names, any case, bare or with an extension
+        "con",
+        "Prn",
+        "aux",
+        "NUL",
+        "nul.txt",
+        "NUL.tar.gz",
+        "com0",
+        "COM1",
+        "com9.log",
+        "lpt0",
+        "LPT9",
+        "lpt5.out",
+        "token.", // trailing dot (Windows strips it)
+        "a..",
+        "token ", // trailing space
         "", // empty
         ".", // dot
         "..", // dot-dot
