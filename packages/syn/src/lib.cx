@@ -1,6 +1,9 @@
 // Clynx Syn: OS credential stores + mounted-secret directories (docs/architecture/syn.md).
 module lib;
 
+pub import directory::DIRECTORY_MAX_LEN;
+pub import directory::DirectorySource;
+pub import directory::directory;
 pub import error::Error;
 pub import error::ErrorKind;
 pub import name::KEY_MAX_LEN;

@@ -1,0 +1,192 @@
+// DirectorySource: read-only secrets from a directory the deployment provides (systemd
+// credentials, Kubernetes / Docker secret mounts, a protected dir). Design §4.3, §5.4, §6.5.
+// Portable code over std::fs: `regular_only` open, `File.final_path`, `File.metadata`.
+module directory;
+
+import error::Error;
+import error::ErrorKind;
+import name::leaf_ok;
+import secret::SecretBytes;
+import std::fs;
+import std::fs::File;
+import std::fs::OpenOptions;
+import std::io;
+import std::path::Path;
+import std::path::PathLike;
+import std::path::PathView;
+import std::string::StringView;
+
+/// Largest file a `DirectorySource` reads (64 KiB): tokens, PEM keys and cert chains fit; a
+/// misconfigured mount pointing at a huge file fails `too_large` instead of filling memory.
+pub const DIRECTORY_MAX_LEN: usize = 65536;
+
+/// A trusted directory of secret files, one secret per file, looked up by leaf name.
+/// Read-only; caches nothing (call `get` again to see a rotated file).
+pub struct DirectorySource {
+    // Canonical (absolute, symlink-free) at construction; every opened file must resolve
+    // under it.
+    dir: Path;
+    max_len: usize;
+}
+
+// `io` (or `access_denied` for a refused open / read), with the OS code.
+fn fs_error(e: &io::Error): Error {
+    let kind = match e.kind {
+        .permission_denied => ErrorKind.access_denied,
+        _ => ErrorKind.io,
+    };
+    return Error { kind: kind, code: e.code as i64 };
+}
+
+/// Opens the directory at `path` (resolved with `fs::canonical`). Nothing is read yet.
+/// @fails io (`code` = OS error) when the path does not exist, cannot be resolved, or is
+/// not a directory (`code` 0); access_denied when the OS refuses to resolve it.
+pub fn directory<ref P: PathLike>(path: P): DirectorySource fails Error {
+    return directory_view(path.as_path_view());
+}
+
+fn directory_view(path: PathView): DirectorySource fails Error {
+    let dir = match fs::canonical(path) {
+        ok(p) => move p,
+        err(e) => {
+            return err(fs_error(&e));
+        },
+    };
+    let meta = match fs::metadata(dir.view()) {
+        ok(m) => m,
+        err(e) => {
+            return err(fs_error(&e));
+        },
+    };
+    if (!meta.is_dir()) {
+        return err(Error.of(ErrorKind.io));
+    }
+    return ok(DirectorySource { dir: move dir, max_len: DIRECTORY_MAX_LEN });
+}
+
+/// The canonical directory path (diagnostics; not secret).
+pub fn DirectorySource.path(self: &Self): PathView from self {
+    return self.dir.view();
+}
+
+/// The bytes of file `name`, exactly as stored (no trimming: see
+/// `SecretBytes.strip_final_newline`), or `null` when no such entry exists.
+/// One call = one open + one read to end of file on that handle = one version of the file.
+/// @fails invalid_name when `name` fails the leaf grammar (design §5.4: no separator, no
+/// leading `.`, no Windows device stem, no trailing `.`), before any file system call.
+/// @fails untrusted when the entry is not a regular file (directory, FIFO, socket, device) or
+/// the opened file resolves outside the directory (a symlink out of it).
+/// @fails too_large when the file holds more than 64 KiB (`DIRECTORY_MAX_LEN`).
+/// @fails access_denied / io for other OS failures (`code` = errno / Win32 error).
+pub fn DirectorySource.get(self: &Self, name: StringView): SecretBytes? fails Error {
+    if (!leaf_ok(name.bytes())) {
+        return err(Error.of(ErrorKind.invalid_name));
+    }
+    let path = self.dir.view().join(name);
+    var vanished = false;
+    match self.read_once(path.view(), &mut vanished) {
+        ok(found) => {
+            return ok(move found);
+        },
+        err(e) => {
+            if (!vanished) {
+                return err(e);
+            }
+        },
+    }
+    // The file was unlinked between our open and the containment check (kubelet deletes the
+    // old `..<timestamp>` dir after the `..data` swap): read the new version once more.
+    vanished = false;
+    return self.read_once(path.view(), &mut vanished);
+}
+
+/// `get`, with absence as an error.
+/// @fails missing when no entry `name` exists; else as `get`.
+pub fn DirectorySource.require(self: &Self, name: StringView): SecretBytes fails Error {
+    let found = try self.get(name);
+    if let v = move found {
+        return ok(move v);
+    }
+    return err(Error.of(ErrorKind.missing));
+}
+
+// One open + check + read. Sets `vanished` when the opened file was deleted before
+// `final_path` could name it (the caller retries once).
+fn DirectorySource.read_once(self: &Self, path: PathView, vanished: &mut bool): SecretBytes? fails Error {
+    var opts = OpenOptions.new();
+    opts.read = true;
+    opts.regular_only = true; // directory / FIFO / device fail; never blocks on a FIFO
+    var file = match File.open_with(path, &opts) {
+        ok(f) => move f,
+        err(e) => {
+            return match e.kind {
+                .not_found => ok(null),
+                .is_a_directory => err(Error { kind: ErrorKind.untrusted, code: e.code as i64 }),
+                .invalid_input => err(Error { kind: ErrorKind.untrusted, code: e.code as i64 }),
+                _ => err(fs_error(&e)),
+            };
+        },
+    };
+    // Containment on the opened object, not the name: no check/use race, and a symlink (or
+    // junction) that leads out of the directory is refused. Relative links inside it (the
+    // Kubernetes `name -> ..data/name` layout) pass.
+    match file.final_path() {
+        ok(real) => {
+            if (!real.view().starts_with(self.dir.view())) {
+                return err(Error.of(ErrorKind.untrusted));
+            }
+        },
+        err(e) => {
+            // Linux without /proc also says not_found: the check is never skipped, the
+            // second attempt fails untrusted with the code.
+            let gone = match e.kind {
+                .not_found => true,
+                _ => false,
+            };
+            if (gone) {
+                *vanished = true;
+                return err(Error { kind: ErrorKind.untrusted, code: e.code as i64 });
+            }
+            return err(fs_error(&e));
+        },
+    }
+    let meta = match file.metadata() {
+        ok(m) => m,
+        err(e) => {
+            return err(fs_error(&e));
+        },
+    };
+    if (!meta.is_file()) {
+        return err(Error.of(ErrorKind.untrusted));
+    }
+    let cap = self.max_len;
+    if (meta.size > cap as u64) {
+        return err(Error.of(ErrorKind.too_large)); // nothing read
+    }
+    // Read straight into the secret's own allocation: exact size from the handle plus one
+    // byte, so the end-of-file read needs no grow. A file that grew since `metadata` grows the
+    // block (old one wiped by `grow_to`); never more than cap + 1 bytes are read.
+    var out = SecretBytes.with_capacity((meta.size as usize) + 1);
+    while (true) {
+        if (out.len() == out.capacity()) {
+            if (out.len() > cap) {
+                return err(Error.of(ErrorKind.too_large)); // `out` is wiped on drop
+            }
+            var next = out.capacity() * 2;
+            if (next > cap + 1) {
+                next = cap + 1;
+            }
+            out.grow_to(next);
+        }
+        let k = match out.fill(&mut file) {
+            ok(k) => k,
+            err(e) => {
+                return err(fs_error(&e));
+            },
+        };
+        if (k == 0) {
+            break;
+        }
+    }
+    return ok(move out);
+}
