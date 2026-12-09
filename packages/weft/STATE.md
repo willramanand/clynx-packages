@@ -1,7 +1,8 @@
 # Weft state
 
-Current: M0 extraction. E0 + E1 in progress (cairn worktree branch `weft/e1-std-server`).
-Next: E2 weft skeleton + move (design §2, §5.2).
+Current: M0 extraction. E0 + E1 merged (cairn 7406c576b). Paused (user 2026-12-09) until std G1–G4 sweep lands
+(root ROADMAP Order step 3).
+Next (on resume): E2 weft skeleton + move (design §2, §5.2), on post-sweep std (context-ready http).
 
 Key paths:
 - Design: `docs/architecture/weft.md`

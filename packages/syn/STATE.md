@@ -6,7 +6,8 @@ Open from S4: `ERROR_NO_SUCH_LOGON_SESSION` live check needs elevated S4U run (u
 replace absent reads cause unconfirmed (§12; strict assert `SYN_TEST_STRICT_REPLACE=1`); replace test back to
 `std::thread` once build-release rebuilt with cairn snapshot fix (ROADMAP S4 follow-up); drop S5 `plain_form`
 interim once build-release has cairn path fix (caca34705).
-Next: S6 Windows service ACL check (§6.5), then S7 examples.
+Paused (user 2026-12-09) until std G1–G4 sweep lands (root ROADMAP Order step 3).
+Next (on resume): S6 Windows service ACL check (§6.5), then S7 examples.
 
 Gate: `python tools/check.py --clynx C:/repos/cairn/build-release/clynx.exe` = 6 targets × (`check`, `check --test`)
 + `tests/reject` compile-fail fixtures + `clynx test` (27 inline tests + 6 programs; `native_store` writes to the

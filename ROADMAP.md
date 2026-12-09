@@ -91,9 +91,10 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 | i18n | locale data (CLDR), number / date / plural formatting, message catalogs | — |
 | image | png / jpeg / webp / gif codecs (lift veyl png / qoi) | — |
 
-## Order (user 2026-12-08)
+## Order (user 2026-12-08; reordered 2026-12-09)
 
-1. Finish weft M0 (E1–E4) + syn M1 (v0.1).
+1. ~~Finish weft M0 + syn M1~~ → **paused (user 2026-12-09): rest of weft + syn moves after the std sweep (step 3).**
+   Done so far: weft E1, syn M0 + S4 + S5 (merged, pushed). Compiler bug fixes found along the way continue anytime.
 2. **std gap sweep: all of G1–G4, 4 parallel lanes.** Each lane = own cairn worktree + branch, crew pipeline per item
    (design doc → builder → reviewer → verifier where net / security / file format). Lanes rebase on cairn main before
    each merge; `docs/std-index.md` regenerated, never hand-merged.
@@ -101,8 +102,8 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
    - **Lane B — types + time:** G1.3 uuid / decimal → G1.2 time zones → G2.3 toml.
    - **Lane C — formats:** G2.4 base32 / escapes → G2.1 csv → G2.2 xml → G2.5 archive.
    - **Lane D — net + security:** G2.4 pem → G3.1 x509 → G3.2 websocket → G3.3 dns → G3.4 smtp.
-   - G1.1 lands the token type first; threading it through net / sql / http waits until weft E3 + sql split merge
-     (avoid 3-way conflicts in http / sql).
+   - G1.1 lands the token type first, then threads through std net / http in the sweep (weft E2–E4 paused → no
+     http conflict; weft moves the context-ready code later). std::sql threading waits for the sql split (step 4).
    - **Lane E — toolchain:** G0.1 versioned git deps + semver + lock (user 2026-12-08: in the sweep).
    - **Before lanes fork:** cairn F2 (Linux build) + F3 (E9000 ICE) fixed; cairn main pushed. G1.0 audit +
      G1.1 context *type design* land first; lanes B–D take `std::context` in net / IO signatures from day one.
@@ -121,8 +122,10 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
    - **G0.5 std snapshot covers async std (found 2026-12-08):** `serialize_std_snapshot` refuses any std unit with
      async fns → programs using `std::net::async_tcp` etc. never get the warm std snapshot (slower builds). Lift
      refusal; drop audit (`CRUX_INTERNAL_STD_SNAPSHOT_STRICT`) then guards async op env instances. Build-time A/B.
-3. sql split (warp + drivers). G0 toolchain separately.
-4. **M — consumer migration (user 2026-12-09): after the G1–G4 sweep + std reworks (vocabulary, context, sql split)
+3. **Resume weft + syn on the post-sweep std:** weft M0 E2–E4 (skeleton + move, E3, E4) → rest of weft; syn S6–S8
+   (v0.1) → M2+. Built against new std types from the start (context, diag, x509, toml, ...) → less to migrate.
+4. sql split (warp + drivers), incl. `std::context` threading through sql. G0 toolchain separately.
+5. **M — consumer migration (user 2026-12-09): after the G1–G4 sweep + std reworks (vocabulary, context, sql split)
    land, bring every consumer to the new designs + standards.** One crew step per repo / package, own worktree.
    - Scope: vortex-crux, veyl, rhift, and every package in this repo (weft, syn, warp + drivers, any later pkg).
      ProjectThoth not in scope unless the user adds it.
@@ -136,7 +139,7 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
    - Order: packages in this repo first (closest to std), then veyl → rhift → vortex-crux (biggest, last).
    - Done = migration doc rows each marked applied per consumer; leftover gaps found → new G rows, not local
      workarounds.
-5. New packages (skein, knot, shuttle, ...).
+6. New packages (skein, knot, shuttle, ...).
 
 **Shared vocabulary rule (user 2026-12-08):** one common concept = one std type used everywhere (context, reader /
 writer, duration, uuid, certificate, ...). No module-local stand-ins; packages (weft, syn, sql drivers) take the std
