@@ -5,7 +5,7 @@ around silently.
 
 - **Compiler (Windows, user-refreshed):** `C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/cruxc.exe` (`crux.exe`, synced to `cairn main 060d01f7`)
 - **Rules:**
-  - Never edit `C:/repos/cairn` or `C:/repos/rhift`.
+  - Never edit `C:/repos/cairn` or `../rhift`.
   - Check `C:/repos/cairn/docs/std-index.md` and `C:/repos/cairn/docs/manual/` before logging a `std` gap.
   - Entry IDs: `P-001`, `P-002`, ... (Rhift uses `F-`).
   - Temporary workarounds in code MUST carry `// TEMP WORKAROUND P-0NN`.

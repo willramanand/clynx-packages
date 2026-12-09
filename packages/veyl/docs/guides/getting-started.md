@@ -5,7 +5,7 @@ This guide covers building the `veyl` CLI, authoring and inspecting `.uix` UI fi
 ## Prerequisites (Windows)
 
 - **Crux compiler / driver:** `C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/crux.exe` (`cruxc.exe` for single-file builds)
-- **Sibling Rhift checkout:** `C:/repos/rhift` (referenced via `../rhift` in `crux.toml`)
+- **Sibling Rhift checkout:** `packages/rhift` in this monorepo (referenced via `../rhift` in `crux.toml`)
 - **Python 3.13+**, MSVC / LLVM, and Vulkan SDK / `slangc` (for tool tests and shader checks)
 
 On Linux (WSL Ubuntu), you also need `clang`, `libfontconfig1`, `libharfbuzz0b`, `libfreetype6`, `libicu74`, `libxkbcommon0`, `libxcb1`, `libwayland-client0`, and `libdbus-1-3`.

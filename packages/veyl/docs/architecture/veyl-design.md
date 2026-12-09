@@ -778,7 +778,7 @@ explicitly tracked and never reported passed without human execution.
 ## 5. Repository Layout (Crux Rewrite)
 
 ```
-c:/repos/veyl/
+packages/veyl/
 ├── crux.toml                       # Root Crux package (veyl engine + framework)
 ├── include/veyl/
 │   ├── veyl.h                      # C11 engine ABI ground truth

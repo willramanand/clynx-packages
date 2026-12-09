@@ -1,7 +1,7 @@
 # Veyl
 
 Independent native desktop UI engine + language-agnostic framework.
-- **Engine (`src/`, Crux):** Crux-native retained UI engine using **Rhift** (`C:/repos/rhift`, D3D12 + Vulkan) for GPU
+- **Engine (`src/`, Crux):** Crux-native retained UI engine using **Rhift** (`../rhift`, D3D12 + Vulkan) for GPU
   rendering, own Crux-native Flex+Grid layout, DirectWrite-first (portable F15 text stack later), and engine-owned
   accessibility (F16). Windows first-class; clean platform seams for Linux (P6) and macOS (P7).
 - **Framework (F1–F17, binding):** Razor-flavored `.uix` markup, small typed expression language, compile-time
@@ -17,8 +17,8 @@ Independent native desktop UI engine + language-agnostic framework.
 - **Crux compiler (Windows, user refreshes):** `C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/cruxc.exe`.
 - **Crux docs (read-only):** `C:/repos/cairn/docs/Crux_Language_Spec.md`, `C:/repos/cairn/docs/manual/`,
   `C:/repos/cairn/docs/std-index.md`.
-- **Rhift (read-only):** `C:/repos/rhift`.
-- **Hard rule:** NEVER edit `C:/repos/cairn` or `C:/repos/rhift`.
+- **Rhift (read-only):** `../rhift`.
+- **Hard rule:** NEVER edit `C:/repos/cairn` or `../rhift`.
 - **Friction log:** `docs/crux-friction.md` (`P-001..`). Log every Crux gap/workaround with `// TEMP WORKAROUND P-0NN`.
   Fallback rule: fix belongs in Crux/compiler/std first; fallback design only if proven unfeasible, with written case
   (evidence, cost, loss) and explicit user approval — never silently.

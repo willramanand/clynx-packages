@@ -16,9 +16,9 @@
 
 ## Toolchain & Friction
 - Crux compiler (`0.4.1-prototype`, read-only): Windows `C:/repos/cairn/.claude/worktrees/rhift-cc/build-release/cruxc.exe` (`crux.exe`); Linux WSL `/mnt/c/repos/cairn/.claude/worktrees/rhift-cc/build-linux-release/cruxc` (`crux`).
-- Rhift (`C:/repos/rhift` at `3c64e60`, read-only): pure Crux package dep (`../rhift`, locked offline).
+- Rhift (`../rhift` at `3c64e60`, read-only): pure Crux package dep (`../rhift`, locked offline).
 - Friction log ([docs/crux-friction.md](docs/crux-friction.md)): `P-001..P-011` closed (`P-004`/`P-009`/`P-011` limits noted).
 
 ## Rules
-- Never edit `C:/repos/cairn`, `rhift-cc`, or `C:/repos/rhift`. Never link or port `reference/c3/`.
+- Never edit `C:/repos/cairn`, `rhift-cc`, or `../rhift`. Never link or port `reference/c3/`.
 - Focused conventional commits, no attribution trailers. Keep `STATE.md` <= 40 lines.
