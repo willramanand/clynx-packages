@@ -29,7 +29,7 @@ reviewer effort high for those steps.
     and all 256 byte values; replace keeps newest; failed write (forced `ERROR_INVALID_PARAMETER`) leaves old
     value readable; `get` missing → `null`; `remove` missing → `ok(false)`; `CredRead` buffer wiped before `CredFree`
   - accept: run under a service with no logon session (`ERROR_NO_SUCH_LOGON_SESSION`) → `unavailable`, no hang
-- [ ] S5 `DirectorySource` (portable, on SP): leaf grammar, `regular_only` open, `final_path` containment, bounded read (§5.4, §6.5)
+- [x] S5 (2026-12-08) `DirectorySource` (portable, on SP): leaf grammar, `regular_only` open, `final_path` containment, bounded read (§5.4, §6.5)
   - accept (linux-x64 + windows-x64): exact bytes (embedded NUL, no trailing newline, CRLF kept); `get` missing →
     `null`, `require` → `missing`; > cap → `too_large`; FIFO / dir → `untrusted`, no hang; absolute symlink out of
     dir → `untrusted`; k8s-style `name -> ..data/name`, `..data -> ..ts` layout accepted; `..data` swap + old dir

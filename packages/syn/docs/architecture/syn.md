@@ -711,3 +711,46 @@ M0 (S0–S3, 2026-12-08):
 - Compiler issue seen (cairn): `if let v = found` with `found: SecretBytes?` bound by `ok(found)` should be
   E0205 (needs `move` / `&found`) and is in a plain function, but inside nested `for` loops over arrays it
   reached lowering as E9000 "unchecked resource copy reached lowering". Tests use `if let v = &found`.
+
+S5 `DirectorySource` (2026-12-08):
+- `src/directory.cx`, portable (no per-OS file). `directory(path)` = `fs::canonical` + `fs::metadata` is-dir
+  (else `io`, code 0; a missing path → `io` with the OS code). `get(name)`: `leaf_ok` (§5.4) before any file
+  system call → open `regular_only` → `File.final_path` component-wise `starts_with` the canonical dir →
+  `File.metadata` (`is_file`, size ≤ cap) → bounded read. `require` = `get` + `missing` (the brief's
+  "not_found" is `ErrorKind.missing`).
+- Error map: open `not_found` → `null` (a dangling link too); `is_a_directory` / `invalid_input` (FIFO,
+  socket, device) → `untrusted`; `permission_denied` → `access_denied`; rest → `io`; `code` = OS code.
+  `final_path` `not_found` (file unlinked after open: kubelet deleting the old `..<ts>` dir; or no `/proc`)
+  → the whole `get` is retried once, a second miss fails `untrusted` with the code (check never skipped).
+- Read: straight into the `SecretBytes` allocation (`pub(pkg)` `with_capacity` / `fill` / `grow_to` in
+  `secret.cx`). Capacity = handle size + 1 (not exactly the size, §4.5): the end-of-file read then needs no
+  grow. A file that grew since `metadata` grows the block (×2, capped at cap + 1); `grow_to` wipes the old
+  block before freeing it. At cap + 1 bytes → `too_large`; the partial buffer is wiped on drop. No staging
+  buffer exists outside `SecretBytes`.
+- No automatic newline strip (§5.4: bytes returned exactly; the brief's "strip one final newline" is the
+  existing opt-in `SecretBytes.strip_final_newline`, which wipes the stripped bytes). Tested via `get`.
+- Cap fixed at 64 KiB (`with_max_len` stays out per §13). Extra public items: `DIRECTORY_MAX_LEN`,
+  `DirectorySource.path()` (canonical dir view, diagnostics).
+- Tests `tests/directory.cx` (fresh temp dir; exit code = failing check): exact bytes (NUL, CRLF, 0xFF),
+  empty file = present + empty, rewrite seen on next `get`, missing → `null` / `missing`, cap ok / cap + 1
+  `too_large`, `strip_final_newline` LF + CRLF, 21 bad names (`..data`, `.hidden`, `a/b`, `a\b`, `C:token`,
+  `CON`, `nul.txt`, `Com1.log`, `token.`, ..) → `invalid_name` with the target files present (on POSIX real
+  files named `CON` / `nul.txt` / `token.` exist and are still refused), near misses valid; subdir →
+  `untrusted`; POSIX FIFO (`/usr/bin/mkfifo`) → `untrusted`, no hang; absolute link out, relative `../` link
+  out, file link through a dir link out → `untrusted`; k8s `name -> ..data/name`, `..data -> ..ts` accepted;
+  POSIX `..swap` rotation race: a `/bin/sh` child does 1000 kubelet-style swaps (new `..v<i>`, symlink +
+  `mv -T` over `..swap`, `rm -rf` old) while ≥ 10k `get`s run, every read = one whole version.
+- Ran: windows-x64 (host, symlinks available: Developer Mode) and linux-x64 (WSL Ubuntu, cairn main built
+  in a scratch copy) — gate PASS on both. macOS: code path is the same portable code over std
+  (`F_GETPATH`), untested; the swap race uses GNU `mv -T` and would need a BSD variant there.
+- Fail-on-old-code (mutation, each alone): no leaf check → exit 60; old leaf validator without device stems
+  → 60; no containment → 91; no `regular_only` + no `is_file` → 81; no `regular_only` alone → Linux FIFO
+  test hangs (killed at timeout); no cap (×1000) → 43; `grow_to` without wipe → secret inline test fails;
+  no unlink retry → Linux swap race exit 124. Both OSes except the POSIX-only FIFO / race rows.
+- Compiler issues seen (cairn): a by-value non-`Copy` `Path` parameter borrowed (`&dir`) in a test helper
+  → E9000 "missing local in borrow checking" (windows-x64); `thread::start` closure capturing a `Path` in a
+  test program → E0102 "a bounded `&F` as `&Fn` in a generic instance" (linux-x64). Tests avoid both (the
+  race writer is a child process). Gate gap: `clynx check --test --target T` does not type-check
+  `tests/*.cx`, so POSIX-only test code is only compiled by a Linux `clynx test`.
+- Not tested here: Windows junctions (std has no junction constructor; a junction can only be a
+  directory, which `regular_only` already refuses); Windows `CON` open behaviour itself (never reached).
