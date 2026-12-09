@@ -173,9 +173,13 @@ pub enum ErrorKind { invalid_name, too_large, missing, access_denied, locked, ca
 - `open` validates, loads the provider library, resolves symbols. It does **not** contact the daemon and never
   prompts. Library/symbol failure → `unavailable` at `open`; bus / daemon / logon-session failure → first call.
 - No `require` on `Store`: every W1/W2 caller treats absence as a normal state (signed out / not logged in).
-- `get` and concurrent replace: Windows Credential Manager: during a concurrent put that replaces an existing
-  key, get may briefly return null (CredWriteW replace not atomic for readers). Values are never torn. Measured
-  in S4 (§6.2, §14); accepted, no retry.
+- Windows lost updates: Credential Manager (measured on Windows 11 Insider build 26300; may be build-specific)
+  loses updates when writes / deletes of *different* keys overlap in one logon session. Syn serializes its own
+  Cred* calls behind a process-wide lock and verifies: `put` reads back and compares (≤ 3 writes), `remove`
+  reads back and deletes again if the entry came back (≤ 3 deletes); past that → `native` (code 0), never a
+  silent success. Concurrent writes from **other processes** in the same logon session can still lose or
+  resurrect entries; Syn cannot fix cross-process races. Callers doing sign-out should verify (`get` → null)
+  and retry or report. Values are never torn.
 
 ### 4.2 `Provider.memory`
 
@@ -389,11 +393,14 @@ ASCII names are widened byte by byte instead).
 | `ERROR_INVALID_PARAMETER`, `ERROR_BAD_USERNAME`, `ERROR_INVALID_FLAGS` | `native` (Syn validated first; indicates a Syn bug). Observed: an unknown `CredWriteW` flag bit returns 87, not `ERROR_INVALID_FLAGS` (S4) |
 
 Scope: the credential set of "the logon session of the current token" (CredReadW docs). `CredWriteW` with an
-existing TargetName+Type "replaces the existing one"; atomicity is not documented. S4 measured: the bytes are
-all-or-nothing (300 alternating 2560 B / 7 B rewrites against a concurrent reader: never a torn or mixed
-value, never an error; a failed write keeps the old value), but **presence is not**: a concurrent `CredReadW`
-now and then gets `ERROR_NOT_FOUND` mid-replace, so `get` can briefly return null while another thread /
-process replaces the key (§14). Security: protected against other users. **Not** protected against
+existing TargetName+Type "replaces the existing one"; atomicity is not documented. S4 measured (Windows 11
+Insider build 26300; may be build-specific): same-key replace alone is atomic for readers (~17k concurrent
+reads: never torn, never absent, never an error; a failed write keeps the old value). But overlapping writes /
+deletes of **different** keys in one logon session lose updates: `CredDeleteW` returns TRUE and the entry
+comes back, `CredWriteW` returns TRUE and the value is lost, `CredReadW` misses an existing key. Syn's
+answer (§4.1): one process-wide lock around its Cred* calls + read-back verification in `put` / `remove`
+(bounded, then `native`). Other processes in the same logon session can still race; Syn cannot fix that, so
+callers doing sign-out should verify (§14). Security: protected against other users. **Not** protected against
 other processes running as the same user — Microsoft documents no per-application ACL on generic credentials;
 S4 confirmed an unrelated same-user process (PowerShell P/Invoke) reads a Syn entry's blob in clear (Syn claims
 no isolation). TargetName, UserName, Comment and write time are visible to same-user processes, `cmdkey /list`
@@ -678,8 +685,10 @@ Resolved (user 2026-12-08, all per recommendation):
 
 Claims not confirmed on vendor pages (verify in the named step):
 - ~~same-user processes can read Windows generic credentials~~ confirmed on Windows 11 build 26300 (§6.2, §14)
-- ~~`CredWriteW` replace atomicity (S4)~~ partly refuted on build 26300: bytes never tear, but a concurrent
-  reader can see the key absent mid-replace (§6.2, §14)
+- ~~`CredWriteW` replace atomicity (S4)~~ confirmed for one key on Insider build 26300; **new finding**:
+  overlapping writes / deletes of different keys in one logon session lose updates (deletes undone, writes
+  lost) — Syn locks + verifies in-process, cannot fix cross-process races (§4.1, §6.2, §14). May be
+  build-specific: recheck on a release build
 - `ERROR_NO_SUCH_LOGON_SESSION` for service accounts beyond network logons (S4): **still unverified** — needs an
   elevated run (S4U task / service); registering an S4U task as a standard user is `Access is denied`
 - file-keychain ACL re-prompt after rebuilding an unsigned binary; which flag suppresses it; SSH-session
@@ -755,14 +764,19 @@ S4 Windows Credential Manager (2026-12-08):
 - Vendor checks on Windows 11 build 26300: an unknown `CredWriteW` flag bit gives 87 (`ERROR_INVALID_PARAMETER`),
   not the documented `ERROR_INVALID_FLAGS`; `Persist = 0` gives 87; both leave the old value readable. A
   PowerShell P/Invoke `CredReadW` (other process, same user) read a Syn blob in clear plus UserName / Comment /
-  Persist = 2 — no per-app isolation, as §6.2 says. Replacement: 300 alternating 2560 B / 7 B writes vs a
-  reader thread that reads until the writer is done (~6,000 reads, both values seen): zero torn / mixed
-  values, zero errors, but **absent reads do happen** — one run in ~5 saw `ERROR_NOT_FOUND` (495 of ~6,000
-  reads), the rest saw none. The first version of this test (fixed 300 reads, finished long before the
-  writer, since `CredReadW` is far faster than `CredWriteW`) barely overlapped and reported "no missing read";
-  the review-round rewrite exposed it. The test now asserts no torn value, no error, and that both values were
-  seen; absent reads are counted, not asserted. Lead decision: documented in §4.1, no retry (a retry
-  narrows, never closes, the window).
+  Persist = 2 — no per-app isolation, as §6.2 says.
+- Lost updates (verifier, Insider build 26300): `clynx test` runs test blocks in parallel, so the three live
+  inline tests (failed write, identity, replace) overlapped on different keys. Credential Manager then lost
+  updates: `remove` TRUE and the entry came back, `put` ok and the value lost, `get` null for an existing key.
+  That — not same-key replace — caused the absent reads first blamed on `CredWriteW` replace (one run: 495 of
+  ~6,000 reads) and a `remove` → false right after a successful `get`. Same-key replace alone measured clean
+  (0 absent / ~17k reads). Fixes: live tests `@test::serial`; replace test asserts zero absent reads again;
+  live tests assert `get` → null after `remove`; `credman` wraps every Cred* call in a process-wide
+  `Once<Mutex<u8>>` lock; `put` reads back + compares length and bytes (≤ 3 writes), `remove` reads back +
+  deletes again (≤ 3 deletes), then `native` code 0. Cross-process races stay possible (§4.1).
+- Replace test: 300 alternating 2560 B / 7 B writes vs a reader thread that reads until the writer is done
+  (both values must be seen); the first version (fixed 300 reads) finished long before the writer and barely
+  overlapped.
 - TODO: move the replace test back to `std::thread` (out of raw `CreateThread`) once the cairn thread E0102
   bug below is fixed (tracked by the F3 builder).
 - Not verified: `ERROR_NO_SUCH_LOGON_SESSION` under a service / S4U logon (§12): needs elevation. Manual check:
