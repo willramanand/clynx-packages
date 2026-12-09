@@ -1,0 +1,4 @@
+// Clynx Syn: OS credential stores + mounted-secret directories (docs/architecture/syn.md).
+module lib;
+
+test "package builds" {}

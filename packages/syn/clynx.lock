@@ -1,0 +1,12 @@
+format_version = 3
+root = 'p_9684f9efc4e63058c91ee64346c86d6d'
+
+[[packages]]
+declaration = '43efc3eb202e7fd7a8e48168df1d9a4c'
+id = 'p_9684f9efc4e63058c91ee64346c86d6d'
+name = 'syn'
+path = '.'
+source = 'path'
+version = '0.1.0'
+
+    [packages.dependencies]
