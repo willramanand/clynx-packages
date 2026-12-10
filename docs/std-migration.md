@@ -54,7 +54,7 @@ Add deps as needed: `pg`, `mysql`, `mssql` (drivers), `sqlnative` (URL preset), 
 ## 3. Std additions with no migration (FYI)
 
 `memory::secure_zero`, `OpenOptions.regular_only`, `File.final_path`, `File.metadata`, `std::http::conditional`,
-`std::http::server`, `std::encoding::{base32, pem, escape}` (`17719fe2d`), `std::encoding::csv` (`aeb5a7aee`), `std::encoding::toml` (`5646664c9`), `std::encoding::xml` (`0aa9ff22b`), `std::archive::{tar, zip}` + `std::hash::crc32` + `std::compress::gzip::raw_deflate_*` (`836d7249b`), `std::term` (`78f7ea2ef`), `std::uuid` + `std::math::decimal` + `random::OsRng impl Rng` (`1df480a1a`), `std::math::big` (`53e9f5712`) — main. New modules from the gap sweep (G1–G4) land here as they ship.
+`std::http::server`, `std::encoding::{base32, pem, escape}` (`17719fe2d`), `std::encoding::csv` (`aeb5a7aee`), `std::encoding::toml` (`5646664c9`), `std::encoding::xml` (`0aa9ff22b`), `std::archive::{tar, zip}` + `std::hash::crc32` + `std::compress::gzip::raw_deflate_*` (`836d7249b`), `std::term` (`78f7ea2ef`), `std::uuid` + `std::math::decimal` + `random::OsRng impl Rng` (`1df480a1a`), `std::math::big` (`53e9f5712`), `std::diag` (`c3bec060b`) — main. New modules from the gap sweep (G1–G4) land here as they ship.
 
 ## 4. Shared-vocabulary changes (G1.1 rows: design `docs/architecture/std-context.md` §8)
 
