@@ -550,3 +550,22 @@ Deviations from §4 / §6, all accepted in review:
   PASS; direct `shutdown_latency.exe` at `CRUX_TEST_SCALE_PCT=100` and `300` PASS (idle h3 shutdown < 10 ms scaled,
   immediate-cancel Dekker, idle zero-wakeup CPU, expired-deadline drain no-spin). Linux WSL runtime blocked by missing
   Linux vendor-stage/ngtcp2 (1.4 hardening debt).
+
+### Step 3.3 (cairn main `cad419ed6`, reviewer PASS)
+
+- Landed: `http::Client.{send,get,post_bytes,post_json}` and `H3Client` entry points threaded over `ctx: &Context`;
+  `HttpErrorKind.cancelled` added; transport streams bound via `set_context` / `clear_context`; effective deadline =
+  `min(ctx.deadline, total_timeout)`; `H3Client` idle polling replaced with context-woken wait; cancelled or timed-out
+  connections are closed and never returned to the pool (`clear_context()` called before returning healthy conns).
+- Verified: 33/33 Windows HTTP/H3/`client_cancel` tests PASS; 33/33 `cruxc check` (`windows-x64`/`linux-x64`/`macos-arm64`)
+  PASS; direct `client_cancel.exe` at `CRUX_TEST_SCALE_PCT=100` exit 0 (< 50 ms mid-body cancel, pre-cancel no-connect,
+  pool non-reuse on cancel/timeout).
+
+### Step 3.4 (Phase 3 end; cairn main `aa2e0e121`, reviewer PASS)
+
+- Landed: deleted `ShutdownToken`, `ShutdownState`, `Drain.active_connections`, and `http` / `http::router` re-exports;
+  migrated `test_std_os_windows_service_api` to `CancelSource`; updated `docs/manual/26-async.md`; regenerated
+  `docs/std-index.md` via `scripts/gen_std_index.py`.
+- Verified: grep gate (`ShutdownToken|ServiceStopToken|connect(_addrs|_host|_addr)_timeout|\.connect_timeout\(`) = 0;
+  `gen_std_index.py --check` PASS; 15/15 cross-target `cruxc check` PASS; 26/26 Windows service/context/net/HTTP tests +
+  post-rebase `test_http_client_cancel` / `test_http_shutdown_latency` / `test_std_os_windows_service_api` PASS.

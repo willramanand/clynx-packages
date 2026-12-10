@@ -60,8 +60,8 @@ Add deps as needed: `pg`, `mysql`, `mssql` (drivers), `sqlnative` (URL preset), 
 
 | Old | New | Status |
 |---|---|---|
-| `http::ShutdownToken.new/clone/shutdown/is_shutdown` | `context::CancelSource.new()`, `.canceller()`, `.cancel()`, `ctx.is_done()` | planned (G1.1 `std::context`) |
-| `ShutdownToken.active_connections/wait_drained` | removed (private `Drain`); `serve_with_drain` still returns `bool` | landed on `http::server` + `router` + `h3` (cairn main `42ad27cc1`, steps 3.1–3.2; `ShutdownToken` deleted in step 3.4) |
+| `http::ShutdownToken.new/clone/shutdown/is_shutdown` | `context::CancelSource.new()`, `.canceller()`, `.cancel()`, `ctx.is_done()` | landed (cairn main `aa2e0e121`, steps 3.1–3.4; `ShutdownToken` deleted) |
+| `ShutdownToken.active_connections/wait_drained` | removed (private `Drain`); `serve_with_drain` still returns `bool` | landed (cairn main `aa2e0e121`, steps 3.1–3.4; `ShutdownToken` deleted) |
 | `serve*(server, listener, &tok)`, `serve_conn_with_shutdown`, `serve_h2_conn_with_shutdown`, `Server.serve*` | same names, `ctx: &Context` param; `_with_shutdown` twins merged into `serve_conn` / `serve_h2_conn` (`App.serve*` and `h3::serve*` too) | landed (cairn main `42ad27cc1`, steps 3.1–3.2) |
 | `os::windows::ServiceStopToken` (`is_stopped/request_stop/wait/wait_timeout/on_stop`), `run_service(fn(&ServiceStopToken))` | `fn(&Context)`; `is_done / Canceller.cancel / wait(null) / wait(t) / on_done(f).detach()`. Console mode (`run_service_or_console`): fails `.os_error` while a `SignalListener` / `SignalCancel` is active (was: ran without the Ctrl-C hook); a Ctrl-C arriving while an earlier one is unconsumed goes to the default handler (force-quit) | landed (cairn main `a1912cbde`, step 1.4) |
 | — | new `os::signal::cancel_on(signals, canceller): SignalCancel fails io::Error` (re-exported from `std::os`); shares the one process signal slot with `SignalListener` (2nd → `already_exists`) | landed (cairn main `a1912cbde`, step 1.4) |
@@ -71,8 +71,8 @@ Add deps as needed: `pg`, `mysql`, `mssql` (drivers), `sqlnative` (URL preset), 
 | `UnixStream.connect(_addr)(_timeout)` | `UnixStream.connect(&ctx, path)`, `connect_addr(&ctx, &addr)` | landed (cairn main `92c895f61`, step 2.1) |
 | `AsyncTcpStream.connect(_timeout/_addrs_timeout/_host_timeout)` | `AsyncTcpStream.connect(&ctx, ..)` / `connect_addrs` / `connect_host` | landed (cairn main `ba8bc5bca`, step 2.3) |
 | `TcpListener/UdpSocket.wait_readable(timeout): bool` | `wait_readable(&ctx): os::wait::WaitOutcome` (`TcpStream`/`UnixStream` also gain `set_context(&ctx)` / `clear_context()`, additive) | landed (cairn main `eb5be360a`, step 2.2) |
-| `http::Client.send/get/post_bytes/post_json(..)` | first param `ctx: &Context`; `total_timeout` kept (min with ctx) | planned (G1.1 `std::context`) |
-| exhaustive `match` on `io::ErrorKind` / `HttpErrorKind` | add `.cancelled` arm | planned (G1.1 `std::context`) |
+| `http::Client.send/get/post_bytes/post_json(..)` | first param `ctx: &Context`; `total_timeout` kept (min with ctx); `H3Client` also takes `&Context` | landed (cairn main `cad419ed6`, step 3.3) |
+| exhaustive `match` on `io::ErrorKind` / `HttpErrorKind` | add `.cancelled` arm | landed (cairn main `cad419ed6`, steps 1.1 / 3.3) |
 | `sql::SqlCancel`, `cancel_handle()` | `Canceller` / `&Context` (after split) | planned (G1.1 `std::context`) |
 | vx `running: AtomicShared<Atomic<bool>>`, veyl `core::clock::{Instant, DurationNs, Clock}` | `CancelSource` / `Context`; `time::{Instant, Duration, Clock}` (M) | planned (G1.1 `std::context`) |
 | raw `*_ns` timeout ints (e.g. `sql` `set_timeout_ns`) | `time::Duration` | planned (G1.0) |
