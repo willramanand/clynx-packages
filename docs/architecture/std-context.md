@@ -529,3 +529,10 @@ Deviations from §4 / §6, all accepted in review:
 - Cancel latency (`async_connect_cancel.cx`, blackhole x20): Windows mean 660 µs / worst 963 µs (200 ms deadline ->
   `timed_out` at 200 ms); Linux WSL mean 110 µs / worst 125 µs (200 ms deadline -> 206 ms). Windows 7/7 (+1 live TDS
   skip), Linux WSL 10/10 PASS, `--target linux-x64` & `macos-arm64` `--emit-obj` 152 objects OK.
+
+### Step 3.1 (cairn main `ec6e99e2a`, reviewer + verifier PASS)
+
+- Landed: `http::server` h1/h2 threaded over `&Context`, private `Drain` + `ConnSlotGuard`, `Exchange.context(): &Context from self`; `_with_shutdown` twins merged into `serve_conn`/`serve_h2_conn`; `ShutdownToken` temporarily retained for `router`/`h3` until Step 3.2/3.4.
+- Replaced idle 25/50/1 ms polls across accept, keep-alive, TLS handshake/read, shard monitor, and `H2PollerWait` with `listener.wait_readable(ctx)`, `wait_tcp_ready_or_cancel`, `Condvar`, `PollWaker.to_waker()`, and `H2AsyncDone.waker` (shard_drive expired-deadline drain guards `remaining()` with `!stopping` so graceful drain does not spin `poller.wait(..., 0)`).
+- Verified: 23/23 Windows HTTP/h1/h2/h3/poller tests + unscaled `shutdown_latency.exe` (`CRUX_TEST_SCALE_PCT=100`) PASS; `--target windows-x64`/`linux-x64`/`macos-arm64` `cruxc check` PASS. Linux WSL runtime blocked by missing Linux vendor-stage/nghttp2 (1.4 hardening debt). Pending quiet-window `benchmarks/http/run.py` A/B vs `crux-base`.
+- Review nits (carry): `serve_one_tls` (`server.cx:1593-1595`) dispatches sequential `serve_h2_conn` without `H2PollerWait`; intermediate commit `f4c4068b` fixed at `d06f68b9b`.

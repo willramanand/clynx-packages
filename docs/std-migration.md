@@ -61,8 +61,8 @@ Add deps as needed: `pg`, `mysql`, `mssql` (drivers), `sqlnative` (URL preset), 
 | Old | New | Status |
 |---|---|---|
 | `http::ShutdownToken.new/clone/shutdown/is_shutdown` | `context::CancelSource.new()`, `.canceller()`, `.cancel()`, `ctx.is_done()` | planned (G1.1 `std::context`) |
-| `ShutdownToken.active_connections/wait_drained` | removed (private `Drain`); `serve_with_drain` still returns `bool` | planned (G1.1 `std::context`) |
-| `serve*(server, listener, &tok)`, `serve_conn_with_shutdown`, `serve_h2_conn_with_shutdown`, `Server.serve*` | same names, `ctx: &Context` param; `_with_shutdown` twins merged into `serve_conn` / `serve_h2_conn` | planned (G1.1 `std::context`) |
+| `ShutdownToken.active_connections/wait_drained` | removed (private `Drain`); `serve_with_drain` still returns `bool` | landed on `http::server` (cairn main `ec6e99e2a`, step 3.1; `ShutdownToken` deleted in step 3.4) |
+| `serve*(server, listener, &tok)`, `serve_conn_with_shutdown`, `serve_h2_conn_with_shutdown`, `Server.serve*` | same names, `ctx: &Context` param; `_with_shutdown` twins merged into `serve_conn` / `serve_h2_conn` | landed on `http::server` (cairn main `ec6e99e2a`, step 3.1; `App`/`h3` in step 3.2) |
 | `os::windows::ServiceStopToken` (`is_stopped/request_stop/wait/wait_timeout/on_stop`), `run_service(fn(&ServiceStopToken))` | `fn(&Context)`; `is_done / Canceller.cancel / wait(null) / wait(t) / on_done(f).detach()`. Console mode (`run_service_or_console`): fails `.os_error` while a `SignalListener` / `SignalCancel` is active (was: ran without the Ctrl-C hook); a Ctrl-C arriving while an earlier one is unconsumed goes to the default handler (force-quit) | landed (cairn main `a1912cbde`, step 1.4) |
 | — | new `os::signal::cancel_on(signals, canceller): SignalCancel fails io::Error` (re-exported from `std::os`); shares the one process signal slot with `SignalListener` (2nd → `already_exists`) | landed (cairn main `a1912cbde`, step 1.4) |
 | `net::wait::{Waiter, Interrupter}` | `net::wait::wait(sock, interest, &ctx)` + `CancelSource` (old types now `pub(std)`, sql only, gone at the split) | landed (cairn main, step 1.2) |
