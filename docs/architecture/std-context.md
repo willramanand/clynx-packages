@@ -536,3 +536,17 @@ Deviations from §4 / §6, all accepted in review:
 - Replaced idle 25/50/1 ms polls across accept, keep-alive, TLS handshake/read, shard monitor, and `H2PollerWait` with `listener.wait_readable(ctx)`, `wait_tcp_ready_or_cancel`, `Condvar`, `PollWaker.to_waker()`, and `H2AsyncDone.waker` (shard_drive expired-deadline drain guards `remaining()` with `!stopping` so graceful drain does not spin `poller.wait(..., 0)`).
 - Verified: 23/23 Windows HTTP/h1/h2/h3/poller tests + unscaled `shutdown_latency.exe` (`CRUX_TEST_SCALE_PCT=100`) PASS; `--target windows-x64`/`linux-x64`/`macos-arm64` `cruxc check` PASS. Linux WSL runtime blocked by missing Linux vendor-stage/nghttp2 (1.4 hardening debt). Pending quiet-window `benchmarks/http/run.py` A/B vs `crux-base`.
 - Review nits (carry): `serve_one_tls` (`server.cx:1593-1595`) dispatches sequential `serve_h2_conn` without `H2PollerWait`; intermediate commit `f4c4068b` fixed at `d06f68b9b`.
+
+### Step 3.2 (cairn main `42ad27cc1`, reviewer + verifier PASS)
+
+- Landed: `App.serve*` (`http/router.cx`) and all `http/h3.cx` server entry points (`serve*`, `serve_with_drain`,
+  `serve_endpoint*`, `serve_handler*`) threaded over `ctx: &Context`; deleted temporary `ShutdownToken.context` /
+  `*_with_token` bridges from `http/server.cx` (`ShutdownToken` type retained until Step 3.4).
+- Replaced idle 25 ms polling in `http/h3.cx` (`h3_drive`, `serve_h3_pooled`, `serve_h3_sharded`) with
+  `Endpoint.pump_with_limit` woken by `ctx.hook_waker(w.to_waker())`, `Endpoint.demux_ctx(&demux_ctx)` woken by
+  `demux_cancel.cancel()` on final shard finish, and `seq_cst` Dekker handshake across `H3MonitorPark.sleeping`,
+  `busy_since`, and `finished` under unconditional `park.cv.wait`. Client-side `H3Client` polls remain for Step 3.3.
+- Verified: 22/22 Windows HTTP/h3/shutdown tests PASS; 27/27 `cruxc check` across `windows-x64`/`linux-x64`/`macos-arm64`
+  PASS; direct `shutdown_latency.exe` at `CRUX_TEST_SCALE_PCT=100` and `300` PASS (idle h3 shutdown < 10 ms scaled,
+  immediate-cancel Dekker, idle zero-wakeup CPU, expired-deadline drain no-spin). Linux WSL runtime blocked by missing
+  Linux vendor-stage/ngtcp2 (1.4 hardening debt).
