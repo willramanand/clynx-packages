@@ -54,7 +54,7 @@ Add deps as needed: `pg`, `mysql`, `mssql` (drivers), `sqlnative` (URL preset), 
 ## 3. Std additions with no migration (FYI)
 
 `memory::secure_zero`, `OpenOptions.regular_only`, `File.final_path`, `File.metadata`, `std::http::conditional`,
-`std::http::server` — main / branch. New modules from the gap sweep (G1–G4) land here as they ship.
+`std::http::server`, `std::encoding::{base32, pem, escape}` (`17719fe2d`) — main. New modules from the gap sweep (G1–G4) land here as they ship.
 
 ## 4. Shared-vocabulary changes (G1.1 rows: design `docs/architecture/std-context.md` §8)
 
@@ -70,7 +70,7 @@ Add deps as needed: `pg`, `mysql`, `mssql` (drivers), `sqlnative` (URL preset), 
 | `TcpStream.connect_timeout/connect_addrs_timeout/connect_host_timeout`, `connect`, `connect_host` | `TcpStream.connect(&ctx, addr)`, `connect_addrs(&ctx, addrs)`, `connect_host(&ctx, host, port)`; timeout = `&Context.timeout(d)`, no timeout = `&Context.none()`; deadline error is now kind `timed_out` code 0 (was the OS ETIMEDOUT / WSAETIMEDOUT code) | landed (cairn main `92c895f61`, step 2.1) |
 | `UnixStream.connect(_addr)(_timeout)` | `UnixStream.connect(&ctx, path)`, `connect_addr(&ctx, &addr)` | landed (cairn main `92c895f61`, step 2.1) |
 | `AsyncTcpStream.connect(_timeout/_addrs_timeout/_host_timeout)` | `AsyncTcpStream.connect(&ctx, ..)` / `connect_addrs` / `connect_host` | planned (G1.1 `std::context`) |
-| `TcpListener/UdpSocket.wait_readable(timeout): bool` | `wait_readable(&ctx): os::wait::WaitOutcome` | planned (G1.1 `std::context`) |
+| `TcpListener/UdpSocket.wait_readable(timeout): bool` | `wait_readable(&ctx): os::wait::WaitOutcome` (`TcpStream`/`UnixStream` also gain `set_context(&ctx)` / `clear_context()`, additive) | landed (cairn main `eb5be360a`, step 2.2) |
 | `http::Client.send/get/post_bytes/post_json(..)` | first param `ctx: &Context`; `total_timeout` kept (min with ctx) | planned (G1.1 `std::context`) |
 | exhaustive `match` on `io::ErrorKind` / `HttpErrorKind` | add `.cancelled` arm | planned (G1.1 `std::context`) |
 | `sql::SqlCancel`, `cancel_handle()` | `Canceller` / `&Context` (after split) | planned (G1.1 `std::context`) |
@@ -122,3 +122,10 @@ Add deps as needed: `pg`, `mysql`, `mssql` (drivers), `sqlnative` (URL preset), 
 |---|---|---|---|
 | `PathView.starts_with` / `strip_prefix` (and `Path` forms) on Windows-style paths | verbatim prefix ≠ plain prefix: `\\?\C:\a\b` does not start with `C:\a`, `\\?\UNC\srv\shr\x` not with `\\srv\shr` | verbatim drive / UNC prefix matches its plain form, both directions (drive letter case ignored); drive-relative `C:a` never matches `\\?\C:`; a verbatim server / share holding `/` never matches; a verbatim side holding `..` never matches the plain form (`normalize` leaves verbatim paths as they are, so `\\?\C:\root\..\x` must not pass a `C:\root` check); `Path` `==` stays bytewise. Check is lexical: containment = compare `fs::canonical` of both sides. Migrate: drop own `\\?\` stripping done only so containment checks pass (long `canonical` / `final_path` results come back verbatim) | branch (cairn `fix/path-verbatim-prefix-eq`) |
 | Language / compiler: subslice views (`xs[..]`, `xs[a..b]`, `q.v[..]`, the `for (x in xs)` view) in the borrow checker | a read through a view did not count as a use of its base, so the base's loans could be dropped early. A copy read through the view then carried no loans, and the rest of the body went unchecked: `if let v = found` (non-`Copy` optional) in a `for` gave E9000 "unchecked resource copy", and real moves and overwrites after that point were accepted | a view borrows its base's root local like `&xs` does (D769 referents). Reads through it keep the base's loans live: overwriting a borrowed source while a view can still reach it → E0202; moving a value from before the loop out on each iteration → E0203; the `if let` case → E0205. A view of a field (`q.v[..]`) keeps the loans of the whole root local `q` live, `q.w`'s included, the same as `&q.v`. Migrate: code that compiled only because checking had stopped now reports real errors; fix those (`if let v = &found`, a fresh value per iteration, end the view before the overwrite) | branch (cairn `fix/f3-iflet-move-loop`) |
+
+## 7. C interop (CI.3, design cairn `docs/architecture/dylib-interop-gaps.md`)
+
+| Change | Breaks | Migrate | Status |
+|---|---|---|---|
+| `std::dylib::DylibErrorKind` gains `abi_mismatch` (from `Library.require_abi`) | an exhaustive `match` on the kind without a `_` arm | add an `.abi_mismatch` arm (only `require_abi` produces it) | main (`d0ce360a1`) |
+| `std::dylib::DylibError` gains `pub expected: u32` and `pub found: u32` (set for `abi_mismatch`, 0 otherwise) | a `DylibError { .. }` struct literal | add `expected: 0, found: 0`; hand-rolled ABI version checks can become `try lib.require_abi("x_abi_version", X_ABI)` | main (`d0ce360a1`) |

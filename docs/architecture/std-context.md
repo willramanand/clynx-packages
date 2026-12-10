@@ -498,3 +498,20 @@ Deviations from §4 / §6, all accepted in review:
   flake (WSAETIMEDOUT, ~4-7/60 runs, also on main). Linux sql tests need the Linux vendored sqlite (1.4 debt).
 - Carry nit: `tests/std_os/net/connect_cancel.cx:304-308` comment, the localhost case may hit the `::1` attempt, not
   the black hole.
+
+### Step 2.2 (cairn main `eb5be360a`, reviewer + verifier PASS)
+
+- Landed: `TcpListener.wait_readable(&ctx)` / `UdpSocket.wait_readable(&ctx): os::wait::WaitOutcome` (callers in
+  `http/server.cx`, `net/quic/endpoint.cx`, `sql/tds/browser.cx`, and `t3_tds_ntlm_fedauth_browser.cx` updated);
+  `TcpStream` / `UnixStream.set_context(&ctx)` / `clear_context()` with heap-allocated `AtomicShared<StreamAbort>`
+  (move-safe `hook_raw` pointer) and `clear_abort_hook()` dropping/joining `DoneHook` strictly before
+  `wsa_closesocket` / `fd_handle` close; Windows `CancelIoEx` (`WSA_FLAG_OVERLAPPED`) + `shutdown(SD_BOTH)`;
+  POSIX/macOS `shutdown(SHUT_RDWR)`; bound ctx deadline enforced via `min(timeout, remaining)` and `ctx.check()`.
+- Fixed pre-existing POSIX `SO_RCVTIMEO` / `SO_SNDTIMEO` `EAGAIN`/`EWOULDBLOCK` -> `ErrorKind.timed_out` mapping
+  (only when `!nonblocking && active_us != 0`, leaving non-blocking `.would_block` intact).
+- Verified (`stream_abort.cx` + `verify_probe.cx`): TCP abort x100 mean 52 µs / worst 188 µs (Windows), mean 75 µs /
+  worst 160 µs (Linux WSL); Unix abort 57 µs (Windows), 62 µs (Linux); 1000-socket fd-reuse after drop OK;
+  `test_net_stream_abort` + 18 Windows net/caller tests PASS; 8 Linux WSL net tests PASS (`test_nc5_net_udp` blocked
+  by missing Linux vendored `aws-lc`, 1.4 hardening debt); `--target macos-arm64 --emit-obj` 283 objects OK.
+- Review nits (carry): `tests/std_os/net/stream_abort.cx:283,313` (`ms(0)` fallback and comment), optional checked-in
+  blocked-write abort test (`peek`/`write` verified via scratch probe).
