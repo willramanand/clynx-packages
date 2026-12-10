@@ -515,3 +515,17 @@ Deviations from §4 / §6, all accepted in review:
   by missing Linux vendored `aws-lc`, 1.4 hardening debt); `--target macos-arm64 --emit-obj` 283 objects OK.
 - Review nits (carry): `tests/std_os/net/stream_abort.cx:283,313` (`ms(0)` fallback and comment), optional checked-in
   blocked-write abort test (`peek`/`write` verified via scratch probe).
+
+### Step 2.3 (Phase 2 end; cairn main `ba8bc5bca`, reviewer + verifier PASS)
+
+- Landed: `AsyncTcpStream.connect(&ctx, addr)` / `connect_addrs(&ctx, addrs)` / `connect_host(&ctx, host, port)`
+  returning non-borrowing `Operation` leaves (`AsyncConnectOp`, `AsyncConnectAddrsOp`, `AsyncConnectHostOp` —
+  cloning `ctx` so callers can pass local/temporary narrowed contexts without E0209 frame borrows); all 3
+  `_timeout` twins deleted (`rg` grep gate = 0). `TcpConnectOp` uses `ctx.reason()` + `context::Done` + socket
+  registration (no per-op `timer::Sleep`), dropping `sock_reg` and `done` before `PendingConnect` closes its socket.
+- Updated `std::sql::async_sql::{mysql,pg,tds}` and `tests/fixtures/sql_async/{tcp_1000_echo,tls_async}`.
+- Closed all Phase 2 carry nits: `stdlib/std/os.cx:5` wrapped <= 98 cols; `run_service_or_console` `.os_error` test
+  added while holding a `SignalListener`; `connect_cancel.cx` `::1` comment; `stream_abort.cx` `ms(1)` fallback & comment.
+- Cancel latency (`async_connect_cancel.cx`, blackhole x20): Windows mean 660 µs / worst 963 µs (200 ms deadline ->
+  `timed_out` at 200 ms); Linux WSL mean 110 µs / worst 125 µs (200 ms deadline -> 206 ms). Windows 7/7 (+1 live TDS
+  skip), Linux WSL 10/10 PASS, `--target linux-x64` & `macos-arm64` `--emit-obj` 152 objects OK.
