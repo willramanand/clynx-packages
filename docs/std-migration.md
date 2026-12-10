@@ -54,7 +54,7 @@ Add deps as needed: `pg`, `mysql`, `mssql` (drivers), `sqlnative` (URL preset), 
 ## 3. Std additions with no migration (FYI)
 
 `memory::secure_zero`, `OpenOptions.regular_only`, `File.final_path`, `File.metadata`, `std::http::conditional`,
-`std::http::server`, `std::encoding::{base32, pem, escape}` (`17719fe2d`), `std::encoding::csv` (`aeb5a7aee`), `std::encoding::toml` (`5646664c9`), `std::encoding::xml` (`0aa9ff22b`), `std::archive::{tar, zip}` + `std::hash::crc32` + `std::compress::gzip::raw_deflate_*` (`836d7249b`), `std::term` (`78f7ea2ef`) — main. New modules from the gap sweep (G1–G4) land here as they ship.
+`std::http::server`, `std::encoding::{base32, pem, escape}` (`17719fe2d`), `std::encoding::csv` (`aeb5a7aee`), `std::encoding::toml` (`5646664c9`), `std::encoding::xml` (`0aa9ff22b`), `std::archive::{tar, zip}` + `std::hash::crc32` + `std::compress::gzip::raw_deflate_*` (`836d7249b`), `std::term` (`78f7ea2ef`), `std::uuid` + `std::math::decimal` + `random::OsRng impl Rng` (`1df480a1a`) — main. New modules from the gap sweep (G1–G4) land here as they ship.
 
 ## 4. Shared-vocabulary changes (G1.1 rows: design `docs/architecture/std-context.md` §8)
 
@@ -76,8 +76,8 @@ Add deps as needed: `pg`, `mysql`, `mssql` (drivers), `sqlnative` (URL preset), 
 | `sql::SqlCancel`, `cancel_handle()` | `Canceller` / `&Context` (after split) | planned (G1.1 `std::context`) |
 | vx `running: AtomicShared<Atomic<bool>>`, veyl `core::clock::{Instant, DurationNs, Clock}` | `CancelSource` / `Context`; `time::{Instant, Duration, Clock}` (M) | planned (G1.1 `std::context`) |
 | raw `*_ns` timeout ints (e.g. `sql` `set_timeout_ns`) | `time::Duration` | planned (G1.0) |
-| `sql::types::Uuid` | `std::uuid::Uuid` (sql re-exports during transition) | planned (G1.3) |
-| `sql::types::Decimal` | `std::math::decimal::Decimal` | planned (G1.3) |
+| `sql::types::Uuid` | `std::uuid::Uuid` (sql re-exports during transition; `Uuid.to_text` -> `Uuid.to_string()`) | landed (cairn main `1df480a1a`, G1.3) |
+| `sql::types::Decimal` | `std::math::decimal::Decimal` | landed (cairn main `1df480a1a`, G1.3) |
 | `sql` `Secret` | std `SecretBytes` (syn S17) | planned |
 
 ## 5. G1.0 audit changes (design `docs/architecture/std-vocabulary.md`; IDs = its rows; all planned)
