@@ -63,6 +63,14 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
       (`eq_sv`, `eq_ascii_icase`, `trim_sv`, `to_lower_ascii`) → `eq_ignore_ascii_case` / `trim_ascii` /
       `starts_with_ignore_ascii_case`; hand-rolled percent-decode → std `percent_decode`; needless `discard` on
       non-fallible calls; unused params not `_`-prefixed. Later rows (G0.7–G0.9) carry their own sweep.
+- [ ] G0.11 Borrowing boxed closures (found A0 verify 2026-12-11): no lifetime-bounded `own FnOnce` → std service
+      needs `unsafe erase_borrowed_once` to hand a borrowing closure to the SCM dispatcher. Language design.
+- [ ] G0.12 fmt-cx can't parse a pointer type argument (`Slot<*mut T>`) → `MainSlotPtr` aliases in service.cx.
+- [ ] G0.13 Linux vendored libs (found baseline-green 2026-12-11): sqlite recipe symbol allow-list Windows-only
+      (~31 POSIX refs refused) → every Linux conformance shard fails; c-ares has no Linux config. Plus: no script
+      stages `vendor-stage` in a fresh build dir.
+- [ ] G0.14 `Duration` ops (found A0 verify): `saturating_add`, `min` / `max`, integer divide / multiply → weft
+      watchdog + service `duration_ms_u32` hand-roll today. Sweep both repos after.
 
 ## G1 — std: cross-cutting foundations
 

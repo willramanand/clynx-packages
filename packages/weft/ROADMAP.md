@@ -70,7 +70,7 @@ Manual (user, from `samples/todo_api`, `clynx run`):
       cancel, G3.6 request scheme / is-secure
 
 ## A — audit fixes (2026-12-11, `docs/audit-2026-12-11.md` #n)
-- [ ] A0 cairn std: `Exchange.into_parts` keeps Context (#6), `Duration.parse` (#22), `SecretString`/`SecretBytes` (#16)
+- [x] A0 cairn std: `Exchange.into_parts` keeps Context (#6), `Duration.parse` (#22), `SecretString`/`SecretBytes` (#16)
 - [x] A1 weft sec: CORS creds+wildcard (#1), dotfiles (#3), form param cap + std percent_decode (#4, #19), Range seek (#10) + tests (#32)
 - [x] A2 weft ctx + lifecycle: `RequestContext.context()` (#6), health ctx/deadline/TTL (#7), drain_grace (#8), Windows service + systemd (#26)
       (needs cairn A0: std `into_parts` 3-tuple, `service::run_service_with`, `std::os::systemd`)
@@ -79,7 +79,9 @@ Manual (user, from `samples/todo_api`, `clynx run`):
       stop hooks + 2 s; ASP.NET `RequestAdditionalTime` parity)
 - [ ] A2 follow-ups: controller actions bind `&Context` directly (today via `RequestContext.context()`); systemd
       `STATUS=` / `RELOADING=1` (config reload) / `EXTEND_TIMEOUT_USEC` during long drains; weft-level
-      systemd test once std can receive unix datagrams (std test covers the wire format)
+      systemd test once std can receive unix datagrams (std test covers the wire format); preshutdown timeout is
+      written to the installed service config on every start (persistent, silent without change-config rights) →
+      doc it in the service guide, or move it to an installer step
 - [ ] Static files over MAX_PATH (260 chars) return 404: the `\\?\` prefix is kept on the opened file's real
       path but not on the root, so the containment check fails
 - [ ] A3 weft perf: dispatch borrows (#11), typed auth meta (#12), metric store (#13), lazy DI scope (#14), openapi bytes (#15), ParsedForm name index (linear lookup today, capped by FormLimits.max_params); bench A/B
@@ -87,6 +89,11 @@ Manual (user, from `samples/todo_api`, `clynx run`):
 - [ ] A5 design: DescribeResponse (#24), ws borrows/logger + same-origin default (#25, #2), trusted proxy (#27), raw_json (#28), docs escape/CSP (#9)
 - [ ] A7 Range planner → std conditional (pending cairn): weft `plan_ranges` / `if_range_allows` switch to the std multi-range planner + If-Range helper in `std::http::conditional` once it lands
 - [ ] A8 CORS registration hook: no HostBuilder / App CORS hook exists, so `CorsConfig.validate()` is manual (doc says call at startup); add `HostBuilder.cors(cfg)` that validates -> ConfigError
+- [ ] A9 Extract config + DI + host → own package (working name; `loom` taken by CLI row in repo ROADMAP P → rename
+      in design doc). After A5, before D14. Inject by default (drop per-field `@di::Inject`), borrowed `&T` injection
+      into `ref struct` controllers / filters (spike), eager validation, soundness review of `unsafe Share / Transfer`
+      on ServiceProvider, lazy scopes, primitive-impl boilerplate (~25 `inject_dep_type_id` impls) → blanket impl
+      or std gap row. DI opt-in: weft app without DI must build + run (test).
 - [x] A6 JOSE home (#23): stays in weft `auth.cx` now; moves to `knot` right after warp completes (user 2026-12-11)
 
 ## M4 — Later
