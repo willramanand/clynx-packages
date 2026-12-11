@@ -12,6 +12,8 @@ import std::io::stdio;
 import std::path::Path;
 import std::string::String;
 import std::string::StringView;
+import std::thread;
+import std::time::Instant;
 import weft;
 import weft::binding;
 import weft::config;
@@ -780,6 +782,180 @@ fn check_range(): bool {
     return ok_all;
 }
 
+// --- static TOCTOU: swapped directory / symlink between check and open ----------------------------
+
+fn body_of_dir(sdir: &weft::StaticDir, path: StringView): String {
+    match http::Request.new(.get, path) {
+        ok(r) => {
+            let resp = sdir.serve(&r);
+            if (resp.status.code != 200) {
+                return String.new();
+            }
+            return String.from_utf8_lossy(resp.body_bytes());
+        },
+        err(_) => {
+            return String.new();
+        },
+    }
+}
+
+fn unlink_any(path: &Path) {
+    match fs::remove_file(path) {
+        ok() => {},
+        err(_) => {
+            discard fs::remove_dir(path);
+        },
+    }
+}
+
+/// One swap cycle on `pub/f.txt`: an atomic rename puts a file link onto `target` in its place,
+/// then a second atomic rename puts a fresh real copy back. Each flip is one rename, so a
+/// request that checked the real file can open the link. Windows refuses to replace a file
+/// that is open, so a refused rename is retried. True when the link was in place this cycle.
+fn swap_cycle(file: &Path, tmp_link: &Path, tmp_real: &Path, target: &Path): bool {
+    match fs::symlink_file(target, tmp_link) {
+        ok() => {},
+        err(_) => {
+            return false;
+        },
+    }
+    var linked = false;
+    var tries: usize = 0;
+    while (!linked && tries < 1000) {
+        match fs::rename(tmp_link, file) {
+            ok() => {
+                linked = true;
+            },
+            err(_) => {},
+        }
+        tries += 1;
+    }
+    if (!linked) {
+        unlink_any(tmp_link);
+    }
+    match fs::write_file(tmp_real, "PUBLIC".bytes()) {
+        ok() => {},
+        err(_) => {
+            return false;
+        },
+    }
+    tries = 0;
+    while (tries < 100000) {
+        match fs::rename(tmp_real, file) {
+            ok() => {
+                return linked;
+            },
+            err(_) => {},
+        }
+        tries += 1;
+    }
+    return false;
+}
+
+/// Races `GET /pub/f.txt` against a thread that keeps swapping it for a link onto `target` for
+/// `millis`. Returns the number of responses that served `forbidden`.
+fn race_leaks(sdir: &weft::StaticDir, root: &Path, target: &Path, forbidden: StringView, millis: u64): usize {
+    let pubd = root.view().join("pub");
+    let file = pubd.view().join("f.txt");
+    let tmp_link = pubd.view().join("f.link");
+    let tmp_real = pubd.view().join("f.real");
+    let tgt = target.view().to_path();
+    let h = thread::start(
+        fn [move file, move tmp_link, move tmp_real, move tgt, move millis](): usize {
+            let t0 = Instant.now();
+            var cycles: usize = 0;
+            while (t0.elapsed().as_millis() < millis) {
+                if (swap_cycle(&file, &tmp_link, &tmp_real, &tgt)) {
+                    cycles += 1;
+                }
+            }
+            return cycles;
+        }
+    );
+    var leaks: usize = 0;
+    let t0 = Instant.now();
+    while (t0.elapsed().as_millis() < millis) {
+        let b = body_of_dir(sdir, "/pub/f.txt");
+        if (b.view() == forbidden) {
+            leaks += 1;
+        }
+    }
+    let cycles = (move h).join();
+    if (cycles == 0) {
+        discard stdio::eprintln("!!!!!!!! a1_security toctou: swapper made no cycle; swap race NOT exercised !!!!!!!!");
+    }
+    return leaks;
+}
+
+fn check_toctou(): bool {
+    let base = work_dir("a1_toctou");
+    let root = base.view().join("root");
+    let pub_dir = root.view().join("pub");
+    let hid = root.view().join(".hid");
+    let out = base.view().join("out");
+    if (!mkdir_or_fail(&pub_dir) || !mkdir_or_fail(&hid) || !mkdir_or_fail(&out)) {
+        return false;
+    }
+    if (!write_or_fail(&pub_dir.view().join("f.txt"), "PUBLIC".bytes())
+        || !write_or_fail(&hid.view().join("f.txt"), "HIDDEN".bytes())
+        || !write_or_fail(&out.view().join("f.txt"), "SECRET".bytes())) {
+        return false;
+    }
+    // Static links: file links onto an outside file and onto a hidden entry, and a directory
+    // link onto the outside directory.
+    let ln_out = root.view().join("ln_out.txt");
+    let ln_hid = root.view().join("ln_hid.txt");
+    let lnd_out = root.view().join("lnd_out");
+    var can_link = true;
+    match fs::symlink_file(&out.view().join("f.txt"), &ln_out) {
+        ok() => {},
+        err(_) => {
+            can_link = false;
+        },
+    }
+    if (can_link) {
+        discard fs::symlink_file(&hid.view().join("f.txt"), &ln_hid);
+        discard fs::symlink_dir(&out, &lnd_out);
+    }
+    if (!can_link) {
+        discard stdio::eprintln("!!!!!!!! a1_security SKIP toctou: this OS / user cannot create symlinks; symlink + swap guards NOT exercised !!!!!!!!");
+        discard fs::remove_dir_all(&base);
+        return true;
+    }
+    var ok_all = true;
+    let sdir = match weft::StaticDir.new(&root, weft::StaticConfig.default()) {
+        ok(s) => move s,
+        err(_) => {
+            return fail("toctou: StaticDir.new");
+        },
+    };
+    let baseline = body_of_dir(&sdir, "/pub/f.txt");
+    if (baseline.view() != "PUBLIC") {
+        ok_all = fail("toctou: baseline /pub/f.txt");
+    }
+    if (get_status_dir(&sdir, "/ln_out.txt") != 404) {
+        ok_all = fail("toctou: link onto outside file");
+    }
+    if (get_status_dir(&sdir, "/ln_hid.txt") != 404) {
+        ok_all = fail("toctou: link onto hidden file");
+    }
+    if (get_status_dir(&sdir, "/lnd_out/f.txt") != 404) {
+        ok_all = fail("toctou: dir link onto outside dir");
+    }
+    // Swap races: a request whose path check saw the real `pub/f.txt` must not serve the file the
+    // link points at once it is opened.
+    let out_f = out.view().join("f.txt");
+    let hid_f = hid.view().join("f.txt");
+    if (race_leaks(&sdir, &root, &out_f, "SECRET", 1500) != 0) {
+        ok_all = fail("toctou: swap race served the outside file");
+    }
+    if (race_leaks(&sdir, &root, &hid_f, "HIDDEN", 1500) != 0) {
+        ok_all = fail("toctou: swap race served the hidden file");
+    }
+    discard fs::remove_dir_all(&base);
+    return ok_all;
+}
+
 fn main(): i32 {
     var bad: i32 = 0;
     if (!check_cors()) {
@@ -793,6 +969,9 @@ fn main(): i32 {
     }
     if (!check_range()) {
         bad = bad | 8;
+    }
+    if (!check_toctou()) {
+        bad = bad | 16;
     }
     return bad;
 }

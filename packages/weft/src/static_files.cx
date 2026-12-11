@@ -646,18 +646,35 @@ fn StaticDir.resolve_candidate(
 
 fn serve_disk_file(
     cfg: &StaticConfig,
+    root: StringView,
     req: &Request,
     resolved: ResolvedDiskFile,
     clean_url: StringView,
     is_head: bool
 ): Response {
-    // Size, mtime and bytes all come from the one open handle (no stat / open TOCTOU window).
+    // `resolve_candidate` checked a path; a directory or link on that path can be swapped
+    // between that check and this open. So the opened handle itself is checked again: its
+    // final path (symlinks, junctions and 8.3 names resolved by the OS for this very file)
+    // must still lie strictly inside `root` and name no hidden entry, else 404. Size, mtime
+    // and every byte served then come from this one handle, so nothing after the open can
+    // reach a different file. Left open: a hard link inside the root onto an outside file
+    // (same inode, inside path) is served; the root owner controls hard links.
     var file = match fs::File.open(&resolved.canon) {
         ok(f) => move f,
         err(_) => {
             return not_found_response();
         },
     };
+    let opened = match file.final_path() {
+        ok(p) => move p,
+        err(_) => {
+            return not_found_response();
+        },
+    };
+    if (!is_strictly_inside(opened.as_bytes(), root.bytes())
+        || canonical_names_hidden(cfg, opened.as_bytes(), root.bytes())) {
+        return not_found_response();
+    }
     let meta = match file.metadata() {
         ok(m) => m,
         err(_) => {
@@ -840,6 +857,7 @@ pub fn StaticDir.serve(self: &Self, req: &Request): Response {
         if let found = move resolved {
             return serve_disk_file(
                 &self.cfg,
+                self.root.view(),
                 req,
                 move found,
                 parsed.clean_url.view(),
