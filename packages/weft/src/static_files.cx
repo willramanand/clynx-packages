@@ -52,7 +52,6 @@ fn eq_sv(a: StringView, b: StringView): bool {
 const MAX_BUFFERED_STATIC_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_BUFFERED_RANGE_BYTES: u64 = 1024 * 1024;
 const MAX_BUFFERED_MULTIRANGE_BYTES: u64 = 8 * 1024 * 1024;
-const SKIP_CHUNK_BYTES: usize = 65536;
 
 fn eq_bytes_exact(a: Slice<u8>, b: Slice<u8>): bool {
     if (a.len() != b.len()) {
@@ -116,36 +115,14 @@ pub fn StaticConfig.default(): Self {
     };
 }
 
-fn eq_bytes_icase(a: Slice<u8>, b: Slice<u8>): bool {
-    if (a.len() != b.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < a.len()) {
-        var ca = a[i];
-        var cb = b[i];
-        if (ca >= 65 && ca <= 90) {
-            ca += 32;
-        }
-        if (cb >= 65 && cb <= 90) {
-            cb += 32;
-        }
-        if (ca != cb) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
 /// True when the (decoded) path segment `seg` may be served under `cfg`'s hidden-file policy.
-fn hidden_segment_allowed(cfg: &StaticConfig, seg: Slice<u8>): bool {
-    if (seg.len() == 0 || seg[0] != 46 || (*cfg).serve_hidden) {
+fn hidden_segment_allowed(cfg: &StaticConfig, seg: StringView): bool {
+    if (!seg.starts_with(".") || (*cfg).serve_hidden) {
         return true;
     }
     var i: usize = 0;
     while (i < (*cfg).hidden_allow.len()) {
-        if (eq_bytes_icase((*cfg).hidden_allow[i].view().bytes(), seg)) {
+        if ((*cfg).hidden_allow[i].view().eq_ignore_ascii_case(seg)) {
             return true;
         }
         i += 1;
@@ -157,7 +134,7 @@ fn hidden_segment_allowed(cfg: &StaticConfig, seg: Slice<u8>): bool {
 fn request_names_hidden(cfg: &StaticConfig, sp: &SafePath): bool {
     var i: usize = 0;
     while (i < (*sp).segments.len()) {
-        if (!hidden_segment_allowed(cfg, (*sp).segments[i].view().bytes())) {
+        if (!hidden_segment_allowed(cfg, (*sp).segments[i].view())) {
             return true;
         }
         i += 1;
@@ -167,17 +144,20 @@ fn request_names_hidden(cfg: &StaticConfig, sp: &SafePath): bool {
 
 /// Checks every component of canonical file path `canon` below canonical `root` (both `/` and
 /// `\` separate). This catches what the request spelling hides: Windows 8.3 short names
-/// (`GIT~1`), trailing dots / spaces Win32 strips, and symlinks onto hidden entries.
+/// (`GIT~1`), trailing dots / spaces Win32 strips, and symlinks onto hidden entries. Non-UTF-8
+/// names are compared lossily (U+FFFD), which never turns a hidden name into a visible one.
 fn canonical_names_hidden(cfg: &StaticConfig, canon: Slice<u8>, root: Slice<u8>): bool {
     if ((*cfg).serve_hidden || canon.len() <= root.len()) {
         return false;
     }
-    let rel = canon[root.len()..canon.len()];
+    let rel_owned = String.from_utf8_lossy(canon[root.len()..canon.len()]);
+    let rel = rel_owned.view();
+    let rb = rel.bytes();
     var start: usize = 0;
     var i: usize = 0;
-    while (i <= rel.len()) {
-        if (i == rel.len() || rel[i] == 47 || rel[i] == 92) {
-            if (!hidden_segment_allowed(cfg, rel[start..i])) {
+    while (i <= rb.len()) {
+        if (i == rb.len() || rb[i] == b'/' || rb[i] == b'\\') {
+            if (!hidden_segment_allowed(cfg, rel.slice(start, i))) {
                 return true;
             }
             start = i + 1;
@@ -318,41 +298,28 @@ enum RangePlan {
     spans { list: ArrayList<RangeSpan> },
 }
 
-fn is_ows_byte(b: u8): bool {
-    return b == 32 || b == 9;
-}
-
-fn trim_ows_bytes(b: Slice<u8>): Slice<u8> {
-    var s: usize = 0;
-    var e = b.len();
-    while (s < e && is_ows_byte(b[s])) {
-        s += 1;
-    }
-    while (e > s && is_ows_byte(b[e - 1])) {
-        e -= 1;
-    }
-    return b[s..e];
-}
-
-fn parse_dec_u64(bytes: Slice<u8>): u64? {
-    if (bytes.len() == 0) {
+/// `bytes` as a `u64` when it is one or more ASCII digits and fits (RFC 9110 `1*DIGIT`). The
+/// digit check comes first because `u64.parse_str` also accepts a leading `+`.
+fn parse_range_int(text: StringView): u64? {
+    let b = text.bytes();
+    if (b.len() == 0) {
         return null;
     }
-    var acc: u64 = 0;
     var i: usize = 0;
-    while (i < bytes.len()) {
-        let b = bytes[i];
-        if (b < 48 || b > 57) {
+    while (i < b.len()) {
+        if (b[i] < b'0' || b[i] > b'9') {
             return null;
         }
-        let d = (b - 48) as u64;
-        if (acc > (18446744073709551615 - d) / 10) {
-            return null;
-        }
-        acc = acc * 10 + d;
         i += 1;
     }
-    return acc;
+    match u64.parse_str(text) {
+        ok(v) => {
+            return v;
+        },
+        err(_) => {
+            return null;
+        },
+    }
 }
 
 /// Adds `span` to `list`, merging it with every overlapping or adjacent span (RFC 9110 §14.6
@@ -384,114 +351,114 @@ fn add_coalesced(list: &mut ArrayList<RangeSpan>, span: RangeSpan) {
 }
 
 /// True unless an `If-Range` header is present and does not strongly match `etag` (RFC 9110
-/// §13.1.5). A date validator never matches: weft sends no `Last-Modified`.
+/// §13.1.5). A date validator never matches: weft sends no `Last-Modified`. A weak validator
+/// (`W/"..."`) never matches either.
 fn if_range_allows(req: &Request, etag: StringView, enable_etag: bool): bool {
     if let v = (*req).header("If-Range") {
-        let t = trim_ows_bytes(v.bytes());
-        let eb = etag.bytes();
-        if (!enable_etag || eb.len() < 2 || eb[0] != 34) {
+        if (!enable_etag || !etag.starts_with("\"")) {
             return false;
         }
-        return eq_bytes_exact(t, eb);
+        return v.trim_ascii() == etag;
     }
     return true;
 }
 
 /// Evaluates the `Range` header of `req` against `total` bytes (RFC 9110 §14.1-14.2):
-/// - absent, non-`bytes` unit, syntax error, `last < first`, or more than `max_ranges`
-///   range-specs -> `full` (the server ignores Range);
+/// - absent, non-`bytes` unit, syntax error, `last < first`, a number that overflows `u64`, or
+///   more than `max_ranges` range-specs -> `full` (the server ignores Range);
 /// - unsatisfiable members are dropped; none left -> `unsatisfiable`;
 /// - satisfiable members are clamped to `total - 1`, overlapping / adjacent ones coalesced,
 ///   and the rest kept in request order.
+///
+/// TODO(weft ROADMAP "Range planner → std conditional (pending cairn)"): replace with the std
+/// multi-range planner once `std::http::conditional` ships it.
 fn plan_ranges(req: &Request, total: u64, max_ranges: usize): RangePlan {
-    var raw: Slice<u8> = "".bytes();
+    var raw: StringView = "";
     if let r = (*req).header("Range") {
-        raw = trim_ows_bytes(r.bytes());
+        raw = r.trim_ascii();
     } else {
         return .full;
     }
-    if (raw.len() < 6 || !eq_bytes_icase(raw[0..6], "bytes=".bytes())) {
+    if (!raw.starts_with_ignore_ascii_case("bytes=")) {
         return .full;
     }
-    let spec = raw[6..raw.len()];
+    let spec = raw.slice(6, raw.byte_len());
     var limit = max_ranges;
     if (limit == 0) {
         limit = 1;
     }
     var spans = ArrayList<RangeSpan>.new();
     var members: usize = 0;
-    var start_i: usize = 0;
-    var i: usize = 0;
-    while (i <= spec.len()) {
-        if (i == spec.len() || spec[i] == 44) {
-            let el = trim_ows_bytes(spec[start_i..i]);
-            start_i = i + 1;
-            if (el.len() > 0) {
-                let seq = members;
-                members += 1;
-                if (members > limit) {
+    var parts = spec.split(",");
+    while (true) {
+        let piece_opt = parts.next();
+        if (piece_opt == null) {
+            break;
+        }
+        var el: StringView = "";
+        if let piece = piece_opt {
+            el = piece.trim_ascii();
+        }
+        if (el.byte_len() > 0) {
+            let seq = members;
+            members += 1;
+            if (members > limit) {
+                return .full;
+            }
+            var left: StringView = "";
+            var right: StringView = "";
+            if let lr = el.split_once("-") {
+                left = lr.0;
+                right = lr.1;
+            } else {
+                return .full;
+            }
+            if (right.find("-") != null) {
+                return .full;
+            }
+            if (left.byte_len() == 0) {
+                let n_opt = parse_range_int(right);
+                if (n_opt == null) {
                     return .full;
                 }
-                var dash: usize = el.len();
-                var dashes: usize = 0;
-                var k: usize = 0;
-                while (k < el.len()) {
-                    if (el[k] == 45) {
-                        dash = k;
-                        dashes += 1;
+                if let n = n_opt {
+                    if (n > 0 && total > 0) {
+                        let s = if (n >= total) { 0 as u64 } else { total - n };
+                        add_coalesced(&mut spans, RangeSpan { start: s, end: total - 1, seq: seq });
                     }
-                    k += 1;
                 }
-                if (dashes != 1) {
+            } else {
+                let a_opt = parse_range_int(left);
+                if (a_opt == null) {
                     return .full;
                 }
-                let left = el[0..dash];
-                let right = el[(dash + 1)..el.len()];
-                if (left.len() == 0) {
-                    let n_opt = parse_dec_u64(right);
-                    if (n_opt == null) {
-                        return .full;
-                    }
-                    if let n = n_opt {
-                        if (n > 0 && total > 0) {
-                            let s = if (n >= total) { 0 as u64 } else { total - n };
-                            add_coalesced(&mut spans, RangeSpan { start: s, end: total - 1, seq: seq });
-                        }
-                    }
+                var a: u64 = 0;
+                if let av = a_opt {
+                    a = av;
+                }
+                var e: u64 = 0;
+                if (right.byte_len() == 0) {
+                    e = if (total > 0) { total - 1 } else { 0 as u64 };
                 } else {
-                    let a_opt = parse_dec_u64(left);
-                    if (a_opt == null) {
+                    let b_opt = parse_range_int(right);
+                    if (b_opt == null) {
                         return .full;
                     }
-                    var a: u64 = 0;
-                    if let av = a_opt {
-                        a = av;
-                    }
-                    var e: u64 = 0;
-                    if (right.len() == 0) {
-                        e = if (total > 0) { total - 1 } else { 0 as u64 };
-                    } else {
-                        let b_opt = parse_dec_u64(right);
-                        if (b_opt == null) {
+                    if let bv = b_opt {
+                        if (bv < a) {
                             return .full;
                         }
-                        if let bv = b_opt {
-                            if (bv < a) {
-                                return .full;
-                            }
-                            e = bv;
-                        }
-                        if (total > 0 && e > total - 1) {
-                            e = total - 1;
-                        }
+                        e = bv;
                     }
-                    if (a < total) {
-                        add_coalesced(&mut spans, RangeSpan { start: a, end: e, seq: seq });
+                    if (total > 0 && e > total - 1) {
+                        e = total - 1;
                     }
+                }
+                if (a < total) {
+                    add_coalesced(&mut spans, RangeSpan { start: a, end: e, seq: seq });
                 }
             }
         }
-        i += 1;
     }
     if (members == 0) {
         return .full;
@@ -573,35 +540,22 @@ fn seek_to(file: &mut fs::File, offset: u64): bool {
     }
 }
 
-fn read_exact_or_less(file: &mut fs::File, want: usize): ArrayList<u8> fails IoError {
-    var out = ArrayList<u8>.new();
-    out.reserve(want);
-    var scratch: u8[SKIP_CHUNK_BYTES] = [0; SKIP_CHUNK_BYTES];
-    var rem = want;
-    while (rem > 0) {
-        var chunk = SKIP_CHUNK_BYTES;
-        if (rem < chunk) {
-            chunk = rem;
-        }
-        match (*file).read(&mut scratch[0..chunk]) {
-            ok(n) => {
-                if (n == 0) {
-                    return err(IoError { kind: IoErrorKind.unexpected_eof, code: 0 });
-                }
-                out.extend_from_slice(scratch[0..n]);
-                rem -= n;
-            },
-            err(e) => {
-                match e.kind {
-                    .interrupted => {},
-                    _ => {
-                        return err(e);
-                    },
-                }
-            },
-        }
+/// Appends exactly `want` bytes from `file`'s current offset to `out`, reading straight into
+/// `out`'s storage (no scratch buffer, no per-part copy).
+///
+/// @fails `unexpected_eof` when the file ends first (it shrank since `metadata`).
+fn read_append(file: &mut fs::File, out: &mut ArrayList<u8>, want: usize) fails IoError {
+    let old = (*out).len();
+    (*out).resize_zeroed(old + want);
+    match io::read_exact(file, (*out).as_mut_slice()[old..(old + want)]) {
+        ok() => {
+            return ok();
+        },
+        err(e) => {
+            (*out).truncate(old);
+            return err(e);
+        },
     }
-    return ok(move out);
 }
 
 /// Filesystem-backed static directory and SPA server.
@@ -754,8 +708,9 @@ fn serve_disk_file(
                         return not_found_response();
                     }
                     var resp = if (span_len <= MAX_BUFFERED_RANGE_BYTES) {
-                        match read_exact_or_less(&mut file, span_len as usize) {
-                            ok(buf) => Response.bytes(206, mime_v, move buf),
+                        var buf = ArrayList<u8>.new();
+                        match read_append(&mut file, &mut buf, span_len as usize) {
+                            ok() => Response.bytes(206, mime_v, move buf),
                             err(_) => {
                                 return not_found_response();
                             },
@@ -787,8 +742,8 @@ fn serve_disk_file(
                         if (!seek_to(&mut file, sp.start)) {
                             return not_found_response();
                         }
-                        match read_exact_or_less(&mut file, (sp.end - sp.start + 1) as usize) {
-                            ok(part) => body.extend_from_slice(part.as_slice()),
+                        match read_append(&mut file, &mut body, (sp.end - sp.start + 1) as usize) {
+                            ok() => {},
                             err(_) => {
                                 return not_found_response();
                             },

@@ -9,48 +9,6 @@ import std::http::message::Response;
 import std::string::String;
 import std::string::StringView;
 
-fn eq_sv(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (ab[i] != bb[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
-fn eq_ascii_icase(a: StringView, b: StringView): bool {
-    return eq_bytes_icase(a.bytes(), b.bytes());
-}
-
-fn eq_bytes_icase(ab: Slice<u8>, bb: Slice<u8>): bool {
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        var ca = ab[i];
-        var cb = bb[i];
-        if (ca >= 65 && ca <= 90) {
-            ca += 32;
-        }
-        if (cb >= 65 && cb <= 90) {
-            cb += 32;
-        }
-        if (ca != cb) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
 /// Configuration for `apply_security_headers`. Any non-null field is emitted on responses.
 pub struct SecurityHeadersConfig {
     /// `Strict-Transport-Security` header value (default `"max-age=31536000; includeSubDomains"`).
@@ -157,7 +115,7 @@ pub fn CorsConfig.validate(self: &Self): void fails ConfigError {
     var i: usize = 0;
     while (i < self.allowed_origins.len()) {
         let o = self.allowed_origins[i].view();
-        if (eq_sv(o, "*")) {
+        if (o == "*") {
             return err(
                 ConfigError.of(
                     .config_validation,
@@ -166,7 +124,7 @@ pub fn CorsConfig.validate(self: &Self): void fails ConfigError {
                 )
             );
         }
-        if (self.allow_credentials && eq_ascii_icase(o, "null")) {
+        if (self.allow_credentials && o.eq_ignore_ascii_case("null")) {
             return err(
                 ConfigError.of(
                     .config_validation,
@@ -203,13 +161,13 @@ fn push_u64_str(v: u64): String {
 /// Allowlist match only: the wildcard path never reaches here, and `null` is never reflected
 /// together with credentials.
 fn origin_allowed(cfg: &CorsConfig, origin: StringView): bool {
-    if ((*cfg).allow_credentials && eq_ascii_icase(origin, "null")) {
+    if ((*cfg).allow_credentials && origin.eq_ignore_ascii_case("null")) {
         return false;
     }
     var i: usize = 0;
     while (i < (*cfg).allowed_origins.len()) {
         let o = (*cfg).allowed_origins[i].view();
-        if (!eq_sv(o, "*") && eq_sv(o, origin)) {
+        if (o != "*" && o == origin) {
             return true;
         }
         i += 1;
@@ -217,40 +175,25 @@ fn origin_allowed(cfg: &CorsConfig, origin: StringView): bool {
     return false;
 }
 
-fn is_ows(b: u8): bool {
-    return b == 32 || b == 9;
-}
-
 /// True when any `Vary` field value lists the `Origin` token or `*` (tokens are
-/// case-insensitive, comma-separated, OWS-trimmed; RFC 9110 §12.5.5).
+/// case-insensitive, comma-separated, whitespace-trimmed; RFC 9110 §12.5.5).
 fn has_vary_origin(resp: &Response): bool {
     let hdrs = (*resp).headers.as_slice();
     var i: usize = 0;
     while (i < hdrs.len()) {
-        if (eq_ascii_icase(hdrs[i].name.view(), "vary")) {
-            let vb = hdrs[i].value.view().bytes();
-            var start: usize = 0;
-            var k: usize = 0;
-            while (k <= vb.len()) {
-                if (k == vb.len() || vb[k] == 44) {
-                    var s = start;
-                    var e = k;
-                    while (s < e && is_ows(vb[s])) {
-                        s += 1;
-                    }
-                    while (e > s && is_ows(vb[e - 1])) {
-                        e -= 1;
-                    }
-                    let tok = vb[s..e];
-                    if (tok.len() == 1 && tok[0] == 42) {
-                        return true;
-                    }
-                    if (eq_bytes_icase(tok, "origin".bytes())) {
-                        return true;
-                    }
-                    start = k + 1;
+        if (hdrs[i].name.view().eq_ignore_ascii_case("vary")) {
+            var toks = hdrs[i].value.view().split(",");
+            while (true) {
+                let tok_opt = toks.next();
+                if (tok_opt == null) {
+                    break;
                 }
-                k += 1;
+                if let tok = tok_opt {
+                    let t = tok.trim_ascii();
+                    if (t == "*" || t.eq_ignore_ascii_case("origin")) {
+                        return true;
+                    }
+                }
             }
         }
         i += 1;

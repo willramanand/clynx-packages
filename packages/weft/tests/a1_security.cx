@@ -25,10 +25,6 @@ fn fail(tag: StringView): bool {
     return false;
 }
 
-fn eq_sv(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 fn req_with(path: StringView, name: StringView, value: StringView): http::Request? {
     let base = match http::Request.new(.get, path) {
         ok(r) => move r,
@@ -53,7 +49,7 @@ fn count_vary_origin(resp: &http::Response): usize {
         let nb = hdrs[i].name.view();
         if (nb.byte_len() == 4 && (nb.starts_with("Vary") || nb.starts_with("vary"))) {
             let v = hdrs[i].value.view();
-            if (eq_sv(v, "Origin") || eq_sv(v, "origin")) {
+            if (v.eq_ignore_ascii_case("origin")) {
                 n += 1;
             }
         }
@@ -89,7 +85,7 @@ fn check_cors(): bool {
             return false;
         }
         if let aco = resp.headers.get("Access-Control-Allow-Origin") {
-            if (eq_sv(aco, "https://evil.example")) {
+            if (aco == "https://evil.example") {
                 return false;
             }
         }
@@ -115,7 +111,7 @@ fn check_cors(): bool {
         var resp = http::Response.text(200, "ok");
         middleware::apply_cors(&req, &mut resp, &cfg);
         if let aco = resp.headers.get("Access-Control-Allow-Origin") {
-            if (!eq_sv(aco, "https://app.example")) {
+            if (aco != "https://app.example") {
                 return false;
             }
         } else {
@@ -194,7 +190,7 @@ fn check_cors(): bool {
         var resp = http::Response.text(200, "ok");
         middleware::apply_cors(&req, &mut resp, &wild);
         if let aco = resp.headers.get("Access-Control-Allow-Origin") {
-            if (!eq_sv(aco, "*")) {
+            if (aco != "*") {
                 return false;
             }
         } else {
@@ -344,7 +340,7 @@ fn check_dotfiles(): bool {
                 match http::Request.new(.get, "/GIT~1/config") {
                     ok(r) => {
                         let resp = sdir.serve(&r);
-                        if (eq_sv(String.from_utf8_lossy(resp.body_bytes()).view(), "[core]")) {
+                        if (resp.body_bytes().eq("[core]".bytes())) {
                             ok_all = fail("dotfiles: 8.3 short name GIT~1 served .git/config");
                         }
                     },
@@ -531,7 +527,7 @@ fn check_form(): bool {
     var cli = srv.client();
     let ct = "application/x-www-form-urlencoded";
     let r1 = cli.post("/f/echo").bytes(ct, "name=a%2Bb+c".bytes()).send();
-    if (r1.status != 200 || !eq_sv(r1.text(), "a+b c")) {
+    if (r1.status != 200 || r1.text() != "a+b c") {
         ok_all = fail("form: e2e normal");
     }
     let r2 = cli.post("/f/echo").bytes(ct, over_cap.as_slice()).send();
@@ -553,7 +549,7 @@ fn check_form(): bool {
     };
     var cli2 = srv2.client();
     let r3 = cli2.post("/f/echo").bytes(ct, "name=x&b=1".bytes()).send();
-    if (r3.status != 200 || !eq_sv(r3.text(), "x")) {
+    if (r3.status != 200 || r3.text() != "x") {
         ok_all = fail("form: e2e custom within cap");
     }
     let r4 = cli2.post("/f/echo").bytes(ct, "name=x&b=1&c=2".bytes()).send();
@@ -598,13 +594,13 @@ fn range_get(t: &RangeTarget, path: StringView, range: StringView, if_range: Str
 
 fn header_is(resp: &http::Response, name: StringView, want: StringView): bool {
     if let v = resp.headers.get(name) {
-        return eq_sv(v, want);
+        return v == want;
     }
     return false;
 }
 
 fn body_is(resp: &http::Response, want: StringView): bool {
-    return eq_sv(String.from_utf8_lossy(resp.body_bytes()).view(), want);
+    return resp.body_bytes().eq(want.bytes());
 }
 
 /// `total`-byte fixture `0123456789ABCDEF` repeated; checks single, suffix, multi, overlap,
@@ -758,7 +754,7 @@ fn check_range(): bool {
     // Large offset, small span: exact bytes from the seek target.
     let off: usize = 2 * 1024 * 1024 + 3;
     let rb = range_get(&td, "/big.bin", "bytes=2097155-2097170", null);
-    if (rb.status.code != 206 || !eq_bytes(rb.body_bytes(), big.as_slice()[off..(off + 16)])) {
+    if (rb.status.code != 206 || !rb.body_bytes().eq(big.as_slice()[off..(off + 16)])) {
         ok_all = fail("range: large offset small span");
     }
     // Suffix over the buffering threshold streams from the seek target (Response.file body).
@@ -774,8 +770,7 @@ fn check_range(): bool {
             },
         }
         let wb = wire.as_bytes();
-        if (wb.len() < 1500000 || !eq_bytes(
-            wb[(wb.len() - 1500000)..wb.len()],
+        if (wb.len() < 1500000 || !wb[(wb.len() - 1500000)..wb.len()].eq(
             big.as_slice()[(big_len - 1500000)..big_len]
         )) {
             ok_all = fail("range: large suffix bytes");
@@ -783,20 +778,6 @@ fn check_range(): bool {
     }
     discard fs::remove_dir_all(&root);
     return ok_all;
-}
-
-fn eq_bytes(a: Slice<u8>, b: Slice<u8>): bool {
-    if (a.len() != b.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < a.len()) {
-        if (a[i] != b[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
 }
 
 fn main(): i32 {
