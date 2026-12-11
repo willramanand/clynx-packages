@@ -98,7 +98,10 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
          `std::encoding` = byte / text codecs only (base64, base32, hex, pem, escape / percent).
       2. One typed-mapping vocabulary: shared `@serial::{Skip, Default, Rename, DenyUnknown}` across formats;
          format-only annotations stay per format (`@json::SkipIfNull`, `@csv::Column`, `@xml::Attribute`).
-         Today `Skip` / `Default` / `DenyUnknown` exist 3× (`@json::`, `@toml::`, `@csv::`).
+         Today `Skip` / `Default` / `DenyUnknown` exist 3× (`@json::`, `@toml::`, `@csv::`). New format (std or
+         pkg: yaml, msgpack, shuttle protobuf) = read shared set via `meta` + add own. Rules: format-specific beats
+         shared (`@serial::Rename("a")` + `@json::Rename("b")` → json `b`, rest `a`); each format declares the
+         shared ones it supports → unsupported use = compile error, never silently ignored.
       3. Same API shape per format: `Reader` / `Writer` / DOM (`Document` or `Value`, one name) / `decode<T>` /
          `encode<T>`, one error shape (kind + line / col), one `Limits` struct for untrusted input (depth, size,
          count). Gap: xml has no typed mapping → add.
