@@ -38,6 +38,15 @@ Design: `docs/architecture/weft.md`. Steps gate on build + touched tests; networ
 - [ ] D11 Auth (std crypto check first)
 - [ ] D12 Ops: health, request log, metrics
 
+## A — audit fixes (2026-12-11, `docs/audit-2026-12-11.md` #n)
+- [ ] A0 cairn std: `Exchange.into_parts` keeps Context (#6), `Duration.parse` (#22), `SecretString`/`SecretBytes` (#16)
+- [ ] A1 weft sec: CORS creds+wildcard (#1), dotfiles (#3), form param cap + std percent_decode (#4, #19), Range seek (#10) + tests (#32)
+- [ ] A2 weft ctx + lifecycle: `RequestContext.context()` (#6), health ctx/deadline/TTL (#7), drain_grace (#8), Windows service + systemd (#26)
+- [ ] A3 weft perf: dispatch borrows (#11), typed auth meta (#12), metric store (#13), lazy DI scope (#14), openapi bytes (#15); bench A/B
+- [ ] A4 weft vocab: StringView helpers (#21), SystemTime (#17), std Duration/Secret (#16, #22), std http types / cookie jar (#18, #20)
+- [ ] A5 design: DescribeResponse (#24), ws borrows/logger + same-origin default (#25, #2), trusted proxy (#27), raw_json (#28), docs escape/CSP (#9)
+- [ ] A6 decide JOSE home: weft vs `knot` (#23) — user call
+
 ## M4 — Later
 - [ ] D13 Views
 - [ ] D14 Async handlers (blocked on async std http)
