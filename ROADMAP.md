@@ -90,6 +90,19 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 - [ ] G2.6 `std::encoding::escape::escape_js_string` (found weft M3 S4): JS string-literal escape safe inside an inline
       HTML `<script>` (`\`, quotes, `<` `>` `&`, C0 + DEL, U+2028 / U+2029 -> `\uXXXX`; UTF-8 kept). weft carries
       `openapi::js_string_escape` until then; swap it for the std call + drop the local copy.
+- [ ] G2.7 Data-format pass (user 2026-12-11: json top-level, toml / xml / csv under `encoding` = history accident —
+      json landed 11-28, `encoding` made 12-06 for byte codecs, later formats copied it). Design doc first (cairn
+      `docs/architecture/data-formats.md`). Decided:
+      1. Layout: structured formats top-level peers → `std::json`, `std::toml`, `std::xml`, `std::csv`.
+         `std::encoding` = byte / text codecs only (base64, base32, hex, pem, escape / percent).
+      2. One typed-mapping vocabulary: shared `@serial::{Skip, Default, Rename, DenyUnknown}` across formats;
+         format-only annotations stay per format (`@json::SkipIfNull`, `@csv::Column`, `@xml::Attribute`).
+         Today `Skip` / `Default` / `DenyUnknown` exist 3× (`@json::`, `@toml::`, `@csv::`).
+      3. Same API shape per format: `Reader` / `Writer` / DOM (`Document` or `Value`, one name) / `decode<T>` /
+         `encode<T>`, one error shape (kind + line / col), one `Limits` struct for untrusted input (depth, size,
+         count). Gap: xml has no typed mapping → add.
+      4. Sweep both repos (~24 files import `encoding::{toml,xml,csv}`, 37 import `std::json`) + migration rows;
+         no aliases left behind (no consumers frozen).
 
 ## G3 — std: net + security
 
