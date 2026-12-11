@@ -10,6 +10,7 @@ module test_m3_ws;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::context::CancelSource;
+import std::env;
 import std::http::message::Request;
 import std::http::message::Response;
 import std::http::websocket;
@@ -56,6 +57,36 @@ fn fail(label: StringView) {
     discard io::stderr().write_str(label);
     discard io::stderr().write_str("\n");
     assert(false, "m3_ws assertion failed");
+}
+
+/// Per-step deadline for live session I/O (ms, before scaling). Generous so a loaded gate run
+/// (parallel builds + TLS) does not trip it; a real hang still fails within one step's bound.
+const STEP_BOUND_MS: u64 = 10000;
+
+/// `CRUX_TEST_SCALE_PCT` (>= 100) widens time bounds on slow machines, as in `ws_cancel.cx`.
+fn scale_pct(): u64 {
+    match env::var_str("CRUX_TEST_SCALE_PCT") {
+        ok(v) => {
+            if let s = &v {
+                match s.view().parse<u64>() {
+                    ok(n) => {
+                        if (n >= 100) {
+                            return n;
+                        }
+                    },
+                    err(_e) => {},
+                }
+            }
+        },
+        err(_e) => {},
+    }
+    return 100;
+}
+
+/// Fresh deadline for one session step (connect, one frame round-trip, close). One shared
+/// session-wide timeout made the later steps flaky under load.
+fn step_ctx(): Context {
+    return Context.timeout(Duration.from_millis((STEP_BOUND_MS * scale_pct() + 99) / 100));
 }
 
 fn sv_eq(a: StringView, b: StringView): bool {
@@ -733,8 +764,8 @@ fn with_header(cfg: websocket::WsClientConfig, name: StringView, value: StringVi
 fn check_room_session(url_base: StringView, client: websocket::WsClientConfig, label: StringView): i64 {
     var url = String.from(url_base);
     url.push_str("/rooms/r1?topic=news");
-    let ctx = Context.timeout(Duration.from_secs(5));
-    var w = match websocket::connect_with(&ctx, url.view(), with_header(move client, "Authorization", bearer("alice").view())) {
+    let connect_ctx = step_ctx();
+    var w = match websocket::connect_with(&connect_ctx, url.view(), with_header(move client, "Authorization", bearer("alice").view())) {
         ok(w) => move w,
         err(e) => {
             discard io::stderr().write_str(e.description());
@@ -742,14 +773,18 @@ fn check_room_session(url_base: StringView, client: websocket::WsClientConfig, l
             return -1;
         },
     };
-    let hello = if let h = read_hello(&mut w, &ctx) { move h } else { fail("hello frame"); return -1; };
+    let hello_ctx = step_ctx();
+    let hello = if let h = read_hello(&mut w, &hello_ctx) { move h } else { fail("hello frame"); return -1; };
     check(sv_eq(hello.room.view(), "r1"), "path param via WsSession");
     check(sv_eq(hello.topic.view(), "news"), "query param via WsSession");
     check(sv_eq(hello.sub.view(), "alice"), "principal via WsSession");
     check(hello.scope_a > 0 && hello.scope_a == hello.scope_b, "one DI scope per session (same scoped instance)");
-    check(ping_round_trip(&mut w, &ctx, 41, "h\u{e9}llo \"json\""), "JSON frame round-trip");
-    check(ping_round_trip(&mut w, &ctx, 7, ""), "second JSON frame round-trip");
-    discard w.close(&ctx, 1000, "bye");
+    let rt1_ctx = step_ctx();
+    check(ping_round_trip(&mut w, &rt1_ctx, 41, "h\u{e9}llo \"json\""), "JSON frame round-trip");
+    let rt2_ctx = step_ctx();
+    check(ping_round_trip(&mut w, &rt2_ctx, 7, ""), "second JSON frame round-trip");
+    let close_ctx = step_ctx();
+    discard w.close(&close_ctx, 1000, "bye");
     return hello.scope_a;
 }
 
