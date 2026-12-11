@@ -1,0 +1,1725 @@
+/// D12 Observability, Metrics & Health Checks (`weft::ops`):
+/// - `OpsConfig`, `OpsMetrics`, `span_context(ctx)`, `ops_middleware` (W3C `traceparent`, `X-Request-Id`,
+///   `std::diag::trace::Tracer`, `std::diag::metric::Meter`, structured `std::log::JsonLogger` with secret redaction)
+/// - `PrometheusMetricStore` (`MetricListener`, bounded `max_metric_series` cardinality cap, deterministic exposition)
+/// - `HealthStatus`, `HealthKind`, `HealthCheck`, `HealthRegistry`, `mount_health_endpoints`, `mount_metrics_endpoint`.
+module ops;
+
+import auth;
+import di::InjectField;
+import router::App;
+import router::ConfigError;
+import router::Next;
+import router::RequestContext;
+import router::RouteMeta;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::context::Context;
+import std::diag::listener;
+import std::diag::metric;
+import std::diag::trace;
+import std::diag::value::Tag;
+import std::diag::value::Value as DiagValue;
+import std::fmt;
+import std::http::message::Response;
+import std::http::message::ResponseBody;
+import std::http::types::Headers;
+import std::http::types::Method;
+import std::http::types::QueryParam;
+import std::http::types::Status;
+import std::http::types::is_valid_header_value;
+import std::io::buffered::ByteWriter;
+import std::io::error::Error as IoError;
+import std::json::writer::Format;
+import std::json::writer::WriteError;
+import std::json::writer::Writer;
+import std::log::json_logger as jlog;
+import std::memory::core as memory;
+import std::ops::Eq;
+import std::string::String;
+import std::string::StringView;
+import std::string::float as sfloat;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
+
+fn eq_sv(a: StringView, b: StringView): bool {
+    let ab = a.bytes();
+    let bb = b.bytes();
+    if (ab.len() != bb.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < ab.len()) {
+        if (ab[i] != bb[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn to_lower_ascii(b: u8): u8 {
+    if (b >= b'A' && b <= b'Z') {
+        return b + 32;
+    }
+    return b;
+}
+
+fn eq_ascii_icase(a: StringView, b: StringView): bool {
+    let ab = a.bytes();
+    let bb = b.bytes();
+    if (ab.len() != bb.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < ab.len()) {
+        if (to_lower_ascii(ab[i]) != to_lower_ascii(bb[i])) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn cmp_sv(a: StringView, b: StringView): i32 {
+    let ab = a.bytes();
+    let bb = b.bytes();
+    var n = ab.len();
+    if (bb.len() < n) {
+        n = bb.len();
+    }
+    var i: usize = 0;
+    while (i < n) {
+        if (ab[i] < bb[i]) {
+            return -1;
+        }
+        if (ab[i] > bb[i]) {
+            return 1;
+        }
+        i += 1;
+    }
+    if (ab.len() < bb.len()) {
+        return -1;
+    }
+    if (ab.len() > bb.len()) {
+        return 1;
+    }
+    return 0;
+}
+
+fn push_u64_dec(dst: &mut String, value: u64) {
+    if (value == 0) {
+        dst.push_str("0");
+        return;
+    }
+    var digits: u8[24] = [0; 24];
+    var count: usize = 0;
+    var v = value;
+    while (v > 0) {
+        digits[count] = b'0' + ((v % 10) as u8);
+        v = v / 10;
+        count += 1;
+    }
+    var bytes = ArrayList<u8>.with_capacity(count);
+    while (count > 0) {
+        count -= 1;
+        bytes.push(digits[count]);
+    }
+    dst.push_str(String.from_utf8_lossy(bytes.as_slice()).view());
+}
+
+fn format_f64_compact(value: f64): String {
+    if (value != value) {
+        return String.from("NaN");
+    }
+    if (value > 1.7976931348623157e308) {
+        return String.from("+Inf");
+    }
+    if (value < -1.7976931348623157e308) {
+        return String.from("-Inf");
+    }
+    var buf: u8[48] = [0; 48];
+    let n = sfloat::format_f64(value, (&mut buf)[0..48]);
+    return String.from_utf8_lossy((&buf)[0..n]);
+}
+
+/// D12 observability, metrics, access logging, and health endpoint configuration.
+///
+/// SAFETY: All fields are owned scalar configuration values (`String`, `ArrayList<String>`, enums, primitives).
+pub struct OpsConfig impl InjectField, unsafe Share, unsafe Transfer {
+    /// Logical service name emitted on traces/meters.
+    pub service_name: String;
+    /// Logical service version emitted on traces/meters.
+    pub service_version: String;
+    /// Enable server request tracing spans.
+    pub trace_requests: bool;
+    /// Honor valid incoming W3C `traceparent` headers.
+    pub trust_incoming_traceparent: bool;
+    /// Stamp `traceparent` header on outgoing HTTP responses.
+    pub emit_traceparent_header: bool;
+    /// Header name used for correlation / request IDs (default `"X-Request-Id"`).
+    pub request_id_header: String;
+    /// Emit structured JSON access log lines via `std::log::JsonLogger`.
+    pub log_requests: bool;
+    /// Minimum log level for request access logs.
+    pub log_min_level: jlog::Level;
+    /// Record built-in HTTP and WebSocket metrics on `std::diag::metric`.
+    pub metrics_enabled: bool;
+    /// Expose Prometheus `/metrics` endpoint (explicit opt-in; default `false`).
+    pub expose_metrics_endpoint: bool;
+    /// HTTP path for Prometheus metrics (default `"/metrics"`).
+    pub metrics_path: String;
+    /// Require D11 authentication on the metrics endpoint (default `false`).
+    pub metrics_require_auth: bool;
+    /// Maximum unique `(metric, labels)` series tracked before rolling labels into `route="_overflow"`.
+    pub max_metric_series: usize;
+    /// Expose `/health/live` and `/health/ready` endpoints (default `true`).
+    pub expose_health_endpoints: bool;
+    /// Liveness probe endpoint path (default `"/health/live"`).
+    pub live_path: String;
+    /// Readiness probe endpoint path (default `"/health/ready"`).
+    pub ready_path: String;
+    /// Include per-check names and details in health JSON responses (`false` in prod, `true` in dev/test).
+    pub expose_health_details: bool;
+    /// Return HTTP 503 for `.degraded` health status (default `false`: 200 unless `.unhealthy`).
+    pub degraded_returns_503: bool;
+    /// Overall deadline budget for running health checks on a probe request (default `5s`).
+    pub max_probe_budget: Duration;
+    /// Case-insensitive header names whose values are always masked `[REDACTED]` in diagnostic dumps.
+    pub redacted_headers: ArrayList<String>;
+}
+
+/// Returns hardened default D12 `OpsConfig`.
+pub fn OpsConfig.default(): Self {
+    var redacted = ArrayList<String>.new();
+    redacted.push(String.from("authorization"));
+    redacted.push(String.from("cookie"));
+    redacted.push(String.from("set-cookie"));
+    redacted.push(String.from("x-api-key"));
+    redacted.push(String.from("proxy-authorization"));
+    return OpsConfig {
+        service_name: String.from("weft-service"),
+        service_version: String.from("0.1.0"),
+        trace_requests: true,
+        trust_incoming_traceparent: true,
+        emit_traceparent_header: true,
+        request_id_header: String.from("X-Request-Id"),
+        log_requests: true,
+        log_min_level: .info,
+        metrics_enabled: true,
+        expose_metrics_endpoint: false,
+        metrics_path: String.from("/metrics"),
+        metrics_require_auth: false,
+        max_metric_series: 4096,
+        expose_health_endpoints: true,
+        live_path: String.from("/health/live"),
+        ready_path: String.from("/health/ready"),
+        expose_health_details: false,
+        degraded_returns_503: false,
+        max_probe_budget: Duration.from_secs(5),
+        redacted_headers: move redacted,
+    };
+}
+
+/// Constructs an `OpsConfig` with `service_name` and `service_version`.
+pub fn OpsConfig.with_service(service_name: StringView, service_version: StringView): Self {
+    var cfg = OpsConfig.default();
+    cfg.service_name = String.from(service_name);
+    cfg.service_version = String.from(service_version);
+    return move cfg;
+}
+
+/// Returns true if header `name` matches a redacted sensitive header.
+pub fn OpsConfig.is_redacted_header(self: &Self, name: StringView): bool {
+    var i: usize = 0;
+    while (i < self.redacted_headers.len()) {
+        if (eq_ascii_icase(self.redacted_headers[i].view(), name)) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+/// Masks sensitive header values using `[REDACTED]`.
+pub fn redact_headers(headers: &Headers, cfg: &OpsConfig): ArrayList<QueryParam> {
+    var out = ArrayList<QueryParam>.new();
+    let slice = headers.as_slice();
+    var i: usize = 0;
+    while (i < slice.len()) {
+        let name = slice[i].name.view();
+        if (cfg.is_redacted_header(name)) {
+            out.push(QueryParam { key: String.from(name), value: String.from("[REDACTED]") });
+        } else {
+            out.push(
+                QueryParam { key: String.from(name), value: String.from(slice[i].value.view()) }
+            );
+        }
+        i += 1;
+    }
+    return move out;
+}
+
+/// Clones `OpsConfig`.
+pub fn OpsConfig.clone(self: &Self): Self {
+    return clone_ops_config(self);
+}
+
+fn clone_ops_config(src: &OpsConfig): OpsConfig {
+    var redacted = ArrayList<String>.new();
+    var i: usize = 0;
+    while (i < src.redacted_headers.len()) {
+        redacted.push(String.from(src.redacted_headers[i].view()));
+        i += 1;
+    }
+    return OpsConfig {
+        service_name: String.from(src.service_name.view()),
+        service_version: String.from(src.service_version.view()),
+        trace_requests: src.trace_requests,
+        trust_incoming_traceparent: src.trust_incoming_traceparent,
+        emit_traceparent_header: src.emit_traceparent_header,
+        request_id_header: String.from(src.request_id_header.view()),
+        log_requests: src.log_requests,
+        log_min_level: src.log_min_level,
+        metrics_enabled: src.metrics_enabled,
+        expose_metrics_endpoint: src.expose_metrics_endpoint,
+        metrics_path: String.from(src.metrics_path.view()),
+        metrics_require_auth: src.metrics_require_auth,
+        max_metric_series: src.max_metric_series,
+        expose_health_endpoints: src.expose_health_endpoints,
+        live_path: String.from(src.live_path.view()),
+        ready_path: String.from(src.ready_path.view()),
+        expose_health_details: src.expose_health_details,
+        degraded_returns_503: src.degraded_returns_503,
+        max_probe_budget: src.max_probe_budget,
+        redacted_headers: move redacted,
+    };
+}
+
+/// Returns the active W3C `SpanContext` stored on `ctx` by `ops_middleware`, if any.
+pub fn span_context(ctx: &RequestContext): &trace::SpanContext? from ctx {
+    return ctx.get<trace::SpanContext>();
+}
+
+/// Built-in D12 server metrics and lock-free concurrency gauges.
+///
+/// SAFETY: All metric handles wrap `AtomicShared<InstrumentInfo>` and counters use `Atomic<i64>`.
+pub struct OpsMetrics impl unsafe Share, unsafe Transfer {
+    pub requests_total: metric::Counter;
+    pub request_duration_ms: metric::Histogram;
+    pub active_requests_gauge: metric::Gauge;
+    pub ws_active_connections_gauge: metric::Gauge;
+    pub active_requests: AtomicShared<Atomic<i64>>;
+    pub ws_active_connections: AtomicShared<Atomic<i64>>;
+}
+
+/// Creates `OpsMetrics` registered against `Meter.new("weft.http.server", service_version)`.
+pub fn OpsMetrics.new(service_version: StringView): Self {
+    let meter = metric::Meter.new("weft.http.server", service_version);
+    return OpsMetrics {
+        requests_total: meter.counter(
+            "http_server_requests_total",
+            "1",
+            "Total handled HTTP requests"
+        ),
+        request_duration_ms: meter.histogram(
+            "http_server_request_duration_ms",
+            "ms",
+            "HTTP request latency distribution in milliseconds"
+        ),
+        active_requests_gauge: meter.gauge(
+            "http_server_active_requests",
+            "1",
+            "Currently in-flight HTTP requests"
+        ),
+        ws_active_connections_gauge: meter.gauge(
+            "http_server_ws_active_connections",
+            "1",
+            "Currently open WebSocket connections"
+        ),
+        active_requests: AtomicShared.new(Atomic<i64>.new(0)),
+        ws_active_connections: AtomicShared.new(Atomic<i64>.new(0)),
+    };
+}
+
+/// Clones handle references sharing the same instruments and atomic gauges.
+pub fn OpsMetrics.clone(self: &Self): Self {
+    return OpsMetrics {
+        requests_total: self.requests_total.clone(),
+        request_duration_ms: self.request_duration_ms.clone(),
+        active_requests_gauge: self.active_requests_gauge.clone(),
+        ws_active_connections_gauge: self.ws_active_connections_gauge.clone(),
+        active_requests: self.active_requests.clone(),
+        ws_active_connections: self.ws_active_connections.clone(),
+    };
+}
+
+/// Increments active WebSocket connections gauge.
+pub fn OpsMetrics.ws_opened(self: &Self) {
+    let cur = self.ws_active_connections.get().fetch_add_wrapping_explicit(1, .acq_rel) + 1;
+    let empty: Tag[0] = [];
+    self.ws_active_connections_gauge.set(cur, empty[..]);
+}
+
+/// Decrements active WebSocket connections gauge.
+pub fn OpsMetrics.ws_closed(self: &Self) {
+    let cur = self.ws_active_connections.get().fetch_sub_wrapping_explicit(1, .acq_rel) - 1;
+    let empty: Tag[0] = [];
+    self.ws_active_connections_gauge.set(cur, empty[..]);
+}
+
+fn sanitize_request_id(raw: StringView): String? {
+    let b = raw.bytes();
+    if (b.len() == 0 || b.len() > 128) {
+        return null;
+    }
+    var i: usize = 0;
+    while (i < b.len()) {
+        let ch = b[i];
+        if (ch <= 0x20 || ch >= 0x7F) {
+            return null;
+        }
+        i += 1;
+    }
+    return String.from(raw);
+}
+
+fn status_class_str(code: u16): StringView {
+    if (code >= 500) {
+        return "5xx";
+    }
+    if (code >= 400) {
+        return "4xx";
+    }
+    if (code >= 300) {
+        return "3xx";
+    }
+    if (code >= 200) {
+        return "2xx";
+    }
+    return "1xx";
+}
+
+fn is_valid_route_path_match(route_label: StringView, cfg_path: StringView): bool {
+    if (cfg_path.byte_len() == 0) {
+        return false;
+    }
+    return eq_sv(route_label, cfg_path);
+}
+
+fn run_ops_middleware(
+    ctx: &mut RequestContext,
+    next: &mut Next,
+    cfg: &OpsConfig,
+    metrics: &OpsMetrics,
+    tracer: &trace::Tracer,
+    logger: &jlog::JsonLogger?
+): Response {
+    var parent_sc: trace::SpanContext? = null;
+    if (cfg.trace_requests && cfg.trust_incoming_traceparent) {
+        if let tp = ctx.req.headers.get("traceparent") {
+            match trace::SpanContext.parse_traceparent(tp) {
+                ok(parsed) => {
+                    parent_sc = parsed;
+                },
+                err(_) => {},
+            }
+        }
+    }
+
+    let method_owned = String.from(ctx.req.method.as_str());
+    let route_owned = if (ctx.route_pattern.is_empty()) {
+        String.from("_unmatched")
+    } else {
+        String.from(ctx.route_pattern.view())
+    };
+    let method_label = method_owned.view();
+    let route_label = route_owned.view();
+
+    var span_name = String.from(method_label);
+    span_name.push_str(" ");
+    span_name.push_str(route_label);
+
+    var span_tags: Tag[2] = [
+        Tag.str("http.request.method", method_label),
+        Tag.str("http.route", route_label),
+    ];
+    let parent_ref: &trace::SpanContext? = if let p = &parent_sc { p } else { null };
+    var span = if (cfg.trace_requests) {
+        tracer.start_span_with_tags(span_name.view(), parent_ref, .server, span_tags[..])
+    } else {
+        tracer.start_span(span_name.view(), parent_ref, .server)
+    };
+
+    var active_sc = *span.context();
+    if (!active_sc.is_valid() && cfg.trace_requests) {
+        active_sc = trace::SpanContext.new(
+            trace::TraceId.random(),
+            trace::SpanId.random(),
+            trace::TRACE_FLAG_SAMPLED,
+            false
+        );
+    }
+    if (active_sc.is_valid()) {
+        ctx.set(active_sc);
+    }
+
+    var req_id = String.new();
+    if (!cfg.request_id_header.is_empty()) {
+        if let incoming_id = ctx.req.headers.get(cfg.request_id_header.view()) {
+            if let clean = sanitize_request_id(incoming_id) {
+                req_id = move clean;
+            }
+        }
+    }
+    if (req_id.is_empty()) {
+        if (active_sc.is_valid()) {
+            req_id = active_sc.trace_id.to_hex();
+        } else {
+            req_id = trace::TraceId.random().to_hex();
+        }
+    }
+    ctx.trace_id = String.from(req_id.view());
+
+    if (cfg.metrics_enabled) {
+        let cur = metrics.active_requests.get().fetch_add_wrapping_explicit(1, .acq_rel) + 1;
+        let empty: Tag[0] = [];
+        metrics.active_requests_gauge.set(cur, empty[..]);
+    }
+
+    let t0 = Instant.now();
+    var resp = next.run(ctx);
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let status_code = resp.status.code;
+    let sclass = status_class_str(status_code);
+
+    if (cfg.metrics_enabled) {
+        let cur = metrics.active_requests.get().fetch_sub_wrapping_explicit(1, .acq_rel) - 1;
+        let empty: Tag[0] = [];
+        metrics.active_requests_gauge.set(cur, empty[..]);
+        var mtags: Tag[3] = [
+            Tag.str("method", method_label),
+            Tag.str("route", route_label),
+            Tag.str("status_class", sclass),
+        ];
+        metrics.requests_total.inc(mtags[..]);
+        metrics.request_duration_ms.record(elapsed_ms, mtags[..]);
+    }
+
+    if (!cfg.request_id_header.is_empty() && is_valid_header_value(req_id.view())) {
+        discard resp.headers.set(cfg.request_id_header.view(), req_id.view());
+    }
+    if (cfg.emit_traceparent_header && active_sc.is_valid()) {
+        let tp_out = active_sc.format_traceparent();
+        discard resp.headers.set("traceparent", tp_out.view());
+    }
+
+    if (cfg.trace_requests) {
+        span.set_tag(Tag.i64("http.response.status_code", status_code as i64));
+        if (status_code >= 500) {
+            span.set_error("server error");
+        } else {
+            span.set_ok();
+        }
+        (move span).end();
+    }
+
+    if (cfg.log_requests) {
+        if let lg = logger {
+            let is_health = is_valid_route_path_match(route_label, cfg.live_path.view()) || is_valid_route_path_match(route_label, cfg.ready_path.view());
+            var lvl = jlog::Level.info;
+            if (status_code >= 500) {
+                lvl = .error;
+            } else if (status_code >= 400) {
+                lvl = .warn;
+            } else if (is_health) {
+                lvl = .debug;
+            }
+            var status_str = String.new();
+            push_u64_dec(&mut status_str, status_code as u64);
+            let dur_str = format_f64_compact(elapsed_ms);
+            let span_hex = if (active_sc.is_valid()) {
+                active_sc.span_id.to_hex()
+            } else {
+                String.from("0000000000000000")
+            };
+            let ran_str = if (ctx.handler_ran) { "true" } else { "false" };
+            var subject_owned = String.new();
+            var has_subject = false;
+            if let p = auth::principal(&*ctx) {
+                subject_owned = String.from(p.subject.view());
+                has_subject = true;
+            }
+            if (has_subject) {
+                var fields: jlog::Field[9] = [
+                    jlog::Field.of("method", method_label),
+                    jlog::Field.of("route", route_label),
+                    jlog::Field.of("status", status_str.view()),
+                    jlog::Field.of("duration_ms", dur_str.view()),
+                    jlog::Field.of("trace_id", ctx.trace_id.view()),
+                    jlog::Field.of("span_id", span_hex.view()),
+                    jlog::Field.of("remote_addr", ctx.req.remote_addr.view()),
+                    jlog::Field.of("handler_ran", ran_str),
+                    jlog::Field.of("subject", subject_owned.view()),
+                ];
+                lg.log(lvl, "http.request", fields[..]);
+            } else {
+                var fields: jlog::Field[8] = [
+                    jlog::Field.of("method", method_label),
+                    jlog::Field.of("route", route_label),
+                    jlog::Field.of("status", status_str.view()),
+                    jlog::Field.of("duration_ms", dur_str.view()),
+                    jlog::Field.of("trace_id", ctx.trace_id.view()),
+                    jlog::Field.of("span_id", span_hex.view()),
+                    jlog::Field.of("remote_addr", ctx.req.remote_addr.view()),
+                    jlog::Field.of("handler_ran", ran_str),
+                ];
+                lg.log(lvl, "http.request", fields[..]);
+            }
+        }
+    }
+
+    return move resp;
+}
+
+/// Installs D12 `OpsConfig`, `OpsMetrics`, and outermost `OpsMiddleware` on `app`.
+/// Prepends middleware so it wraps Stage 1 policies, D11 auth, filters, and handlers.
+pub fn install_ops(app: &mut App, cfg: OpsConfig) {
+    let metrics = OpsMetrics.new(cfg.service_version.view());
+    let logger: jlog::JsonLogger? = if (cfg.log_requests) {
+        jlog::JsonLogger.to_stderr(cfg.log_min_level)
+    } else {
+        null
+    };
+    install_ops_with_logger(app, move cfg, move metrics, move logger);
+}
+
+/// Installs D12 `OpsConfig`, `OpsMetrics`, and outermost `OpsMiddleware` with explicit `logger`.
+pub fn install_ops_with_logger(
+    app: &mut App,
+    cfg: OpsConfig,
+    metrics: OpsMetrics,
+    logger: jlog::JsonLogger?
+) {
+    let cfg_shared = AtomicShared.new(clone_ops_config(&cfg));
+    let metrics_shared = AtomicShared.new(metrics.clone());
+    app.set_extension(move cfg);
+    app.set_extension(move metrics);
+    let tracer = trace::Tracer.new("weft.http.server", cfg_shared.get().service_version.view());
+    app.prepend_middleware(
+        fn [move cfg_shared, move metrics_shared, move tracer, move logger](
+            ctx: &mut RequestContext,
+            next: &mut Next
+        ): Response {
+            let logger_ref: &jlog::JsonLogger? = if let lg = &logger { lg } else { null };
+            return run_ops_middleware(
+                ctx,
+                next,
+                cfg_shared.get(),
+                metrics_shared.get(),
+                &tracer,
+                logger_ref
+            );
+        }
+    );
+}
+
+// ----------------------------------------------------------------------------
+// PrometheusMetricStore & MetricListener Lifecycle
+// ----------------------------------------------------------------------------
+
+const PROM_BUCKET_COUNT: usize = 12;
+
+fn prom_bucket_bound(idx: usize): f64 {
+    return match idx {
+        0 => 1.0,
+        1 => 5.0,
+        2 => 10.0,
+        3 => 25.0,
+        4 => 50.0,
+        5 => 100.0,
+        6 => 250.0,
+        7 => 500.0,
+        8 => 1000.0,
+        9 => 2500.0,
+        10 => 5000.0,
+        _ => 10000.0,
+    };
+}
+
+fn prom_bucket_label(idx: usize): StringView {
+    return match idx {
+        0 => "1",
+        1 => "5",
+        2 => "10",
+        3 => "25",
+        4 => "50",
+        5 => "100",
+        6 => "250",
+        7 => "500",
+        8 => "1000",
+        9 => "2500",
+        10 => "5000",
+        _ => "10000",
+    };
+}
+
+fn sanitize_prom_metric_name(raw: StringView): String {
+    var out = ArrayList<u8>.with_capacity(raw.byte_len());
+    let b = raw.bytes();
+    var i: usize = 0;
+    while (i < b.len()) {
+        let ch = b[i];
+        let valid = (ch >= b'a' && ch <= b'z') || (ch >= b'A' && ch <= b'Z') || (ch >= b'0' && ch <= b'9') || ch == b'_' || ch == b':';
+        if (valid) {
+            if (i == 0 && ch >= b'0' && ch <= b'9') {
+                out.push(b'_');
+            }
+            out.push(ch);
+        } else {
+            out.push(b'_');
+        }
+        i += 1;
+    }
+    if (out.is_empty()) {
+        return String.from("weft_metric");
+    }
+    return String.from_utf8_lossy(out.as_slice());
+}
+
+fn sanitize_prom_label_name(raw: StringView): String {
+    var out = ArrayList<u8>.with_capacity(raw.byte_len());
+    let b = raw.bytes();
+    var i: usize = 0;
+    while (i < b.len()) {
+        let ch = b[i];
+        let valid = (ch >= b'a' && ch <= b'z') || (ch >= b'A' && ch <= b'Z') || (ch >= b'0' && ch <= b'9') || ch == b'_';
+        if (valid) {
+            if (i == 0 && ch >= b'0' && ch <= b'9') {
+                out.push(b'_');
+            }
+            out.push(ch);
+        } else {
+            out.push(b'_');
+        }
+        i += 1;
+    }
+    if (out.is_empty()) {
+        return String.from("label");
+    }
+    return String.from_utf8_lossy(out.as_slice());
+}
+
+fn push_prom_escaped_value(dst: &mut String, val: StringView) {
+    let b = val.bytes();
+    var i: usize = 0;
+    var run_start: usize = 0;
+    while (i < b.len()) {
+        let ch = b[i];
+        if (ch == b'\\' || ch == b'"' || ch == b'\n') {
+            if (i > run_start) {
+                dst.push_str(String.from_utf8_lossy(b[run_start..i]).view());
+            }
+            if (ch == b'\\') {
+                dst.push_str("\\\\");
+            } else if (ch == b'"') {
+                dst.push_str("\\\"");
+            } else {
+                dst.push_str("\\n");
+            }
+            i += 1;
+            run_start = i;
+        } else {
+            i += 1;
+        }
+    }
+    if (i > run_start) {
+        dst.push_str(String.from_utf8_lossy(b[run_start..i]).view());
+    }
+}
+
+fn push_prom_help_escaped(dst: &mut String, val: StringView) {
+    let b = val.bytes();
+    var i: usize = 0;
+    var run_start: usize = 0;
+    while (i < b.len()) {
+        let ch = b[i];
+        if (ch == b'\\' || ch == b'\n') {
+            if (i > run_start) {
+                dst.push_str(String.from_utf8_lossy(b[run_start..i]).view());
+            }
+            if (ch == b'\\') {
+                dst.push_str("\\\\");
+            } else {
+                dst.push_str("\\n");
+            }
+            i += 1;
+            run_start = i;
+        } else {
+            i += 1;
+        }
+    }
+    if (i > run_start) {
+        dst.push_str(String.from_utf8_lossy(b[run_start..i]).view());
+    }
+}
+
+fn diag_value_to_string(v: &DiagValue): String {
+    match *v {
+        .i64 { value } => {
+            var s = String.new();
+            if (value < 0) {
+                s.push_str("-");
+                let mag = ((0 - (value + 1)) as u64) + 1;
+                push_u64_dec(&mut s, mag);
+            } else {
+                push_u64_dec(&mut s, value as u64);
+            }
+            return move s;
+        },
+        .u64 { value } => {
+            var s = String.new();
+            push_u64_dec(&mut s, value);
+            return move s;
+        },
+        .f64 { value } => {
+            return format_f64_compact(value);
+        },
+        .bool { value } => {
+            if (value) {
+                return String.from("true");
+            }
+            return String.from("false");
+        },
+        .str { value } => {
+            return String.from(value);
+        },
+    }
+}
+
+fn format_prom_labels(tags: Slice<Tag>, force_overflow_route: bool): String {
+    var pairs = ArrayList<QueryParam>.new();
+    var i: usize = 0;
+    var saw_route = false;
+    while (i < tags.len()) {
+        let k = sanitize_prom_label_name(tags[i].key);
+        if (force_overflow_route) {
+            if (eq_sv(k.view(), "route")) {
+                if (!saw_route) {
+                    pairs.push(QueryParam { key: move k, value: String.from("_overflow") });
+                    saw_route = true;
+                }
+                i += 1;
+                continue;
+            }
+        }
+        let v_owned = diag_value_to_string(&tags[i].value);
+        pairs.push(QueryParam { key: move k, value: move v_owned });
+        i += 1;
+    }
+    if (force_overflow_route && !saw_route) {
+        pairs.clear();
+        pairs.push(QueryParam { key: String.from("route"), value: String.from("_overflow") });
+    }
+    // Insertion sort by key for canonical label key ordering.
+    var a: usize = 1;
+    while (a < pairs.len()) {
+        var b = a;
+        while (b > 0 && cmp_sv(pairs[b - 1].key.view(), pairs[b].key.view()) > 0) {
+            let p1 = (&raw pairs[b - 1]).cast_mut();
+            let p2 = (&raw pairs[b]).cast_mut();
+            unsafe {
+                memory::swap(&mut *p1, &mut *p2);
+            }
+            b -= 1;
+        }
+        a += 1;
+    }
+    var out = String.new();
+    i = 0;
+    while (i < pairs.len()) {
+        if (i > 0) {
+            out.push_str(",");
+        }
+        out.push_str(pairs[i].key.view());
+        out.push_str("=\"");
+        push_prom_escaped_value(&mut out, pairs[i].value.view());
+        out.push_str("\"");
+        i += 1;
+    }
+    return move out;
+}
+
+struct PromSeries {
+    label_key: String;
+    counter_u64: u64;
+    float_val: f64;
+    gauge_i64: i64;
+    hist_buckets: u64[12];
+    hist_total_count: u64;
+    hist_sum: f64;
+}
+
+fn PromSeries.new(label_key: String): Self {
+    return PromSeries {
+        label_key: move label_key,
+        counter_u64: 0,
+        float_val: 0.0,
+        gauge_i64: 0,
+        hist_buckets: [0; 12],
+        hist_total_count: 0,
+        hist_sum: 0.0,
+    };
+}
+
+struct PromFamily {
+    name: String;
+    description: String;
+    kind: metric::InstrumentKind;
+    series: ArrayList<PromSeries>;
+}
+
+struct PromStoreInner {
+    max_series: usize;
+    total_series: usize;
+    families: ArrayList<PromFamily>;
+}
+
+fn PromStoreInner.find_family(self: &mut Self, name: StringView): usize? {
+    var i: usize = 0;
+    while (i < self.families.len()) {
+        if (eq_sv(self.families[i].name.view(), name)) {
+            return i;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn PromFamily.find_series(self: &mut Self, label_key: StringView): usize? {
+    var i: usize = 0;
+    while (i < self.series.len()) {
+        if (eq_sv(self.series[i].label_key.view(), label_key)) {
+            return i;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+/// Bounded thread-safe Prometheus `MetricListener` with `max_metric_series` cardinality cap.
+///
+/// SAFETY: All mutable family/series state is protected by `mu: Mutex<PromStoreInner>`.
+pub struct PrometheusMetricStore impl listener::MetricListener, InjectField, unsafe Share, unsafe Transfer {
+    mu: Mutex<PromStoreInner>;
+}
+
+/// Creates a `PrometheusMetricStore` enforcing `max_series` unique label sets (default `4096` if 0).
+pub fn PrometheusMetricStore.new(max_series: usize): Self {
+    let cap = if (max_series == 0) { 4096 as usize } else { max_series };
+    return PrometheusMetricStore {
+        mu: Mutex<PromStoreInner>.new(
+            PromStoreInner {
+                max_series: cap,
+                total_series: 0,
+                families: ArrayList<PromFamily>.new(),
+            }
+        ),
+    };
+}
+
+/// Returns the total number of distinct metric series currently tracked.
+pub fn PrometheusMetricStore.series_count(self: &Self): usize {
+    let g = self.mu.lock();
+    return g.get().total_series;
+}
+
+/// Records one `std::diag::metric` observation under the store mutex with cardinality capping.
+pub fn PrometheusMetricStore.on_metric(
+    self: &Self,
+    info: &metric::InstrumentInfo,
+    value: metric::MetricValue,
+    tags: Slice<Tag>
+) {
+    let clean_name = sanitize_prom_metric_name(info.name.view());
+    let lkey = format_prom_labels(tags, false);
+    var guard = self.mu.lock();
+    let st = guard.get_mut();
+
+    var fam_idx: usize = 0;
+    if let fi = st.find_family(clean_name.view()) {
+        fam_idx = fi;
+    } else {
+        st.families.push(
+            PromFamily {
+                name: move clean_name,
+                description: String.from(info.description.view()),
+                kind: info.kind,
+                series: ArrayList<PromSeries>.new(),
+            }
+        );
+        fam_idx = st.families.len() - 1;
+    }
+
+    var s_idx: usize = 0;
+    var found = false;
+    if let si = st.families[fam_idx].find_series(lkey.view()) {
+        s_idx = si;
+        found = true;
+    } else if (st.total_series < st.max_series) {
+        st.families[fam_idx].series.push(PromSeries.new(move lkey));
+        s_idx = st.families[fam_idx].series.len() - 1;
+        st.total_series += 1;
+        found = true;
+    }
+
+    if (!found) {
+        let ov_key = format_prom_labels(tags, true);
+        if let si = st.families[fam_idx].find_series(ov_key.view()) {
+            s_idx = si;
+        } else {
+            let pure_ov = String.from("route=\"_overflow\"");
+            if let si2 = st.families[fam_idx].find_series(pure_ov.view()) {
+                s_idx = si2;
+            } else {
+                // Allow at most one _overflow series per family beyond max_series.
+                st.families[fam_idx].series.push(PromSeries.new(move pure_ov));
+                s_idx = st.families[fam_idx].series.len() - 1;
+                st.total_series += 1;
+            }
+        }
+    }
+
+    let ser = &mut st.families[fam_idx].series[s_idx];
+    match value {
+        .counter_u64 { delta } => {
+            ser.counter_u64 += delta;
+        },
+        .counter_f64 { delta } => {
+            ser.float_val += delta;
+        },
+        .gauge_i64 { value: gv } => {
+            ser.gauge_i64 = gv;
+        },
+        .gauge_f64 { value: gv } => {
+            ser.float_val = gv;
+        },
+        .histogram_f64 { value: sample } => {
+            ser.hist_total_count += 1;
+            ser.hist_sum += sample;
+            var bi: usize = 0;
+            while (bi < PROM_BUCKET_COUNT) {
+                if (sample <= prom_bucket_bound(bi)) {
+                    ser.hist_buckets[bi] += 1;
+                }
+                bi += 1;
+            }
+        },
+    }
+}
+
+fn append_prom_series_name_with_labels(
+    dst: &mut String,
+    name: StringView,
+    labels: StringView,
+    extra_le: StringView?
+) {
+    dst.push_str(name);
+    let has_l = labels.byte_len() > 0;
+    if let le = extra_le {
+        dst.push_str("{");
+        if (has_l) {
+            dst.push_str(labels);
+            dst.push_str(",");
+        }
+        dst.push_str("le=\"");
+        dst.push_str(le);
+        dst.push_str("\"}");
+    } else if (has_l) {
+        dst.push_str("{");
+        dst.push_str(labels);
+        dst.push_str("}");
+    }
+}
+
+/// Renders all collected metrics in deterministic sorted Prometheus text exposition format (`0.0.4`).
+pub fn PrometheusMetricStore.render_prometheus(self: &Self): String {
+    var guard = self.mu.lock();
+    let st = guard.get_mut();
+    // Sort families by name.
+    var fi: usize = 1;
+    while (fi < st.families.len()) {
+        var fj = fi;
+        while (fj > 0 && cmp_sv(st.families[fj - 1].name.view(), st.families[fj].name.view()) > 0) {
+            let f1 = (&raw st.families[fj - 1]).cast_mut();
+            let f2 = (&raw st.families[fj]).cast_mut();
+            unsafe {
+                memory::swap(&mut *f1, &mut *f2);
+            }
+            fj -= 1;
+        }
+        fi += 1;
+    }
+
+    var out = String.new();
+    var i: usize = 0;
+    while (i < st.families.len()) {
+        let fam = &mut st.families[i];
+        // Sort series by label_key.
+        var si: usize = 1;
+        while (si < fam.series.len()) {
+            var sj = si;
+            while (sj > 0 && cmp_sv(fam.series[sj - 1].label_key.view(), fam.series[sj].label_key.view()) > 0) {
+                let s1 = (&raw fam.series[sj - 1]).cast_mut();
+                let s2 = (&raw fam.series[sj]).cast_mut();
+                unsafe {
+                    memory::swap(&mut *s1, &mut *s2);
+                }
+                sj -= 1;
+            }
+            si += 1;
+        }
+        if (fam.series.is_empty()) {
+            i += 1;
+            continue;
+        }
+        if (!fam.description.is_empty()) {
+            out.push_str("# HELP ");
+            out.push_str(fam.name.view());
+            out.push_str(" ");
+            push_prom_help_escaped(&mut out, fam.description.view());
+            out.push_str("\n");
+        }
+        let type_str = match fam.kind {
+            .counter_u64 => "counter",
+            .counter_f64 => "counter",
+            .gauge_i64 => "gauge",
+            .gauge_f64 => "gauge",
+            .histogram_f64 => "histogram",
+        };
+        out.push_str("# TYPE ");
+        out.push_str(fam.name.view());
+        out.push_str(" ");
+        out.push_str(type_str);
+        out.push_str("\n");
+
+        var s_idx: usize = 0;
+        while (s_idx < fam.series.len()) {
+            let ser = &fam.series[s_idx];
+            match fam.kind {
+                .counter_u64 => {
+                    append_prom_series_name_with_labels(
+                        &mut out,
+                        fam.name.view(),
+                        ser.label_key.view(),
+                        null
+                    );
+                    out.push_str(" ");
+                    push_u64_dec(&mut out, ser.counter_u64);
+                    out.push_str("\n");
+                },
+                .counter_f64 => {
+                    append_prom_series_name_with_labels(
+                        &mut out,
+                        fam.name.view(),
+                        ser.label_key.view(),
+                        null
+                    );
+                    out.push_str(" ");
+                    out.push_str(format_f64_compact(ser.float_val).view());
+                    out.push_str("\n");
+                },
+                .gauge_i64 => {
+                    append_prom_series_name_with_labels(
+                        &mut out,
+                        fam.name.view(),
+                        ser.label_key.view(),
+                        null
+                    );
+                    out.push_str(" ");
+                    if (ser.gauge_i64 < 0) {
+                        out.push_str("-");
+                        let mag = ((0 - (ser.gauge_i64 + 1)) as u64) + 1;
+                        push_u64_dec(&mut out, mag);
+                    } else {
+                        push_u64_dec(&mut out, ser.gauge_i64 as u64);
+                    }
+                    out.push_str("\n");
+                },
+                .gauge_f64 => {
+                    append_prom_series_name_with_labels(
+                        &mut out,
+                        fam.name.view(),
+                        ser.label_key.view(),
+                        null
+                    );
+                    out.push_str(" ");
+                    out.push_str(format_f64_compact(ser.float_val).view());
+                    out.push_str("\n");
+                },
+                .histogram_f64 => {
+                    var bkt_name = String.from(fam.name.view());
+                    bkt_name.push_str("_bucket");
+                    var bi: usize = 0;
+                    while (bi < PROM_BUCKET_COUNT) {
+                        append_prom_series_name_with_labels(
+                            &mut out,
+                            bkt_name.view(),
+                            ser.label_key.view(),
+                            prom_bucket_label(bi)
+                        );
+                        out.push_str(" ");
+                        push_u64_dec(&mut out, ser.hist_buckets[bi]);
+                        out.push_str("\n");
+                        bi += 1;
+                    }
+                    append_prom_series_name_with_labels(
+                        &mut out,
+                        bkt_name.view(),
+                        ser.label_key.view(),
+                        "+Inf"
+                    );
+                    out.push_str(" ");
+                    push_u64_dec(&mut out, ser.hist_total_count);
+                    out.push_str("\n");
+
+                    var sum_name = String.from(fam.name.view());
+                    sum_name.push_str("_sum");
+                    append_prom_series_name_with_labels(
+                        &mut out,
+                        sum_name.view(),
+                        ser.label_key.view(),
+                        null
+                    );
+                    out.push_str(" ");
+                    out.push_str(format_f64_compact(ser.hist_sum).view());
+                    out.push_str("\n");
+
+                    var cnt_name = String.from(fam.name.view());
+                    cnt_name.push_str("_count");
+                    append_prom_series_name_with_labels(
+                        &mut out,
+                        cnt_name.view(),
+                        ser.label_key.view(),
+                        null
+                    );
+                    out.push_str(" ");
+                    push_u64_dec(&mut out, ser.hist_total_count);
+                    out.push_str("\n");
+                },
+            }
+            s_idx += 1;
+        }
+        i += 1;
+    }
+    return move out;
+}
+
+/// Lifecycle owner holding `ListenerGuard?` for `PrometheusMetricStore` (`on_start`/`on_stop`).
+/// Drops the guard cleanly on stop (never detaches).
+///
+/// SAFETY: Protected by `Mutex<listener::ListenerGuard?>` and immutable `AtomicShared`.
+pub struct OpsMetricsListenerState impl unsafe Share, unsafe Transfer {
+    pub store: AtomicShared<PrometheusMetricStore>;
+    guard: Mutex<listener::ListenerGuard?>;
+}
+
+/// Creates a new `OpsMetricsListenerState` wrapping `store`.
+pub fn OpsMetricsListenerState.new(store: AtomicShared<PrometheusMetricStore>): Self {
+    return OpsMetricsListenerState {
+        store: move store,
+        guard: Mutex<listener::ListenerGuard?>.new(null),
+    };
+}
+
+/// Registers the metric listener with `std::diag::listener` if not already active.
+pub fn OpsMetricsListenerState.start(self: &Self) {
+    var g = self.guard.lock();
+    let slot = g.get_mut();
+    if (*slot == null) {
+        let lg = listener::register_metric_listener_shared(self.store.clone());
+        *slot = move lg;
+    }
+}
+
+/// Unregisters the metric listener by dropping `ListenerGuard`.
+pub fn OpsMetricsListenerState.stop(self: &Self) {
+    var g = self.guard.lock();
+    let slot = g.get_mut();
+    *slot = null;
+}
+
+// ----------------------------------------------------------------------------
+// Health Checks & Probes
+// ----------------------------------------------------------------------------
+
+/// Health probe outcome status.
+pub enum HealthStatus: u8 impl Eq, fmt::Describe {
+    healthy = 0,
+    degraded = 1,
+    unhealthy = 2,
+}
+
+/// Structural equality for `HealthStatus`.
+pub fn HealthStatus.eq(self: &Self, other: &Self): bool {
+    return self.raw() == other.raw();
+}
+
+/// Lowercase status string (`"healthy"`, `"degraded"`, `"unhealthy"`).
+pub fn HealthStatus.as_str(self: &Self): StringView {
+    return match *self {
+        .healthy => "healthy",
+        .degraded => "degraded",
+        .unhealthy => "unhealthy",
+    };
+}
+
+/// Human-readable description for `fmt::Describe`.
+pub fn HealthStatus.description(self: &Self): StringView {
+    return self.as_str();
+}
+
+/// Health check applicability (`liveness`, `readiness`, or `both`).
+pub enum HealthKind: u8 impl Eq {
+    liveness = 0,
+    readiness = 1,
+    both = 2,
+}
+
+/// Structural equality for `HealthKind`.
+pub fn HealthKind.eq(self: &Self, other: &Self): bool {
+    return self.raw() == other.raw();
+}
+
+/// Result returned by a `HealthCheck` implementation.
+///
+/// SAFETY: Owned status scalar, `String`, and `u64`.
+pub struct HealthCheckResult impl unsafe Share, unsafe Transfer {
+    pub status: HealthStatus;
+    pub detail: String;
+    pub duration_ms: u64;
+}
+
+/// Constructs a `.healthy` `HealthCheckResult`.
+pub fn HealthCheckResult.healthy(detail: StringView): Self {
+    return HealthCheckResult { status: .healthy, detail: String.from(detail), duration_ms: 0 };
+}
+
+/// Constructs a `.degraded` `HealthCheckResult`.
+pub fn HealthCheckResult.degraded(detail: StringView): Self {
+    return HealthCheckResult { status: .degraded, detail: String.from(detail), duration_ms: 0 };
+}
+
+/// Constructs an `.unhealthy` `HealthCheckResult`.
+pub fn HealthCheckResult.unhealthy(detail: StringView): Self {
+    return HealthCheckResult { status: .unhealthy, detail: String.from(detail), duration_ms: 0 };
+}
+
+/// Interface for liveness and readiness dependency checks.
+pub interface HealthCheck {
+    fn name(self: &Self): StringView;
+    fn kind(self: &Self): HealthKind {
+        return .readiness;
+    }
+    fn timeout(self: &Self): Duration {
+        return Duration.from_secs(2);
+    }
+    fn check(self: &Self, ctx: &Context): HealthCheckResult;
+}
+
+type HealthCheckFn = own Fn(&Context): HealthCheckResult;
+
+/// Type-erased `HealthCheck` entry stored in `HealthRegistry`.
+///
+/// SAFETY: Constructed solely from `C: HealthCheck + Share + Transfer` or `F: Share + Transfer`.
+pub struct HealthCheckBox impl unsafe Share, unsafe Transfer {
+    pub name: String;
+    pub kind: HealthKind;
+    pub timeout: Duration;
+    run: AtomicShared<HealthCheckFn>;
+}
+
+/// Boxes a `HealthCheck` implementation into a shareable `HealthCheckBox`.
+pub fn HealthCheckBox.from_check<C: HealthCheck + Share + Transfer>(chk: C): Self {
+    let name = String.from(chk.name());
+    let kind = chk.kind();
+    let timeout = chk.timeout();
+    let shared_c = AtomicShared.new(move chk);
+    let fn_box: HealthCheckFn = new fn [move shared_c](ctx: &Context): HealthCheckResult {
+        return shared_c.get().check(ctx);
+    };
+    return HealthCheckBox {
+        name: move name,
+        kind: kind,
+        timeout: timeout,
+        run: AtomicShared.new(move fn_box),
+    };
+}
+
+/// Single check entry inside a `HealthReport`.
+///
+/// SAFETY: Owned string fields and scalars only.
+pub struct HealthCheckReportEntry impl unsafe Share, unsafe Transfer {
+    pub name: String;
+    pub status: HealthStatus;
+    pub duration_ms: u64;
+    pub detail: String;
+}
+
+/// Aggregated health report produced by `HealthRegistry.evaluate_live` / `evaluate_ready`.
+///
+/// SAFETY: Owned list of `HealthCheckReportEntry` and scalar status flags.
+pub struct HealthReport impl unsafe Share, unsafe Transfer {
+    pub status: HealthStatus;
+    pub draining: bool;
+    pub total_duration_ms: u64;
+    pub entries: ArrayList<HealthCheckReportEntry>;
+}
+
+/// Computes the HTTP status code (`200` or `503`) for `self` under `cfg`.
+pub fn HealthReport.http_status(self: &Self, cfg: &OpsConfig): u16 {
+    if (self.status == HealthStatus.unhealthy) {
+        return 503;
+    }
+    if (self.status == HealthStatus.degraded && cfg.degraded_returns_503) {
+        return 503;
+    }
+    return 200;
+}
+
+fn write_health_report_json(
+    w: &mut Writer,
+    report: &HealthReport,
+    expose_details: bool
+) fails WriteError<IoError> {
+    try w.begin_object();
+    try w.key_view("status");
+    try w.string_view(report.status.as_str());
+    try w.key_view("duration_ms");
+    try w.uint(report.total_duration_ms);
+    if (expose_details) {
+        try w.key_view("draining");
+        try w.boolean(report.draining);
+        try w.key_view("checks");
+        try w.begin_array();
+        var i: usize = 0;
+        while (i < report.entries.len()) {
+            let e = &report.entries[i];
+            try w.begin_object();
+            try w.key_view("name");
+            try w.string_view(e.name.view());
+            try w.key_view("status");
+            try w.string_view(e.status.as_str());
+            try w.key_view("duration_ms");
+            try w.uint(e.duration_ms);
+            if (!e.detail.is_empty()) {
+                try w.key_view("detail");
+                try w.string_view(e.detail.view());
+            }
+            try w.end_object();
+            i += 1;
+        }
+        try w.end_array();
+    }
+    try w.end_object();
+    return w.finish();
+}
+
+/// Serializes `HealthReport` to JSON (`Cache-Control: no-store`, redacting details if disabled).
+pub fn HealthReport.to_response(self: &Self, cfg: &OpsConfig): Response {
+    let code = self.http_status(cfg);
+    var sink = ByteWriter.new();
+    var ok_json = true;
+    {
+        var w = Writer.new(&mut sink, Format.compact());
+        match write_health_report_json(&mut w, self, cfg.expose_health_details) {
+            ok() => {},
+            err(_) => {
+                ok_json = false;
+            },
+        }
+    }
+    var resp = if (ok_json) {
+        let bytes = (move sink).into_bytes();
+        let json_str = String.from_utf8_lossy(bytes.as_slice());
+        Response.json_raw(code, json_str.view())
+    } else {
+        Response.json_raw(code, "{\"status\":\"unhealthy\"}")
+    };
+    discard resp.headers.set("Cache-Control", "no-store");
+    return move resp;
+}
+
+/// Thread-safe registry of liveness and readiness health checks with atomic shutdown drain state.
+///
+/// SAFETY: `checks` are registered before serving and accessed read-only across worker threads;
+/// `draining` is an `Atomic<bool>`.
+pub struct HealthRegistry impl InjectField, unsafe Share, unsafe Transfer {
+    checks: ArrayList<HealthCheckBox>;
+    draining: Atomic<bool>;
+    max_probe_budget: Duration;
+}
+
+/// Creates an empty `HealthRegistry` with a 5-second overall probe budget.
+pub fn HealthRegistry.new(): Self {
+    return HealthRegistry {
+        checks: ArrayList<HealthCheckBox>.new(),
+        draining: Atomic<bool>.new(false),
+        max_probe_budget: Duration.from_secs(5),
+    };
+}
+
+/// Updates the maximum aggregate time budget for a probe request.
+pub fn HealthRegistry.set_probe_budget(self: &mut Self, budget: Duration) {
+    self.max_probe_budget = budget;
+}
+
+/// Registers a typed `HealthCheck` implementation.
+pub fn HealthRegistry.add_check<C: HealthCheck + Share + Transfer>(self: &mut Self, chk: C) {
+    self.checks.push(HealthCheckBox.from_check<C>(move chk));
+}
+
+/// Registers a functional readiness check.
+pub fn HealthRegistry.add_ready_fn<F: Fn(&Context): HealthCheckResult + Share + Transfer>(
+    self: &mut Self,
+    name: StringView,
+    timeout: Duration,
+    f: F
+) {
+    let fn_box: HealthCheckFn = new fn [move f](ctx: &Context): HealthCheckResult {
+        return f(ctx);
+    };
+    self.checks.push(
+        HealthCheckBox {
+            name: String.from(name),
+            kind: .readiness,
+            timeout: timeout,
+            run: AtomicShared.new(move fn_box),
+        }
+    );
+}
+
+/// Registers a functional liveness check.
+pub fn HealthRegistry.add_live_fn<F: Fn(&Context): HealthCheckResult + Share + Transfer>(
+    self: &mut Self,
+    name: StringView,
+    timeout: Duration,
+    f: F
+) {
+    let fn_box: HealthCheckFn = new fn [move f](ctx: &Context): HealthCheckResult {
+        return f(ctx);
+    };
+    self.checks.push(
+        HealthCheckBox {
+            name: String.from(name),
+            kind: .liveness,
+            timeout: timeout,
+            run: AtomicShared.new(move fn_box),
+        }
+    );
+}
+
+/// Flips the atomic draining flag so readiness probes immediately return `503 Service Unavailable`.
+pub fn HealthRegistry.mark_draining(self: &Self) {
+    self.draining.store_explicit(true, .release);
+}
+
+/// Clears the draining flag.
+pub fn HealthRegistry.clear_draining(self: &Self) {
+    self.draining.store_explicit(false, .release);
+}
+
+/// Returns true if graceful shutdown draining has started.
+pub fn HealthRegistry.is_draining(self: &Self): bool {
+    return self.draining.load_explicit(.acquire);
+}
+
+fn kind_matches(entry_kind: HealthKind, target_kind: HealthKind): bool {
+    if (entry_kind == HealthKind.both) {
+        return true;
+    }
+    return entry_kind == target_kind;
+}
+
+fn worst_status(a: HealthStatus, b: HealthStatus): HealthStatus {
+    if (b.raw() > a.raw()) {
+        return b;
+    }
+    return a;
+}
+
+fn evaluate_kind(
+    reg: &HealthRegistry,
+    parent_ctx: &Context,
+    target_kind: HealthKind
+): HealthReport {
+    var overall = HealthStatus.healthy;
+    var entries = ArrayList<HealthCheckReportEntry>.new();
+    let draining = reg.is_draining();
+    if (target_kind == HealthKind.readiness && draining) {
+        entries.push(
+            HealthCheckReportEntry {
+                name: String.from("drain"),
+                status: .unhealthy,
+                duration_ms: 0,
+                detail: String.from("server is shutting down"),
+            }
+        );
+        return HealthReport {
+            status: .unhealthy,
+            draining: true,
+            total_duration_ms: 0,
+            entries: move entries,
+        };
+    }
+
+    let probe_start = Instant.now();
+    let budget_ctx = parent_ctx.with_timeout(reg.max_probe_budget);
+
+    var i: usize = 0;
+    while (i < reg.checks.len()) {
+        let chk = &reg.checks[i];
+        if (!kind_matches(chk.kind, target_kind)) {
+            i += 1;
+            continue;
+        }
+        if (budget_ctx.is_done()) {
+            overall = .unhealthy;
+            entries.push(
+                HealthCheckReportEntry {
+                    name: String.from(chk.name.view()),
+                    status: .unhealthy,
+                    duration_ms: 0,
+                    detail: String.from("probe budget exceeded"),
+                }
+            );
+            i += 1;
+            continue;
+        }
+        let check_ctx = budget_ctx.with_timeout(chk.timeout);
+        let t0 = Instant.now();
+        let f = chk.run.get();
+        var res = f(&check_ctx);
+        let elapsed_ms = t0.elapsed().as_millis();
+        var rec_ms = res.duration_ms;
+        if (rec_ms == 0) {
+            rec_ms = elapsed_ms;
+        }
+        if (check_ctx.is_done() && res.status != HealthStatus.unhealthy) {
+            res.status = .unhealthy;
+            if (res.detail.is_empty()) {
+                res.detail = String.from("check timed out");
+            } else {
+                res.detail = String.from("check timed out");
+            }
+        }
+        overall = worst_status(overall, res.status);
+        entries.push(
+            HealthCheckReportEntry {
+                name: String.from(chk.name.view()),
+                status: res.status,
+                duration_ms: rec_ms,
+                detail: move res.detail,
+            }
+        );
+        i += 1;
+    }
+
+    let total_ms = probe_start.elapsed().as_millis();
+    return HealthReport {
+        status: overall,
+        draining: draining,
+        total_duration_ms: total_ms,
+        entries: move entries,
+    };
+}
+
+/// Evaluates all `.liveness` and `.both` checks under `parent_ctx` and `max_probe_budget`.
+pub fn HealthRegistry.evaluate_live(self: &Self, parent_ctx: &Context): HealthReport {
+    return evaluate_kind(self, parent_ctx, .liveness);
+}
+
+/// Evaluates draining state and all `.readiness` and `.both` checks under `parent_ctx` and `max_probe_budget`.
+pub fn HealthRegistry.evaluate_ready(self: &Self, parent_ctx: &Context): HealthReport {
+    return evaluate_kind(self, parent_ctx, .readiness);
+}
+
+/// Registers `@AllowAnonymous` `GET` health probe endpoints (`live_path`, `ready_path`) on `app`.
+pub fn mount_health_endpoints(
+    app: &mut App,
+    registry: AtomicShared<HealthRegistry>,
+    cfg: &OpsConfig
+) fails ConfigError {
+    if (!cfg.expose_health_endpoints) {
+        return ok();
+    }
+    let cfg_live = AtomicShared.new(clone_ops_config(cfg));
+    let reg_live = registry.clone();
+    var meta_live = RouteMeta.new();
+    auth::allow_anonymous(&mut meta_live);
+    auth::skip_csrf(&mut meta_live);
+    meta_live.set_tag("openapi.hide", "true");
+    try app.route_with_meta(
+        .get,
+        cfg.live_path.view(),
+        move meta_live,
+        fn [move reg_live, move cfg_live](_ctx: &mut RequestContext): Response {
+            let ctx = Context.none();
+            let rep = reg_live.get().evaluate_live(&ctx);
+            return rep.to_response(cfg_live.get());
+        }
+    );
+
+    let cfg_ready = AtomicShared.new(clone_ops_config(cfg));
+    let reg_ready = move registry;
+    var meta_ready = RouteMeta.new();
+    auth::allow_anonymous(&mut meta_ready);
+    auth::skip_csrf(&mut meta_ready);
+    meta_ready.set_tag("openapi.hide", "true");
+    try app.route_with_meta(
+        .get,
+        cfg.ready_path.view(),
+        move meta_ready,
+        fn [move reg_ready, move cfg_ready](_ctx: &mut RequestContext): Response {
+            let ctx = Context.none();
+            let rep = reg_ready.get().evaluate_ready(&ctx);
+            return rep.to_response(cfg_ready.get());
+        }
+    );
+    return ok();
+}
+
+/// Registers Prometheus text exposition `GET` endpoint at `cfg.metrics_path` (honoring `metrics_require_auth`).
+pub fn mount_metrics_endpoint(
+    app: &mut App,
+    store: AtomicShared<PrometheusMetricStore>,
+    cfg: &OpsConfig
+) fails ConfigError {
+    if (!cfg.expose_metrics_endpoint) {
+        return ok();
+    }
+    var meta = RouteMeta.new();
+    if (cfg.metrics_require_auth) {
+        auth::require_auth(&mut meta, "");
+    } else {
+        auth::allow_anonymous(&mut meta);
+    }
+    auth::skip_csrf(&mut meta);
+    meta.set_tag("openapi.hide", "true");
+    try app.route_with_meta(
+        .get,
+        cfg.metrics_path.view(),
+        move meta,
+        fn [move store](_ctx: &mut RequestContext): Response {
+            let body_text = store.get().render_prometheus();
+            var bytes = ArrayList<u8>.new();
+            bytes.extend_from_slice(body_text.view().bytes());
+            var resp = Response.bytes(200, "text/plain; version=0.0.4; charset=utf-8", move bytes);
+            discard resp.headers.set("Cache-Control", "no-store");
+            return move resp;
+        }
+    );
+    return ok();
+}

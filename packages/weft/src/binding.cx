@@ -6,6 +6,7 @@
 module binding;
 
 import advice::ProblemDetails;
+import auth;
 import config;
 pub import config::DefaultBool;
 pub import config::DefaultFloat;
@@ -195,6 +196,43 @@ pub struct FromServices {}
 /// Binds a `MultipartForm` field from a bounded `multipart/form-data` request body.
 @meta::annotation("field")
 pub struct FromMultipart {}
+
+/// Binds an authenticated `auth::Principal` (or `Principal?`) from `RequestContext`.
+@meta::annotation("field")
+pub struct FromPrincipal {}
+
+/// Binds an input struct field from the URL route parameter matching the field's name.
+@meta::annotation("field")
+pub struct Path {}
+
+/// Binds an input struct field from an explicitly named URL route parameter `{name}`.
+@meta::annotation("field")
+pub ref struct PathAs {
+    /// Explicit route parameter name.
+    pub name: StringView;
+}
+
+/// Binds an input struct field from a query string parameter matching the field's name.
+@meta::annotation("field")
+pub struct Query {}
+
+/// Binds an input struct field from an explicitly named query string parameter `name`.
+@meta::annotation("field")
+pub ref struct QueryAs {
+    /// Explicit query parameter key.
+    pub name: StringView;
+}
+
+/// Binds an input struct field (`String` or `String?`) from an HTTP request header `name` (case-insensitive).
+@meta::annotation("field")
+pub ref struct Header {
+    /// HTTP header name.
+    pub name: StringView;
+}
+
+/// Marks an input struct field as an explicit request body placeholder (at most one permitted per input struct).
+@meta::annotation("field")
+pub struct Body {}
 
 /// Enforces linear-time regular expression match (`std::regex::Regex`) on a `String` or `String?` field.
 @meta::annotation("field")
@@ -518,6 +556,9 @@ pub fn prepare_binding_plan_with_params<T: meta::Record>(
                 src_count += 1;
                 body_consumers += 1;
             }
+            if (f.has<FromPrincipal>()) {
+                src_count += 1;
+            }
 
             if (src_count > 1) {
                 err_opt = format_binding_cfg_err(
@@ -567,6 +608,12 @@ pub fn prepare_binding_plan_with_params<T: meta::Record>(
     var out = try prepare_patterns_for<T>();
     var body_pat_err: ConfigError? = null;
     const for <F: BindField>(f in meta::fields<T>()) {
+        if (body_pat_err == null && f.has<FromPrincipal>() && !F.is_principal_field()) {
+            body_pat_err = format_binding_cfg_err(
+                f.name(),
+                "@FromPrincipal requires Principal or Principal?"
+            );
+        }
         if (body_pat_err == null && f.has<FromBody>()) {
             match F.collect_body_patterns(f.index(), &mut out) {
                 ok() => {},
@@ -1107,6 +1154,9 @@ pub interface BindField {
     fn is_body_field(): bool {
         return false;
     }
+    fn is_principal_field(): bool {
+        return false;
+    }
 
     fn parse_single(raw: StringView): Self fails String;
 
@@ -1150,6 +1200,11 @@ pub interface BindField {
     fn bind_body_from_ctx(ctx: &mut RequestContext): Self fails BindingError {
         discard &*ctx;
         return err(BindingError.bad_request("body", "@FromBody requires JsonBody<T> field"));
+    }
+
+    fn resolve_principal_from_ctx(ctx: &RequestContext): Self fails BindingError {
+        discard ctx;
+        return err(BindingError.bad_request("principal", "@FromPrincipal requires Principal or Principal?"));
     }
 
     fn collect_body_patterns(owner_field_index: usize, out: &mut ArrayList<CompiledFieldPattern>) fails ConfigError {
@@ -1364,6 +1419,19 @@ pub fn Option<T: BindField>.is_optional_field(): bool {
 pub fn Option<T: BindField>.is_service_field(): bool {
     return T.is_service_field();
 }
+pub fn Option<T: BindField>.is_principal_field(): bool {
+    return T.is_principal_field();
+}
+pub fn Option<T: BindField>.resolve_principal_from_ctx(ctx: &RequestContext): Self fails BindingError {
+    if (!T.is_principal_field()) {
+        return err(BindingError.bad_request("principal", "@FromPrincipal requires Principal or Principal?"));
+    }
+    if (auth::principal(ctx) != null) {
+        let val = try T.resolve_principal_from_ctx(ctx);
+        return ok(move val);
+    }
+    return ok(null);
+}
 pub fn Option<T: BindField>.parse_single(raw: StringView): Self fails String {
     let inner = try T.parse_single(raw);
     return ok(move inner);
@@ -1459,6 +1527,29 @@ pub fn ServiceRef.resolve_from_ctx(ctx: &RequestContext): Self fails String {
         ok(s) => { return ok(ServiceRef<T> { inner: move s }); },
         err(ce) => { return err(String.from(ce.description())); },
     }
+}
+
+auth::Principal impl BindField;
+pub fn auth::Principal.is_principal_field(): bool {
+    return true;
+}
+pub fn auth::Principal.parse_single(raw: StringView): Self fails String {
+    discard raw;
+    return err(String.from("@FromPrincipal field cannot be parsed from string"));
+}
+pub fn auth::Principal.resolve_principal_from_ctx(ctx: &RequestContext): Self fails BindingError {
+    if let p = auth::principal(ctx) {
+        return ok(p.clone());
+    }
+    return err(
+        BindingError {
+            kind: .missing_field,
+            status: 401,
+            title: String.from("Unauthorized"),
+            detail: String.from("Authentication credentials were not provided"),
+            errors: ArrayList<BindingFieldError>.new(),
+        }
+    );
 }
 
 pub fn MultipartForm.is_multipart_field(): bool {
@@ -2457,6 +2548,22 @@ pub fn bind_record_unbounded<T: meta::Record>(
                         }
                     },
                 }
+            } else if (f.has<FromPrincipal>()) {
+                match F.resolve_principal_from_ctx(&*ctx) {
+                    ok(val) => {
+                        unsafe {
+                            let sb = memory::transmute<BytePtr>(slot_base);
+                            let fp = memory::transmute<FieldPtr<F>>(sb.add(f_offset));
+                            fp.write(move val);
+                        }
+                        seen.set(f_idx);
+                    },
+                    err(be) => {
+                        if (is_fatal_empty(&fatal_err)) {
+                            fatal_err = move be;
+                        }
+                    },
+                }
             } else if (f.has<FromMultipart>()) {
                 var policy = MultipartPolicy.default();
                 if let ext_pol = ctx.app_extension<MultipartPolicy>() {
@@ -2699,6 +2806,22 @@ pub interface BindFromRequest {
                         err(msg) => {
                             if (fatal_err == null) {
                                 fatal_err = BindingError.invalid_service(fname, msg.view());
+                            }
+                        },
+                    }
+                } else if (f.has<FromPrincipal>()) {
+                    match F.resolve_principal_from_ctx(&*ctx) {
+                        ok(val) => {
+                            unsafe {
+                                let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                                let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                fp.write(move val);
+                            }
+                            seen.set(f.index());
+                        },
+                        err(be) => {
+                            if (fatal_err == null) {
+                                fatal_err = move be;
                             }
                         },
                     }

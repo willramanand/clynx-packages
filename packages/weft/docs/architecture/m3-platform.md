@@ -1,0 +1,889 @@
+# Weft M3 — Platform Architecture (D10 OpenAPI 3.1 + D11 Auth + D12 Ops + WebSocket Helpers)
+
+Design specification for Milestone 3 (**Platform**) of `packages/weft`, building directly on M0 (`router`, `controller`), M1 (`config`, `di`, `host`), and M2 (`filter`, `advice`, `binding`, `negotiate`, `testkit`).
+
+**Target Audience & Constraints**:
+- All public APIs, signatures, and invariants are written in **pure Clynx** (no macros, no `const if`, no overlapping generic `impl`, no `Type.implements<Trait>()`).
+- Cryptographic, observability, and WebSocket primitives map strictly to verified `cairn` stdlib modules (`std::crypto`, `std::encoding::base64`, `std::diag`, `std::log`, `std::http::websocket`, `std::json::writer`, `std::context`, `std::time`).
+- **E0806 reflection safety**: Any compile-time `const for` over `meta::fields<T>()` with a `<F: Trait>` bound enforces `Trait` on *every* field of `T`. Wherever mixed fields can coexist (`@FromServices`, `@FromPrincipal`, `@FromMultipart`, `Response`), M3 either uses unbounded `const for (f in meta::fields<T>())` with annotation/type-identity dispatch or isolates `Trait`-bounded schema walks to pure data DTOs.
+
+---
+
+## 1. Architecture Overview & Module Map
+
+### 1.1 Deliverables & File Ownership
+
+| Module / Pillar | File(s) | Responsibility | Verified Stdlib / M2 Dependencies |
+|---|---|---|---|
+| **D11 — Auth** | `src/auth.cx` | `Principal`, `AuthScheme`, `JwtVerifier`/`JwtSigner` (`HS*`/`EdDSA`/`ES256`/`RS*`), `ApiKeyAuth`, `BasicAuth`, `CookieSessionManager` + CSRF, `@AllowAnonymous`/`@Authorize`/`@RequireRole`/`@RequirePolicy`/`@RequireScope`/`@FromPrincipal`, `AuthFilter` (`401`/`403` RFC 9457) | `std::crypto::{hmac,ed25519,ecdsa,rsa,aead,password,constant_time_eq,cleanse}`, `std::encoding::base64`, `std::time::SystemTime`, `std::random::os`, `std::http::cookie`, `weft::{advice,filter,router}` |
+| **D12 — Ops** | `src/ops.cx` | `OpsMiddleware` (W3C `traceparent` + `X-Request-Id` span propagation, `std::diag::metric`, redacted `JsonLogger` access log), `PrometheusMetricStore` (`/metrics`), `HealthRegistry` (`/health/live`, `/health/ready` with shutdown drain awareness & bounded `Context` timeouts) | `std::diag::{metric,trace,listener,value}`, `std::log::JsonLogger`, `std::context::Context`, `std::time::{Instant,Duration}`, `weft::{router,advice,di}` |
+| **WebSocket Helpers** | `src/ws.cx` | `WsRouteConfig`, `WsSession`, `WsSessionError`, `WsHandshakeInfo`, `ws_route` bridging `App.ws` (`H1 GET` + `H2 RFC 8441 CONNECT`) with `Principal`, path/query params, scoped DI (`create`/`shared`), JSON frame helpers, D12 metrics, and `1001` graceful close on host shutdown | `std::http::websocket::{server,conn,error}`, `std::json::typed`, `std::context::Context`, `weft::{router,auth,di,ops,advice}` |
+| **D10 — OpenAPI 3.1** | `src/openapi.cx` | `OpenApiDoc`, `OpenApiRegistry`, `OpenApiField`, `OpenApiSchema`, `SchemaRegistry` (`$ref` + cycle detection), `@Summary`/`@Description`/`@OpenApiTag`/`@Deprecated`/`@OperationId`/`@HideFromDocs`, controller/binding/validation/auth metadata collector, `/openapi.json` + hardened `/docs` UI endpoints, deterministic JSON output | `std::json::writer::Writer`, `std::meta`, `std::reflect::{type_id,type_name}`, `std::validate::*`, `weft::{router,binding,auth,negotiate}` |
+| **Wiring** | `src/{binding,controller,host,router,lib}.cx` | `@FromPrincipal` in `binding.cx`; auth/openapi metadata collection in `controller.cx` (`register_unified*`); fluent `HostBuilder` builders in `host.cx`; WS route meta variant in `router.cx`; re-exports in `lib.cx` | Existing M0–M2 modules |
+| **Reference App & Tests** | `samples/todo_api/` + `tests/m3_*.cx` | End-to-end showcase (JWT + cookie session auth, `/openapi.json`, `/health/*`, `/metrics`, live `/ws/todos`) + dedicated unit/integration suites | `weft::testkit`, `std::http::{client,websocket}` |
+
+### 1.2 Acyclic Module Import DAG
+
+```
+router (leaf)
+  ├── advice, filter, config
+  │     └── di (config, router)
+  ├── auth (router, advice, filter)
+  ├── negotiate (router, advice)
+  ├── binding (router, advice, di, negotiate, config, auth)
+  ├── ops (router, advice, filter, di, auth)
+  ├── ws (router, advice, auth, di, ops)
+  ├── controller (router, advice, binding, filter, auth, openapi)
+  └── host (config, di, router, advice, filter, negotiate, auth, ops, ws, openapi, controller, h3)
+```
+
+> [!NOTE]
+> `openapi` imports `router`, `advice`, `binding`, `auth`, `negotiate`, and `filter` (never `controller` or `host`), while `controller` pushes discovered endpoint schemas into `OpenApiRegistry` stored on `App.app_extensions` during mount. This keeps the dependency graph strictly acyclic.
+
+### 1.3 Updated M3 Request & WebSocket Pipeline
+
+```
+Client Request (HTTP/1.1, HTTPS, H2, H3)
+  │
+  ▼
+[Transport + Host Shutdown Context]
+  │
+  ▼
+[Stage 0 — Global Onion Middleware]
+  ├─ OpsMiddleware (outermost via prepend_middleware):
+  │    - Parse/validate W3C traceparent & X-Request-Id (reject CR/LF/CTL)
+  │    - Start std::diag::trace::Span (SpanKind.server), attach SpanContext to ctx
+  │    - Increment http_server_active_requests Gauge
+  ├─ DiScopeMiddleware (attaches ServiceScope per request)
+  └─ CorsMiddleware / SecurityHeadersMiddleware / Custom middlewares
+  │
+  ▼
+[Router Match] ── unmatched ──► 404 / 405 RFC 9457 ProblemDetails
+  │  (Builtin endpoints mounted at build(): /health/live, /health/ready,
+  │   optional /metrics, optional /openapi.json & /docs)
+  ▼
+[Route Middleware + Stage 1 PreAuth Policies (body NOT read)]
+  │
+  ▼
+[Stage 2 — FilterPhase.authorization (body NOT read)]
+  └─ AuthFilter (D11):
+       - @AllowAnonymous? -> pass (optionally parse Principal if configured)
+       - Verify Bearer JWT / API Key / Basic / Encrypted Cookie Session
+       - Store Principal extension on RequestContext
+       - Evaluate @Authorize / @RequireRole / @RequireScope / @RequirePolicy
+       - Reject -> 401 (with WWW-Authenticate) or 403 ProblemDetails
+  │
+  ▼
+[Branch on Route Kind]
+  ├─ Standard HTTP Action:
+  │    [Stage 2.5 Resource Filters] ─► [Stage 3 D6 Binding (+ @FromPrincipal) & Validation]
+  │      ─► [Stage 4 Action Filters & Controller/Handler] ─► [D8 Negotiate / D5 Advice]
+  │
+  └─ WebSocket Route (App.ws GET / H2 CONNECT + WsRouteConfig):
+       - Snapshot WsHandshakeInfo (path/query/Principal/SpanContext/TraceId) & scoped DI
+       - Upgrade via std::http::websocket::server::upgrade_or_reject
+       - Run WsHandler(&mut WsSession, &Context) until peer close or host shutdown -> close(1001)
+  │
+  ▼
+[Stage 5 — Route + App AfterHooks & Ops Finalization]
+  └─ Record http_server_requests_total + http_server_request_duration_ms (matched route template)
+  └─ Decrement http_server_active_requests, set SpanStatus, end Span
+  └─ Emit redacted JSON access log via std::log::JsonLogger
+```
+
+---
+
+## 2. D11 — Authentication & Authorization (`weft::auth`)
+
+### 2.1 Core Identity & Context Extensions (`src/auth.cx`)
+
+```clynx
+module auth;
+
+/// Single verified JWT or identity claim stored on `Principal`.
+pub struct AuthClaim impl unsafe Share, unsafe Transfer {
+    pub key: String;
+    pub value: String;
+}
+
+/// Verified caller identity attached to `RequestContext` by `AuthFilter` or custom auth middleware.
+///
+/// SAFETY: All fields are owned `String` / `ArrayList` scalars.
+pub struct Principal impl unsafe Share, unsafe Transfer {
+    pub subject: String;
+    pub scheme: String;              // e.g. "Bearer", "ApiKey", "Basic", "Cookie"
+    pub token_id: String?;           // JWT "jti" or session ID
+    pub issuer: String?;             // JWT "iss"
+    pub audiences: ArrayList<String>;
+    pub roles: ArrayList<String>;
+    pub scopes: ArrayList<String>;
+    pub claims: ArrayList<AuthClaim>;
+    pub issued_at: i64?;
+    pub expires_at: i64?;
+}
+
+pub fn Principal.new(subject: StringView, scheme: StringView): Self;
+pub fn Principal.with_role(self: Self, role: StringView): Self;
+pub fn Principal.with_scope(self: Self, scope: StringView): Self;
+pub fn Principal.with_claim(self: Self, key: StringView, value: StringView): Self;
+pub fn Principal.has_role(self: &Self, role: StringView): bool;
+pub fn Principal.has_any_role(self: &Self, roles: Slice<StringView>): bool;
+pub fn Principal.has_scope(self: &Self, scope: StringView): bool;
+pub fn Principal.claim(self: &Self, key: StringView): StringView? from self;
+```
+
+**`RequestContext` Helpers** (free functions in `weft::auth` backed by `ctx.set<Principal>` / `ctx.get<Principal>` — no foreign inherent methods on `router::RequestContext`):
+```clynx
+pub fn set_principal(ctx: &mut RequestContext, p: Principal);
+pub fn principal(ctx: &RequestContext): &Principal? from ctx;
+pub fn require_principal(ctx: &RequestContext): &Principal fails AuthError from ctx;
+```
+
+**`@FromPrincipal` Field Binding (`binding.cx` integration)**:
+```clynx
+@meta::annotation("field")
+pub struct FromPrincipal {}
+```
+- Supported field types inside `Input: BindFromRequest` / `meta::Record` structs: `Principal` (fails with `401 Unauthorized` `ProblemDetails` if unauthenticated) and `Principal?` (`null` if anonymous route or no principal attached).
+- `Principal` clones into the input struct cleanly (owning `subject`, `roles`, `claims`, etc.) so `&RequestContext` borrow is released immediately before the handler runs.
+- Excluded from D10 OpenAPI parameter inspection (`f.has<FromPrincipal>()` skipped in `openapi.cx`), avoiding both doc noise and `E0806`.
+
+### 2.2 Declarative Annotations & Route Metadata
+
+Every annotation follows Clynx's singular `annotation<A>()` rule (`struct` + `fn` targets):
+
+```clynx
+/// Exempts a controller or specific action from class/global `@Authorize` requirements.
+/// Action-level `@AllowAnonymous` overrides controller-level `@Authorize` / `@RequireRole`.
+@meta::annotation("struct", "fn")
+pub struct AllowAnonymous {}
+
+/// Requires an authenticated `Principal`, optionally restricting to named auth scheme(s)
+/// (comma-separated, e.g. `"Bearer,Cookie"`, or `""` for any registered scheme).
+@meta::annotation("struct", "fn")
+pub ref struct Authorize {
+    pub schemes: StringView;
+}
+
+/// Requires caller `Principal` to hold a role (or comma-separated list where ALL are required).
+@meta::annotation("struct", "fn")
+pub ref struct RequireRole {
+    pub roles: StringView;
+}
+
+/// Requires caller `Principal` to hold ANY of the comma-separated roles.
+@meta::annotation("struct", "fn")
+pub ref struct RequireAnyRole {
+    pub roles: StringView;
+}
+
+/// Requires caller `Principal` to hold ALL comma-separated OAuth2/JWT scopes.
+@meta::annotation("struct", "fn")
+pub ref struct RequireScope {
+    pub scopes: StringView;
+}
+
+/// Evaluates a named registered authorization policy (e.g. `"todo.owner"` or `"mfa_verified"`).
+@meta::annotation("struct", "fn")
+pub ref struct RequirePolicy {
+    pub name: StringView;
+}
+```
+
+- `controller.cx` reads auth annotations from both controller struct `C` and method `m` (plus `ControllerGroup` group-level auth defaults) and normalizes them into structured route tag entries:
+  - **Conflict Rule (Fail-Fast D7)**: Combining `@AllowAnonymous` with ANY `@Authorize` / `@RequireRole` / `@RequireAnyRole` / `@RequireScope` / `@RequirePolicy` on the **same target** (same controller struct `C`, or same action method `m`) is an ambiguity error rejected at `HostBuilder.build()` / `validate_routes()` with `ConfigError(.policy_violation, ...)`. (Action-level `@AllowAnonymous` on `m` overriding controller-level `@Authorize` on `C` remains valid across distinct targets.)
+  - Normalized tags:
+    - `auth.anonymous = "true"` (when `@AllowAnonymous` applies cleanly)
+    - `auth.required = "true"`
+    - `auth.schemes = "Bearer,..."`
+    - `auth.roles_all = "..."`, `auth.roles_any = "..."`, `auth.scopes = "..."`, `auth.policy = "..."`
+    - `auth.conflict = "<reason>"` (captured when same-target conflict detected, rejected by `validate_routes()`)
+- Functional/closure routes attach the exact same requirements via free functions in `weft::auth`:
+```clynx
+pub fn allow_anonymous(meta: &mut RouteMeta);
+pub fn require_auth(meta: &mut RouteMeta, schemes: StringView);
+pub fn require_role(meta: &mut RouteMeta, role: StringView);
+pub fn require_any_role(meta: &mut RouteMeta, roles: StringView);
+pub fn require_scope(meta: &mut RouteMeta, scopes: StringView);
+pub fn require_policy(meta: &mut RouteMeta, policy: StringView);
+```
+
+### 2.3 Error Classification (`AuthError` + RFC 9457 Mapping)
+
+```clynx
+pub enum AuthErrorKind: u8 impl Eq, fmt::Describe {
+    missing_credentials = 0,
+    invalid_token = 1,
+    expired_token = 2,
+    not_yet_valid = 3,
+    unsupported_algorithm = 4,
+    unknown_key_id = 5,
+    invalid_signature = 6,
+    invalid_issuer = 7,
+    invalid_audience = 8,
+    token_too_large = 9,
+    insufficient_role = 10,
+    insufficient_scope = 11,
+    policy_denied = 12,
+    csrf_mismatch = 13,
+    session_tampered = 14,
+}
+
+pub struct AuthError impl fmt::Describe, unsafe Share, unsafe Transfer {
+    pub kind: AuthErrorKind;
+    pub status: u16;           // 401 or 403
+    pub challenge: String;     // RFC 9110 WWW-Authenticate value when 401 (e.g. Bearer error="invalid_token")
+    pub detail: String;        // safe external message (never leaks key material or expected signature)
+}
+```
+
+- **HTTP / ProblemDetails Invariants**:
+  - Authentication failures (`401 Unauthorized`) emit `Content-Type: application/problem+json` AND header `WWW-Authenticate` (e.g. `Bearer realm="weft", error="invalid_token"` or `Basic realm="..."`).
+  - Authorization failures (`403 Forbidden`) emit `ProblemDetails` with `403`, never leak secret claim expectations or internal policy predicates.
+  - Pre-registered automatically in `HostBuilder.build()` (`host.cx`) onto `advice_reg` (keeping `advice.cx` acyclic and independent of `auth.cx`), so handlers calling `auth::require_principal(ctx)` propagate `AuthError` into clean RFC 9457 responses with `WWW-Authenticate` automatically.
+
+### 2.4 JWT (JWS) Verification & Signing (`JwtVerifier` / `JwtSigner`)
+
+Strictly built on verified `std::crypto` primitives (`hmac`, `ed25519`, `ecdsa`, `rsa`, `constant_time_eq`, `cleanse`) and `std::encoding::base64::{encode_url_nopad, decode_url_nopad}`:
+
+```clynx
+/// Supported JWS signature algorithms matching `std::crypto` capabilities.
+/// Note: `alg: "none"` is NEVER represented and is unconditionally rejected.
+pub enum JwsAlg: u8 impl Eq, fmt::Describe {
+    hs256 = 0,   // std::crypto::hmac::Algorithm.sha256 (Sign + Verify)
+    hs384 = 1,   // std::crypto::hmac::Algorithm.sha384 (Sign + Verify)
+    hs512 = 2,   // std::crypto::hmac::Algorithm.sha512 (Sign + Verify)
+    eddsa = 3,   // std::crypto::ed25519 (Sign + Verify)
+    es256 = 4,   // std::crypto::ecdsa::P256PublicKey.verify_es256 (Verify-only)
+    rs256 = 5,   // std::crypto::rsa::RsaPublicKey.verify_pkcs1v15(.sha256) (Verify-only)
+    rs384 = 6,   // std::crypto::rsa::RsaPublicKey.verify_pkcs1v15(.sha384) (Verify-only)
+    rs512 = 7,   // std::crypto::rsa::RsaPublicKey.verify_pkcs1v15(.sha512) (Verify-only)
+}
+```
+
+> [!IMPORTANT]
+> **Stdlib Verification Note**: `std::crypto::ecdsa` and `std::crypto::rsa` provide asymmetric **verification** (`P256PublicKey.verify_es256` with raw 64-byte IEEE P1363 `r||s`, `RsaPublicKey.verify_pkcs1v15`) with no asymmetric private-key signing API yet. Therefore `JwtVerifier` supports all 8 algorithms (`HS*`, `EdDSA`, `ES256`, `RS*`), while `JwtSigner` supports `HS256`, `HS384`, `HS512`, and `EdDSA` (`ed25519::SigningKey`).
+
+```clynx
+/// Verifying key entry bound to an algorithm and optional JWS header `kid`.
+/// Keys drop sensitive HMAC material through `std::crypto::cleanse`.
+pub enum JwtVerifyKey impl unsafe Share, unsafe Transfer {
+    hmac { alg: JwsAlg, secret: ArrayList<u8> },
+    ed25519 { key: ed25519::VerifyingKey },
+    p256 { key: ecdsa::P256PublicKey },
+    rsa { alg: JwsAlg, key: rsa::RsaPublicKey },
+}
+
+pub struct JwtKeyEntry impl unsafe Share, unsafe Transfer {
+    pub kid: String?;
+    pub key: JwtVerifyKey;
+}
+
+pub type JwtKeyResolverFn = own Fn(StringView?, JwsAlg): JwtVerifyKey?;
+
+pub struct JwtVerifyConfig impl unsafe Share, unsafe Transfer {
+    pub allowed_algs: ArrayList<JwsAlg>;   // non-empty mandatory allowlist
+    pub keys: ArrayList<JwtKeyEntry>;
+    key_resolver: JwtKeyResolverFn?;       // optional kid/JWKS callback constrained Share+Transfer on setter
+    pub expected_issuer: String?;
+    pub expected_audience: String?;
+    pub clock_skew: Duration;              // default 60s
+    pub require_exp: bool;                 // default true (fail-closed against immortal tokens)
+    pub max_token_bytes: usize;            // default 16384
+    pub role_claim: String;                // default "roles" (accepts JSON array of strings or CSV/single string)
+    pub scope_claim: String;               // default "scope" (space-delimited RFC 8693 or JSON array)
+}
+
+pub struct JwtVerifier impl AuthScheme, unsafe Share, unsafe Transfer { ... }
+
+pub fn JwtVerifyConfig.with_key_resolver<F: Fn(StringView?, JwsAlg): JwtVerifyKey? + Share + Transfer>(
+    self: Self, resolver: F
+): Self;
+pub fn JwtVerifier.new(cfg: JwtVerifyConfig): Self fails ConfigError;
+pub fn JwtVerifier.verify(self: &Self, token: StringView): Principal fails AuthError;
+```
+
+**`JwtVerifier.verify` Security Invariants**:
+1. **Minimum HMAC Key Length Enforcement (`JwtVerifier.new` & `JwtSigner`)**:
+   - Reject weak symmetric secrets at construction time with `ConfigError`: `< 32` bytes for `hs256`, `< 48` bytes for `hs384`, `< 64` bytes for `hs512`.
+2. **Size & Format Guard**: Reject `token.byte_len() > max_token_bytes` (`token_too_large`) before Base64 decoding; split strictly into 3 `.`-separated ASCII segments.
+3. **Algorithm Allowlist Before Key Use**: Decode JWS protected header with strict RFC 4648 `decode_url_nopad`; parse JSON; reject missing `alg`, `alg == "none"` (case-insensitive), `crit` header extensions (unsupported critical headers per RFC 7515 §4.1.11 must be rejected), or any `alg` absent from `allowed_algs`.
+4. **Key Selection (`kid` & Dynamic Resolver)**:
+   - Filter static `keys` for matching `alg` (and `kid` if present, preventing key-confusion where an RSA/EC public key is treated as HMAC secret).
+   - If no static match exists and `key_resolver` is configured, invoke `resolver(kid_opt, alg)` and enforce that returned `JwtVerifyKey` algorithm matches `alg` (plus HMAC minimum length).
+   - Unknown `kid` -> `.unknown_key_id`.
+5. **Signature Verification (`header_b64.payload_b64`)**:
+   - `hs256`/`hs384`/`hs512`: `hmac::verify_mac(...)` (constant-time).
+   - `eddsa`: 64-byte `ed25519::Signature.from_bytes` -> `key.verify(...)`.
+   - `es256`: 64-byte raw `r || s` -> `key.verify_es256(signing_input, &sig64)` (`P256PublicKey.verify_es256` converts fixed-width JWS `r || s` to DER internally).
+   - `rs256`/`rs384`/`rs512`: `key.verify_pkcs1v15(hash_alg, signing_input, sig_bytes)`.
+6. **Overflow-Safe Claims Validation**:
+   - Require JSON object payload.
+   - Use checked `i128` arithmetic for clock-skew adjustments (`let now = SystemTime.now().unix_secs() as i128; let skew = clock_skew.as_secs() as i128;` -> `now - skew < (exp as i128)` / `now + skew >= (nbf as i128)`) so extreme near-`I64_MAX`/`I64_MIN` token claims or large skews never wrap!
+   - If `require_exp`: `"exp"` must exist as finite integer and satisfy `now - skew < (exp as i128)` (else `.expired_token`).
+   - If `"nbf"` present: require `now + skew >= (nbf as i128)` (else `.not_yet_valid`).
+   - If `expected_issuer != null`: `"iss"` must equal expected value.
+   - If `expected_audience != null`: `"aud"` (string or array of strings) must contain expected audience.
+   - Extract `sub`, `jti`, `roles`, `scopes`, and scalar custom claims into `Principal`.
+
+**`JwtSigner`** (for token issuance endpoints & deterministic auth tests):
+```clynx
+pub enum JwtSigningKey impl unsafe Share, unsafe Transfer {
+    hmac { alg: JwsAlg, secret: ArrayList<u8> },
+    ed25519 { key: ed25519::SigningKey },
+}
+
+pub struct JwtSigner impl unsafe Share, unsafe Transfer { ... }
+
+pub fn JwtSigner.hs256(kid: StringView?, secret: Slice<u8>): Self fails ConfigError;
+pub fn JwtSigner.hs384(kid: StringView?, secret: Slice<u8>): Self fails ConfigError;
+pub fn JwtSigner.hs512(kid: StringView?, secret: Slice<u8>): Self fails ConfigError;
+pub fn JwtSigner.ed25519(kid: StringView?, key: ed25519::SigningKey): Self;
+pub fn JwtSigner.sign(self: &Self, claims: &Principal, ttl: Duration): String fails AuthError;
+```
+
+### 2.5 API Key, HTTP Basic & AEAD Cookie Sessions (`ApiKeyAuth`, `BasicAuth`, `CookieSessionManager`)
+
+1. **`ApiKeyAuth` (`AuthScheme`)**:
+   - Extracts from configurable header (`X-API-Key` default; optionally accepts `Authorization: ApiKey <k>`). Query-string extraction (`?api_key=`) is **disabled by default** (`allow_query_param: bool = false`) to avoid leaking keys in access logs and `Referer` headers.
+   - Supports static pre-shared keys (stored as `HMAC-SHA256(pepper, key)` digests or `constant_time_eq` normalized check across all entries to avoid early-exit timing leaks) OR a lookup callback constrained at registration via `<F: Fn(StringView): Principal? + Share + Transfer>` (alias: `pub type ApiKeyLookupFn = own Fn(StringView): Principal?;` with NO trait bounds on alias).
+2. **`BasicAuth` (`AuthScheme`)**:
+   - Parses `Authorization: Basic <base64>` via `base64::decode`, splits on first `:` (validates UTF-8, rejects NUL/CTL), and invokes user verifier callback constrained via `<F: Fn(StringView, Slice<u8>): Principal? + Share + Transfer>` (alias: `pub type BasicAuthVerifyFn = own Fn(StringView, Slice<u8>): Principal?;`) where implementations verify passwords via `std::crypto::password::verify(pw_bytes, phc_hash, caps)` (Argon2id PHC) + `std::crypto::cleanse`.
+   - Emits `WWW-Authenticate: Basic realm="<realm>", charset="UTF-8"` on `401`.
+3. **`CookieSessionManager` (`AuthScheme` + Session Issuer)**:
+   - Encrypted, authenticated stateless cookie sessions using `std::crypto::aead`:
+     - Default cipher: `aead::Algorithm.xchacha20_poly1305` (24-byte CSPRNG nonce via `os::fill`, safe against random nonce collisions across restarts) or `aes_256_gcm`.
+     - **Pre-Decode Size Cap (`max_cookie_bytes: usize = 4096`)**: Reject cookie values exceeding `max_cookie_bytes` **before** Base64URL decode or AEAD decryption (prevents CPU/memory DoS on giant cookies).
+     - Wire cookie value format (RFC 6265 cookie-octet safe): `v1.<kid_b64u>.<nonce_b64u>.<ciphertext_and_tag_b64u>` (only URL-safe Base64 + `.`).
+     - **Key Rotation (`keyring`)**: Primary active encryption key + ordered previous decryption keys keyed by `kid`; AAD binds `"weft.sess.v1:" + cookie_name` so a ciphertext from another cookie name or version cannot be replayed across cookies.
+     - **Session Expiration & Rolling Refresh**: Inner JSON/binary payload carries `sub`, `roles`, `scopes`, `claims`, `iat`, `exp`, `csrf_token` (32 random bytes Base64URL-encoded). Expired payloads reject even if AEAD tag is valid! When `rolling_refresh: bool` is enabled and remaining TTL is within `refresh_threshold: Duration`, authentication marks `ctx` for refresh and the installed session middleware stamps a freshly sealed `Set-Cookie` (new nonce + extended `exp`) onto the outgoing `Response`!
+     - **`SetCookie` Hardening Invariants**: Sets `HttpOnly = true`, `Path = "/"`, `SameSite = .lax` (configurable `.strict`), `Max-Age = ttl.as_secs()`, and `Secure = true` **by default** (`allow_insecure_http: bool` must be explicitly enabled in local/HTTP test setups!).
+     - **`clear_session(resp: &mut Response)`**: Emits `Set-Cookie` with empty value and `Max-Age=0` for logout.
+     - **CSRF Protection Helper (`CsrfConfig`)**: Validates double-submit or session-bound `X-CSRF-Token` header against `principal.claim("csrf")` using `std::crypto::constant_time_eq` on state-changing HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`) whenever authentication succeeded via `"Cookie"` scheme (never penalizes stateless `Bearer` / `ApiKey` API calls!).
+
+### 2.6 `AuthRegistry` & `AuthFilter` (`ActionFilter` + D7 Startup Validation)
+
+```clynx
+pub enum AuthResult {
+    authenticated { principal: Principal },
+    absent,                         // credentials for this scheme not present on request
+    invalid { error: AuthError },   // credentials present for this scheme, verification failed
+}
+
+pub interface AuthScheme {
+    fn scheme_name(self: &Self): StringView;
+    fn challenge_header(self: &Self): StringView;
+    fn authenticate(self: &Self, ctx: &RequestContext): AuthResult;
+}
+
+pub type AuthPolicyFn = own Fn(&Principal, &RequestContext): bool;
+
+pub struct AuthRegistry impl unsafe Share, unsafe Transfer {
+    schemes: ArrayList<RegisteredScheme>;
+    policies: Map<String, AuthPolicyFn>;
+    default_scheme: String?;
+    require_auth_by_default: bool;   // false by default; true = fail-closed fallback policy
+}
+```
+
+**`AuthFilter` (`ActionFilter` at `FilterPhase.authorization`, `order = -1000`)**:
+1. Registered on `App` via `App.set_extension<AuthRegistry>(...)` and added globally by `HostBuilder.enable_auth(...)` (runs before resource filters, Stage 3 body read, and Stage 4 actions).
+2. **Scheme Resolution**:
+   - If route metadata has `auth.anonymous == "true"`: allow immediately (optionally run passive authentication if `try_authenticate_anonymous == true` without rejecting invalid/missing tokens? Safer default: skip auth on `@AllowAnonymous` unless explicitly configured `optional_auth`).
+   - Otherwise, determine candidate schemes: `auth.schemes` from `@Authorize` (or `default_scheme`, or all registered schemes in registration order).
+   - For each candidate scheme:
+     - First `.authenticated { p }` wins -> `ctx.set_principal(move p)`.
+     - If `.invalid { err }` -> record failure and stop unless another explicit scheme matches (default fail immediately on malformed credentials for a matched scheme).
+     - If all schemes return `.absent` and route requires auth (explicit `@Authorize`/`@Require*` OR `require_auth_by_default`) -> return `401 Unauthorized` `ProblemDetails` with `WWW-Authenticate`.
+3. **Authorization Evaluation**:
+   - Check `@RequireRole` (all listed roles required), `@RequireAnyRole`, `@RequireScope`, and `@RequirePolicy` (`policies.get_str(name)`). Missing/failing -> `403 Forbidden` `ProblemDetails`.
+   - If authenticated via `Cookie` scheme and CSRF middleware/check enabled on unsafe method -> verify `X-CSRF-Token` via `constant_time_eq`, fail `403` `.csrf_mismatch`.
+4. **D7 Fail-Fast Startup Check (`app.add_route_check`)**:
+   - During `HostBuilder.build()` / `app.validate_routes()`, inspect every route's `RouteMeta`:
+     - Verify any `@RequirePolicy { name }` exists in `AuthRegistry.policies`!
+     - Verify any `@Authorize { schemes }` scheme names exist in `AuthRegistry.schemes`!
+     - Verify at least one scheme is registered if any route requires authentication!
+   - Missing policy/scheme aborts startup before binding sockets (`ConfigErrorKind.invalid_route`).
+
+---
+
+## 3. D12 — Observability, Metrics & Health Checks (`weft::ops`)
+
+### 3.1 `OpsConfig` & `OpsMiddleware` (`std::diag::trace` + `std::diag::metric` + `std::log::JsonLogger`)
+
+```clynx
+pub struct OpsConfig impl unsafe Share, unsafe Transfer {
+    pub service_name: String;                // e.g. "todo-api"
+    pub service_version: String;             // e.g. "0.3.0"
+    pub trace_requests: bool;                // default true
+    pub trust_incoming_traceparent: bool;    // default true
+    pub emit_traceparent_header: bool;       // default true
+    pub request_id_header: String;           // default "X-Request-Id"
+    pub log_requests: bool;                  // default true
+    pub log_min_level: log::Level;           // default .info
+    pub metrics_enabled: bool;               // default true
+    pub expose_metrics_endpoint: bool;       // default false (explicit opt-in)
+    pub metrics_path: String;                // default "/metrics"
+    pub metrics_require_auth: bool;          // default false (opt-in @Authorize protection)
+    pub max_metric_series: usize;            // default 4096 cardinality cap
+    pub expose_health_endpoints: bool;       // default true
+    pub live_path: String;                   // default "/health/live"
+    pub ready_path: String;                  // default "/health/ready"
+    pub expose_health_details: bool;         // false in prod (status only), true in dev/test
+    pub degraded_returns_503: bool;          // default false (200 unless unhealthy)
+    pub redacted_headers: ArrayList<String>; // defaults: authorization, cookie, set-cookie, x-api-key, proxy-authorization
+}
+```
+
+**Request Trace & Span Propagation**:
+```clynx
+/// Returns the active W3C `SpanContext` stored on `ctx` by `OpsMiddleware`, if any.
+pub fn span_context(ctx: &RequestContext): &trace::SpanContext? from ctx;
+```
+1. **Incoming Context**:
+   - If `trust_incoming_traceparent`, read `ctx.req.header("traceparent")` and parse via `trace::SpanContext.parse_traceparent(...)` (rejects malformed/uppercase/all-zero IDs safely).
+   - Start `Span` via `Tracer.start_span_with_tags(span_name, &parent_opt, SpanKind.server, &tags)` (`parent` parameter before `kind`) where `span_name` is low-cardinality `"<METHOD> <route_template>"`.
+     - Note: in `std::diag::trace`, `Tracer.start_span` takes the span name at start, whereas `route_pattern` becomes known inside `dispatch_ctx` right before middleware runs! Look at `router.cx#L1798`: `dispatch_ctx` sets `ctx.route_pattern` **before** calling `next.run(ctx)`! That means Stage 0 `OpsMiddleware` ALREADY sees `ctx.route_pattern` (or empty if unmatched)! Zero two-phase name hack needed!
+   - Populate `ctx.trace_id`: prefer sanitized `X-Request-Id` if provided and valid; otherwise set `ctx.trace_id = span.context().trace_id.to_hex()` (so `ProblemDetails.traceId` and JSON logs correlate directly with distributed traces!).
+2. **Response Headers & Span Finalization**:
+   - Stamp `X-Request-Id` on `resp.headers` (always sanitized ASCII `1..=128` printable bytes).
+   - If `emit_traceparent_header` and `span.context().is_valid()`, stamp `traceparent: span.context().format_traceparent()`.
+   - Record tags: `http.request.method`, `http.route` (matched `route_pattern` or `"_unmatched"`), `http.response.status_code`.
+   - Set `SpanStatus`: `>= 500` -> `span.set_error("server error")`, `< 500` -> `span.set_ok()`; `span.end()`.
+3. **Structured JSON Request Logging (`std::log::JsonLogger`)**:
+   - Emits one JSON line per completed request with fields:
+     - `method`, `route` (`ctx.route_pattern` or `"_unmatched"`), `status`, `duration_ms`, `trace_id`, `span_id`, `remote_addr`, `handler_ran`, and `subject` (only if `ctx.principal()` present).
+   - **Redaction Invariant**: NEVER logs raw URL query strings (could carry `?token=`/`?api_key=`), raw request/response bodies, `Authorization`, `Cookie`, `Set-Cookie`, or `X-API-Key`. Sensitive headers passed to any diagnostic dump are masked `[REDACTED]`.
+   - Level selection: `5xx` -> `logger.error(...)`, `4xx` -> `logger.warn(...)`, `< 400` -> `logger.info(...)` (health endpoints can log at `Level.debug` to keep prod logs clean!).
+
+### 3.2 Built-in Metrics & Prometheus Exposition (`PrometheusMetricStore`)
+
+**Instruments (`Meter.new("weft.http.server", cfg.service_version.view())`)**:
+- `http_server_requests_total`: `Counter` with tags `method`, `route`, `status_class` (`"2xx"`, `"4xx"`, `"5xx"`) and/or `status` (bounded to known matched routes!).
+- `http_server_request_duration_ms`: `Histogram` with tags `method`, `route`, `status_class`.
+- `http_server_active_requests`: tracked via `Atomic<i64>` (`OpsMetrics`) + `Gauge` emission so concurrent active gauge never drifts under short-circuits (`inc` on entry, `dec` unconditionally on exit).
+- `http_server_ws_active_connections`: `Atomic<i64>` + `Gauge` for active WebSocket sessions.
+
+**Cardinality & Bounded Memory Invariants**:
+1. **Route Label Rule**: NEVER tag metrics with `ctx.req.uri.path`. Always use `ctx.route_pattern` when matched or `"_unmatched"` when unmatched (`404`).
+2. **Method Label Rule**: Normalize `Method.other` -> `"OTHER"` so arbitrary HTTP methods cannot blow up label cardinality.
+3. **`PrometheusMetricStore` (`impl MetricListener, unsafe Share, unsafe Transfer`)**:
+   - Registered optionally via `diag::register_metric_listener_shared(store.clone())`, returning a `ListenerGuard` held inside a host-owned `LifecycleHook` state (`Mutex<ListenerGuard?>`); `on_stop` drops the `ListenerGuard` by assigning `*slot = null` to cleanly unregister the listener before `Host` teardown (never call `.detach()`!).
+   - Enforces `max_metric_series` (`4096` default): once unique `(name, label_key)` entries hit the cap, new unexpected label sets roll into `route="_overflow"` rather than allocating unbounded memory.
+   - Pre-defined histogram buckets (ms): `[1.0, 5.0, 10.0, 25.0, 50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0, +Inf]`.
+   - `render_prometheus(&self): String` escapes Prometheus label values (`\`, `"`, `\n`), writes deterministic sorted `# HELP` / `# TYPE` / sample lines.
+   - Exposed at `OpsConfig.metrics_path` (`"/metrics"`, `GET`) when `expose_metrics_endpoint == true` with `Content-Type: text/plain; version=0.0.4; charset=utf-8` (and honors `metrics_require_auth` via `RouteMeta.require_auth` when enabled!).
+
+### 3.3 Health Checks (`HealthRegistry`, `/health/live`, `/health/ready`)
+
+```clynx
+pub enum HealthStatus: u8 impl Eq, fmt::Describe {
+    healthy = 0,
+    degraded = 1,
+    unhealthy = 2,
+}
+
+pub enum HealthKind: u8 impl Eq {
+    liveness = 0,
+    readiness = 1,
+    both = 2,
+}
+
+pub struct HealthCheckResult impl unsafe Share, unsafe Transfer {
+    pub status: HealthStatus;
+    pub detail: String;
+    pub duration_ms: u64;
+}
+
+pub interface HealthCheck {
+    fn name(self: &Self): StringView;
+    fn kind(self: &Self): HealthKind { return .readiness; }
+    fn timeout(self: &Self): Duration { return Duration.from_secs(2); }
+    fn check(self: &Self, ctx: &Context): HealthCheckResult;
+}
+
+pub struct HealthRegistry impl unsafe Share, unsafe Transfer { ... }
+
+pub fn HealthRegistry.new(): Self;
+pub fn HealthRegistry.add_check<C: HealthCheck + Share + Transfer>(self: &mut Self, chk: C);
+pub fn HealthRegistry.add_ready_fn<F: Fn(&Context): HealthCheckResult + Share + Transfer>(
+    self: &mut Self, name: StringView, timeout: Duration, f: F
+);
+pub fn HealthRegistry.add_live_fn<F: Fn(&Context): HealthCheckResult + Share + Transfer>(
+    self: &mut Self, name: StringView, timeout: Duration, f: F
+);
+pub fn HealthRegistry.mark_draining(self: &Self);   // atomic flag flipped on Host shutdown
+pub fn HealthRegistry.is_draining(self: &Self): bool;
+pub fn HealthRegistry.evaluate_live(self: &Self, parent_ctx: &Context): HealthReport;
+pub fn HealthRegistry.evaluate_ready(self: &Self, parent_ctx: &Context): HealthReport;
+```
+
+**Health Evaluation & Drain Invariants**:
+1. **Shutdown / Drain Readiness Flip (`ctx.on_done`)**: `Host` attaches a `ctx.on_done(...)` callback at listener start inside `Host.run` / `Host.run_listeners_core` that flips `HealthRegistry.mark_draining()` immediately when shutdown begins (BEFORE `App.serve_with_drain` finishes draining), so `/health/ready` immediately returns `503 Service Unavailable` (`{ "status": "unhealthy" }`) throughout the entire graceful drain window while `/health/live` remains `200 OK` until process teardown. (`on_stop` runs post-drain and is too late for K8s drain readiness!)
+2. **Cooperative Timeouts & Overall Probe Budget**: Each check runs under `let check_ctx = parent_ctx.with_timeout(check.timeout())`. Because `HealthCheck.check(&check_ctx)` is synchronous, check implementations must pass `&check_ctx` (or poll `check_ctx.is_done()`) to cooperate with cancellation; `evaluate_*` additionally bounds total probe execution with `max_probe_budget: Duration` (default `5s`), marks checks whose elapsed execution or `check_ctx.is_done()` exceeded their deadline as `.unhealthy` (`"check timed out"`), and marks unstarted checks if overall budget expires.
+3. **Production Detail Redaction**: When `OpsConfig.expose_health_details == false` (prod default), the JSON body contains only top-level `status` (`"healthy" | "degraded" | "unhealthy"`) and aggregate latency, omitting internal dependency names/errors; when `true`, includes per-check `{ "name", "status", "duration_ms", "detail" }`. Always sets `Cache-Control: no-store`.
+4. **Endpoints**: Registered as `@AllowAnonymous` routes (unless overridden by `OpsConfig`), exempt from rate/body checks, using `std::json::writer::Writer`.
+
+---
+
+## 4. WebSocket Route Helpers (`weft::ws`, `src/ws.cx`)
+
+`App.ws` (`src/router.cx#L1575`) already registers matching `GET` (HTTP/1.1 `Upgrade: websocket`) and `CONNECT` (HTTP/2 RFC 8441 `:protocol: websocket`) routes. `src/ws.cx` provides the high-level `weft` ergonomics, DI scope lifecycle, D11 auth bridge, D12 observability, and graceful shutdown close semantics on top of `std::http::websocket::server` (`WsServerConfig`, `upgrade`, `upgrade_or_reject`).
+
+### 4.1 Types & Pre-Upgrade State Bridging (`WsHandshakeInfo` + `WsSession`)
+
+Because `RequestContext` is a non-storable `ref struct` tied to the dispatch stack frame while `std::http::websocket::server::upgrade` invokes `FnMut(&mut WebSocket, &Context): void + Share + Transfer` on the upgraded transport stream, `ws.cx` bridges all request context cleanly into an owned snapshot + optional scoped DI scope **before** returning `Response.upgrade(...)`:
+
+```clynx
+module ws;
+
+/// Owned request metadata captured during HTTP dispatch prior to protocol switch.
+///
+/// SAFETY: Contains only owned `String` / `ArrayList` / `Principal` / `SpanContext` scalars.
+pub struct WsHandshakeInfo impl unsafe Share, unsafe Transfer {
+    pub route_pattern: String;
+    pub remote_addr: String;
+    pub trace_id: String;
+    pub span_context: trace::SpanContext?;
+    pub path_params: ArrayList<QueryParam>;
+    pub query_params: ArrayList<QueryParam>;
+    pub principal: Principal?;
+}
+
+pub fn WsHandshakeInfo.path_param(self: &Self, name: StringView): StringView? from self;
+pub fn WsHandshakeInfo.query_param(self: &Self, name: StringView): StringView? from self;
+pub fn WsHandshakeInfo.require_principal(self: &Self): &Principal fails AuthError from self;
+
+/// Per-connection WebSocket session passed to `weft` WS route handlers.
+/// Holds the active `WebSocket`, captured handshake metadata, and optional DI `ServiceScope`.
+pub ref struct WsSession {
+    conn: &mut websocket::conn::WebSocket;
+    info: &WsHandshakeInfo;
+    scope: di::ServiceScope?;
+}
+
+pub fn WsSession.handshake(self: &Self): &WsHandshakeInfo from self;
+pub fn WsSession.principal(self: &Self): &Principal? from self;
+pub fn WsSession.path_param(self: &Self, name: StringView): StringView? from self;
+pub fn WsSession.query_param(self: &Self, name: StringView): StringView? from self;
+pub fn WsSession.subprotocol(self: &Self): StringView? from self;
+pub fn WsSession.is_closed(self: &Self): bool;
+pub fn WsSession.received_close(self: &Self): &websocket::conn::CloseFrame? from self;
+
+/// Explicit error union for `WsSession` operations separating transport/protocol `WsError` from JSON errors.
+pub enum WsSessionError impl fmt::Describe, unsafe Share, unsafe Transfer {
+    ws { inner: websocket::error::WsError },
+    json { detail: String },
+}
+
+/// Resolves scoped/singleton DI services on this WebSocket connection (mirroring `di::ServiceScope`).
+pub fn WsSession.create<T>(self: &Self): T fails ConfigError;
+pub fn WsSession.shared<T>(self: &Self): AtomicShared<T> fails ConfigError;
+pub fn WsSession.try_resolve<T>(self: &Self): &T fails ConfigError from self;
+
+/// Context-aware framing & typed JSON helpers delegating to `std::http::websocket::conn::WebSocket`.
+pub fn WsSession.recv(self: &mut Self, ctx: &Context): websocket::conn::Message? fails WsSessionError;
+pub fn WsSession.recv_idle(self: &mut Self, ctx: &Context, idle: Duration): websocket::conn::Message? fails WsSessionError;
+pub fn WsSession.send_text(self: &mut Self, ctx: &Context, text: StringView) fails WsSessionError;
+pub fn WsSession.send_binary(self: &mut Self, ctx: &Context, data: Slice<u8>) fails WsSessionError;
+pub fn WsSession.send_json<T: json::typed::Encode>(self: &mut Self, ctx: &Context, value: &T) fails WsSessionError;
+pub fn WsSession.recv_json<T: json::typed::Decode>(self: &mut Self, ctx: &Context): T? fails WsSessionError;
+pub fn WsSession.ping(self: &mut Self, ctx: &Context, payload: Slice<u8>) fails WsSessionError;
+pub fn WsSession.pong(self: &mut Self, ctx: &Context, payload: Slice<u8>) fails WsSessionError;
+pub fn WsSession.close(self: &mut Self, ctx: &Context, code: u16, reason: StringView) fails WsSessionError;
+```
+
+### 4.2 `WsRouteConfig` & Route Registration
+
+```clynx
+pub type WsRouteHandlerFn = own FnMut(&mut WsSession, &Context): void;
+
+/// Route-level configuration for WebSocket endpoints (`App.ws_with` / `HostBuilder.ws*`).
+pub struct WsRouteConfig impl unsafe Share, unsafe Transfer {
+    pub ws: websocket::server::WsServerConfig;   // subprotocols, allowed_origins, max_frame_bytes, max_message_bytes
+    pub allow_anonymous: bool;                   // default true if auth disabled; false when require_auth set
+    pub required_schemes: String;                // optional comma-separated auth schemes
+    pub required_roles: String;                  // optional comma-separated roles
+    pub required_policy: String;                 // optional D11 policy name
+    pub close_on_shutdown: bool;                 // default true: sends Close(1001, "server shutting down") when ctx cancels
+    pub shutdown_close_grace: Duration;          // default 2s bounded close handshake
+    pub summary: String;                         // optional D10 OpenAPI summary
+}
+
+pub fn WsRouteConfig.new(): Self;
+pub fn WsRouteConfig.with_subprotocol(self: Self, proto: StringView): Self fails WsError;
+pub fn WsRouteConfig.with_allowed_origin(self: Self, origin: StringView): Self fails WsError;
+pub fn WsRouteConfig.with_max_frame_bytes(self: Self, n: usize): Self;
+pub fn WsRouteConfig.with_max_message_bytes(self: Self, n: usize): Self;
+pub fn WsRouteConfig.require_auth(self: Self): Self;
+pub fn WsRouteConfig.require_role(self: Self, roles: StringView): Self;
+pub fn WsRouteConfig.require_policy(self: Self, policy: StringView): Self;
+pub fn WsRouteConfig.allow_anonymous(self: Self, allow: bool): Self;
+```
+
+**Registration APIs (`ws.cx` & `host.cx`, no foreign inherent methods on `router::App`)**:
+```clynx
+pub fn ws_route<F: FnMut(&mut WsSession, &Context): void + Share + Transfer>(
+    app: &mut App,
+    pattern: StringView,
+    cfg: WsRouteConfig,
+    handler: F
+) fails ConfigError;
+
+pub fn HostBuilder.ws<F: FnMut(&mut WsSession, &Context): void + Share + Transfer>(
+    self: &mut Self,
+    pattern: StringView,
+    handler: F
+): &mut Self from self;
+
+pub fn HostBuilder.ws_with<F: FnMut(&mut WsSession, &Context): void + Share + Transfer>(
+    self: &mut Self,
+    pattern: StringView,
+    cfg: WsRouteConfig,
+    handler: F
+): &mut Self from self;
+```
+
+**`App.ws_route` Execution & Safety Invariants**:
+1. **D11 Auth Before `101` Upgrade**: Attaches `RouteMeta` tags (`auth.*`, `openapi.*`) and mounts both `.get` and `.connect` routes via `app.route_with_meta(...)` (instead of bare `app.route`, so `global_filter_runner` -> `AuthFilter` executes **before** handshake validation!). Missing credentials reject with `401` / `403` `ProblemDetails`, never returning `101 Switching Protocols`.
+2. **DI Scope Lifecycle**: When registering via `HostBuilder.ws*`, captures the `ServiceProvider` clone (`sp.clone()`). Upon upgrade, calls `sp.create_scope()` to create a dedicated connection-lifetime `ServiceScope` for `WsSession`, dropped cleanly when the WS handler exits (note: HTTP dispatch's short-lived `DiScopeHandle` drops separately when HTTP `dispatch_ctx` unwinds!).
+3. **Graceful Shutdown Close**: After `handler(&mut session, ctx)` returns, if `ctx.is_done()` and `!ws.is_closed()` and `cfg.close_on_shutdown`: sends `ws.close(&Context.timeout(cfg.shutdown_close_grace), 1001, "server shutting down")`.
+4. **D12 Observability**: Increments `http_server_ws_active_connections` on entering the upgrade callback, decrements on exit (including early error), logs session open/close events (route, `trace_id`, close code, bytes/reason sanitized, no payload contents), and links an internal `Span` (`parent = &info.span_context`)!
+5. **`Router.cx` Minor Fix**: Allow `App.ws` / `App.ws_route` to share one `RouteMeta` helper and enforce `App.validate_routes()` error capture identically to `.route_with_meta`.
+
+---
+
+## 5. D10 — OpenAPI 3.1 Schema Generation & Docs UI (`weft::openapi`)
+
+### 5.1 Metadata Annotations (`src/openapi.cx`)
+
+```clynx
+@meta::annotation("struct", "fn")
+pub ref struct OpenApiTag {
+    pub name: StringView;
+    pub description: StringView;
+}
+
+@meta::annotation("fn")
+pub ref struct Summary {
+    pub text: StringView;
+}
+
+@meta::annotation("fn")
+pub ref struct Description {
+    pub text: StringView;
+}
+
+@meta::annotation("fn")
+pub struct Deprecated {}
+
+@meta::annotation("fn")
+pub ref struct OperationId {
+    pub id: StringView;
+}
+
+/// Excludes a controller struct or endpoint method from the generated OpenAPI document.
+@meta::annotation("struct", "fn")
+pub struct HideFromDocs {}
+
+/// Declares an explicit additional HTTP status response schema description in docs.
+@meta::annotation("fn")
+pub ref struct ResponseDoc {
+    pub status: u16;
+    pub description: StringView;
+    pub media_type: StringView;
+}
+```
+
+### 5.2 Core Types & `OpenApiSchema` Interface
+
+```clynx
+/// JSON Schema 2020-12 / OpenAPI 3.1 schema node.
+pub struct SchemaNode impl unsafe Share, unsafe Transfer { ... }
+
+/// Cycle-safe schema registry building `components.schemas` (`$defs`).
+pub struct SchemaRegistry impl unsafe Share, unsafe Transfer {
+    schemas: ArrayList<(String, SchemaNode)>;
+    name_by_type: Map<TypeId, String>;
+    in_progress: ArrayList<TypeId>;     // recursion guard -> emits {"$ref": "#/components/schemas/<Name>"} immediately!
+}
+
+/// Field-level schema extraction trait so `Option<T>`, `ArrayList<T>`, primitives, and DTOs unwrap cleanly.
+pub interface OpenApiField {
+    fn openapi_schema(reg: &mut SchemaRegistry): SchemaNode;
+    fn openapi_nullable(): bool { return false; }
+}
+
+/// Explicit schema customization interface for user DTOs (`MyDto impl OpenApiSchema;` or `reg.register_record<MyDto>()`).
+pub interface OpenApiSchema {
+    fn schema_name(): StringView;
+    fn build_schema(reg: &mut SchemaRegistry): SchemaNode;
+}
+
+/// Derives short schema name from `std::reflect::type_name<T>()` (splitting after last `"::"`), disambiguated in `SchemaRegistry`.
+pub fn default_record_schema<T: meta::Record>(reg: &mut SchemaRegistry): SchemaNode;
+```
+
+**How `SchemaRegistry` Prevents Both `E0806` and Infinite Recursion**:
+1. **Composable Field Unwrapping & `E0806` Safety**:
+   - All built-in scalars (`bool`, `i8..i64`, `isize`, `u8..u64`, `usize`, `f32`, `f64`, `String`, `StringView`), `Option<T: OpenApiField>` (unwraps `T` recursively and appends `"null"` type or `"oneOf": [schema, {"type": "null"}]`), and `ArrayList<T: OpenApiField>` (emits `{"type": "array", "items": T.openapi_schema(reg)}`) implement `OpenApiField`.
+   - `JsonBody<T: OpenApiField>`, DTO structs (`D: meta::Record + OpenApiSchema`), and non-body server helpers (`AtomicShared<T>`, `ServiceRef<T>`, `MultipartForm`, `Principal` which are skipped on input structs via `f.has<FromServices>()` / `f.has<FromPrincipal>()` / `f.has<FromMultipart>()`) ensure no accidental `E0806` failures.
+   - Maps M2 `@Required` + `!F.openapi_nullable()` fields into JSON Schema `"required": [...]`.
+2. **Validation Constraint Mapping**:
+   - `@Length { min, max }` / `@TrimmedLength { min, max }` -> `"minLength"`, `"maxLength"`.
+   - `@NonBlank` -> `"minLength": 1, "pattern": ".*\\S.*"`.
+   - `@Range { min, max }` / `@FloatRange { min, max }` -> `"minimum"`, `"maximum"`.
+   - `@Positive` -> OpenAPI 3.1 numeric `"exclusiveMinimum": 0`.
+   - `@OneOf { values }` (`"low|medium|high"`) -> `"enum": ["low", "medium", "high"]`.
+   - `@Email` -> `"format": "email"`.
+   - `@Pattern { regex }` -> `"pattern": "<regex>"`.
+   - `@DefaultStr` / `@DefaultInt` / `@DefaultFloat` / `@DefaultBool` -> `"default": ...`.
+3. **Cycle Safety (`in_progress: ArrayList<TypeId>`)**:
+   - Before traversing `T`'s fields, `register_named_schema(type_id<T>(), name)` inserts `tid` into `in_progress`. Any self-referential or mutually recursive field referencing `tid` stops immediately and returns `SchemaNode.ref_schema(name)` (`"$ref": "#/components/schemas/<Name>"`), then `tid` is popped when `build_schema` completes.
+   - Colliding short type names from distinct modules (`a::Item` vs `b::Item`) disambiguate cleanly using module-qualified name suffix (`Item_2` or `a_Item`).
+
+### 5.3 Route & Controller Discovery (`OpenApiRegistry`)
+
+```clynx
+pub enum DocsUi: u8 impl Eq {
+    none = 0,
+    builtin_html = 1,     // self-contained CSP-safe HTML/CSS/JS interactive explorer (zero CDN/network needed)
+    swagger_cdn = 2,      // Swagger UI HTML pointing to configurable swagger-ui-dist URL
+    scalar_cdn = 3,       // Scalar API Reference HTML pointing to configurable CDN URL
+}
+
+pub struct OpenApiConfig impl unsafe Share, unsafe Transfer {
+    pub enabled: bool;              // default true
+    pub title: String;              // default "Weft API"
+    pub version: String;            // default "1.0.0"
+    pub description: String;
+    pub spec_path: String;          // default "/openapi.json"
+    pub docs_path: String?;         // default null (disabled by default; opt-in e.g. "/docs")
+    pub docs_ui: DocsUi;            // default .builtin_html when docs_path != null
+    pub cdn_url: String;            // configurable Swagger/Scalar asset URL when using CDN modes
+    pub pretty_json: bool;          // default true
+    pub include_untagged_routes: bool; // include closure routes registered via App.get/post/ws
+    pub require_auth: bool;         // protect /openapi.json and /docs behind AuthFilter when true
+    pub servers: ArrayList<OpenApiServer>;
+}
+```
+
+**`/docs` XSS & Origin Security Invariants**:
+- HTML-escapes `&`, `<`, `>`, `"`, `'` on `title`, `description`, and `spec_path`, and JS-string-escapes (`\`, `'`, `"`, `<`, `>`, `\n`, `\r`) before embedding `title` or `spec_path` into `<script>` blocks.
+- Validates `cdn_url` when `docs_ui` is `.swagger_cdn` or `.scalar_cdn`: MUST start with `"https://"` and contain no whitespace/quotes/control chars, failing fast with `ConfigError` at `HostBuilder.build()`.
+- Emits strict security headers on `/docs`: `Content-Security-Policy` (`default-src 'none'; connect-src 'self'; script-src ...; style-src ...`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`.
+
+**Automatic Capture During Controller & Route Registration**:
+1. **`Input` Parameter Extraction (`binding.cx` + `controller.cx` acyclic handoff)**:
+   - Shared controller parameter annotations (`@Path`, `@PathAs`, `@Query`, `@QueryAs`, `@Header`, `@Body`) live in `binding.cx` and are `pub import`ed in `controller.cx` (100% backward-compatible with `weft::controller::Path` etc.) so `openapi.cx` NEVER imports `controller.cx`!
+   - `collect_input_openapi<Input: meta::Record>` skips `f.has<FromServices>()` and `f.has<FromPrincipal>()` (server-side only!), and inspects `@FromRoute`/`@Path`, `@FromQuery`/`@Query`, `@FromHeader`/`@Header`, `@FromCookie*`, `@FromForm*`, `@FromMultipart`, and `@FromBody` cleanly.
+   - Notice: `collect_input_openapi` inspects `Input` via unbounded `const for` (skipping `@FromServices` / `@FromPrincipal`) so arbitrary DI/principal fields never emit schema noise or hit `E0806`.
+2. **Action Body & Return Mapping (`controller.cx` integration)**:
+   - For 4-arg controller methods `(self, ctx, input, body)`, automatically records `B: meta::Record + Decode` as `"application/json"` `requestBody` (`required: true`) and promotes its schema into `components.schemas`.
+   - Inspects return type `R` via a non-intrusive helper (`describe_action_response<R>()`):
+     - `NoContent` -> `204 No Content`.
+     - `Created<T>` -> `201 Created` + `Location` response header + `$ref` schema.
+     - `Json<T>` -> `200 OK` (`application/json`) + `$ref` schema.
+     - `Negotiated<T>` -> `200 OK` listing negotiated media types (`application/json`, `text/plain`, etc.).
+     - `Result<T, E>` -> registers success response from `T` plus error response (`400`/`422`/`500` referencing shared `components.schemas.ProblemDetails`).
+3. **Security Scheme Auto-Wiring**:
+   - Reads registered `AuthScheme` definitions from `AuthRegistry` -> emits `components.securitySchemes` (`bearerAuth` HTTP bearer/JWT, `apiKeyAuth` apiKey, `basicAuth` HTTP basic, `cookieAuth` apiKey in cookie).
+   - Reads `auth.*` metadata from each route -> emits per-operation `"security"` (omitted for `@AllowAnonymous`) and `401`/`403` `ProblemDetails` responses!
+4. **Manual / Functional Route & Build-Time Support (`weft::openapi` free function)**:
+   - `openapi::openapi_document(app: &App): OpenApiDoc?` + `OpenApiDoc.to_json(self: &Self, pretty: bool): String` allow snapshot/golden testing in `tests/` and CLI export without starting a socket!
+   - `@HideFromDocs` excludes ops/metrics/internal routes automatically when desired (`OpsConfig` endpoints can be included or hidden cleanly via `OpenApiConfig`).
+
+---
+
+## 6. `HostBuilder`, `App`, `Binding`, & `Controller` Integration Plan
+
+### 6.1 Fluent `HostBuilder` API Additions (`src/host.cx`)
+
+```clynx
+// D11 Auth
+pub fn HostBuilder.enable_auth(self: &mut Self, reg: AuthRegistry): &mut Self from self;
+pub fn HostBuilder.add_jwt_auth(self: &mut Self, cfg: JwtVerifyConfig): &mut Self from self;
+pub fn HostBuilder.add_api_key_auth(self: &mut Self, auth: ApiKeyAuth): &mut Self from self;
+pub fn HostBuilder.add_basic_auth(self: &mut Self, auth: BasicAuth): &mut Self from self;
+pub fn HostBuilder.add_cookie_session(self: &mut Self, mgr: CookieSessionManager): &mut Self from self;
+pub fn HostBuilder.add_auth_policy<F: Fn(&Principal, &RequestContext): bool + Share + Transfer>(
+    self: &mut Self, name: StringView, policy: F
+): &mut Self from self;
+
+// D12 Ops
+pub fn HostBuilder.enable_ops(self: &mut Self, cfg: OpsConfig): &mut Self from self;
+pub fn HostBuilder.add_health_check<C: HealthCheck + Share + Transfer>(self: &mut Self, chk: C): &mut Self from self;
+pub fn HostBuilder.add_ready_check<F: Fn(&Context): HealthCheckResult + Share + Transfer>(
+    self: &mut Self, name: StringView, timeout: Duration, f: F
+): &mut Self from self;
+pub fn HostBuilder.add_live_check<F: Fn(&Context): HealthCheckResult + Share + Transfer>(
+    self: &mut Self, name: StringView, timeout: Duration, f: F
+): &mut Self from self;
+
+// D10 OpenAPI
+pub fn HostBuilder.enable_openapi(self: &mut Self, cfg: OpenApiConfig): &mut Self from self;
+pub fn HostBuilder.openapi_register_schema<T: meta::Record + OpenApiSchema>(self: &mut Self): &mut Self from self;
+
+// WebSocket
+pub fn HostBuilder.ws<F: FnMut(&mut WsSession, &Context): void + Share + Transfer>(
+    self: &mut Self, pattern: StringView, handler: F
+): &mut Self from self;
+pub fn HostBuilder.ws_with<F: FnMut(&mut WsSession, &Context): void + Share + Transfer>(
+    self: &mut Self, pattern: StringView, cfg: WsRouteConfig, handler: F
+): &mut Self from self;
+```
+
+### 6.2 `HostBuilder.build()` Exact Ordering Invariants (`src/host.cx`)
+
+1. Snapshot config & build `ServiceProvider` (including `HealthRegistry`, `AuthRegistry`, `OpsConfig`, `PrometheusMetricStore`, `CookieSessionManager` / `JwtSigner` singletons if configured so controllers can inject them via `@Inject`!).
+2. Install `ErrorAdviceRegistry` (with `AuthError`, `WsError` pre-registered), `FilterRegistry` (adding `AuthFilter` automatically if `AuthRegistry` enabled!), and `CodecRegistry`.
+3. Install `OpsMiddleware` via `app.prepend_middleware(...)` (guaranteeing outermost trace span, request ID, active-request gauge, and JSON access log wrap `404`s, `401`s, `422`s, and `500`s alike!) and attach `ListenerGuard` lifecycle hook to detach metrics cleanly on `Host` stop.
+4. Initialize `OpenApiRegistry` extension on `App` before controller mounters run so `controller::register_unified*` pushes every discovered endpoint directly into it.
+5. Mount controllers, WS routes, Ops endpoints (`/health/live`, `/health/ready`, optional `/metrics`), and OpenAPI endpoints (`/openapi.json`, optional `/docs`).
+6. Run `app.validate_routes()` (D7 fail-fast: checks route syntax, `@Pattern` regexes, duplicate routes, `@RequirePolicy` existence, and auth scheme validity).
+7. Bind TCP / TLS / QUIC listeners synchronously; register pre-drain hook on shutdown so `/health/ready` flips `503` while in-flight requests drain.
+
+---
+
+## 7. `samples/todo_api/` Showcase & Verification Plan
+
+### 7.1 `samples/todo_api/` M3 Enhancements
+
+| File | M3 Addition |
+|---|---|
+| `src/config.cx` | Add `jwt_secret: String` (`@Secret`), `cookie_key_hex: String` (`@Secret`), `ops_metrics: bool` to `TodoSettings` |
+| `src/auth_setup.cx` | Replace M2 stub token check with real `JwtVerifier` (`HS256`) + `JwtSigner` + `CookieSessionManager` (`XChaCha20-Poly1305`) + `todo.writer` policy |
+| `src/controller.cx` | Annotate with `@OpenApiTag`, `@Summary`, `@Description`, `@Authorize`, `@RequireRole` / `@RequirePolicy`, `@AllowAnonymous` on `POST /api/v1/session/login` issuing signed JWT + encrypted `HttpOnly` cookie + CSRF token |
+| `src/ops_setup.cx` | Add `TodoRepoHealthCheck` (`HealthCheck` verifying repo lock/state under `Context` timeout) + enable `OpsConfig` (`/health/live`, `/health/ready`, `/metrics`) |
+| `src/ws_events.cx` | Add `/ws/todos` `WsRouteConfig` route broadcasting/echoing live todo notifications (`@RequireRole("reader")` / query/header bearer token) |
+| `tests/todo_api_test.cx` | Extend `TestServer` suite to verify real JWT (`401`/`403`/`200` + expired/tampered/`alg:none`), AEAD cookie session + CSRF rejection, `/openapi.json` 3.1 schema snapshot, `/health/live` + `/health/ready` (`200` -> `503` on simulated failure/drain), `/metrics` Prometheus counter/histogram output, `traceparent` echo, and live WebSocket loopback handshake + message exchange + clean close |
+
+### 7.2 Incremental Implementation Slices & Acceptance Gates
+
+1. **S1 (`src/auth.cx` + `binding.cx` `@FromPrincipal` + `tests/m3_auth_test.cx`)**:
+   - `Principal`, `AuthError`, `JwtVerifier` (`HS*`/`EdDSA`/`ES256`/`RS*`), `JwtSigner`, `ApiKeyAuth`, `BasicAuth`, `CookieSessionManager` + CSRF, `@AllowAnonymous`/`@Authorize`/`@Require*`, `AuthFilter`, D7 policy/scheme check.
+   - Tests: RFC 7515/7519 vectors, `alg:none` rejection, key-confusion rejection, expired/nbf skew, `kid` rotation, AEAD cookie tamper + wrong-cookie AAD transplant rejection, `401` `WWW-Authenticate` + `403` `ProblemDetails` without body read, D7 unknown-policy failure.
+2. **S2 (`src/ops.cx` + `tests/m3_ops_test.cx`)**:
+   - `OpsMiddleware`, `SpanContext.parse_traceparent`/`format_traceparent`, `JsonLogger` access log redaction, `PrometheusMetricStore` (`MetricListener` + series cap + bucket histograms), `HealthRegistry` (`/health/live`, `/health/ready` + timeout + drain).
+   - Tests: `traceparent` propagation + invalid header sanitization, route-template metric label invariance (`404` -> `"_unmatched"`, `/todos/1` -> `"/api/v1/todos/{id}"`), sensitive header redaction, `503` on unhealthy/draining readiness & timeout check cancellation.
+3. **S3 (`src/ws.cx` + `router.cx` WS meta + `tests/m3_ws_test.cx`)**:
+   - `WsSession`, `WsHandshakeInfo`, `WsRouteConfig`, `App.ws_route`, D11 auth gate pre-upgrade, DI `ServiceScope` per WS session, `1001` shutdown close, D12 active-connection gauge.
+   - Tests: HTTP/1.1 + H2 CONNECT upgrade, path/query/principal access, `401`/`403` rejection before `101`, JSON frame round-trip, graceful host shutdown triggers `Close(1001)`.
+4. **S4 (`src/openapi.cx` + `tests/m3_openapi_test.cx`)**:
+   - Annotations, `OpenApiSchema`, cycle-safe `SchemaRegistry` (`$ref`), validation/binding/auth extraction, `OpenApiDoc.to_json`, `/openapi.json`, `/docs`.
+   - Tests: OpenAPI 3.1.0 validity, `@Length`/`@Range`/`@Positive`/`@OneOf`/`@Pattern` schema output, recursive struct `$ref` termination, `@FromServices`/`@FromPrincipal`/`@HideFromDocs` omission, `@AllowAnonymous` vs `@Authorize` security emission, deterministic output across runs.
+5. **S5 (`src/controller.cx` + `src/host.cx` + `src/lib.cx` + `samples/todo_api/`)**:
+   - Full `HostBuilder` wiring, `todo_api` M3 showcase, and `python packages/weft/tools/check.py` (compile check across targets + full `crux test` green).
+
+### 7.3 Failure Modes & Edge-Case Checklist
+
+| Scenario | Required M3 Behavior |
+|---|---|
+| JWT with `"alg": "none"` or RSA public key sent as HS256 | Rejected immediately (`401` `.unsupported_algorithm` / `.invalid_signature`) before claim parsing |
+| Route has `@RequirePolicy("missing")` | Fails fast at `HostBuilder.build()` (`ConfigError`), never binds port |
+| Cookie-authenticated `POST` without valid `X-CSRF-Token` | Rejected `403` `.csrf_mismatch`; `Bearer`-authenticated `POST` unaffected |
+| Request bursts to 10k distinct 404 paths (`/x/1..10000`) | All share metric label `route="_unmatched"` (bounded memory, 1 series) |
+| Slow dependency hangs readiness check beyond `timeout` | Cancelled via `Context.with_timeout`, readiness returns `503` (`unhealthy`) |
+| `Host` enters graceful shutdown drain | `/health/ready` flips `503` immediately; active WS sessions receive `Close(1001)` |
+| Recursive DTO (`struct Tree { children: ArrayList<Tree> }`) in OpenAPI | `SchemaRegistry.in_progress` emits `"$ref": "#/components/schemas/Tree"` without stack overflow |
+| Input struct mixes `@FromQuery` + `@FromServices` + `@FromPrincipal` | Compiles cleanly with zero `E0806`; OpenAPI emits only query parameter |

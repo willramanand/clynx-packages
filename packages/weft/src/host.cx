@@ -6,6 +6,18 @@ import advice::ErrorAdviceRegistry;
 import advice::ProblemConfig;
 import advice::ProblemDetails;
 import advice::install_error_advice;
+import auth::ApiKeyAuth;
+import auth::AuthError;
+import auth::AuthFilter;
+import auth::AuthRegistry;
+import auth::AuthSchemeBox;
+import auth::BasicAuth;
+import auth::CookieSessionManager;
+import auth::JwtVerifier;
+import auth::JwtVerifyConfig;
+import auth::Principal;
+import auth::install_cookie_session_refresh_middleware;
+import auth::install_shared_auth_registry;
 import binding::BindingError;
 import config::ConfigBind;
 import config::ConfigBuilder;
@@ -27,6 +39,21 @@ import h3 as weft_h3;
 import negotiate::CodecRegistry;
 import negotiate::NegotiationError;
 import negotiate::install_codec_registry;
+import openapi::OpenApiConfig;
+import openapi::OpenApiRegistry;
+import openapi::OpenApiSchema;
+import openapi::SchemaRegistry;
+import openapi::install_openapi;
+import openapi::mount_openapi_endpoints;
+import ops::HealthCheck;
+import ops::HealthCheckResult;
+import ops::HealthRegistry;
+import ops::OpsConfig;
+import ops::OpsMetricsListenerState;
+import ops::PrometheusMetricStore;
+import ops::install_ops;
+import ops::mount_health_endpoints;
+import ops::mount_metrics_endpoint;
 import router::App;
 import router::ConfigError;
 import router::ConfigErrorKind;
@@ -37,6 +64,11 @@ import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::context::CancelSource;
 import std::context::Context;
+import std::context::Reason as ContextReason;
+import ws::WsRouteConfig;
+import ws::WsSession;
+import ws::WsSessionError;
+import ws::ws_route_with_sp;
 import std::http::types::ServerLimits;
 import std::http::h3 as std_h3;
 import std::http::message::Request;
@@ -97,6 +129,8 @@ pub fn LifecycleHook.paired<
 
 type SectionBinderFn = own Fn(&ConfigSnapshot, &mut ServiceCollection): Result<void, ConfigError>;
 type ControllerMounterFn = own Fn(&mut App, &ServiceProvider): Result<void, ConfigError>;
+type OpenApiSchemaHookFn = own Fn(&mut SchemaRegistry): void;
+type WsMounterFn = own Fn(&mut App, &ServiceProvider): Result<void, ConfigError>;
 
 enum ListenerSpec {
     http { addr: SocketAddr },
@@ -126,8 +160,15 @@ pub struct HostBuilder {
     hooks: ArrayList<LifecycleHook>;
     section_binders: ArrayList<SectionBinderFn>;
     controller_mounters: ArrayList<ControllerMounterFn>;
+    ws_mounters: ArrayList<WsMounterFn>;
     listener_specs: ArrayList<ListenerSpec?>;
     deferred_errors: ArrayList<ConfigError>;
+    auth_reg: AuthRegistry?;
+    cookie_session_mgr: AtomicShared<CookieSessionManager>?;
+    ops_cfg: OpsConfig?;
+    health_reg: HealthRegistry;
+    openapi_cfg: OpenApiConfig?;
+    openapi_schema_hooks: ArrayList<OpenApiSchemaHookFn>;
     built: bool;
 }
 
@@ -136,6 +177,7 @@ pub struct Host {
     cfg_snap: ConfigSnapshot;
     sp: ServiceProvider;
     app_shared: AtomicShared<App>;
+    health_reg: AtomicShared<HealthRegistry>?;
     drain: Duration;
     hooks: ArrayList<LifecycleHook>;
     bound_http_addrs: ArrayList<SocketAddr>;
@@ -162,8 +204,15 @@ pub fn Host.builder(): HostBuilder {
         hooks: ArrayList<LifecycleHook>.new(),
         section_binders: ArrayList<SectionBinderFn>.new(),
         controller_mounters: ArrayList<ControllerMounterFn>.new(),
+        ws_mounters: ArrayList<WsMounterFn>.new(),
         listener_specs: ArrayList<ListenerSpec?>.new(),
         deferred_errors: ArrayList<ConfigError>.new(),
+        auth_reg: null,
+        cookie_session_mgr: null,
+        ops_cfg: null,
+        health_reg: HealthRegistry.new(),
+        openapi_cfg: null,
+        openapi_schema_hooks: ArrayList<OpenApiSchemaHookFn>.new(),
         built: false,
     };
 }
@@ -410,6 +459,210 @@ pub fn HostBuilder.add_codec<T, F: Fn(&T): Result<ArrayList<u8>, String> + Share
 /// Borrows the underlying D8 `CodecRegistry`.
 pub fn HostBuilder.codecs(self: &mut Self): &mut CodecRegistry from self {
     return &mut self.codec_reg;
+}
+
+// --- M3 Platform Builders (D11 Auth, D12 Ops, D10 OpenAPI, WebSocket) ---
+
+fn with_auth_reg<F: FnOnce(&mut AuthRegistry): void>(hb: &mut HostBuilder, f: F) {
+    if (hb.auth_reg == null) {
+        hb.auth_reg = AuthRegistry.new();
+    }
+    if let r = &mut hb.auth_reg {
+        f(r);
+    }
+}
+
+/// Enables D11 authentication/authorization with the given configured `AuthRegistry`.
+pub fn HostBuilder.enable_auth(self: &mut Self, reg: AuthRegistry): &mut Self from self {
+    self.auth_reg = move reg;
+    return move self;
+}
+
+/// Adds a JWT Bearer verifier scheme (`JwtVerifier`) to the host's D11 `AuthRegistry`.
+pub fn HostBuilder.add_jwt_auth(self: &mut Self, cfg: JwtVerifyConfig): &mut Self from self {
+    match JwtVerifier.new(move cfg) {
+        ok(verifier) => {
+            with_auth_reg(self, fn [move verifier](r: &mut AuthRegistry) {
+                r.add_scheme(move verifier);
+            });
+        },
+        err(e) => {
+            self.deferred_errors.push(move e);
+        },
+    }
+    return move self;
+}
+
+/// Adds an `ApiKeyAuth` scheme to the host's D11 `AuthRegistry`.
+pub fn HostBuilder.add_api_key_auth(self: &mut Self, auth: ApiKeyAuth): &mut Self from self {
+    with_auth_reg(self, fn [move auth](r: &mut AuthRegistry) {
+        r.add_scheme(move auth);
+    });
+    return move self;
+}
+
+/// Adds a `BasicAuth` scheme to the host's D11 `AuthRegistry`.
+pub fn HostBuilder.add_basic_auth(self: &mut Self, auth: BasicAuth): &mut Self from self {
+    with_auth_reg(self, fn [move auth](r: &mut AuthRegistry) {
+        r.add_scheme(move auth);
+    });
+    return move self;
+}
+
+/// Adds an AEAD `CookieSessionManager` to the D11 `AuthRegistry`, injects `AtomicShared<CookieSessionManager>`
+/// in DI, and installs Stage 0 rolling session refresh middleware.
+pub fn HostBuilder.add_cookie_session(self: &mut Self, mgr: CookieSessionManager): &mut Self from self {
+    let shared = AtomicShared.new(move mgr);
+    self.cookie_session_mgr = shared.clone();
+    with_auth_reg(self, fn [move shared](r: &mut AuthRegistry) {
+        r.add_scheme_shared(AuthSchemeBox.from_shared<CookieSessionManager>(move shared));
+    });
+    return move self;
+}
+
+/// Registers a named D11 authorization policy checked by `@RequirePolicy` and validated fail-fast (D7).
+pub fn HostBuilder.add_auth_policy<F: Fn(&Principal, &RequestContext): bool + Share + Transfer>(
+    self: &mut Self,
+    name: StringView,
+    policy: F
+): &mut Self from self {
+    let owned_name = String.from(name);
+    with_auth_reg(self, fn [move owned_name, move policy](r: &mut AuthRegistry) {
+        r.add_policy<F>(owned_name.view(), move policy);
+    });
+    return move self;
+}
+
+/// Enables D12 observability (`OpsMiddleware`, tracing, metrics store, `/health/live`, `/health/ready`, optional `/metrics`).
+pub fn HostBuilder.enable_ops(self: &mut Self, cfg: OpsConfig): &mut Self from self {
+    self.ops_cfg = move cfg;
+    return move self;
+}
+
+/// Registers a typed D12 `HealthCheck` (readiness, liveness, or both).
+pub fn HostBuilder.add_health_check<C: HealthCheck + Share + Transfer>(
+    self: &mut Self,
+    chk: C
+): &mut Self from self {
+    self.health_reg.add_check<C>(move chk);
+    return move self;
+}
+
+/// Registers a functional readiness health check evaluated under bounded `timeout`.
+pub fn HostBuilder.add_ready_check<F: Fn(&Context): HealthCheckResult + Share + Transfer>(
+    self: &mut Self,
+    name: StringView,
+    timeout: Duration,
+    f: F
+): &mut Self from self {
+    self.health_reg.add_ready_fn<F>(name, timeout, move f);
+    return move self;
+}
+
+/// Registers a functional liveness health check evaluated under bounded `timeout`.
+pub fn HostBuilder.add_live_check<F: Fn(&Context): HealthCheckResult + Share + Transfer>(
+    self: &mut Self,
+    name: StringView,
+    timeout: Duration,
+    f: F
+): &mut Self from self {
+    self.health_reg.add_live_fn<F>(name, timeout, move f);
+    return move self;
+}
+
+/// Enables D10 OpenAPI 3.1 document generation and `/openapi.json` (+ optional `/docs` explorer).
+pub fn HostBuilder.enable_openapi(self: &mut Self, cfg: OpenApiConfig): &mut Self from self {
+    self.openapi_cfg = move cfg;
+    return move self;
+}
+
+/// Pre-registers a model schema `T: meta::Record + OpenApiSchema` into `components.schemas`.
+pub fn HostBuilder.openapi_register_schema<T: meta::Record + OpenApiSchema>(
+    self: &mut Self
+): &mut Self from self {
+    let _cap: u8 = 0;
+    self.openapi_schema_hooks.push(
+        new fn [move _cap](reg: &mut SchemaRegistry) {
+            discard _cap;
+            discard reg.register_schema<T>();
+        }
+    );
+    return move self;
+}
+
+/// Registers a WebSocket route with default `WsRouteConfig` and per-connection DI `ServiceScope`.
+pub fn HostBuilder.ws<F: Fn(&mut WsSession, &Context): void + Share + Transfer>(
+    self: &mut Self,
+    pattern: StringView,
+    handler: F
+): &mut Self from self {
+    return self.ws_with<F>(pattern, WsRouteConfig.new(), move handler);
+}
+
+/// Registers a WebSocket route with explicit `WsRouteConfig` (subprotocols, origins, auth, shutdown close).
+pub fn HostBuilder.ws_with<F: Fn(&mut WsSession, &Context): void + Share + Transfer>(
+    self: &mut Self,
+    pattern: StringView,
+    cfg: WsRouteConfig,
+    handler: F
+): &mut Self from self {
+    let pat = String.from(pattern);
+    let box_cfg = AtomicShared.new(move cfg);
+    let shared_h = AtomicShared.new(move handler);
+    self.ws_mounters.push(
+        new fn [move pat, move box_cfg, move shared_h](
+            app: &mut App,
+            sp: &ServiceProvider
+        ): void fails ConfigError {
+            // Reconstruct owned WsRouteConfig via field clone (WsServerConfig + scalars/strings)
+            let c_ref = box_cfg.get();
+            var cfg_copy = WsRouteConfig.new()
+                .with_max_frame_bytes(c_ref.ws.max_frame_bytes)
+                .with_max_message_bytes(c_ref.ws.max_message_bytes)
+                .with_close_on_shutdown(c_ref.close_on_shutdown)
+                .with_shutdown_close_grace(c_ref.shutdown_close_grace);
+            var si: usize = 0;
+            while (si < c_ref.ws.subprotocols.len()) {
+                match (move cfg_copy).with_subprotocol(c_ref.ws.subprotocols[si].view()) {
+                    ok(nc) => { cfg_copy = move nc; },
+                    err(we) => { return err(ConfigError.of(.invalid_route, pat.view(), we.description())); },
+                }
+                si += 1;
+            }
+            var oi: usize = 0;
+            while (oi < c_ref.ws.allowed_origins.len()) {
+                match (move cfg_copy).with_allowed_origin(c_ref.ws.allowed_origins[oi].view()) {
+                    ok(nc) => { cfg_copy = move nc; },
+                    err(we) => { return err(ConfigError.of(.invalid_route, pat.view(), we.description())); },
+                }
+                oi += 1;
+            }
+            let eh = c_ref.ws.extra_headers.as_slice();
+            var ei: usize = 0;
+            while (ei < eh.len()) {
+                discard cfg_copy.ws.extra_headers.append(eh[ei].name.view(), eh[ei].value.view());
+                ei += 1;
+            }
+            cfg_copy.ws.max_fragments = c_ref.ws.max_fragments;
+            cfg_copy.is_anonymous = c_ref.is_anonymous;
+            cfg_copy.auth_required = c_ref.auth_required;
+            cfg_copy.required_schemes = String.from(c_ref.required_schemes.view());
+            cfg_copy.required_roles = String.from(c_ref.required_roles.view());
+            cfg_copy.required_policy = String.from(c_ref.required_policy.view());
+            cfg_copy.summary = String.from(c_ref.summary.view());
+            let h_c = shared_h.clone();
+            return ws_route_with_sp(
+                app,
+                pat.view(),
+                move cfg_copy,
+                sp.clone(),
+                fn [move h_c](sess: &mut WsSession, ctx: &Context) {
+                    (h_c.get())(sess, ctx);
+                }
+            );
+        }
+    );
+    return move self;
 }
 
 /// Registers singleton controller `C` (auto-wiring via `@weft::Inject` if not manually registered)
@@ -667,6 +920,36 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
         self.app_inner = memory::replace(&mut self.app_inner, App.new()).with_limits(lim);
     }
 
+    // 3.5. Prepare M3 singletons in DI before ServiceProvider.build().
+    var health_raw = memory::replace(&mut self.health_reg, HealthRegistry.new());
+    if let oc = &self.ops_cfg {
+        health_raw.set_probe_budget(oc.max_probe_budget);
+    }
+    let shared_health = AtomicShared.new(move health_raw);
+    discard self.svcs.try_add_singleton_shared<HealthRegistry>(shared_health.clone());
+
+    let csm_opt = memory::replace(&mut self.cookie_session_mgr, null);
+    if let csm = &csm_opt {
+        discard self.svcs.try_add_singleton_shared<CookieSessionManager>(csm.clone());
+    }
+
+    var shared_auth_opt: AtomicShared<AuthRegistry>? = null;
+    if let ar = memory::replace(&mut self.auth_reg, null) {
+        let sa = AtomicShared.new(move ar);
+        discard self.svcs.try_add_singleton_shared<AuthRegistry>(sa.clone());
+        shared_auth_opt = move sa;
+    }
+
+    var prom_store_opt: AtomicShared<PrometheusMetricStore>? = null;
+    if let oc = &self.ops_cfg {
+        discard self.svcs.try_add_singleton_instance<OpsConfig>(oc.clone());
+        if (oc.metrics_enabled) {
+            let store = AtomicShared.new(PrometheusMetricStore.new(oc.max_metric_series));
+            discard self.svcs.try_add_singleton_shared<PrometheusMetricStore>(store.clone());
+            prom_store_opt = move store;
+        }
+    }
+
     // 4. Build and validate DI container + eagerly initialize singletons.
     let provider = try memory::replace(&mut self.svcs, ServiceCollection.new()).build();
 
@@ -680,8 +963,9 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
         }
     );
 
-    // 5.5. Register default BindingError & NegotiationError advice if not overridden and install
-    // D5 ErrorAdviceRegistry, D4 FilterRegistry, and D8 CodecRegistry BEFORE controller mounting.
+    // 5.5. Register default BindingError, NegotiationError, AuthError, and WsSessionError advice
+    // if not overridden, wire AuthFilter + AuthRegistry when enabled, and install registries BEFORE
+    // controller mounting.
     if (!self.advice_reg.has<BindingError>()) {
         self.advice_reg.handle<BindingError>(
             fn(e: &BindingError, _ctx: &RequestContext): ProblemDetails {
@@ -696,6 +980,24 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
             }
         );
     }
+    if (!self.advice_reg.has<AuthError>()) {
+        self.advice_reg.handle_response<AuthError>(
+            fn(e: &AuthError, ctx: &RequestContext): Response {
+                return e.to_response(ctx);
+            }
+        );
+    }
+    if (!self.advice_reg.has<WsSessionError>()) {
+        self.advice_reg.handle<WsSessionError>(
+            fn(e: &WsSessionError, _ctx: &RequestContext): ProblemDetails {
+                return e.to_problem();
+            }
+        );
+    }
+    if let sa = move shared_auth_opt {
+        install_shared_auth_registry(&mut self.app_inner, move sa);
+        self.filter_reg.add_global<AuthFilter>(AuthFilter {});
+    }
     install_error_advice(
         &mut self.app_inner,
         memory::replace(&mut self.advice_reg, ErrorAdviceRegistry.new(ProblemConfig.default()))
@@ -708,6 +1010,51 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
         &mut self.app_inner,
         memory::replace(&mut self.codec_reg, CodecRegistry.new())
     );
+    if let csm = move csm_opt {
+        install_cookie_session_refresh_middleware(&mut self.app_inner, move csm);
+    }
+
+    // 5.6. Install D12 OpsMiddleware outermost (prepended after DI scope middleware) and attach
+    // PrometheusMetricStore ListenerGuard lifecycle hooks when metrics are enabled.
+    let ops_cfg_opt = memory::replace(&mut self.ops_cfg, null);
+    var prom_endpoint_store: AtomicShared<PrometheusMetricStore>? = null;
+    if let st = &prom_store_opt {
+        prom_endpoint_store = st.clone();
+    }
+    var combined_hooks = ArrayList<LifecycleHook>.new();
+    if let store = move prom_store_opt {
+        let lst_start = AtomicShared.new(OpsMetricsListenerState.new(move store));
+        let lst_stop = lst_start.clone();
+        combined_hooks.push(
+            LifecycleHook.paired(
+                "weft-ops-metrics",
+                fn [move lst_start](_sp: &ServiceProvider, _ctx: &Context): void fails ConfigError {
+                    lst_start.get().start();
+                    return ok();
+                },
+                fn [move lst_stop](_sp: &ServiceProvider, _ctx: &Context) {
+                    lst_stop.get().stop();
+                }
+            )
+        );
+    }
+    if let oc = &ops_cfg_opt {
+        install_ops(&mut self.app_inner, oc.clone());
+    }
+
+    // 5.7. Initialize OpenApiRegistry extension & pre-registered custom schemas BEFORE controllers mount.
+    let oa_cfg_opt = memory::replace(&mut self.openapi_cfg, null);
+    if let oac = move oa_cfg_opt {
+        install_openapi(&mut self.app_inner, move oac);
+        if let oa_reg = self.app_inner.get_extension_mut<OpenApiRegistry>() {
+            var si: usize = 0;
+            while (si < self.openapi_schema_hooks.len()) {
+                let hook = &self.openapi_schema_hooks[si];
+                hook(&mut oa_reg.schemas);
+                si += 1;
+            }
+        }
+    }
 
     // 6. Mount all registered singleton and scoped controllers.
     var mi: usize = 0;
@@ -715,6 +1062,27 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
         let mounter = &self.controller_mounters[mi];
         try mounter(&mut self.app_inner, &provider);
         mi += 1;
+    }
+
+    // 6.1. Mount WebSocket routes.
+    var wi: usize = 0;
+    while (wi < self.ws_mounters.len()) {
+        let wm = &self.ws_mounters[wi];
+        try wm(&mut self.app_inner, &provider);
+        wi += 1;
+    }
+
+    // 6.2. Mount D12 health and metrics endpoints.
+    if let oc = &ops_cfg_opt {
+        try mount_health_endpoints(&mut self.app_inner, shared_health.clone(), oc);
+        if let store = move prom_endpoint_store {
+            try mount_metrics_endpoint(&mut self.app_inner, move store, oc);
+        }
+    }
+
+    // 6.3. Mount D10 OpenAPI spec and optional /docs UI AFTER all routes are registered.
+    if (self.app_inner.get_extension<OpenApiRegistry>() != null) {
+        try mount_openapi_endpoints(&mut self.app_inner);
     }
 
     // 7. Wrap App and enforce D7 eager route/binding/template validation BEFORE socket binding.
@@ -817,13 +1185,27 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
         li += 1;
     }
 
-    let hooks_out = memory::replace(&mut self.hooks, ArrayList<LifecycleHook>.new());
+    var hooks_out = move combined_hooks;
+    var user_hooks = memory::replace(&mut self.hooks, ArrayList<LifecycleHook>.new());
+    // Preserve registration order when appending user hooks after M3 ops hooks.
+    var rev_tmp = ArrayList<LifecycleHook>.new();
+    while (!user_hooks.is_empty()) {
+        if let hk = user_hooks.pop() {
+            rev_tmp.push(move hk);
+        }
+    }
+    while (!rev_tmp.is_empty()) {
+        if let hk = rev_tmp.pop() {
+            hooks_out.push(move hk);
+        }
+    }
     let has_any = !bound_listeners.is_empty();
     return ok(
         Host {
             cfg_snap: move snap,
             sp: move provider,
             app_shared: move app_shared,
+            health_reg: move shared_health,
             drain: self.drain,
             hooks: move hooks_out,
             bound_http_addrs: move bound_http,
@@ -944,6 +1326,14 @@ pub fn Host.run_start_hooks(self: &mut Self, ctx: &Context) fails ConfigError {
 }
 
 fn Host.run_listeners_core(self: &mut Self, ctx: &Context) fails ConfigError {
+    let drain_hook = if let hr = &self.health_reg {
+        let hr_c = hr.clone();
+        ctx.on_done(fn [move hr_c](_r: ContextReason) {
+            hr_c.get().mark_draining();
+        })
+    } else {
+        Context.none().on_done(fn(_r: ContextReason) {})
+    };
     var taken = ArrayList<BoundListener>.new();
     var li: usize = 0;
     while (li < self.listeners.len()) {
@@ -1040,8 +1430,10 @@ fn Host.run_listeners_core(self: &mut Self, ctx: &Context) fails ConfigError {
     }
 
     if let err_out = move run_err {
+        discard move drain_hook;
         return err(move err_out);
     }
+    discard move drain_hook;
     return ok();
 }
 
@@ -1064,6 +1456,9 @@ pub fn Host.run_listeners_only(self: &mut Self, ctx: &Context) fails ConfigError
 /// Executes all `on_stop` hooks in reverse registration order under a bounded teardown deadline
 /// (`idempotent` if already stopped or rolled back).
 pub fn Host.run_stop_hooks(self: &mut Self) {
+    if let hr = &self.health_reg {
+        hr.get().mark_draining();
+    }
     if (!self.hooks_started || self.hooks_stopped) {
         return;
     }
