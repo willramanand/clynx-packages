@@ -1160,7 +1160,7 @@ fn scalar_or_builtin_schema<ref F>(reg: &SchemaRegistry): (SchemaNode, bool, boo
     let fname = reflect::type_name<F>();
     if let opt_inner = unwrap_generic_1(fname, "Option") {
         if let inner_node = reg.resolve_by_type(tid, opt_inner) {
-            return (inner_node.with_nullable(true), true, false);
+            return ((move inner_node).with_nullable(true), true, false);
         }
         return (SchemaNode.object().with_nullable(true), true, false);
     }
