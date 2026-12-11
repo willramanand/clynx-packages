@@ -3,6 +3,8 @@
 /// dev/prod 5xx detail redaction, and request trace ID propagation (`weft::advice`).
 module advice;
 
+import describe::ResponseShape;
+import describe::ResponseShapes;
 import router::App;
 import router::ConfigError;
 import router::ConfigErrorKind;
@@ -985,6 +987,12 @@ pub fn install_error_advice(app: &mut App, reg: ErrorAdviceRegistry) {
 /// directly into `advice::dispatch_error<E>(ctx, &e)`.
 pub interface IntoActionResult {
     fn into_action_result(self: Self, ctx: &mut RequestContext): Response;
+
+    /// Appends the responses this type produces to `out` (OpenAPI documentation, audit #24).
+    /// Default: an untyped `200 OK`. Override on wrappers whose status / body type is static.
+    fn describe_action_result(out: &mut ResponseShapes) {
+        out.add(ResponseShape.new(200, "OK"));
+    }
 }
 
 message::Response impl IntoActionResult;
@@ -999,14 +1007,29 @@ pub fn std::string::String.into_action_result(self: Self, ctx: &mut RequestConte
     return Response.text(200, self.view());
 }
 
+/// Documents `200 OK` with a `text/plain` string body.
+pub fn std::string::String.describe_action_result(out: &mut ResponseShapes) {
+    out.add(ResponseShape.new(200, "OK").with_text("text/plain"));
+}
+
 view::StringView impl IntoActionResult;
 pub fn view::StringView.into_action_result(self: Self, ctx: &mut RequestContext): Response {
     discard &*ctx;
     return Response.text(200, self);
 }
 
+/// Documents `200 OK` with a `text/plain` string body.
+pub fn view::StringView.describe_action_result(out: &mut ResponseShapes) {
+    out.add(ResponseShape.new(200, "OK").with_text("text/plain"));
+}
+
 pub fn ProblemDetails.into_action_result(self: Self, ctx: &mut RequestContext): Response {
     return respond_problem(&*ctx, move self);
+}
+
+/// Documents the `default` response as RFC 9457 `ProblemDetails`.
+pub fn ProblemDetails.describe_action_result(out: &mut ResponseShapes) {
+    out.add_default_problem();
 }
 
 Result<T: IntoActionResult, E> impl IntoActionResult;
@@ -1018,6 +1041,12 @@ pub fn Result<T: IntoActionResult, E>.into_action_result(
         ok(v) => (move v).into_action_result(ctx),
         err(e) => dispatch_error<E>(&*ctx, &e),
     };
+}
+
+/// Documents `T`'s responses plus a `default` RFC 9457 problem response for `err(e)`.
+pub fn Result<T: IntoActionResult, E>.describe_action_result(out: &mut ResponseShapes) {
+    T.describe_action_result(out);
+    out.add_default_problem();
 }
 
 fn respond_http_problem_normalized(ctx: &RequestContext, prob: HttpProblem): Response {

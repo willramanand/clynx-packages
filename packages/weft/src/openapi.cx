@@ -42,6 +42,9 @@ import binding::Pattern;
 import binding::Query;
 import binding::QueryAs;
 import binding::Required;
+import describe::ResponseContent;
+import describe::ResponseShape;
+import describe::ResponseShapes;
 import router::App;
 import router::ConfigError;
 import router::ConfigErrorKind;
@@ -357,29 +360,6 @@ fn unwrap_generic_1(full: StringView, wrapper_short: StringView): StringView? fr
         }
         if (b.len() > lpos + 1 && b[b.len() - 1] == b'>') {
             return trim_sv(slice_sv(full, lpos + 1, b.len() - 1));
-        }
-    }
-    return null;
-}
-
-/// Splits top-level comma-separated generic args inside `Wrapper<A, B>` -> `(A, B)?`.
-fn unwrap_generic_2(full: StringView, wrapper_short: StringView): (StringView, StringView)? from full {
-    if let inner = unwrap_generic_1(full, wrapper_short) {
-        let ib = inner.bytes();
-        var depth: usize = 0;
-        var i: usize = 0;
-        while (i < ib.len()) {
-            let ch = ib[i];
-            if (ch == b'<') {
-                depth += 1;
-            } else if (ch == b'>' && depth > 0) {
-                depth -= 1;
-            } else if (ch == b',' && depth == 0) {
-                let first = trim_sv(slice_sv(inner, 0, i));
-                let second = trim_sv(slice_sv(inner, i + 1, ib.len()));
-                return (first, second);
-            }
-            i += 1;
         }
     }
     return null;
@@ -922,9 +902,8 @@ pub fn SchemaRegistry.register_custom(self: &mut Self, name: StringView, schema:
     return move owned;
 }
 
-/// Resolves a schema node (or `$ref`) for arbitrary field type `tid` / `full_name` using
-/// registered schemas, cycle-guard `in_progress`, and registered wrapper aliases (`Option<T>`, `ArrayList<T>`).
-pub fn SchemaRegistry.resolve_by_type(self: &Self, tid: TypeId, full_name: StringView): SchemaNode? {
+/// `$ref` (or nullable / array wrapper) for a registered record `TypeId` alias.
+fn SchemaRegistry.resolve_alias(self: &Self, tid: TypeId): SchemaNode? {
     var i: usize = 0;
     while (i < self.aliases.len()) {
         if (self.aliases[i].type_id == tid) {
@@ -937,6 +916,15 @@ pub fn SchemaRegistry.resolve_by_type(self: &Self, tid: TypeId, full_name: Strin
             };
         }
         i += 1;
+    }
+    return null;
+}
+
+/// Resolves a schema node (or `$ref`) for arbitrary field type `tid` / `full_name` using
+/// registered schemas, cycle-guard `in_progress`, and registered wrapper aliases (`Option<T>`, `ArrayList<T>`).
+pub fn SchemaRegistry.resolve_by_type(self: &Self, tid: TypeId, full_name: StringView): SchemaNode? {
+    if let r = self.resolve_alias(tid) {
+        return move r;
     }
     // Name-based match for types referenced by `Result<Json<T>, E>` / wrapper reflection
     let trimmed = trim_sv(full_name);
@@ -1082,80 +1070,103 @@ pub fn array_list::ArrayList<T: OpenApiField>.openapi_schema(reg: &mut SchemaReg
 
 // --- Unbounded Compile-Time Type Inspection (Zero E0806) ---
 
-fn scalar_or_builtin_schema<ref F>(reg: &SchemaRegistry): (SchemaNode, bool, bool) {
-    let tid = reflect::type_id<F>();
+/// Schema for built-in scalar / scalar-collection types by `TypeId` (`null` → not built-in).
+/// Nullable variants come back with `nullable = true`.
+fn scalar_schema_by_id(tid: TypeId): SchemaNode? {
     if (tid == reflect::type_id<bool>()) {
-        return (SchemaNode.boolean(), false, true);
+        return SchemaNode.boolean();
     }
     if (tid == reflect::type_id<bool?>()) {
-        return (SchemaNode.boolean().with_nullable(true), true, true);
+        return SchemaNode.boolean().with_nullable(true);
     }
     if (tid == reflect::type_id<i8>() || tid == reflect::type_id<i16>() || tid == reflect::type_id<i32>()
         || tid == reflect::type_id<u8>() || tid == reflect::type_id<u16>() || tid == reflect::type_id<u32>()) {
-        return (SchemaNode.integer("int32"), false, true);
+        return SchemaNode.integer("int32");
     }
     if (tid == reflect::type_id<i8?>() || tid == reflect::type_id<i16?>() || tid == reflect::type_id<i32?>()
         || tid == reflect::type_id<u8?>() || tid == reflect::type_id<u16?>() || tid == reflect::type_id<u32?>()) {
-        return (SchemaNode.integer("int32").with_nullable(true), true, true);
+        return SchemaNode.integer("int32").with_nullable(true);
     }
     if (tid == reflect::type_id<i64>() || tid == reflect::type_id<isize>()
         || tid == reflect::type_id<u64>() || tid == reflect::type_id<usize>()) {
-        return (SchemaNode.integer("int64"), false, true);
+        return SchemaNode.integer("int64");
     }
     if (tid == reflect::type_id<i64?>() || tid == reflect::type_id<isize?>()
         || tid == reflect::type_id<u64?>() || tid == reflect::type_id<usize?>()) {
-        return (SchemaNode.integer("int64").with_nullable(true), true, true);
+        return SchemaNode.integer("int64").with_nullable(true);
     }
     if (tid == reflect::type_id<f32>()) {
-        return (SchemaNode.number("float"), false, true);
+        return SchemaNode.number("float");
     }
     if (tid == reflect::type_id<f32?>()) {
-        return (SchemaNode.number("float").with_nullable(true), true, true);
+        return SchemaNode.number("float").with_nullable(true);
     }
     if (tid == reflect::type_id<f64>()) {
-        return (SchemaNode.number("double"), false, true);
+        return SchemaNode.number("double");
     }
     if (tid == reflect::type_id<f64?>()) {
-        return (SchemaNode.number("double").with_nullable(true), true, true);
+        return SchemaNode.number("double").with_nullable(true);
     }
     if (tid == reflect::type_id<String>() || tid == reflect::type_id<StringView>()) {
-        return (SchemaNode.string(), false, true);
+        return SchemaNode.string();
     }
     if (tid == reflect::type_id<String?>() || tid == reflect::type_id<StringView?>()) {
-        return (SchemaNode.string().with_nullable(true), true, true);
+        return SchemaNode.string().with_nullable(true);
     }
     if (tid == reflect::type_id<ArrayList<String>>()) {
-        return (SchemaNode.array(SchemaNode.string()), false, true);
+        return SchemaNode.array(SchemaNode.string());
     }
     if (tid == reflect::type_id<ArrayList<String>?>()) {
-        return (SchemaNode.array(SchemaNode.string()).with_nullable(true), true, true);
+        return SchemaNode.array(SchemaNode.string()).with_nullable(true);
     }
     if (tid == reflect::type_id<ArrayList<i32>>() || tid == reflect::type_id<ArrayList<u32>>()) {
-        return (SchemaNode.array(SchemaNode.integer("int32")), false, true);
+        return SchemaNode.array(SchemaNode.integer("int32"));
     }
     if (tid == reflect::type_id<ArrayList<i32>?>() || tid == reflect::type_id<ArrayList<u32>?>()) {
-        return (SchemaNode.array(SchemaNode.integer("int32")).with_nullable(true), true, true);
+        return SchemaNode.array(SchemaNode.integer("int32")).with_nullable(true);
     }
     if (tid == reflect::type_id<ArrayList<i64>>() || tid == reflect::type_id<ArrayList<u64>>() || tid == reflect::type_id<ArrayList<usize>>()) {
-        return (SchemaNode.array(SchemaNode.integer("int64")), false, true);
+        return SchemaNode.array(SchemaNode.integer("int64"));
     }
     if (tid == reflect::type_id<ArrayList<i64>?>() || tid == reflect::type_id<ArrayList<u64>?>() || tid == reflect::type_id<ArrayList<usize>?>()) {
-        return (SchemaNode.array(SchemaNode.integer("int64")).with_nullable(true), true, true);
+        return SchemaNode.array(SchemaNode.integer("int64")).with_nullable(true);
     }
     if (tid == reflect::type_id<ArrayList<bool>>()) {
-        return (SchemaNode.array(SchemaNode.boolean()), false, true);
+        return SchemaNode.array(SchemaNode.boolean());
     }
     if (tid == reflect::type_id<ArrayList<f64>>()) {
-        return (SchemaNode.array(SchemaNode.number("double")), false, true);
+        return SchemaNode.array(SchemaNode.number("double"));
     }
     if (tid == reflect::type_id<ArrayList<f32>>()) {
-        return (SchemaNode.array(SchemaNode.number("float")), false, true);
+        return SchemaNode.array(SchemaNode.number("float"));
     }
     if (tid == reflect::type_id<MultipartForm>() || tid == reflect::type_id<Principal>()) {
-        return (SchemaNode.object(), false, true);
+        return SchemaNode.object();
     }
     if (tid == reflect::type_id<MultipartForm?>() || tid == reflect::type_id<Principal?>()) {
-        return (SchemaNode.object().with_nullable(true), true, true);
+        return SchemaNode.object().with_nullable(true);
+    }
+    return null;
+}
+
+/// Schema for a response body type by `TypeId` (audit #24: no type-name parsing): built-in scalar,
+/// else a registered record / wrapper alias `$ref`, else `{}` (any JSON) — response DTOs that are
+/// not also inputs must be registered (`HostBuilder.openapi_register_record<T>()`) to get a `$ref`.
+pub fn SchemaRegistry.schema_for_type_id(self: &Self, tid: TypeId): SchemaNode {
+    if let s = scalar_schema_by_id(tid) {
+        return move s;
+    }
+    if let r = self.resolve_alias(tid) {
+        return move r;
+    }
+    return SchemaNode.empty("");
+}
+
+fn scalar_or_builtin_schema<ref F>(reg: &SchemaRegistry): (SchemaNode, bool, bool) {
+    let tid = reflect::type_id<F>();
+    if let s = scalar_schema_by_id(tid) {
+        let opt = s.nullable;
+        return (move s, opt, true);
     }
     if let resolved = reg.resolve_by_type(tid, reflect::type_name<F>()) {
         let is_opt = eq_sv(resolved.kind.view(), "oneOf") || resolved.nullable;
@@ -1520,6 +1531,10 @@ pub struct OpenApiOperation impl unsafe Share, unsafe Transfer {
     pub auth_scopes: ArrayList<String>;
     pub has_roles_or_policy: bool;
     pub security: ArrayList<OpenApiSecurityReq>;
+    /// Statically described responses (`IntoResponse.describe_response` /
+    /// `IntoActionResult.describe_action_result`), resolved into `responses` at document build;
+    /// explicit `responses` entries (`@ResponseDoc`) win per status.
+    pub response_shapes: ResponseShapes;
 }
 
 pub fn OpenApiOperation.new(method: Method, path: StringView): Self {
@@ -1542,6 +1557,7 @@ pub fn OpenApiOperation.new(method: Method, path: StringView): Self {
         auth_scopes: ArrayList<String>.new(),
         has_roles_or_policy: false,
         security: ArrayList<OpenApiSecurityReq>.new(),
+        response_shapes: ResponseShapes.new(),
     };
 }
 
@@ -1589,6 +1605,7 @@ pub fn OpenApiOperation.clone(self: &Self): Self {
         out.security.push(self.security[sri].clone());
         sri += 1;
     }
+    out.response_shapes = self.response_shapes.clone();
     return move out;
 }
 
@@ -2088,180 +2105,6 @@ pub fn register_body_schema<B: meta::Record>(op: &mut OpenApiOperation, reg: &mu
     };
 }
 
-fn schema_for_type_expr(expr: StringView, reg: &SchemaRegistry): SchemaNode {
-    let tid = reflect::type_id<String>(); // dummy non-matching for name lookup
-    discard tid;
-    let t = trim_sv(expr);
-    if (eq_sv(t, "bool")) {
-        return SchemaNode.boolean();
-    }
-    if (eq_sv(t, "std::string::String") || eq_sv(t, "String") || eq_sv(t, "std::string::StringView") || eq_sv(t, "StringView")) {
-        return SchemaNode.string();
-    }
-    if (eq_sv(t, "i64") || eq_sv(t, "u64") || eq_sv(t, "usize") || eq_sv(t, "isize")) {
-        return SchemaNode.integer("int64");
-    }
-    if (eq_sv(t, "i32") || eq_sv(t, "u32") || eq_sv(t, "i16") || eq_sv(t, "u16") || eq_sv(t, "i8") || eq_sv(t, "u8")) {
-        return SchemaNode.integer("int32");
-    }
-    if (eq_sv(t, "f64")) {
-        return SchemaNode.number("double");
-    }
-    if (eq_sv(t, "f32")) {
-        return SchemaNode.number("float");
-    }
-    if let inner = unwrap_generic_1(t, "ArrayList") {
-        return SchemaNode.array(schema_for_type_expr(inner, reg));
-    }
-    if let inner = unwrap_generic_1(t, "Option") {
-        return schema_for_type_expr(inner, reg).with_nullable(true);
-    }
-    if let found = reg.resolve_by_type(reflect::type_id<String>(), t) {
-        if (!eq_sv(found.kind.view(), "string")) {
-            return move found;
-        }
-    }
-    let sn = short_type_name(t);
-    var ti: usize = 0;
-    while (ti < reg.schemas.len()) {
-        if (eq_sv(reg.schemas[ti].name.view(), sn.view())) {
-            return SchemaNode.ref_schema(reg.schemas[ti].name.view());
-        }
-        ti += 1;
-    }
-    return SchemaNode.object();
-}
-
-fn describe_ok_type_name(ok_name: StringView, op: &mut OpenApiOperation, reg: &mut SchemaRegistry) {
-    let t = trim_sv(ok_name);
-    let sn = short_type_name(t);
-    if (eq_sv(sn.view(), "NoContent")) {
-        op.upsert_response(
-            OpenApiResponseEntry {
-                status: String.from("204"),
-                description: String.from("No Content"),
-                content: ArrayList<OpenApiMediaType>.new(),
-                headers: ArrayList<OpenApiHeaderDoc>.new(),
-            }
-        );
-        return;
-    }
-    if let inner = unwrap_generic_1(t, "Created") {
-        var content = ArrayList<OpenApiMediaType>.new();
-        content.push(
-            OpenApiMediaType {
-                media_type: String.from("application/json"),
-                schema: schema_for_type_expr(inner, &*reg),
-            }
-        );
-        var headers = ArrayList<OpenApiHeaderDoc>.new();
-        headers.push(
-            OpenApiHeaderDoc {
-                name: String.from("Location"),
-                description: String.from("URI of created resource"),
-                schema: SchemaNode.string(),
-            }
-        );
-        op.upsert_response(
-            OpenApiResponseEntry {
-                status: String.from("201"),
-                description: String.from("Created"),
-                content: move content,
-                headers: move headers,
-            }
-        );
-        return;
-    }
-    if let inner = unwrap_generic_1(t, "Json") {
-        var content = ArrayList<OpenApiMediaType>.new();
-        content.push(
-            OpenApiMediaType {
-                media_type: String.from("application/json"),
-                schema: schema_for_type_expr(inner, &*reg),
-            }
-        );
-        op.upsert_response(
-            OpenApiResponseEntry {
-                status: String.from("200"),
-                description: String.from("OK"),
-                content: move content,
-                headers: ArrayList<OpenApiHeaderDoc>.new(),
-            }
-        );
-        return;
-    }
-    if let inner = unwrap_generic_1(t, "Negotiated") {
-        let sc = schema_for_type_expr(inner, &*reg);
-        var content = ArrayList<OpenApiMediaType>.new();
-        content.push(
-            OpenApiMediaType {
-                media_type: String.from("application/json"),
-                schema: sc.clone(),
-            }
-        );
-        content.push(
-            OpenApiMediaType {
-                media_type: String.from("text/plain"),
-                schema: SchemaNode.string(),
-            }
-        );
-        op.upsert_response(
-            OpenApiResponseEntry {
-                status: String.from("200"),
-                description: String.from("OK"),
-                content: move content,
-                headers: ArrayList<OpenApiHeaderDoc>.new(),
-            }
-        );
-        return;
-    }
-    if (eq_sv(sn.view(), "String") || eq_sv(sn.view(), "StringView")) {
-        var content = ArrayList<OpenApiMediaType>.new();
-        content.push(
-            OpenApiMediaType {
-                media_type: String.from("text/plain"),
-                schema: SchemaNode.string(),
-            }
-        );
-        op.upsert_response(
-            OpenApiResponseEntry {
-                status: String.from("200"),
-                description: String.from("OK"),
-                content: move content,
-                headers: ArrayList<OpenApiHeaderDoc>.new(),
-            }
-        );
-        return;
-    }
-    if (eq_sv(sn.view(), "ProblemDetails")) {
-        reg.ensure_problem_details();
-        var content = ArrayList<OpenApiMediaType>.new();
-        content.push(
-            OpenApiMediaType {
-                media_type: String.from("application/problem+json"),
-                schema: SchemaNode.ref_schema("ProblemDetails"),
-            }
-        );
-        op.upsert_response(
-            OpenApiResponseEntry {
-                status: String.from("default"),
-                description: String.from("Problem Details"),
-                content: move content,
-                headers: ArrayList<OpenApiHeaderDoc>.new(),
-            }
-        );
-        return;
-    }
-    op.upsert_response(
-        OpenApiResponseEntry {
-            status: String.from("200"),
-            description: String.from("OK"),
-            content: ArrayList<OpenApiMediaType>.new(),
-            headers: ArrayList<OpenApiHeaderDoc>.new(),
-        }
-    );
-}
-
 fn add_problem_response(op: &mut OpenApiOperation, reg: &mut SchemaRegistry, status: StringView, desc: StringView) {
     reg.ensure_problem_details();
     var content = ArrayList<OpenApiMediaType>.new();
@@ -2281,23 +2124,122 @@ fn add_problem_response(op: &mut OpenApiOperation, reg: &mut SchemaRegistry, sta
     );
 }
 
-/// Inspects an action return type `R` without requiring extra user trait bounds, populating
-/// OpenAPI status codes (`200`, `201`, `204`, `400`/`422`/`500` on `Result<T, E>`, `Negotiated<T>`).
-pub fn describe_action_response<R>(op: &mut OpenApiOperation, reg: &mut SchemaRegistry) {
-    let rname = reflect::type_name<R>();
-    if let res_pair = unwrap_generic_2(rname, "Result") {
-        describe_ok_type_name(res_pair.0, op, reg);
-        add_problem_response(op, reg, "400", "Bad Request");
-        add_problem_response(op, reg, "422", "Unprocessable Entity");
-        add_problem_response(op, reg, "500", "Internal Server Error");
-        return;
+fn OpenApiOperation.has_response(self: &Self, status: StringView): bool {
+    var i: usize = 0;
+    while (i < self.responses.len()) {
+        if (eq_sv(self.responses[i].status.view(), status)) {
+            return true;
+        }
+        i += 1;
     }
-    describe_ok_type_name(rname, op, reg);
+    return false;
+}
+
+fn shape_status_key(status: u16): String {
+    if (status == 0) {
+        return String.from("default");
+    }
+    var buf = String.new();
+    append_usize_dec(&mut buf, status as usize);
+    return move buf;
+}
+
+fn shape_content_schema(c: &ResponseContent, reg: &mut SchemaRegistry): SchemaNode {
+    match c.body {
+        .untyped => {},
+        .typed => {
+            if let tid = c.type_id {
+                return reg.schema_for_type_id(tid);
+            }
+        },
+        .text => {
+            return SchemaNode.string();
+        },
+        .problem => {
+            reg.ensure_problem_details();
+            return SchemaNode.ref_schema("ProblemDetails");
+        },
+    }
+    return SchemaNode.empty("");
+}
+
+/// Resolves `op.response_shapes` into `op.responses`; explicit entries (`@ResponseDoc`) win per status.
+fn apply_response_shapes(op: &mut OpenApiOperation, reg: &mut SchemaRegistry) {
+    var si: usize = 0;
+    while (si < op.response_shapes.entries.len()) {
+        let key = shape_status_key(op.response_shapes.entries[si].status);
+        if (!op.has_response(key.view())) {
+            let shape = op.response_shapes.entries[si].clone();
+            var content = ArrayList<OpenApiMediaType>.new();
+            var ci: usize = 0;
+            while (ci < shape.content.len()) {
+                content.push(
+                    OpenApiMediaType {
+                        media_type: String.from(shape.content[ci].media_type.view()),
+                        schema: shape_content_schema(&shape.content[ci], reg),
+                    }
+                );
+                ci += 1;
+            }
+            var headers = ArrayList<OpenApiHeaderDoc>.new();
+            if (shape.location_header) {
+                headers.push(
+                    OpenApiHeaderDoc {
+                        name: String.from("Location"),
+                        description: String.from("URI of the created resource"),
+                        schema: SchemaNode.string(),
+                    }
+                );
+            }
+            op.responses.push(
+                OpenApiResponseEntry {
+                    status: move key,
+                    description: String.from(shape.description.view()),
+                    content: move content,
+                    headers: move headers,
+                }
+            );
+        }
+        si += 1;
+    }
+}
+
+/// Orders `op.responses` by status key (`"default"` sorts after the numeric codes) for stable output.
+fn sort_responses(op: &mut OpenApiOperation) {
+    var sorted = ArrayList<OpenApiResponseEntry>.new();
+    while (!op.responses.is_empty()) {
+        let e = op.responses.remove(0);
+        var at = sorted.len();
+        var k: usize = 0;
+        while (k < sorted.len()) {
+            if (cmp_sv(e.status.view(), sorted[k].status.view()) < 0) {
+                at = k;
+                break;
+            }
+            k += 1;
+        }
+        sorted.insert(at, move e);
+    }
+    op.responses = move sorted;
+}
+
+/// Documents binding failures: `400` when the operation binds parameters or a body, `422`
+/// (validation) when it binds a body. `@ResponseDoc` entries for those statuses still win.
+fn add_binding_problem_shapes(op: &mut OpenApiOperation) {
+    let has_body = op.request_body != null;
+    if (has_body || !op.parameters.is_empty()) {
+        op.response_shapes.add_if_absent(ResponseShape.new(400, "Bad Request").with_problem());
+    }
+    if (has_body) {
+        op.response_shapes.add_if_absent(ResponseShape.new(422, "Unprocessable Entity").with_problem());
+    }
 }
 
 /// Captures controller & method D10 annotations, tags, route template path params, and auth flags
 /// into an `OpenApiOperation`, then registers it on `app`'s `OpenApiRegistry` (if present).
-pub fn record_controller_action<C: meta::Record, Input: meta::Record, R>(
+/// `shapes` is the action return type's static description (`R.describe_response` /
+/// `R.describe_action_result`, see `describe`).
+pub fn record_controller_action<C: meta::Record, Input: meta::Record>(
     app: &mut App,
     method: Method,
     pattern: StringView,
@@ -2310,7 +2252,8 @@ pub fn record_controller_action<C: meta::Record, Input: meta::Record, R>(
     hide_ann: HideFromDocs?,
     resp_ann: ResponseDoc?,
     method_tag_ann: OpenApiTag?,
-    has_body_4arg: bool
+    has_body_4arg: bool,
+    shapes: ResponseShapes
 ) {
     if let oa = app.get_extension_mut<OpenApiRegistry>() {
         if (!oa.config.enabled) {
@@ -2356,7 +2299,7 @@ pub fn record_controller_action<C: meta::Record, Input: meta::Record, R>(
         }
 
         collect_input_openapi<Input>(&mut op, &mut oa.schemas);
-        describe_action_response<R>(&mut op, &mut oa.schemas);
+        op.response_shapes = move shapes;
 
         if let rdoc = resp_ann {
             var code_buf = String.new();
@@ -2366,7 +2309,7 @@ pub fn record_controller_action<C: meta::Record, Input: meta::Record, R>(
                 content.push(
                     OpenApiMediaType {
                         media_type: String.from(rdoc.media_type),
-                        schema: SchemaNode.object(),
+                        schema: SchemaNode.empty(""),
                     }
                 );
             }
@@ -2423,13 +2366,15 @@ pub fn record_controller_action<C: meta::Record, Input: meta::Record, R>(
             },
             err(_) => {},
         }
-        discard has_body_4arg;
+        if (!has_body_4arg) {
+            add_binding_problem_shapes(&mut op);
+        }
         oa.record_operation(move op);
     }
 }
 
 /// Companion helper for 4-arg controller actions `(self, ctx, input, body: B)` that registers `B`.
-pub fn record_controller_action_with_body<C: meta::Record, Input: meta::Record, B: meta::Record, R>(
+pub fn record_controller_action_with_body<C: meta::Record, Input: meta::Record, B: meta::Record>(
     app: &mut App,
     method: Method,
     pattern: StringView,
@@ -2441,14 +2386,15 @@ pub fn record_controller_action_with_body<C: meta::Record, Input: meta::Record, 
     opid_ann: OperationId?,
     hide_ann: HideFromDocs?,
     resp_ann: ResponseDoc?,
-    method_tag_ann: OpenApiTag?
+    method_tag_ann: OpenApiTag?,
+    shapes: ResponseShapes
 ) {
     if let oa = app.get_extension_mut<OpenApiRegistry>() {
         if (oa.config.enabled && !meta::of<C>().has<HideFromDocs>() && hide_ann == null) {
             discard oa.schemas.register_record<B>();
         }
     }
-    record_controller_action<C, Input, R>(
+    record_controller_action<C, Input>(
         app,
         method,
         pattern,
@@ -2461,7 +2407,8 @@ pub fn record_controller_action_with_body<C: meta::Record, Input: meta::Record, 
         hide_ann,
         resp_ann,
         method_tag_ann,
-        true
+        true,
+        move shapes
     );
     if let oa = app.get_extension_mut<OpenApiRegistry>() {
         var i = oa.operations.len();
@@ -2469,6 +2416,7 @@ pub fn record_controller_action_with_body<C: meta::Record, Input: meta::Record, 
             i -= 1;
             if (oa.operations[i].method == method && eq_sv(oa.operations[i].path.view(), pattern)) {
                 register_body_schema<B>(&mut oa.operations[i], &mut oa.schemas);
+                add_binding_problem_shapes(&mut oa.operations[i]);
                 break;
             }
         }
@@ -2620,7 +2568,9 @@ fn build_openapi_doc_from(app: &App, oa: &OpenApiRegistry): OpenApiDoc? {
     var oi: usize = 0;
     while (oi < oa.operations.len()) {
         if (!oa.operations[oi].hide_from_docs) {
-            ops.push(oa.operations[oi].clone());
+            var op = oa.operations[oi].clone();
+            apply_response_shapes(&mut op, &mut schemas);
+            ops.push(move op);
         }
         oi += 1;
     }
@@ -2880,6 +2830,7 @@ fn build_openapi_doc_from(app: &App, oa: &OpenApiRegistry): OpenApiDoc? {
         } else {
             op.security.clear();
         }
+        sort_responses(op);
         ki += 1;
     }
 

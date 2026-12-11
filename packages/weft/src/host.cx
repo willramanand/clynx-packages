@@ -622,6 +622,20 @@ pub fn HostBuilder.openapi_register_schema<T: meta::Record + OpenApiSchema>(
     return move self;
 }
 
+/// Pre-registers record `T` (reflected schema) into `components.schemas`, so response bodies of
+/// type `T` (`Json<T>`, `Created<T>`, `NegotiatedJson<T>`) and nested DTO fields resolve to a
+/// `$ref`. Request DTOs and bodies are registered automatically.
+pub fn HostBuilder.openapi_register_record<T: meta::Record>(self: &mut Self): &mut Self from self {
+    let _cap: u8 = 0;
+    self.openapi_schema_hooks.push(
+        new fn [move _cap](reg: &mut SchemaRegistry) {
+            discard _cap;
+            discard reg.register_record<T>();
+        }
+    );
+    return move self;
+}
+
 /// Registers a WebSocket route with default `WsRouteConfig` and per-connection DI `ServiceScope`.
 pub fn HostBuilder.ws<F: Fn(&mut WsSession, &Context): void + Share + Transfer>(
     self: &mut Self,

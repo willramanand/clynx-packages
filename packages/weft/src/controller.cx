@@ -17,6 +17,8 @@ pub import binding::PathAs;
 pub import binding::Query;
 pub import binding::QueryAs;
 import advice::ErrorAdviceRegistry;
+import describe::ResponseShape;
+import describe::ResponseShapes;
 pub import advice::HttpProblem;
 import advice::IntoActionResult;
 pub import advice::IntoHttpError;
@@ -331,6 +333,12 @@ pub struct EmptyInput impl Bindable, BindFromRequest {}
 pub interface IntoResponse {
     /// Converts `self` into an HTTP `Response`.
     fn into_response(self: Self): Response;
+
+    /// Appends the responses this type produces to `out` (OpenAPI documentation, audit #24).
+    /// Default: an untyped `200 OK`. Override on wrappers whose status / body type is static.
+    fn describe_response(out: &mut ResponseShapes) {
+        out.add(ResponseShape.new(200, "OK"));
+    }
 }
 
 message::Response impl IntoResponse;
@@ -353,6 +361,16 @@ pub fn NoContent.into_response(self: Self): Response {
 pub fn NoContent.into_action_result(self: Self, ctx: &mut RequestContext): Response {
     discard &*ctx;
     return (move self).into_response();
+}
+
+/// Documents `204 No Content`.
+pub fn NoContent.describe_response(out: &mut ResponseShapes) {
+    out.add(ResponseShape.new(204, "No Content"));
+}
+
+/// Documents `204 No Content`.
+pub fn NoContent.describe_action_result(out: &mut ResponseShapes) {
+    NoContent.describe_response(out);
 }
 
 /// JSON response wrapper with explicit HTTP status code (defaults to `200 OK` via `Json.ok`).
@@ -384,6 +402,17 @@ pub fn Json.into_action_result(self: Self, ctx: &mut RequestContext): Response {
     return (move self).into_response();
 }
 
+/// Documents `200 OK` with an `application/json` body of `T` (the status is a runtime value;
+/// non-200 statuses can be documented with `@openapi::ResponseDoc`).
+pub fn Json.describe_response(out: &mut ResponseShapes) {
+    out.add(ResponseShape.new(200, "OK").with_json<T>());
+}
+
+/// Documents `200 OK` with an `application/json` body of `T`.
+pub fn Json.describe_action_result(out: &mut ResponseShapes) {
+    Json<T>.describe_response(out);
+}
+
 /// `201 Created` JSON response wrapper setting the `Location` header.
 pub struct Created<T: Encode> impl IntoResponse, IntoActionResult {
     /// Safe relative or absolute resource URI for the `Location` header.
@@ -408,6 +437,16 @@ pub fn Created.into_action_result(self: Self, ctx: &mut RequestContext): Respons
     return (move self).into_response();
 }
 
+/// Documents `201 Created` with a `Location` header and an `application/json` body of `T`.
+pub fn Created.describe_response(out: &mut ResponseShapes) {
+    out.add(ResponseShape.new(201, "Created").with_json<T>().with_location());
+}
+
+/// Documents `201 Created` with a `Location` header and an `application/json` body of `T`.
+pub fn Created.describe_action_result(out: &mut ResponseShapes) {
+    Created<T>.describe_response(out);
+}
+
 /// Converts `Result<T, E>` from a handler or service into a concrete `Response`.
 pub fn result_to_response<T: IntoResponse, E: IntoHttpError>(res: Result<T, E>): Response {
     return match move res {
@@ -424,6 +463,12 @@ Result<T: IntoResponse, E: IntoHttpError> impl IntoResponse;
 /// Converts `Result<T, E>` into an HTTP `Response` via `IntoResponse` and `IntoHttpError`.
 pub fn Result<T: IntoResponse, E: IntoHttpError>.into_response(self: Self): Response {
     return result_to_response<T, E>(move self);
+}
+
+/// Documents `T`'s responses plus a `default` RFC 9457 problem response for `err(e)`.
+pub fn Result<T: IntoResponse, E: IntoHttpError>.describe_response(out: &mut ResponseShapes) {
+    T.describe_response(out);
+    out.add_default_problem();
 }
 
 // --- Endpoint Registration Descriptor ---
@@ -1480,6 +1525,20 @@ fn conv_res<R: IntoResponse>(r: R, c: &mut RequestContext): Response {
 
 fn conv_act<R: IntoActionResult>(r: R, c: &mut RequestContext): Response {
     return (move r).into_action_result(c);
+}
+
+/// Static OpenAPI response description of an `IntoResponse` action return type (audit #24).
+fn describe_res<R: IntoResponse>(): ResponseShapes {
+    var out = ResponseShapes.new();
+    R.describe_response(&mut out);
+    return move out;
+}
+
+/// Static OpenAPI response description of an `IntoActionResult` action return type (audit #24).
+fn describe_act<R: IntoActionResult>(): ResponseShapes {
+    var out = ResponseShapes.new();
+    R.describe_action_result(&mut out);
+    return move out;
 }
 
 fn prepare_m2_endpoint_plan<C: meta::Record>(
@@ -3674,12 +3733,12 @@ fn register_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, End
                                 move sp,
                                 f
                             );
-                            openapi::record_controller_action<C, EmptyInput, R>(
+                            openapi::record_controller_action<C, EmptyInput>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>(), false
+                                m.annotation<openapi::OpenApiTag>(), false, describe_res<R>()
                             );
                         }
                     }
@@ -3698,12 +3757,12 @@ fn register_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, End
                                 move sp,
                                 f
                             );
-                            openapi::record_controller_action<C, Input, R>(
+                            openapi::record_controller_action<C, Input>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>(), false
+                                m.annotation<openapi::OpenApiTag>(), false, describe_res<R>()
                             );
                         }
                     }
@@ -3720,12 +3779,12 @@ fn register_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, End
                                 Input,
                                 B
                             ): R>(app, ctrl, &tmpl, move bd, move sp, f, conv_res<R>);
-                            openapi::record_controller_action_with_body<C, Input, B, R>(
+                            openapi::record_controller_action_with_body<C, Input, B>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>()
+                                m.annotation<openapi::OpenApiTag>(), describe_res<R>()
                             );
                         }
                     }
@@ -4046,12 +4105,12 @@ fn register_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(StringVi
                                 move sp,
                                 f
                             );
-                            openapi::record_controller_action<C, EmptyInput, R>(
+                            openapi::record_controller_action<C, EmptyInput>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>(), false
+                                m.annotation<openapi::OpenApiTag>(), false, describe_res<R>()
                             );
                         }
                     }
@@ -4069,12 +4128,12 @@ fn register_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(StringVi
                                 move sp,
                                 f
                             );
-                            openapi::record_controller_action<C, Input, R>(
+                            openapi::record_controller_action<C, Input>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>(), false
+                                m.annotation<openapi::OpenApiTag>(), false, describe_res<R>()
                             );
                         }
                     }
@@ -4091,12 +4150,12 @@ fn register_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(StringVi
                                 Input,
                                 B
                             ): R>(app, &tmpl, move bd, move sp, f, conv_res<R>);
-                            openapi::record_controller_action_with_body<C, Input, B, R>(
+                            openapi::record_controller_action_with_body<C, Input, B>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>()
+                                m.annotation<openapi::OpenApiTag>(), describe_res<R>()
                             );
                         }
                     }
@@ -4256,12 +4315,12 @@ fn register_v2_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, 
                             matched = true;
                             try validate_input_bindings<EmptyInput>(&tmpl, tmpl.pattern());
                             try mount_filtered_ctx_conv<C, R, fn(&C, &mut RequestContext): R>(app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>);
-                            openapi::record_controller_action<C, EmptyInput, R>(
+                            openapi::record_controller_action<C, EmptyInput>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>(), false
+                                m.annotation<openapi::OpenApiTag>(), false, describe_act<R>()
                             );
                         }
                     }
@@ -4272,12 +4331,12 @@ fn register_v2_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, 
                         if let bd = memory::replace(&mut bundle_opt, null) {
                             matched = true;
                             try mount_filtered_v2_conv<C, Input, R, fn(&C, &mut RequestContext, Input): R>(app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>);
-                            openapi::record_controller_action<C, Input, R>(
+                            openapi::record_controller_action<C, Input>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>(), false
+                                m.annotation<openapi::OpenApiTag>(), false, describe_act<R>()
                             );
                         }
                     }
@@ -4290,12 +4349,12 @@ fn register_v2_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, 
                             try mount_filtered_v2_json_noval<C, Input, B, R, fn(&C, &mut RequestContext, Input, B): R>(
                                 app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>
                             );
-                            openapi::record_controller_action_with_body<C, Input, B, R>(
+                            openapi::record_controller_action_with_body<C, Input, B>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>()
+                                m.annotation<openapi::OpenApiTag>(), describe_act<R>()
                             );
                         }
                     }
@@ -4380,12 +4439,12 @@ fn register_v2_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(Strin
                             matched = true;
                             try validate_input_bindings<EmptyInput>(&tmpl, tmpl.pattern());
                             try mount_filtered_ctx_scoped_conv<C, R, fn(&C, &mut RequestContext): R>(app, &tmpl, move bd, move sp, f, conv_act<R>);
-                            openapi::record_controller_action<C, EmptyInput, R>(
+                            openapi::record_controller_action<C, EmptyInput>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>(), false
+                                m.annotation<openapi::OpenApiTag>(), false, describe_act<R>()
                             );
                         }
                     }
@@ -4396,12 +4455,12 @@ fn register_v2_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(Strin
                         if let bd = memory::replace(&mut bundle_opt, null) {
                             matched = true;
                             try mount_filtered_v2_scoped_conv<C, Input, R, fn(&C, &mut RequestContext, Input): R>(app, &tmpl, move bd, move sp, f, conv_act<R>);
-                            openapi::record_controller_action<C, Input, R>(
+                            openapi::record_controller_action<C, Input>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>(), false
+                                m.annotation<openapi::OpenApiTag>(), false, describe_act<R>()
                             );
                         }
                     }
@@ -4414,12 +4473,12 @@ fn register_v2_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(Strin
                             try mount_filtered_v2_json_scoped_noval<C, Input, B, R, fn(&C, &mut RequestContext, Input, B): R>(
                                 app, &tmpl, move bd, move sp, f, conv_act<R>
                             );
-                            openapi::record_controller_action_with_body<C, Input, B, R>(
+                            openapi::record_controller_action_with_body<C, Input, B>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>()
+                                m.annotation<openapi::OpenApiTag>(), describe_act<R>()
                             );
                         }
                     }
@@ -4573,12 +4632,12 @@ fn register_unified_with_group<C: meta::Record + Share + Transfer, H: Fn(StringV
                             matched = true;
                             try validate_input_bindings<EmptyInput>(&tmpl, tmpl.pattern());
                             try mount_filtered_ctx_conv<C, R, fn(&C, &mut RequestContext): R>(app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>);
-                            openapi::record_controller_action<C, EmptyInput, R>(
+                            openapi::record_controller_action<C, EmptyInput>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>(), false
+                                m.annotation<openapi::OpenApiTag>(), false, describe_act<R>()
                             );
                         }
                     }
@@ -4591,12 +4650,12 @@ fn register_unified_with_group<C: meta::Record + Share + Transfer, H: Fn(StringV
                             try mount_filtered_unified_conv<C, Input, R, fn(&C, &mut RequestContext, Input): R>(
                                 app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>
                             );
-                            openapi::record_controller_action<C, Input, R>(
+                            openapi::record_controller_action<C, Input>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>(), false
+                                m.annotation<openapi::OpenApiTag>(), false, describe_act<R>()
                             );
                         }
                     }
@@ -4609,12 +4668,12 @@ fn register_unified_with_group<C: meta::Record + Share + Transfer, H: Fn(StringV
                             try mount_filtered_unified_json_conv<C, Input, B, R, fn(&C, &mut RequestContext, Input, B): R>(
                                 app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>
                             );
-                            openapi::record_controller_action_with_body<C, Input, B, R>(
+                            openapi::record_controller_action_with_body<C, Input, B>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>()
+                                m.annotation<openapi::OpenApiTag>(), describe_act<R>()
                             );
                         }
                     }
@@ -4699,12 +4758,12 @@ fn register_unified_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(
                             matched = true;
                             try validate_input_bindings<EmptyInput>(&tmpl, tmpl.pattern());
                             try mount_filtered_ctx_scoped_conv<C, R, fn(&C, &mut RequestContext): R>(app, &tmpl, move bd, move sp, f, conv_act<R>);
-                            openapi::record_controller_action<C, EmptyInput, R>(
+                            openapi::record_controller_action<C, EmptyInput>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>(), false
+                                m.annotation<openapi::OpenApiTag>(), false, describe_act<R>()
                             );
                         }
                     }
@@ -4717,12 +4776,12 @@ fn register_unified_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(
                             try mount_filtered_unified_scoped_conv<C, Input, R, fn(&C, &mut RequestContext, Input): R>(
                                 app, &tmpl, move bd, move sp, f, conv_act<R>
                             );
-                            openapi::record_controller_action<C, Input, R>(
+                            openapi::record_controller_action<C, Input>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>(), false
+                                m.annotation<openapi::OpenApiTag>(), false, describe_act<R>()
                             );
                         }
                     }
@@ -4735,12 +4794,12 @@ fn register_unified_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(
                             try mount_filtered_unified_json_scoped_conv<C, Input, B, R, fn(&C, &mut RequestContext, Input, B): R>(
                                 app, &tmpl, move bd, move sp, f, conv_act<R>
                             );
-                            openapi::record_controller_action_with_body<C, Input, B, R>(
+                            openapi::record_controller_action_with_body<C, Input, B>(
                                 app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
                                 m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
                                 m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
                                 m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
-                                m.annotation<openapi::OpenApiTag>()
+                                m.annotation<openapi::OpenApiTag>(), describe_act<R>()
                             );
                         }
                     }
