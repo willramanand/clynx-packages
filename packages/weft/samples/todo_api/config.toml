@@ -1,6 +1,8 @@
 [todo]
 default_page_size = 20
 page_limit = 50
+
+[auth]
 # DEMO ONLY - not a secret. Anyone reading this repo knows it. Override it outside local runs:
-#   TODO_TODO__API_KEY=<random 32+ chars> (env beats this file).
+#   TODO_AUTH__API_KEY=<random 32+ chars> (env beats this file).
 api_key = "demo-only-insecure-todo-key"

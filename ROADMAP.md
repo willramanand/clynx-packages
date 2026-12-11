@@ -77,11 +77,13 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 - [x] G3.2 `std::http::websocket` (RFC 6455 client + server upgrade on `std::http::server` Exchange; RFC 8441 over h2). (`d546cf216`)
 - [x] G3.3 `std::net::dns`: resolver for SRV / TXT / MX / CAA, system config, timeouts (beyond `resolve_host`). (`e8d6495a0`)
 - [x] G3.4 `std::net::smtp` client (STARTTLS, AUTH) + MIME message builder. (`9c636dbd9`)
-- [ ] G3.5 WebSocket graceful close after cancel (found weft M3 S3): on HTTP/1.1 (TCP + TLS) a cancelled read fires
+- [ ] G3.5 WebSocket graceful close after cancel (found weft M3 S3): H1 read-timeout / cancel kills socket; needs
+      half-close + cancel-safe reads (G5.1). On HTTP/1.1 (TCP + TLS) a cancelled read fires
       `stream_abort_hook` (`std/net/tcp.cx`: `CancelIoEx` + `shutdown(SD_BOTH)` / `SHUT_RDWR`) → write half gone, server
       can't send Close(1001) on shutdown; peer sees EOF. H2 upgraded streams only wake waiters → fine. Fix: keep the
       write half of an upgraded stream open after a cancelled read, or std server sends Close(1001) itself. Then flip
-      `STD_H1_CANCEL_KEEPS_WRITE_HALF` in `packages/weft/tests/m3_ws.cx`.
+      `STD_H1_CANCEL_KEEPS_WRITE_HALF` in `packages/weft/tests/m3_ws.cx`. Blocks weft todo_api server-push feed (pull
+      until then).
 - [ ] G3.6 `std::http::message::Request` exposes scheme / is-secure (found weft M3 S3): std drops `:scheme` and has no
       TLS flag, so weft's WS same-origin check can't tell `http` from `https` per request (falls back to
       "every listener TLS" → https/wss Origins only). Per-request flag → exact RFC 6454 tuple compare, mixed hosts too.

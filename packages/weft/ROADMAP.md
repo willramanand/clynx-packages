@@ -47,7 +47,7 @@ Automated (from `packages/weft`):
 Manual (user, from `samples/todo_api`, `clynx run`):
 - [ ] `curl -i localhost:8080/api/v1/todos` -> 200 without a key
 - [ ] `POST /api/v1/todos` without key -> 401 `WWW-Authenticate: ApiKey`; with `X-API-Key: demo-only-insecure-todo-key` -> 201
-- [ ] `TODO_TODO__API_KEY=<new key> clynx run`: demo key now 401, new key 201
+- [ ] `TODO_AUTH__API_KEY=<new key> clynx run`: demo key now 401, new key 201
 - [ ] Browser `http://localhost:8080/docs`: explorer loads, no console CSP errors, lists `todos` ops, lock on writes
 - [ ] `curl localhost:8080/health/ready` -> 200; `curl localhost:8080/metrics` -> `http_server_request_duration_seconds`
       with `http_route="/api/v1/todos/{id}"` labels
@@ -58,6 +58,8 @@ Manual (user, from `samples/todo_api`, `clynx run`):
 ### M3 follow-ups (open; detail in m3-platform.md)
 - [ ] Auth: raw `AtomicShared<AuthRegistry>` on a bare `App` not detected (needs std reflection of generic args) (§2.6)
 - [ ] Auth: `ApiKeyAuth.with_query_param` documents header form only (two OR'd schemes needed) (§5.3)
+- [ ] Config-driven auth schemes: AuthRegistry should resolve secrets from Config at build/validate time, so
+      configure_host needs no early config snapshot and TestServer.configure works again (phase A candidate)
 - [ ] Ops: switch gauges to std `UpDownCounter` once it exists; drop `observe_gauges` (§3.4)
 - [ ] Ops: `url.scheme` + `error.type` attrs on `http.server.request.duration` (§3.4)
 - [ ] Ops: `proto=` / `host=` from trusted proxies (same single-header walk) (§3.4)

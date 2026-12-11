@@ -983,11 +983,13 @@ pub fn HostBuilder.ws_with<F: Fn(&mut WsSession, &Context): void + Share + Trans
 `OpenApiConfig` + `/docs` (`builtin_html`, no CDN); `hb.ws_with("/ws/todos", ...)` with the default same-origin
 policy. The M2 hand-rolled `AuthFilter` (hardcoded bearer tokens + a client-settable `todo_role` cookie, i.e. anyone
 could log in as writer) and the `/session` endpoint are gone.
-- **API key from config**: `todo.api_key` (`@Secret`, `@Length { min: 16 }`, no default). `ApiKeyAuth` is built at
-  configure time, so `configure_host` reads the key from an early `hb.config().build()` snapshot; config layers
-  must be added first (`add_config_sources` in `main`, `override_toml` / `override_env` in tests). Missing / short
-  key -> no key registered and `build()` fails on `TodoSettings` validation (tested). `config.toml` carries a
-  marked demo key for the loopback listener; env `TODO_TODO__API_KEY` overrides it (tested via `override_env`).
+- **API key from config**: `auth.api_key` (`AuthSettings`, `@Secret`, `@Length { min: 16 }`, no default). `ApiKeyAuth`
+  is built at configure time, so `configure_host` reads the key from an early `hb.config().build()` snapshot; config
+  layers must be added first (`add_config_sources` in `main`, `override_toml` / `override_env` in tests). Missing /
+  short key -> no key registered and `build()` fails on `AuthSettings` validation (tested). `config.toml` carries a
+  marked demo key for the loopback listener; env `TODO_AUTH__API_KEY` overrides it (tested via `override_env`).
+  Same snapshot reads `todo.access_log` (default on) -> `OpsConfig.log_requests`; tests set it off.
+  `/metrics` stays anonymous (loopback demo; production -> `metrics_require_auth`).
 - **Change feed is pull, not push**: each client text frame gets a `ChangeBatch { cursor, events }` of changes
   since the previous reply (`ChangeFeed`, bounded to 256 events). Push needs a read that can time out without
   killing the connection; on HTTP/1.1 a cancelled / timed-out read fires std's stream abort hook (same std gap as

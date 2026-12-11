@@ -23,9 +23,10 @@ import todo_api::configure_host;
 import weft::testkit::TestServer;
 import weft::testkit::TestServerMode;
 
-/// Test-only key, set through the same `todo.api_key` config path the app reads.
+/// Test-only key, set through the same `auth.api_key` config path the app reads. The access log
+/// is off so test output stays readable (the app default keeps it on).
 const TEST_KEY: StringView = "test-only-key-0123456789";
-const TEST_TOML: StringView = "[todo]\ndefault_page_size = 10\npage_limit = 50\napi_key = \"test-only-key-0123456789\"\n";
+const TEST_TOML: StringView = "[todo]\ndefault_page_size = 10\npage_limit = 50\naccess_log = false\n[auth]\napi_key = \"test-only-key-0123456789\"\n";
 
 fn fail(label: StringView) {
     discard io::stderr().write_str("todo_api failure: ");
@@ -138,10 +139,10 @@ fn test_crud_behind_api_key() {
     }
 }
 
-/// The key comes from config: an env layer (`TODO_TODO__API_KEY`) overrides the file value, and
+/// The key comes from config: an env layer (`TODO_AUTH__API_KEY`) overrides the file value, and
 /// no key at all fails the build (no built-in default secret).
 fn test_api_key_from_config() {
-    let pairs: (String, String)[1] = [(String.from("TODO_TODO__API_KEY"), String.from("env-only-key-abcdefghijk"))];
+    let pairs: (String, String)[1] = [(String.from("TODO_AUTH__API_KEY"), String.from("env-only-key-abcdefghijk"))];
     var tb = TestServer.new().override_toml(TEST_TOML).override_env("TODO_", pairs[..]);
     configure_host(tb.host_builder());
     var srv = match (move tb).start() {
@@ -161,13 +162,13 @@ fn test_api_key_from_config() {
         .assert_created();
     srv.shutdown();
 
-    var no_key = TestServer.new().override_toml("[todo]\ndefault_page_size = 10\npage_limit = 50\n");
+    var no_key = TestServer.new().override_toml("[todo]\ndefault_page_size = 10\npage_limit = 50\naccess_log = false\n");
     configure_host(no_key.host_builder());
     match (move no_key).start() {
         ok(_) => { fail("missing api_key must fail the build"); },
         err(_) => {},
     }
-    var short_key = TestServer.new().override_toml("[todo]\napi_key = \"short\"\n");
+    var short_key = TestServer.new().override_toml("[todo]\naccess_log = false\n[auth]\napi_key = \"short\"\n");
     configure_host(short_key.host_builder());
     match (move short_key).start() {
         ok(_) => { fail("short api_key must fail the build"); },

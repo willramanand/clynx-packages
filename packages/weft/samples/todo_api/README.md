@@ -14,8 +14,8 @@ WebSocket change feed (M3).
 
 ## API key
 
-`todo.api_key` (min 16 chars, no built-in default: missing -> the host refuses to build). Layers:
-`config.toml` < env `TODO_TODO__API_KEY`. The value in `config.toml` is a **demo key, not a secret**;
+`auth.api_key` (min 16 chars, no built-in default: missing -> the host refuses to build). Layers:
+`config.toml` < env `TODO_AUTH__API_KEY`. The value in `config.toml` is a **demo key, not a secret**;
 it only serves the loopback listener in `src/main.cx`. Set a random key through the env var for
 anything else. Send it as `X-API-Key: <key>` or `Authorization: ApiKey <key>`.
 
@@ -30,6 +30,9 @@ curl -i -X POST localhost:8080/api/v1/todos -H 'X-API-Key: demo-only-insecure-to
      -H 'Content-Type: application/json' -d '{"title":"Milk","priority":"low","slug":null}'  # 201
 curl localhost:8080/metrics
 ```
+
+`/metrics` is anonymous here: loopback demo; production -> `OpsConfig.metrics_require_auth`.
+`todo.access_log` (default `true`) toggles the JSON access log on stderr; the tests turn it off.
 
 Open <http://localhost:8080/docs> for the explorer. WebSocket handshakes from another origin get
 `403` (same-origin default); non-browser clients without `Origin` connect.
