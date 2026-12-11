@@ -3371,17 +3371,19 @@ pub fn validate_auth_route(
     if let conflict = meta.get_tag("auth.conflict") {
         return err(ConfigError.of(.policy_violation, pattern, conflict));
     }
-    // Audit #2 (CSWSH): an any-origin WebSocket route under cookie auth lets any site open a
-    // session with the victim's cookies; require the explicit acknowledgement.
-    if (meta.get_tag(WS_ANY_ORIGIN_TAG) != null && meta.get_tag(WS_ANY_ORIGIN_COOKIE_ACK_TAG) == null
-        && reg.has_cookie_scheme()) {
-        return err(
-            ConfigError.of(
-                .policy_violation,
-                pattern,
-                "WebSocket route allows any Origin while cookie auth is registered (cross-site WebSocket hijacking); use same-origin / with_allowed_origin, or WsRouteConfig.allow_any_origin_with_cookie_auth()"
-            )
-        );
+    // Audit #2 (CSWSH): a WebSocket route open to any Origin (allow_any_origin, or an allowlisted
+    // opaque `null` Origin any sandboxed iframe / data: page sends) under ambient-credential auth
+    // (cookie session, Basic) lets any site open a session as the victim; require the explicit
+    // acknowledgement.
+    if let open = meta.get_tag(WS_ANY_ORIGIN_TAG) {
+        if (meta.get_tag(WS_AMBIENT_AUTH_ACK_TAG) == null && reg.has_ambient_credential_scheme()) {
+            let detail = if (open.starts_with("null") && open.byte_len() == 4) {
+                "WebSocket route allowlists the opaque 'null' Origin (any sandboxed iframe / data: page) while ambient-credential auth (cookie session / Basic) is registered (cross-site WebSocket hijacking); drop the 'null' entry, or acknowledge with WsRouteConfig.ack_ambient_auth_cross_origin()"
+            } else {
+                "WebSocket route allows any Origin while ambient-credential auth (cookie session / Basic) is registered (cross-site WebSocket hijacking); use same-origin / with_allowed_origin, or WsRouteConfig.allow_any_origin_with_ambient_auth()"
+            };
+            return err(ConfigError.of(.policy_violation, pattern, detail));
+        }
     }
     // A controller route snapshots its filter plan at mount: one mounted before the registry's
     // AuthFilter was wired would hit the runtime auth gate (500) on every request, so reject it
@@ -3445,20 +3447,23 @@ pub fn validate_auth_route(
 /// Internal route tag set at controller mount when the route's filter plan includes `AuthFilter`.
 pub const AUTH_FILTER_TAG: StringView = "auth.filter";
 
-/// Internal route tag set by `ws::ws_route` when the route skips the Origin check
-/// (`WsRouteConfig.allow_any_origin`).
+/// Internal route tag set by `ws::ws_route` when the route admits any Origin: value `any`
+/// (`WsRouteConfig.allow_any_origin`) or `null` (the opaque `null` Origin is allowlisted).
 pub const WS_ANY_ORIGIN_TAG: StringView = "ws.any_origin";
 
-/// Internal route tag set by `ws::ws_route` when `allow_any_origin_with_cookie_auth` acknowledges
-/// the cross-site WebSocket hijacking risk under cookie auth.
-pub const WS_ANY_ORIGIN_COOKIE_ACK_TAG: StringView = "ws.any_origin_cookie_ack";
+/// Internal route tag set by `ws::ws_route` when the route acknowledges the cross-site WebSocket
+/// hijacking risk of an any-origin route under ambient-credential auth
+/// (`allow_any_origin_with_ambient_auth` / `ack_ambient_auth_cross_origin`).
+pub const WS_AMBIENT_AUTH_ACK_TAG: StringView = "ws.ambient_auth_ack";
 
-/// Returns true when `reg` has a cookie-session auth scheme (browsers send its credential on
-/// cross-site requests, incl. WebSocket handshakes).
-pub fn AuthRegistry.has_cookie_scheme(self: &Self): bool {
+/// Returns true when `reg` has a scheme whose credential the browser attaches on its own to
+/// cross-site requests, incl. WebSocket handshakes: cookie sessions, and HTTP Basic (cached
+/// credentials are replayed for the protection space).
+pub fn AuthRegistry.has_ambient_credential_scheme(self: &Self): bool {
     var i: usize = 0;
     while (i < self.schemes.len()) {
-        if (self.schemes[i].info.kind == AuthSchemeKind.cookie) {
+        let k = self.schemes[i].info.kind;
+        if (k == AuthSchemeKind.cookie || k == AuthSchemeKind.basic) {
             return true;
         }
         i += 1;

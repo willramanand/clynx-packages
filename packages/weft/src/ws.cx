@@ -466,13 +466,17 @@ pub type WsRouteHandlerFn = own Fn(&mut WsSession, &Context): void;
 /// - default: same-origin. The `Origin` (RFC 6454 serialization) must name the request's own
 ///   host and port (`Host` header, or HTTP/2 `:authority`), compared case-insensitively with
 ///   default ports (`http`/`ws` 80, `https`/`wss` 443) filled in. The request scheme is not
-///   visible to weft, so a same-host, same-port Origin with the other scheme also passes.
+///   visible to weft, so a same-host, same-port Origin with the other scheme also passes,
+///   unless `require_secure_origin()` (set automatically by `HostBuilder` when every listener
+///   is TLS) limits same-origin to `https` / `wss` Origins.
 /// - `ws.allowed_origins` (`with_allowed_origin`): extra origins accepted besides same-origin,
 ///   compared in normalized form; the entry `null` accepts the opaque `null` Origin.
 /// - no `Origin` header (non-browser client): accepted unless `require_origin_header()`.
-/// - `Origin: null`, several `Origin` headers, or an unparsable one: rejected.
-/// - `allow_any_origin()`: no check. With a cookie auth scheme registered this is a
-///   `ConfigError` unless `allow_any_origin_with_cookie_auth()` acknowledges it.
+/// - `Origin: null`, several `Origin` / `Host` headers, or an unparsable Origin: rejected.
+/// - `allow_any_origin()`: no check.
+/// - With an ambient-credential auth scheme registered (cookie session, Basic), any-origin and an
+///   allowlisted `null` are a `ConfigError` unless acknowledged
+///   (`allow_any_origin_with_ambient_auth()` / `ack_ambient_auth_cross_origin()`).
 ///
 /// SAFETY: All fields are owned scalars, strings, and `WsServerConfig` (no aliasing/locks).
 pub struct WsRouteConfig impl unsafe Share, unsafe Transfer {
@@ -487,10 +491,13 @@ pub struct WsRouteConfig impl unsafe Share, unsafe Transfer {
     pub summary: String;
     /// Skip the Origin check entirely (opt-out of the same-origin default).
     pub any_origin: bool;
-    /// Acknowledges `any_origin` on an app with cookie auth (cross-site WebSocket hijacking risk).
-    pub any_origin_cookie_ack: bool;
+    /// Acknowledges an any-origin route (`any_origin` or an allowlisted `null`) on an app with
+    /// ambient-credential auth (cross-site WebSocket hijacking risk).
+    pub ambient_auth_ack: bool;
     /// Reject upgrades that carry no `Origin` header.
     pub origin_required: bool;
+    /// Same-origin only for `https` / `wss` Origins (TLS-only deployments).
+    pub secure_origin_required: bool;
 }
 
 /// Creates a default `WsRouteConfig` (inherits default auth policy, same-origin Origin check,
@@ -507,8 +514,9 @@ pub fn WsRouteConfig.new(): Self {
         shutdown_close_grace: Duration.from_secs(2),
         summary: String.new(),
         any_origin: false,
-        any_origin_cookie_ack: false,
+        ambient_auth_ack: false,
         origin_required: false,
+        secure_origin_required: false,
     };
 }
 
@@ -518,20 +526,39 @@ pub fn WsRouteConfig.clone(self: &Self): Self {
 }
 
 /// Disables the Origin check: any (or no) `Origin` is accepted. Build fails with `ConfigError`
-/// when a cookie auth scheme is registered; use `allow_any_origin_with_cookie_auth` there.
+/// when an ambient-credential auth scheme (cookie session, Basic) is registered; use
+/// `allow_any_origin_with_ambient_auth` there.
 pub fn WsRouteConfig.allow_any_origin(self: Self): Self {
     var next = move self;
     next.any_origin = true;
     return move next;
 }
 
-/// Disables the Origin check even though cookie auth is registered. Browsers attach cookies to
-/// cross-site WebSocket handshakes, so any site can then open an authenticated session
-/// (cross-site WebSocket hijacking); use only with another CSRF defense on the WS protocol.
-pub fn WsRouteConfig.allow_any_origin_with_cookie_auth(self: Self): Self {
+/// Disables the Origin check even though ambient-credential auth (cookie session, Basic) is
+/// registered. Browsers attach those credentials to cross-site WebSocket handshakes, so any site
+/// can then open an authenticated session (cross-site WebSocket hijacking); use only with
+/// another CSRF defense on the WS protocol.
+pub fn WsRouteConfig.allow_any_origin_with_ambient_auth(self: Self): Self {
     var next = move self;
     next.any_origin = true;
-    next.any_origin_cookie_ack = true;
+    next.ambient_auth_ack = true;
+    return move next;
+}
+
+/// Acknowledges that an allowlisted opaque `null` Origin (any sandboxed iframe / data: page)
+/// is accepted under ambient-credential auth; same risk as `allow_any_origin_with_ambient_auth`.
+pub fn WsRouteConfig.ack_ambient_auth_cross_origin(self: Self): Self {
+    var next = move self;
+    next.ambient_auth_ack = true;
+    return move next;
+}
+
+/// Counts only `https` / `wss` Origins as same-origin. Use when every listener serving the route
+/// is TLS (`HostBuilder` sets it automatically then): a plaintext page on the same host and
+/// port can only be a network attacker's injection, and would receive `Secure` cookies.
+pub fn WsRouteConfig.require_secure_origin(self: Self): Self {
+    var next = move self;
+    next.secure_origin_required = true;
     return move next;
 }
 
@@ -674,8 +701,9 @@ fn clone_ws_route_config(src: &WsRouteConfig): WsRouteConfig {
         shutdown_close_grace: src.shutdown_close_grace,
         summary: String.from(src.summary.view()),
         any_origin: src.any_origin,
-        any_origin_cookie_ack: src.any_origin_cookie_ack,
+        ambient_auth_ack: src.ambient_auth_ack,
         origin_required: src.origin_required,
+        secure_origin_required: src.secure_origin_required,
     };
 }
 
@@ -759,6 +787,17 @@ fn validate_ws_route_config(pattern: StringView, cfg: &WsRouteConfig): ArrayList
     return ok(move allowed);
 }
 
+fn has_null_origin_entry(entries: &ArrayList<String>): bool {
+    var i: usize = 0;
+    while (i < entries.len()) {
+        if (eq_sv(entries[i].view(), "null")) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
 fn build_ws_route_meta(cfg: &WsRouteConfig): RouteMeta {
     var meta = RouteMeta.new();
     let has_req_auth = cfg.auth_required || !cfg.required_schemes.is_empty() || !cfg.required_roles.is_empty() || !cfg.required_policy.is_empty();
@@ -782,10 +821,12 @@ fn build_ws_route_meta(cfg: &WsRouteConfig): RouteMeta {
     }
     meta.set_tag("openapi.ws", "true");
     if (cfg.any_origin) {
-        meta.set_tag(auth::WS_ANY_ORIGIN_TAG, "true");
-        if (cfg.any_origin_cookie_ack) {
-            meta.set_tag(auth::WS_ANY_ORIGIN_COOKIE_ACK_TAG, "true");
-        }
+        meta.set_tag(auth::WS_ANY_ORIGIN_TAG, "any");
+    } else if (has_null_origin_entry(&cfg.ws.allowed_origins)) {
+        meta.set_tag(auth::WS_ANY_ORIGIN_TAG, "null");
+    }
+    if (cfg.ambient_auth_ack) {
+        meta.set_tag(auth::WS_AMBIENT_AUTH_ACK_TAG, "true");
     }
     if (!cfg.summary.is_empty()) {
         meta.set_tag("openapi.summary", cfg.summary.view());
@@ -989,7 +1030,9 @@ fn check_ws_origin(req: &Request, cfg: &WsRouteConfig, allowed: &ArrayList<Strin
         return String.from("opaque (null) Origin not allowed");
     }
     let origin = if let o = parse_tuple_origin(raw) { move o } else { return String.from("malformed Origin header"); };
-    if (is_same_origin(req, &origin)) {
+    let scheme_ok = !cfg.secure_origin_required
+        || eq_sv(origin.scheme.view(), "https") || eq_sv(origin.scheme.view(), "wss");
+    if (scheme_ok && is_same_origin(req, &origin)) {
         return null;
     }
     if let norm = normalize_origin(raw) {

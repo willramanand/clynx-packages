@@ -138,7 +138,8 @@ pub fn LifecycleHook.paired<
 type SectionBinderFn = own Fn(&ConfigSnapshot, &mut ServiceCollection): Result<void, ConfigError>;
 type ControllerMounterFn = own Fn(&mut App, &ServiceProvider): Result<void, ConfigError>;
 type OpenApiSchemaHookFn = own Fn(&mut SchemaRegistry): void;
-type WsMounterFn = own Fn(&mut App, &ServiceProvider): Result<void, ConfigError>;
+/// Third argument: every configured listener is TLS (HTTPS / HTTP/3).
+type WsMounterFn = own Fn(&mut App, &ServiceProvider, bool): Result<void, ConfigError>;
 
 enum ListenerSpec {
     http { addr: SocketAddr },
@@ -642,10 +643,16 @@ pub fn HostBuilder.ws_with<F: Fn(&mut WsSession, &Context): void + Share + Trans
     self.ws_mounters.push(
         new fn [move pat, move box_cfg, move shared_h](
             app: &mut App,
-            sp: &ServiceProvider
+            sp: &ServiceProvider,
+            tls_only: bool
         ): void fails ConfigError {
             // Deep copy (every field, incl. the Origin policy); ws_route_with_sp validates it.
-            let cfg_copy = box_cfg.get().clone();
+            var cfg_copy = box_cfg.get().clone();
+            // Review S3 #3: with only TLS listeners a plaintext same-host Origin is a network
+            // attacker's injected page, never the app.
+            if (tls_only) {
+                cfg_copy.secure_origin_required = true;
+            }
             let h_c = shared_h.clone();
             return ws_route_with_sp(
                 app,
@@ -840,6 +847,24 @@ pub fn HostBuilder.bind_h3(
 ): &mut Self from self {
     self.listener_specs.push(ListenerSpec.h3 { addr: addr, identity: move identity });
     return move self;
+}
+
+/// True when at least one listener is configured and none is plaintext HTTP.
+fn HostBuilder.all_listeners_tls(self: &Self): bool {
+    if (self.listener_specs.is_empty()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < self.listener_specs.len()) {
+        if let spec = &self.listener_specs[i] {
+            match spec {
+                .http { addr: _ } => { return false; },
+                _ => {},
+            }
+        }
+        i += 1;
+    }
+    return true;
 }
 
 /// Returns `true` if at least one HTTP/HTTPS/H3 listener has been configured on `self`.
@@ -1096,10 +1121,11 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
     }
 
     // 6.1. Mount WebSocket routes.
+    let tls_only = self.all_listeners_tls();
     var wi: usize = 0;
     while (wi < self.ws_mounters.len()) {
         let wm = &self.ws_mounters[wi];
-        try wm(&mut self.app_inner, &provider);
+        try wm(&mut self.app_inner, &provider, tls_only);
         wi += 1;
     }
 

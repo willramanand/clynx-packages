@@ -36,6 +36,7 @@ import weft::auth::JwtVerifier;
 import weft::auth::JwtVerifyConfig;
 import weft::auth::JwtVerifyKey;
 import weft::auth::Principal;
+import weft::di::ServiceCollection;
 import weft::di::ServiceScope;
 import weft::host::HostBuilder;
 import weft::ops;
@@ -274,7 +275,7 @@ fn test_origin_any_with_cookie_auth_config_error() {
     // Acknowledged: accepted.
     var c = weft::App.new();
     auth::install_auth_registry(&mut c, cookie_registry());
-    match ws::ws_route(&mut c, "/w", WsRouteConfig.new().allow_any_origin_with_cookie_auth(), noop_handler) {
+    match ws::ws_route(&mut c, "/w", WsRouteConfig.new().allow_any_origin_with_ambient_auth(), noop_handler) {
         ok() => {},
         err(_) => { fail("acknowledged any-origin rejected"); },
     }
@@ -298,6 +299,114 @@ fn test_origin_any_with_cookie_auth_config_error() {
         ok(_) => { fail("HostBuilder any-origin + cookie built"); },
         err(ce) => { check(ce.kind == .policy_violation, "HostBuilder any-origin + cookie -> policy_violation"); },
     }
+}
+
+fn basic_registry(): auth::AuthRegistry {
+    var reg = auth::AuthRegistry.new();
+    match auth::BasicAuth.new("weft", fn(u: StringView, pw: Slice<u8>): Principal? {
+        discard u;
+        discard pw;
+        return null;
+    }) {
+        ok(b) => { reg.add_scheme(move b); },
+        err(_) => { fail("BasicAuth.new"); },
+    }
+    return move reg;
+}
+
+/// Review S3 #1: browsers replay cached Basic credentials on cross-site handshakes, so Basic is
+/// ambient like cookies: allow_any_origin without the ack is a ConfigError.
+fn test_origin_any_with_basic_auth_config_error() {
+    var a = weft::App.new();
+    auth::install_auth_registry(&mut a, basic_registry());
+    match ws::ws_route(&mut a, "/w", WsRouteConfig.new().allow_any_origin(), noop_handler) {
+        ok() => { fail("any-origin + basic auth accepted at mount"); },
+        err(ce) => { check(ce.kind == .policy_violation, "any-origin + basic -> policy_violation"); },
+    }
+    var b = weft::App.new();
+    match ws::ws_route(&mut b, "/w", WsRouteConfig.new().allow_any_origin(), noop_handler) {
+        ok() => {},
+        err(_) => { fail("any-origin without auth rejected"); },
+    }
+    auth::install_auth_registry(&mut b, basic_registry());
+    match b.validate_routes() {
+        ok() => { fail("validate_routes missed any-origin + basic auth"); },
+        err(ce) => { check(ce.kind == .policy_violation, "late basic registry -> policy_violation"); },
+    }
+}
+
+/// Review S3 #2: an allowlisted `null` admits any sandboxed iframe / data: page, which is
+/// any-origin under ambient-credential auth: same ConfigError unless acknowledged.
+fn test_origin_null_allowlist_with_ambient_auth_config_error() {
+    let null_cfg = fn(): WsRouteConfig {
+        match WsRouteConfig.new().with_allowed_origin("null") {
+            ok(c) => { return move c; },
+            err(_) => {
+                fail("with_allowed_origin null");
+                return WsRouteConfig.new();
+            },
+        }
+    };
+    var a = weft::App.new();
+    auth::install_auth_registry(&mut a, cookie_registry());
+    match ws::ws_route(&mut a, "/w", null_cfg(), noop_handler) {
+        ok() => { fail("null allowlist + cookie auth accepted at mount"); },
+        err(ce) => { check(ce.kind == .policy_violation, "null allowlist + cookie -> policy_violation"); },
+    }
+    var b = weft::App.new();
+    match ws::ws_route(&mut b, "/w", null_cfg(), noop_handler) {
+        ok() => {},
+        err(_) => { fail("null allowlist without auth rejected"); },
+    }
+    auth::install_auth_registry(&mut b, basic_registry());
+    match b.validate_routes() {
+        ok() => { fail("validate_routes missed null allowlist + basic auth"); },
+        err(ce) => { check(ce.kind == .policy_violation, "late basic registry + null -> policy_violation"); },
+    }
+    var d = weft::App.new();
+    auth::install_auth_registry(&mut d, jwt_registry());
+    match ws::ws_route(&mut d, "/w", null_cfg(), noop_handler) {
+        ok() => {},
+        err(_) => { fail("null allowlist + bearer-only rejected"); },
+    }
+    // Acknowledged: accepted under cookie and Basic.
+    var e = weft::App.new();
+    auth::install_auth_registry(&mut e, cookie_registry());
+    match ws::ws_route(&mut e, "/w", null_cfg().ack_ambient_auth_cross_origin(), noop_handler) {
+        ok() => {},
+        err(_) => { fail("acknowledged null allowlist + cookie rejected"); },
+    }
+    var f = weft::App.new();
+    auth::install_auth_registry(&mut f, basic_registry());
+    match ws::ws_route(&mut f, "/w", WsRouteConfig.new().allow_any_origin_with_ambient_auth(), noop_handler) {
+        ok() => {},
+        err(_) => { fail("acknowledged any-origin + basic rejected"); },
+    }
+}
+
+/// `require_secure_origin()` (bare App over serve_tls): plaintext same-host Origin -> 403.
+fn test_origin_require_secure_origin_knob() {
+    let app = ws_app(WsRouteConfig.new().require_secure_origin());
+    check(status_for(&app, "app.test", "http://app.test") == 403, "secure-only: http same-host -> 403");
+    check(status_for(&app, "app.test:443", "http://app.test:443") == 403, "secure-only: http same host+port -> 403");
+    check(status_for(&app, "app.test", "https://app.test") == 101, "secure-only: https same-origin -> 101");
+    check(status_for(&app, "app.test", "wss://app.test") == 101, "secure-only: wss same-origin -> 101");
+    check(status_for(&app, "app.test", "") == 101, "secure-only: no Origin still -> 101");
+    // Without the knob a plain-HTTP host keeps accepting its own http Origin.
+    let plain = ws_app(WsRouteConfig.new());
+    check(status_for(&plain, "app.test", "http://app.test") == 101, "default: http same-origin -> 101");
+}
+
+/// Nit 7: two Host headers make same-origin undecidable -> 403.
+fn test_origin_duplicate_host() {
+    let app = ws_app(WsRouteConfig.new());
+    let one: StringView[1] = ["http://app.test"];
+    var req = upgrade_req("/w", "app.test", one[..]);
+    discard req.headers.append("Host", "evil.test");
+    check(app.dispatch(move req).status.code == 403, "duplicate Host -> 403");
+    var req2 = upgrade_req("/w", "app.test", one[..]);
+    discard req2.headers.append("Host", "app.test");
+    check(app.dispatch(move req2).status.code == 403, "repeated identical Host -> 403");
 }
 
 // --- Live session fixtures ---
@@ -666,6 +775,64 @@ fn test_h2_extended_connect() {
     srv.shutdown();
 }
 
+/// Review S3 #3: on a host whose every listener is TLS, an `http://` Origin naming the same host
+/// and port is a network attacker's injected page (it would get the victim's Secure cookies),
+/// not the app: only https/wss Origins count as same-origin.
+fn test_origin_tls_only_host_rejects_plain_http_origin() {
+    let pair = if let p = self_signed_h2() { move p } else { fail("self-signed TLS"); return; };
+    let sctx = AtomicShared.new(move pair.0);
+    let pin = pair.1;
+    var srv = match TestServer.configure(fn [move sctx](hb: &mut HostBuilder) {
+        discard hb.bind_https(addr::SocketAddr.v4(127, 0, 0, 1, 0), sctx.clone());
+        discard hb.ws("/w", fn(s: &mut WsSession, c: &Context) {
+            discard &*s;
+            discard c;
+        });
+    }).with_mode(.live_http).start() {
+        ok(s) => move s,
+        err(ce) => {
+            discard io::stderr().write_str(ce.detail.view());
+            fail("tls-only ws server start");
+            return;
+        },
+    };
+    // base_url() is "http://127.0.0.1:<port>": exactly the injected page's Origin.
+    let plain_origin = String.from(srv.base_url());
+    var secure_origin = String.from("https");
+    secure_origin.push_str(srv.base_url().slice(4, srv.base_url().byte_len()));
+    var url = ws_url(srv.base_url(), "wss", "/w");
+
+    let h2_plain = match h2_client(pin).with_origin(plain_origin.view()) {
+        ok(c) => move c,
+        err(_) => { fail("with_origin plain"); return; },
+    };
+    check(rejected_status(url.view(), move h2_plain) == 403, "tls-only h2: http Origin same host+port -> 403");
+    let h1_plain = match h1_tls_client(pin).with_origin(plain_origin.view()) {
+        ok(c) => move c,
+        err(_) => { fail("with_origin plain h1"); return; },
+    };
+    check(rejected_status(url.view(), move h1_plain) == 403, "tls-only h1: http Origin same host+port -> 403");
+    let h1_secure = match h1_tls_client(pin).with_origin(secure_origin.view()) {
+        ok(c) => move c,
+        err(_) => { fail("with_origin secure h1"); return; },
+    };
+    let ctx = Context.timeout(Duration.from_secs(5));
+    match websocket::connect_with(&ctx, url.view(), move h1_secure) {
+        ok(_) => {},
+        err(e) => {
+            discard io::stderr().write_str(e.description());
+            fail("tls-only h1: https Origin upgrade");
+        },
+    }
+    srv.shutdown();
+}
+
+fn h1_tls_client(pin: u8[32]): websocket::WsClientConfig {
+    return websocket::WsClientConfig.new()
+        .with_alpn(.http1_only)
+        .with_tls_config(tls::ClientConfig.new(tls::Trust.pinned_one(pin)));
+}
+
 // --- Graceful shutdown -> Close(1001) ---
 
 fn test_shutdown_close_1001_h2() {
@@ -794,7 +961,26 @@ fn test_active_connection_gauge() {
     cfg.log_requests = false;
     var app = weft::App.new();
     ops::install_ops_with_logger(&mut app, move cfg, metrics.clone(), null);
-    match ws::ws_route(&mut app, "/g", WsRouteConfig.new(), fn(s: &mut WsSession, c: &Context) {
+    // Scoped DI service per session: created count vs dropped count must balance on every exit.
+    let created = new_counter();
+    let drops = new_counter();
+    var svcs = ServiceCollection.new();
+    let cr = created.clone();
+    let dr = drops.clone();
+    discard svcs.add_scoped(fn [move cr, move dr](sc: &ServiceScope): ScopedConn {
+        discard sc;
+        let id = cr.get().fetch_add_wrapping_explicit(1, .acq_rel) + 1;
+        return ScopedConn { id: id, drops: dr.clone() };
+    });
+    let sp = match (move svcs).build() {
+        ok(p) => move p,
+        err(_) => { fail("gauge services build"); return; },
+    };
+    match ws::ws_route_with_sp(&mut app, "/g", WsRouteConfig.new(), move sp, fn(s: &mut WsSession, c: &Context) {
+        match s.try_resolve<ScopedConn>() {
+            ok(_) => {},
+            err(_) => { return; },
+        }
         while (true) {
             match s.recv(c) {
                 ok(m) => {
@@ -846,8 +1032,43 @@ fn test_active_connection_gauge() {
     discard w2.close(&ctx, 1000, "bye");
     let g0 = gauge.clone();
     check(wait_until(fn [move g0](): bool { return g0.get().load_explicit(.acquire) == 0; }, Duration.from_secs(3)), "gauge back to 0");
+    check(scopes_balanced(&created, &drops, 2), "DI scopes dropped after clean closes");
+
+    // Abrupt client disconnect: drop the socket without a Close frame.
+    {
+        var w3 = match websocket::connect(&ctx, url.view()) {
+            ok(w) => move w,
+            err(_) => { stop.cancel(); discard (move th).join(); fail("gauge connect 3"); return; },
+        };
+        let g3 = gauge.clone();
+        check(wait_until(fn [move g3](): bool { return g3.get().load_explicit(.acquire) == 1; }, Duration.from_secs(3)), "gauge 1 with abrupt session");
+        discard &mut w3;
+    }
+    let g4 = gauge.clone();
+    check(wait_until(fn [move g4](): bool { return g4.get().load_explicit(.acquire) == 0; }, Duration.from_secs(3)), "gauge 0 after abrupt disconnect");
+    check(scopes_balanced(&created, &drops, 3), "DI scope dropped after abrupt disconnect");
+
+    // Host shutdown with a session still open.
+    var w5 = match websocket::connect(&ctx, url.view()) {
+        ok(w) => move w,
+        err(_) => { stop.cancel(); discard (move th).join(); fail("gauge connect 5"); return; },
+    };
+    let g5 = gauge.clone();
+    check(wait_until(fn [move g5](): bool { return g5.get().load_explicit(.acquire) == 1; }, Duration.from_secs(3)), "gauge 1 before shutdown");
     stop.cancel();
     check((move th).join(), "gauge server drained");
+    check(gauge.get().load_explicit(.acquire) == 0, "gauge 0 after shutdown");
+    check(scopes_balanced(&created, &drops, 4), "DI scope dropped after shutdown");
+    discard &mut w5;
+}
+
+/// Waits until `want` scoped services were created and as many dropped.
+fn scopes_balanced(created: &AtomicShared<Atomic<i64>>, drops: &AtomicShared<Atomic<i64>>, want: i64): bool {
+    let c = created.clone();
+    let d = drops.clone();
+    return wait_until(fn [move c, move d, move want](): bool {
+        return c.get().load_explicit(.acquire) == want && d.get().load_explicit(.acquire) == want;
+    }, Duration.from_secs(3));
 }
 
 fn main(): i32 {
@@ -857,6 +1078,11 @@ fn main(): i32 {
     test_origin_allowlist_validation();
     test_origin_allow_any();
     test_origin_any_with_cookie_auth_config_error();
+    test_origin_any_with_basic_auth_config_error();
+    test_origin_null_allowlist_with_ambient_auth_config_error();
+    test_origin_duplicate_host();
+    test_origin_require_secure_origin_knob();
+    test_origin_tls_only_host_rejects_plain_http_origin();
     test_h1_session();
     test_h2_extended_connect();
     test_shutdown_close_1001_h2();
