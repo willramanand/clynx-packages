@@ -53,7 +53,7 @@ Manual (user, from `samples/todo_api`, `clynx run`):
       with `http_route="/api/v1/todos/{id}"` labels
 - [ ] WS: `websocat ws://localhost:8080/ws/todos` (no Origin) connects, a text frame returns `{"cursor":..,"events":[..]}`
       after a write; `websocat -H 'Origin: https://evil.example' ...` -> 403
-- [ ] Ctrl+C: `/health/ready` 503 during drain, process exits 0
+- [ ] Ctrl+C: graceful stop, process exits 0 (sample has no drain grace, so no observable 503 window)
 
 ### M3 follow-ups (open; detail in m3-platform.md)
 - [ ] Auth: raw `AtomicShared<AuthRegistry>` on a bare `App` not detected (needs std reflection of generic args) (§2.6)
