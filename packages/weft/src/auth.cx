@@ -2681,11 +2681,21 @@ pub fn CookieSessionManager.verify_value_at(
         return err(AuthError.unauthorized(.unknown_key_id, "Cookie realm=\"weft\"", "unknown session key id"));
     }
 
-    var plain_str = String.new();
-    unsafe {
-        plain_str = String.from(StringView.from_utf8_unchecked(plain_buf.as_slice()[0..plain_len]));
+    // Authenticated plaintext is still checked: a key holder (or a future writer bug) must not be
+    // able to hand an invalid StringView to the JSON parser and claim accessors.
+    if (!utf8::validate(plain_buf.as_slice()[0..plain_len])) {
+        crypto::cleanse(plain_buf.as_mut_slice());
+        return err(AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "session payload is not valid UTF-8"));
     }
-    crypto::cleanse(plain_buf.as_mut_slice());
+    while (plain_buf.len() > plain_len) {
+        discard plain_buf.pop();
+    }
+    let plain_str = match String.from_utf8(move plain_buf) {
+        ok(s) => move s,
+        err(_) => {
+            return err(AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "session payload is not valid UTF-8"));
+        },
+    };
 
     let doc = match jdoc::parse(plain_str.view()) {
         ok(d) => move d,
