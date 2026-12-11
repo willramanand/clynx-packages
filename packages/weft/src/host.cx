@@ -997,9 +997,13 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
     }
     if let sa = move shared_auth_opt {
         install_shared_auth_registry(&mut self.app_inner, move sa);
-        self.filter_reg.add_global<AuthFilter>(AuthFilter {});
-    } else if (self.app_inner.get_extension<AtomicShared<AuthRegistry>>() == null
-        && self.app_inner.get_extension<AuthRegistry>() == null) {
+    }
+    if (self.app_inner.get_extension<AtomicShared<AuthRegistry>>() != null
+        || self.app_inner.get_extension<AuthRegistry>() != null) {
+        // Any registry (add_*_auth, or install_auth_registry / set_extension via hb.app()) gets
+        // exactly one global AuthFilter; a registry without the filter would serve @Authorize open.
+        discard self.filter_reg.ensure_global<AuthFilter>(AuthFilter {});
+    } else {
         // No auth configured: without a check, an @Authorize / @Require* route would start and
         // serve unprotected (no AuthFilter). Validate against an empty registry so D7 rejects it.
         register_auth_route_checks(&mut self.app_inner, AtomicShared.new(AuthRegistry.new()));

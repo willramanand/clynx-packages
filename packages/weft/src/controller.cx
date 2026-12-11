@@ -65,6 +65,7 @@ import filter::Tags;
 import filter::UseFilter;
 import filter::UseFilters;
 import filter::build_phase_plan;
+import filter::entries_have_type;
 import filter::execute_filtered_pipeline;
 import filter::make_filter_entry;
 import filter::make_scoped_filter_entry;
@@ -1613,6 +1614,19 @@ fn prepare_m2_endpoint_plan<C: meta::Record>(
 
     var act_seq: usize = 1;
     try collect_attr_filters(ep_use_f, ep_use_fs, .action, &mut act_seq, reg_opt, &mut entries);
+
+    // Fail closed: an auth-annotated route whose plan lacks AuthFilter would serve unauthenticated.
+    if (entries_have_type<auth::AuthFilter>(&entries)) {
+        rmeta_out.set_tag(auth::AUTH_FILTER_TAG, "installed");
+    } else if (auth::route_has_explicit_auth(&*rmeta_out)) {
+        return err(
+            ConfigError.of(
+                .policy_violation,
+                pattern,
+                "route requires authentication but AuthFilter is not installed; configure auth before registering controllers"
+            )
+        );
+    }
 
     let plan = build_phase_plan(&entries);
     let rmeta = RouteMetadata.from_route(method, pattern, &*rmeta_out);

@@ -13,6 +13,8 @@ import di::InjectField;
 import filter::ActionFilter;
 import filter::FilterContext;
 import filter::FilterPhase;
+import filter::FilterRegistry;
+import filter::install_filter_registry;
 import router::App;
 import router::ConfigError;
 import router::ConfigErrorKind;
@@ -3397,12 +3399,20 @@ pub fn validate_auth_route(
         }
     }
 
-    let explicit_req = (meta.get_tag("auth.required") != null)
-        || (meta.get_tag("auth.schemes") != null)
-        || (meta.get_tag("auth.roles_all") != null)
-        || (meta.get_tag("auth.roles_any") != null)
-        || (meta.get_tag("auth.scopes") != null)
-        || (meta.get_tag("auth.policy") != null);
+    let explicit_req = route_has_explicit_auth(meta);
+    // A controller route snapshots its filter plan at mount: under require_auth_by_default one
+    // mounted before the registry's AuthFilter was wired would run unauthenticated, so reject it
+    // at startup. (Explicit @Authorize routes without AuthFilter already fail at mount.)
+    if (meta.uses_filter_pipeline && meta.get_tag(AUTH_FILTER_TAG) == null
+        && reg.require_auth_by_default) {
+        return err(
+            ConfigError.of(
+                .policy_violation,
+                pattern,
+                "controller route was mounted without AuthFilter; install the AuthRegistry before registering controllers"
+            )
+        );
+    }
     if ((explicit_req || reg.require_auth_by_default) && reg.is_empty()) {
         return err(
             ConfigError.of(
@@ -3415,9 +3425,38 @@ pub fn validate_auth_route(
     return ok();
 }
 
-/// Installs an existing `AtomicShared<AuthRegistry>` onto `app` and registers D7 startup route checks.
+/// Internal route tag set at controller mount when the route's filter plan includes `AuthFilter`.
+pub const AUTH_FILTER_TAG: StringView = "auth.filter";
+
+/// Returns true when `meta` carries an explicit, non-anonymous D11 auth requirement.
+pub fn route_has_explicit_auth(meta: &RouteMeta): bool {
+    if let a = meta.get_tag("auth.anonymous") {
+        if (eq_sv(a, "true")) {
+            return false;
+        }
+    }
+    return (meta.get_tag("auth.required") != null)
+        || (meta.get_tag("auth.schemes") != null)
+        || (meta.get_tag("auth.roles_all") != null)
+        || (meta.get_tag("auth.roles_any") != null)
+        || (meta.get_tag("auth.scopes") != null)
+        || (meta.get_tag("auth.policy") != null);
+}
+
+/// Installs an existing `AtomicShared<AuthRegistry>` onto `app`, wires the global `AuthFilter`
+/// (exactly once; creating the `FilterRegistry` when absent), and registers D7 startup route checks.
 pub fn install_shared_auth_registry(app: &mut App, shared: AtomicShared<AuthRegistry>) {
     app.set_extension<AtomicShared<AuthRegistry>>(shared.clone());
+    var has_freg = false;
+    if let fr = app.get_extension_mut<FilterRegistry>() {
+        discard fr.ensure_global<AuthFilter>(AuthFilter {});
+        has_freg = true;
+    }
+    if (!has_freg) {
+        var fr = FilterRegistry.new();
+        fr.add_global<AuthFilter>(AuthFilter {});
+        install_filter_registry(app, move fr);
+    }
     register_auth_route_checks(app, move shared);
 }
 

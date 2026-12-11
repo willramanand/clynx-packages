@@ -1367,6 +1367,121 @@ fn test_hand_wired_fail_closed_and_with_tag() {
     check(body_has(&r2, "reserved"), "conflict detail says the prefix is reserved");
 }
 
+// --- Fix round 2: every AuthRegistry path wires AuthFilter (fail closed) ---
+
+fn jwt_registry(): auth::AuthRegistry {
+    var reg = auth::AuthRegistry.new();
+    match JwtVerifier.new(jwt_cfg()) {
+        ok(v) => { reg.add_scheme(move v); },
+        err(_) => { fail("JwtVerifier.new"); },
+    }
+    return move reg;
+}
+
+fn test_host_install_auth_registry_wires_filter() {
+    // Public install_auth_registry through hb.app() (no add_*_auth): D7 passes, so the build must
+    // also install AuthFilter or @Authorize serves 200 unauthenticated.
+    var srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
+        auth::install_auth_registry(hb.app(), jwt_registry());
+        discard hb.add_controller<NeedsAuthCtrl>();
+    }).start() {
+        ok(s) => move s,
+        err(ce) => { discard io::stderr().write_str(ce.detail.view()); fail("install_auth_registry host start"); return; },
+    };
+    var cli = srv.client();
+    discard cli.get("/needs-auth/x").send().assert_status(401);
+    let tok = bearer_for(&user("u1"));
+    var hdr = String.from("Bearer ");
+    hdr.push_str(tok.view());
+    discard cli.get("/needs-auth/x").header("Authorization", hdr.view()).send().assert_ok();
+    srv.shutdown();
+
+    // Same via a raw AuthRegistry extension set on hb.app().
+    var srv2 = match TestServer.configure(fn(hb: &mut HostBuilder) {
+        hb.app().set_extension(jwt_registry());
+        discard hb.add_controller<NeedsAuthCtrl>();
+    }).start() {
+        ok(s) => move s,
+        err(ce) => { discard io::stderr().write_str(ce.detail.view()); fail("raw registry host start"); return; },
+    };
+    var cli2 = srv2.client();
+    discard cli2.get("/needs-auth/x").send().assert_status(401);
+    srv2.shutdown();
+}
+
+fn test_bare_app_install_auth_registry_wires_filter() {
+    // Bare App (no HostBuilder, no FilterRegistry): install_auth_registry must wire AuthFilter.
+    var app = weft::App.new();
+    auth::install_auth_registry(&mut app, jwt_registry());
+    let c = AtomicShared.new(NeedsAuthCtrl {});
+    match ctrl::register(&mut app, &c) {
+        ok() => {},
+        err(ce) => { discard io::stderr().write_str(ce.detail.view()); fail("register after install_auth_registry"); return; },
+    }
+    check(dispatch_get(&app, "/needs-auth/x").status.code == 401, "bare App + install_auth_registry -> 401");
+
+    // Replacing the FilterRegistry afterwards must not drop AuthFilter (closure route,
+    // require_auth_by_default).
+    var app2 = weft::App.new();
+    var reg = jwt_registry();
+    reg.require_auth_by_default = true;
+    auth::install_auth_registry(&mut app2, move reg);
+    filter::install_filter_registry(&mut app2, FilterRegistry.new());
+    app2.get("/closure", fn(ctx: &mut RequestContext): Response {
+        discard &*ctx;
+        return Response.text(200, "open");
+    });
+    check(dispatch_get(&app2, "/closure").status.code == 401, "install_filter_registry keeps AuthFilter -> 401");
+}
+
+fn test_bare_app_authorize_without_filter_rejected() {
+    // Bare App, no auth at all: an @Authorize controller must not mount (it would serve open).
+    var app = weft::App.new();
+    let c = AtomicShared.new(NeedsAuthCtrl {});
+    match ctrl::register(&mut app, &c) {
+        ok() => { fail("@Authorize without AuthFilter must not register"); },
+        err(ce) => { check(ce.kind == .policy_violation, "missing AuthFilter -> policy_violation"); },
+    }
+    // Controller mounted before install_auth_registry under require_auth_by_default: D7 rejects.
+    var app2 = weft::App.new();
+    let c2 = AtomicShared.new(TagOkCtrl {});
+    match ctrl::register(&mut app2, &c2) {
+        ok() => {},
+        err(_) => { fail("register TagOkCtrl"); return; },
+    }
+    var reg = jwt_registry();
+    reg.require_auth_by_default = true;
+    auth::install_auth_registry(&mut app2, move reg);
+    match app2.validate_routes() {
+        ok() => { fail("controller mounted before AuthFilter must fail validate_routes"); },
+        err(ce) => { check(ce.kind == .policy_violation, "pre-install mount -> policy_violation"); },
+    }
+}
+
+fn test_with_tag_no_csrf_config_error() {
+    // EndpointSpec.with_tag("auth.no_csrf") cannot switch CSRF off: it is a ConfigError.
+    var app = weft::App.new();
+    auth::install_auth_registry(&mut app, jwt_registry());
+    let c = AtomicShared.new(NeedsAuthCtrl {});
+    var reg_failed = false;
+    match ctrl::register_with(&mut app, &c, fn(mname: StringView, spec: ctrl::EndpointSpec): ctrl::EndpointSpec fails ConfigError {
+        discard mname;
+        return ok((move spec).with_tag("auth.no_csrf", "true"));
+    }) {
+        ok() => {},
+        err(ce) => {
+            reg_failed = true;
+            check(ce.kind == .policy_violation, "with_tag(auth.no_csrf) -> policy_violation");
+        },
+    }
+    if (!reg_failed) {
+        match app.validate_routes() {
+            ok() => { fail("with_tag(auth.no_csrf) must be a ConfigError"); },
+            err(ce) => { check(ce.kind == .policy_violation, "with_tag(auth.no_csrf) -> policy_violation"); },
+        }
+    }
+}
+
 fn test_jwt_audience_policy() {
     let s = hs256_signer(null, 3);
     let now: i64 = 1700000000;
@@ -1593,6 +1708,10 @@ fn main(): i32 {
     test_d7_startup_validation();
     test_reserved_auth_tags();
     test_hand_wired_fail_closed_and_with_tag();
+    test_host_install_auth_registry_wires_filter();
+    test_bare_app_install_auth_registry_wires_filter();
+    test_bare_app_authorize_without_filter_rejected();
+    test_with_tag_no_csrf_config_error();
     test_jwt_audience_policy();
     test_server_api_key();
     test_server_csrf_method_allowlist();
