@@ -827,10 +827,14 @@ pub struct OpenApiConfig impl unsafe Share, unsafe Transfer {
 }
 ```
 
-**`/docs` XSS & Origin Security Invariants**:
-- HTML-escapes `&`, `<`, `>`, `"`, `'` on `title`, `description`, and `spec_path`, and JS-string-escapes (`\`, `'`, `"`, `<`, `>`, `\n`, `\r`) before embedding `title` or `spec_path` into `<script>` blocks.
+**`/docs` XSS & Origin Security Invariants** (S4, audit #9):
+- HTML text / attributes: `std::encoding::escape::escape_attr` (lossless; UTF-8 passes through — the old local escaper mapped non-ASCII to `?`).
+- `<script>` string literals: `openapi::js_string_escape` — `\` -> `\\`; `'` `"` `<` `>` `&` -> `'` `"` `<` `>` `&`; bytes < 0x20 and 0x7F -> `\u00XX`; U+2028 / U+2029 -> ` ` / ` `; other UTF-8 kept. No `</script>` breakout, no line-terminator break. (No std JS-string escape yet — std gap.)
+- Inline code pinned by CSP hash, never `'unsafe-inline'` for script: builtin explorer `script-src 'sha256-..'; style-src 'sha256-..'`; Swagger `script-src <cdn origin> 'sha256-..'` (style keeps `'unsafe-inline'`, Swagger UI injects styles). All modes add `base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. Hash = `sha256` + base64 of the exact inline body (`csp_hash_source`).
 - Validates `cdn_url` when `docs_ui` is `.swagger_cdn` or `.scalar_cdn`: MUST start with `"https://"` and contain no whitespace/quotes/control chars, failing fast with `ConfigError` at `HostBuilder.build()`.
 - Emits strict security headers on `/docs`: `Content-Security-Policy` (`default-src 'none'; connect-src 'self'; script-src ...; style-src ...`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`.
+
+**`/openapi.json` serving** (S4, audit #15): spec built once at mount (after every route is registered, `HostBuilder.build` step 6.3), held as `SpecPayload { json, etag }` (strong ETag = quoted base64 sha256). Per request: `If-None-Match` match -> `304` (empty body); else `200 application/json`, `ETag`, `Cache-Control: no-cache`, `X-Content-Type-Options: nosniff`. One memcpy per request: `ResponseBody` has no shared-bytes variant (std gap). Routes added after mount are not in the spec (none can be: build is the last registration point). Both endpoints carry `openapi.hide`; `allow_anonymous` unless `OpenApiConfig.require_auth` -> served under `require_auth_by_default` (tested).
 
 **Automatic Capture During Controller & Route Registration**:
 1. **`Input` Parameter Extraction (`binding.cx` + `controller.cx` acyclic handoff)**:
@@ -839,15 +843,20 @@ pub struct OpenApiConfig impl unsafe Share, unsafe Transfer {
    - Notice: `collect_input_openapi` inspects `Input` via unbounded `const for` (skipping `@FromServices` / `@FromPrincipal`) so arbitrary DI/principal fields never emit schema noise or hit `E0806`.
 2. **Action Body & Return Mapping (`controller.cx` integration)**:
    - For 4-arg controller methods `(self, ctx, input, body)`, automatically records `B: meta::Record + Decode` as `"application/json"` `requestBody` (`required: true`) and promotes its schema into `components.schemas`.
-   - Inspects return type `R` via a non-intrusive helper (`describe_action_response<R>()`):
-     - `NoContent` -> `204 No Content`.
-     - `Created<T>` -> `201 Created` + `Location` response header + `$ref` schema.
-     - `Json<T>` -> `200 OK` (`application/json`) + `$ref` schema.
-     - `Negotiated<T>` -> `200 OK` listing negotiated media types (`application/json`, `text/plain`, etc.).
-     - `Result<T, E>` -> registers success response from `T` plus error response (`400`/`422`/`500` referencing shared `components.schemas.ProblemDetails`).
+   - Return type `R` describes itself statically (S4, audit #24; `src/describe.cx`): `IntoResponse.describe_response(out: &mut ResponseShapes)` / `IntoActionResult.describe_action_result(out)` — defaulted static interface methods (default: untyped `200 OK`), called as `R.describe_*` from controller registration (`describe_res<R>` / `describe_act<R>`). A defaulted method, not a separate `DescribeResponse` bound: no specialization / impl query, an unmet `const for` bound is a hard E0806, so an extra bound would break every user `IntoResponse` type. User types override the method to document themselves. Built-ins:
+     - `NoContent` -> `204` (no content).
+     - `Created<T>` -> `201` + `Location` header + `application/json` typed `T`.
+     - `Json<T>` -> `200` `application/json` typed `T`.
+     - `Negotiated<T>` -> `200` (`application/json` typed via `Negotiable.openapi_json_type()` — `NegotiatedJson<T>` returns `type_id<T>`, others `null` -> `{}`; `text/plain`; `text/html`) + `406` problem. Runtime status (`with_status` / `created`) is not static: document with `@ResponseDoc`.
+     - `Result<T, E>` -> `T`'s responses + `default` `application/problem+json` `$ref ProblemDetails`.
+     - `String` / `StringView` -> `200 text/plain` string; `ProblemDetails` -> `default` problem; `Response` -> untyped `200`.
+   - Shapes carry `TypeId`s, resolved at document build (`SchemaRegistry.schema_for_type_id`): built-in scalar table, else registered record alias (`$ref`, nullable / array wrappers), else `{}`. Response-only DTOs: `HostBuilder.openapi_register_record<T>()` (no impl query -> cannot auto-register a `Json<T>`'s `T`; request DTOs / bodies are registered automatically). No `reflect::type_name` parsing for responses; the remaining type-name fallback is input fields typed `Option` / `ArrayList` / `JsonBody` of an unregistered record (degrades to `{}` / `object`).
+   - Merge: explicit `@ResponseDoc` wins per status; binding failures add `400` (operation has params or body) and `422` (body) problems; `401` / `403` from security; responses sorted by status key (`default` last).
 3. **Security Scheme Auto-Wiring**:
-   - Reads registered `AuthScheme` definitions from `AuthRegistry` -> emits `components.securitySchemes` (`bearerAuth` HTTP bearer/JWT, `apiKeyAuth` apiKey, `basicAuth` HTTP basic, `cookieAuth` apiKey in cookie).
-   - Reads `auth.*` metadata from each route -> emits per-operation `"security"` (omitted for `@AllowAnonymous`) and `401`/`403` `ProblemDetails` responses!
+   - Reads `AuthSchemeInfo` from the registry `AuthFilter` enforces (`InstalledAuthRegistry` under `HostBuilder`, else a plain `AuthRegistry` extension — S4 fix: hosted apps used to emit no security at all) -> `components.securitySchemes`: `.bearer` -> `http bearer` (+ `bearerFormat`), `.basic` -> `http basic`, `.api_key_header` / `.api_key_query` / `.cookie` -> `apiKey` `in: header|query|cookie`. Keys: `bearerAuth` / `apiKeyAuth` / `basicAuth` / `cookieAuth` for default names, else the scheme name; collisions get `_2`, `_3`.
+   - `ApiKeyAuth.with_query_param(true, ..)` still documents only the header form (one `AuthSchemeInfo` per scheme; header-or-query needs two OR'd schemes) — follow-up. Custom schemes can report `.api_key_query`.
+   - Reads `auth.*` metadata from each route -> emits per-operation `"security"` (omitted for `@AllowAnonymous`; one requirement per scheme, or per `@Authorize { schemes }` entry) and `401` / `403` (roles / scopes / policy) `ProblemDetails` responses.
+   - Document validity: `openapi: 3.1.0`, `jsonSchemaDialect: https://spec.openapis.org/oas/3.1/dialect/base`, catch-all `{*rest}` -> `{rest}` path keys, deterministic bytes (ops / schemas / tags / responses sorted).
 4. **Manual / Functional Route & Build-Time Support (`weft::openapi` free function)**:
    - `openapi::openapi_document(app: &App): OpenApiDoc?` + `OpenApiDoc.to_json(self: &Self, pretty: bool): String` allow snapshot/golden testing in `tests/` and CLI export without starting a socket!
    - `@HideFromDocs` excludes ops/metrics/internal routes automatically when desired (`OpsConfig` endpoints can be included or hidden cleanly via `OpenApiConfig`).
@@ -931,6 +940,7 @@ pub fn HostBuilder.ws_with<F: Fn(&mut WsSession, &Context): void + Share + Trans
 4. **S4 (`src/openapi.cx` + `tests/m3_openapi_test.cx`)**:
    - Annotations, `OpenApiSchema`, cycle-safe `SchemaRegistry` (`$ref`), validation/binding/auth extraction, `OpenApiDoc.to_json`, `/openapi.json`, `/docs`.
    - Tests: OpenAPI 3.1.0 validity, `@Length`/`@Range`/`@Positive`/`@OneOf`/`@Pattern` schema output, recursive struct `$ref` termination, `@FromServices`/`@FromPrincipal`/`@HideFromDocs` omission, `@AllowAnonymous` vs `@Authorize` security emission, deterministic output across runs.
+   - Done (`tests/m3_openapi.cx`): above + securitySchemes for bearer JWT / apiKey header / apiKey query (custom scheme) / basic / cookie session, typed response shapes (audit #24), `/openapi.json` + `/docs` anonymous under `require_auth_by_default`, lossless docs escaping + `</script>` injection + CSP hashes (audit #9), prebuilt spec bytes + ETag / 304 (audit #15). Same slice: S3 follow-ups — App-wide WS secure origin on TLS-only hosts, `AuthSchemeInfo.ambient` (§4.3).
 5. **S5 (`src/controller.cx` + `src/host.cx` + `src/lib.cx` + `samples/todo_api/`)**:
    - Full `HostBuilder` wiring, `todo_api` M3 showcase, and `python packages/weft/tools/check.py` (compile check across targets + full `crux test` green).
 
@@ -946,3 +956,5 @@ pub fn HostBuilder.ws_with<F: Fn(&mut WsSession, &Context): void + Share + Trans
 | `Host` enters graceful shutdown drain | `/health/ready` flips `503` immediately; active WS sessions receive `Close(1001)` |
 | Recursive DTO (`struct Tree { children: ArrayList<Tree> }`) in OpenAPI | `SchemaRegistry.in_progress` emits `"$ref": "#/components/schemas/Tree"` without stack overflow |
 | Input struct mixes `@FromQuery` + `@FromServices` + `@FromPrincipal` | Compiles cleanly with zero `E0806`; OpenAPI emits only query parameter |
+| Docs title holds `</script>` / non-ASCII | HTML / JS-escaped losslessly; inline script pinned by CSP sha256, no `'unsafe-inline'` script |
+| `require_auth_by_default` with OpenAPI enabled | `/openapi.json` + `/docs` stay anonymous `200` unless `OpenApiConfig.require_auth` |
