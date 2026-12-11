@@ -67,6 +67,9 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 - [x] G2.3 `std::encoding::toml` (the manifest format; typed decode like `json::typed`). (`5646664c9`)
 - [x] G2.4 `std::encoding::{base32, pem}`; html / xml escape primitives. (`17719fe2d`)
 - [x] G2.5 `std::archive::{tar, zip}` (reader / writer, zip-slip + bomb bounds, uses compress). (`836d7249b`)
+- [ ] G2.6 `std::encoding::escape::escape_js_string` (found weft M3 S4): JS string-literal escape safe inside an inline
+      HTML `<script>` (`\`, quotes, `<` `>` `&`, C0 + DEL, U+2028 / U+2029 -> `\uXXXX`; UTF-8 kept). weft carries
+      `openapi::js_string_escape` until then; swap it for the std call + drop the local copy.
 
 ## G3 — std: net + security
 

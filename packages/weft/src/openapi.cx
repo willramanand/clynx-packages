@@ -3790,8 +3790,12 @@ fn build_docs_html(cfg: &OpenApiConfig): (String, String) {
     return (move html, move csp);
 }
 
-// Mounts the OpenAPI 3.1 spec endpoint (`config.spec_path`, default `"/openapi.json"`)
+/// Mounts the OpenAPI 3.1 spec endpoint (`config.spec_path`, default `"/openapi.json"`)
 /// and optional interactive docs endpoint (`config.docs_path`) on `app`.
+///
+/// The spec is rendered once, here: `HostBuilder.build` calls this after every route. On a bare
+/// `App`, call it after the last route registration and after the auth registry install
+/// (`auth::install_auth_registry`); later routes / schemes never reach the spec.
 ///
 /// Validates `cdn_url` (`https://` strict) and its SRI pins (`with_cdn_integrity`, or
 /// `allow_unpinned_cdn`) when `docs_ui` uses a CDN, attaches `auth.*` metadata
