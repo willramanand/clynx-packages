@@ -74,6 +74,16 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 
 - [x] G4.1 `std::term`: is_terminal, size, raw mode, ANSI / VT styles, Windows console VT enable. TUI framework = pkg. (`78f7ea2ef`)
 
+## G5 — std: async serving (user 2026-12-11: real std fix right after weft M3, no stopgap)
+
+- [ ] G5.0 G0.5 first: std snapshot accepts async units (build-time A/B).
+- [ ] G5.1 `std::http` async server: `AsyncExchangeHandler` polled on each h1 shard's `LocalExecutor` over the shard's
+      reactor (thread-per-core; futures need no `Send`); sync handlers keep the handoff path, mixable per route.
+      Async body read / write, async TLS + h2 + websocket, `task::spawn_local` + `spawn_blocking`, `std::context` at
+      every await. No work-stealing MT executor unless benches show idle cores. Gate: quiet-window bench async vs sync
+      + handoff (plaintext, json, ~50 ms DB-bound @ ~10k conns: threads, RSS, p99); no regression on sync paths.
+      Linux + Windows tested. Unblocks weft D14.
+
 ## P — first-party packages (this repo)
 
 | Pkg | Scope | Status |

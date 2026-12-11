@@ -49,4 +49,5 @@ Design: `docs/architecture/weft.md`. Steps gate on build + touched tests; networ
 
 ## M4 — Later
 - [ ] D13 Views
-- [ ] D14 Async handlers (blocked on async std http)
+- [ ] D14 Async handlers on std async http (repo ROADMAP G5.1; no `block_on` stopgap, user 2026-12-11): `async fn`
+      actions + filters + ws handlers; sync + async routes mix; Context through every await. Starts after M3 + A.
