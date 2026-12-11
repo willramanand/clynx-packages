@@ -1,0 +1,91 @@
+/// HTTP/3 `App` serving wrappers built on `std::http::h3`.
+module h3;
+
+import router::App;
+import std::context::Context;
+import std::http::h3 as std_h3;
+import std::http::message::Request;
+import std::http::message::Response;
+import std::net::addr as net;
+import std::net::quic;
+import std::sync::AtomicShared;
+import std::time::Duration;
+
+/// Runs the HTTP/3 server loop over an already-bound QUIC server `endpoint` for `app`
+/// under `app.limits()`, until `ctx` is done; then sends HTTP/3 `GOAWAY` frames and waits up
+/// to `drain_timeout` for active request streams to finish. Returns `true` if all active
+/// streams drained cleanly before `drain_timeout`.
+///
+/// @fails Returns `quic::Error` on fatal UDP I/O errors.
+pub fn serve_endpoint_with_drain(
+    app: &AtomicShared<App>,
+    endpoint: &mut quic::Endpoint,
+    ctx: &Context,
+    drain_timeout: Duration
+): bool fails quic::Error {
+    let svc = (*app).clone();
+    let limits = (*app).get().limits();
+    let handler = fn [move svc](req: Request): Response {
+        return svc.get().dispatch(move req);
+    };
+    return std_h3::serve_handler_endpoint_with_drain(
+        move handler,
+        limits,
+        endpoint,
+        ctx,
+        drain_timeout
+    );
+}
+
+/// Runs the HTTP/3 server loop over `endpoint` for `app` until `ctx` is done, draining
+/// in-flight requests for up to 10 seconds.
+///
+/// @fails Returns `quic::Error` on fatal UDP I/O errors.
+pub fn serve_endpoint(
+    app: &AtomicShared<App>,
+    endpoint: &mut quic::Endpoint,
+    ctx: &Context
+) fails quic::Error {
+    discard try serve_endpoint_with_drain(app, endpoint, ctx, Duration.from_secs(10));
+    return ok();
+}
+
+/// Binds a QUIC UDP listener on `addr` using `identity` (ALPN `"h3"`) and serves `app`
+/// concurrently until `ctx` is done, draining up to `drain_timeout`.
+///
+/// @fails Returns `quic::Error` if binding or TLS setup fails.
+pub fn serve_with_drain(
+    app: &AtomicShared<App>,
+    addr: net::SocketAddr,
+    identity: quic::Identity,
+    ctx: &Context,
+    drain_timeout: Duration
+): bool fails quic::Error {
+    let svc = (*app).clone();
+    let limits = (*app).get().limits();
+    let handler = fn [move svc](req: Request): Response {
+        return svc.get().dispatch(move req);
+    };
+    return std_h3::serve_handler_with_drain(
+        move handler,
+        limits,
+        addr,
+        move identity,
+        ctx,
+        drain_timeout
+    );
+}
+
+/// Binds a QUIC UDP listener on `addr` using `identity` (ALPN `"h3"`) and serves `app`
+/// concurrently until `ctx` is done, draining up to 10 seconds.
+///
+/// @fails Returns `quic::Error` if binding or TLS setup fails.
+pub fn serve(
+    app: &AtomicShared<App>,
+    addr: net::SocketAddr,
+    identity: quic::Identity,
+    ctx: &Context
+) fails quic::Error {
+    discard try serve_with_drain(app, addr, move identity, ctx, Duration.from_secs(10));
+    return ok();
+}

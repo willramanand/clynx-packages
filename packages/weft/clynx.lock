@@ -1,0 +1,12 @@
+format_version = 3
+root = 'p_efb6034a74f2ddc2faea3bbe88901851'
+
+[[packages]]
+declaration = '678aabcc304bee333d1c6035ab804aee'
+id = 'p_efb6034a74f2ddc2faea3bbe88901851'
+name = 'weft'
+path = '.'
+source = 'path'
+version = '0.1.0'
+
+    [packages.dependencies]

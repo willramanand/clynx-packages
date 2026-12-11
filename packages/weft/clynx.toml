@@ -1,0 +1,4 @@
+[package]
+entry = 'src/lib.cx'
+name = 'weft'
+version = '0.1.0'

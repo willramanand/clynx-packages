@@ -1,0 +1,72 @@
+module test_h3_serve_wrappers;
+
+import std::context::CancelSource;
+import std::http;
+import std::http::h3 as std_h3;
+import std::net::addr as addr;
+import std::net::quic;
+import std::string::StringView;
+import std::sync;
+import std::time::Duration;
+import weft;
+import weft::h3 as wh3;
+
+fn main(): i32 {
+    var app = weft::App.new();
+    app.get(
+        "/ping",
+        fn(ctx: &mut weft::RequestContext): http::Response {
+            discard move ctx;
+            return http::Response.text(200, "pong");
+        }
+    );
+    let shared_app = sync::AtomicShared.new(move app);
+    let bind_addr = addr::SocketAddr.v4(127, 0, 0, 1, 0);
+    let hosts: StringView[1] = ["localhost"];
+
+    let tok = CancelSource.new();
+    tok.cancel();
+    let ctx = tok.context();
+
+    // 1. weft::h3::serve_with_drain
+    let id1 = match quic::Identity.self_signed(&hosts[..], Duration.from_secs(3600)) {
+        ok(i) => move i,
+        err(_) => { return 1; },
+    };
+    match wh3::serve_with_drain(&shared_app, bind_addr, move id1, &ctx, Duration.from_millis(50)) {
+        ok(drained) => {
+            if (!drained) { return 2; }
+        },
+        err(_) => { return 3; },
+    }
+
+    // 2. weft::h3::serve
+    let id2 = match quic::Identity.self_signed(&hosts[..], Duration.from_secs(3600)) {
+        ok(i) => move i,
+        err(_) => { return 4; },
+    };
+    match wh3::serve(&shared_app, bind_addr, move id2, &ctx) {
+        ok() => {},
+        err(_) => { return 5; },
+    }
+
+    // 3. weft::h3::serve_endpoint
+    let id3 = match quic::Identity.self_signed(&hosts[..], Duration.from_secs(3600)) {
+        ok(i) => move i,
+        err(_) => { return 6; },
+    };
+    let scfg = match std_h3::server_config(move id3) {
+        ok(c) => move c,
+        err(_) => { return 7; },
+    };
+    var ep = match quic::Endpoint.server(bind_addr, move scfg) {
+        ok(e) => move e,
+        err(_) => { return 8; },
+    };
+    match wh3::serve_endpoint(&shared_app, &mut ep, &ctx) {
+        ok() => {},
+        err(_) => { return 9; },
+    }
+
+    return 0;
+}

@@ -1,0 +1,143 @@
+module main;
+
+import std::http;
+import weft;
+import std::string::String;
+import std::string::StringView;
+
+const DIST_CONST: Slice<(StringView, Slice<u8>)> = @build::embed_dir("dist");
+
+fn load_dist(): Slice<(StringView, Slice<u8>)> {
+    return @build::embed_dir("dist");
+}
+
+fn eq_sv(a: StringView, b: StringView): bool {
+    return a.byte_len() == b.byte_len() && a.starts_with(b);
+}
+
+fn eq_bytes(a: Slice<u8>, b: Slice<u8>): bool {
+    if (a.len() != b.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < a.len()) {
+        if (a[i] != b[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn main(): i32 {
+    let inferred = @build::embed_dir("dist");
+    let empty = @build::embed_dir("empty");
+    let from_fn = load_dist();
+    if (empty.len() != 0) {
+        return 1;
+    }
+    if (inferred.len() != 5 || from_fn.len() != 5 || DIST_CONST.len() != 5) {
+        return 2;
+    }
+    // Bytewise UTF-8 sorted order: '.' (46) < '/' (47), so a.txt < a/b.txt.
+    if (!eq_sv(inferred[0].0, "a.txt") || !eq_sv(inferred[1].0, "a/b.txt")) {
+        return 3;
+    }
+    if (!eq_sv(inferred[2].0, "assets/app-abc.js") || !eq_sv(inferred[3].0, "assets/logo.bin")) {
+        return 4;
+    }
+    if (!eq_sv(inferred[4].0, "index.html")) {
+        return 5;
+    }
+    let bin = DIST_CONST[3].1;
+    if (bin.len() != 4 || bin[0] != 0 || bin[1] != 255 || bin[2] != 0 || bin[3] != 42) {
+        return 6;
+    }
+    var cfg = weft::StaticConfig.default();
+    cfg.spa_fallback = true;
+    let assets = weft::StaticAssets.from_embedded(move cfg, from_fn);
+    let req_root = match http::Request.new(.get, "/") {
+        ok(r) => move r,
+        err(_) => {
+            return 7;
+        },
+    };
+    let resp_root = assets.serve(&req_root);
+    if (resp_root.status.code != 200 || !eq_bytes(resp_root.body_bytes(), "<h1>hi</h1>".bytes())) {
+        return 8;
+    }
+    var etag_val = String.new();
+    if let et = resp_root.headers.get("ETag") {
+        etag_val = String.from(et);
+    } else {
+        return 9;
+    }
+    let req_inm = match http::Request.new(.get, "/") {
+        ok(r) => match (move r).with_header("If-None-Match", etag_val.view()) {
+            ok(r2) => move r2,
+            err(_) => {
+                return 10;
+            },
+        },
+        err(_) => {
+            return 11;
+        },
+    };
+    let resp_inm = assets.serve(&req_inm);
+    if (resp_inm.status.code != 304) {
+        return 12;
+    }
+    let req_js = match http::Request.new(.get, "/assets/app-abc.js") {
+        ok(r) => move r,
+        err(_) => {
+            return 13;
+        },
+    };
+    let resp_js = assets.serve(&req_js);
+    if (resp_js.status.code != 200 || !eq_bytes(resp_js.body_bytes(), "console.log(1)".bytes())) {
+        return 14;
+    }
+    if let cc = resp_js.headers.get("Cache-Control") {
+        if (!eq_sv(cc, "public, max-age=31536000, immutable")) {
+            return 15;
+        }
+    } else {
+        return 16;
+    }
+    let req_range = match http::Request.new(.get, "/assets/app-abc.js") {
+        ok(r) => match (move r).with_header("Range", "bytes=0-6") {
+            ok(r2) => move r2,
+            err(_) => {
+                return 17;
+            },
+        },
+        err(_) => {
+            return 18;
+        },
+    };
+    let resp_range = assets.serve(&req_range);
+    if (resp_range.status.code != 206 || !eq_bytes(resp_range.body_bytes(), "console".bytes())) {
+        return 19;
+    }
+    let req_spa = match http::Request.new(.get, "/dashboard/users") {
+        ok(r) => move r,
+        err(_) => {
+            return 20;
+        },
+    };
+    let resp_spa = assets.serve(&req_spa);
+    if (resp_spa.status.code != 200 || !eq_bytes(resp_spa.body_bytes(), "<h1>hi</h1>".bytes())) {
+        return 21;
+    }
+    let req_bin = match http::Request.new(.get, "/assets/logo.bin") {
+        ok(r) => move r,
+        err(_) => {
+            return 22;
+        },
+    };
+    let resp_bin = assets.serve(&req_bin);
+    if (resp_bin.status.code != 200 || resp_bin.body_bytes().len() != 4 || resp_bin.body_bytes()[0] != 0 || resp_bin.body_bytes()[2] != 0) {
+        return 23;
+    }
+    return 0;
+}
