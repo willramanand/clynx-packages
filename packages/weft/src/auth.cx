@@ -15,6 +15,7 @@ import filter::FilterContext;
 import filter::FilterPhase;
 import filter::FilterRegistry;
 import filter::install_filter_registry;
+import router;
 import router::App;
 import router::ConfigError;
 import router::ConfigErrorKind;
@@ -2963,6 +2964,9 @@ struct RegisteredPolicy impl unsafe Share, unsafe Transfer {
 /// Registry of active authentication schemes and named authorization policies.
 ///
 /// SAFETY: Schemes wrap `AtomicShared` `+ Share + Transfer`; policies require `+ Share + Transfer`.
+///
+/// `@router::AuthGate`: once set as an `App` extension, every matched route needs `AuthFilter`.
+@router::AuthGate {}
 pub struct AuthRegistry impl InjectField, unsafe Share, unsafe Transfer {
     schemes: ArrayList<AuthSchemeBox>;
     policies: ArrayList<RegisteredPolicy>;
@@ -3207,8 +3211,8 @@ pub fn AuthFilter.before(
     var new_principal: Principal? = null;
     {
         var active_reg: &AuthRegistry? = null;
-        if let sr = ctx.app_extension<AtomicShared<AuthRegistry>>() {
-            active_reg = sr.get();
+        if let sr = ctx.app_extension<InstalledAuthRegistry>() {
+            active_reg = sr.shared.get();
         } else if let direct = ctx.app_extension<AuthRegistry>() {
             active_reg = direct;
         }
@@ -3263,8 +3267,8 @@ pub fn AuthFilter.before(
     }
 
     var active_reg2: &AuthRegistry? = null;
-    if let sr = ctx.app_extension<AtomicShared<AuthRegistry>>() {
-        active_reg2 = sr.get();
+    if let sr = ctx.app_extension<InstalledAuthRegistry>() {
+        active_reg2 = sr.shared.get();
     } else if let direct = ctx.app_extension<AuthRegistry>() {
         active_reg2 = direct;
     }
@@ -3367,6 +3371,19 @@ pub fn validate_auth_route(
     if let conflict = meta.get_tag("auth.conflict") {
         return err(ConfigError.of(.policy_violation, pattern, conflict));
     }
+    // A controller route snapshots its filter plan at mount: one mounted before the registry's
+    // AuthFilter was wired would hit the runtime auth gate (500) on every request, so reject it
+    // at startup. (Explicit @Authorize routes without AuthFilter already fail at mount.)
+    if (meta.uses_filter_pipeline && meta.get_tag(AUTH_FILTER_TAG) == null
+        && (!reg.is_empty() || reg.require_auth_by_default)) {
+        return err(
+            ConfigError.of(
+                .policy_violation,
+                pattern,
+                "controller route was mounted without AuthFilter; install the AuthRegistry before registering controllers"
+            )
+        );
+    }
     let is_anon = if let a = meta.get_tag("auth.anonymous") { eq_sv(a, "true") } else { false };
     if (is_anon) {
         return ok();
@@ -3401,19 +3418,6 @@ pub fn validate_auth_route(
     }
 
     let explicit_req = route_has_explicit_auth(meta);
-    // A controller route snapshots its filter plan at mount: under require_auth_by_default one
-    // mounted before the registry's AuthFilter was wired would run unauthenticated, so reject it
-    // at startup. (Explicit @Authorize routes without AuthFilter already fail at mount.)
-    if (meta.uses_filter_pipeline && meta.get_tag(AUTH_FILTER_TAG) == null
-        && reg.require_auth_by_default) {
-        return err(
-            ConfigError.of(
-                .policy_violation,
-                pattern,
-                "controller route was mounted without AuthFilter; install the AuthRegistry before registering controllers"
-            )
-        );
-    }
     if ((explicit_req || reg.require_auth_by_default) && reg.is_empty()) {
         return err(
             ConfigError.of(
@@ -3444,10 +3448,20 @@ pub fn route_has_explicit_auth(meta: &RouteMeta): bool {
         || (meta.get_tag("auth.policy") != null);
 }
 
-/// Installs an existing `AtomicShared<AuthRegistry>` onto `app`, wires the global `AuthFilter`
-/// (exactly once; creating the `FilterRegistry` when absent), and registers D7 startup route checks.
+/// `App` extension holding the shared registry installed by `install_shared_auth_registry`.
+/// (A raw `AtomicShared<AuthRegistry>` extension is not an auth registry: nothing reads it.)
+///
+/// SAFETY: wraps an `AtomicShared<AuthRegistry>` (`Share + Transfer`).
+@router::AuthGate {}
+pub struct InstalledAuthRegistry impl unsafe Share, unsafe Transfer {
+    pub shared: AtomicShared<AuthRegistry>;
+}
+
+/// Installs an existing `AtomicShared<AuthRegistry>` onto `app` (as `InstalledAuthRegistry`), wires
+/// the global `AuthFilter` (exactly once; creating the `FilterRegistry` when absent), and registers
+/// D7 startup route checks.
 pub fn install_shared_auth_registry(app: &mut App, shared: AtomicShared<AuthRegistry>) {
-    app.set_extension<AtomicShared<AuthRegistry>>(shared.clone());
+    app.set_extension<InstalledAuthRegistry>(InstalledAuthRegistry { shared: shared.clone() });
     var has_freg = false;
     if let fr = app.get_extension_mut<FilterRegistry>() {
         discard fr.ensure_global<AuthFilter>(AuthFilter {});

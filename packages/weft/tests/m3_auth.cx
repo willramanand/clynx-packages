@@ -1533,17 +1533,98 @@ fn test_auth_gate_fail_closed() {
 
     // (4) Hand-set uses_filter_pipeline on a closure skips the global runner: still gated.
     var e = weft::App.new();
-    auth::install_auth_registry(&mut e, jwt_registry());
     var m = role_meta();
     m.uses_filter_pipeline = true;
     add_role_closure(&mut e, move m);
     check(dispatch_get(&e, "/c").status.code == 500, "hand-set uses_filter_pipeline -> 500");
+    // With a registry installed the D7 check rejects such a route at mount already.
+    var e2 = weft::App.new();
+    auth::install_auth_registry(&mut e2, jwt_registry());
+    var m2 = role_meta();
+    m2.uses_filter_pipeline = true;
+    match e2.route_with_meta(.get, "/c", move m2, fn(ctx: &mut RequestContext): Response {
+        discard &*ctx;
+        return Response.text(200, "open");
+    }) {
+        ok() => { check(dispatch_get(&e2, "/c").status.code == 500, "hand-set pipeline + registry -> 500"); },
+        err(ce) => { check(ce.kind == .policy_violation, "hand-set pipeline + registry -> policy_violation"); },
+    }
 
     // With AuthFilter wired the same closure is a normal 401 (gate passes, AuthFilter decides).
     var ok_app = weft::App.new();
     auth::install_auth_registry(&mut ok_app, jwt_registry());
     add_role_closure(&mut ok_app, role_meta());
     check(dispatch_get(&ok_app, "/c").status.code == 401, "wired closure require_role -> 401");
+}
+
+// --- Fix round 4: installed registry -> every matched route needs AuthFilter ---
+
+fn default_auth_registry(): auth::AuthRegistry {
+    var reg = jwt_registry();
+    reg.require_auth_by_default = true;
+    return move reg;
+}
+
+fn add_open_get(app: &mut weft::App) {
+    app.get("/p", fn(ctx: &mut RequestContext): Response {
+        discard &*ctx;
+        return Response.text(200, "open");
+    });
+}
+
+fn test_registry_gate_require_auth_by_default() {
+    // (1) require_auth_by_default routes carry no auth.* tags: AuthFilter dropped by a raw
+    // FilterRegistry replace -> the registry alone makes the gate fail closed.
+    var a = weft::App.new();
+    auth::install_auth_registry(&mut a, default_auth_registry());
+    a.set_extension(FilterRegistry.new());
+    add_open_get(&mut a);
+    check(dispatch_get(&a, "/p").status.code == 500, "default-auth closure without AuthFilter -> 500");
+
+    // (2) Same for a plain ws_route (no require_auth): never reaches the upgrade handler.
+    var b = weft::App.new();
+    auth::install_auth_registry(&mut b, default_auth_registry());
+    b.set_extension(FilterRegistry.new());
+    match ws::ws_route(&mut b, "/w", WsRouteConfig.new(), fn(s: &mut WsSession, c: &Context) {
+        discard &*s;
+        discard c;
+    }) {
+        ok() => {},
+        err(_) => { fail("ws_route /w"); return; },
+    }
+    check(dispatch_get(&b, "/w").status.code == 500, "default-auth ws without AuthFilter -> 500");
+
+    // (3) Raw AuthRegistry extension (no install, no FilterRegistry) is read at dispatch too.
+    var c = weft::App.new();
+    c.set_extension(default_auth_registry());
+    add_open_get(&mut c);
+    check(dispatch_get(&c, "/p").status.code == 500, "raw AuthRegistry extension, no AuthFilter -> 500");
+
+    // (4) Wired host under require_auth_by_default: ops probes and anonymous routes stay 200
+    // (AuthFilter marks every route it sees), plain routes are 401.
+    var srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
+        auth::install_auth_registry(hb.app(), default_auth_registry());
+        discard hb.enable_ops(weft::OpsConfig.default());
+        var anon = RouteMeta.new();
+        auth::allow_anonymous(&mut anon);
+        match hb.app().route_with_meta(.get, "/anon", move anon, fn(ctx: &mut RequestContext): Response {
+            discard &*ctx;
+            return Response.text(200, "anon");
+        }) {
+            ok() => {},
+            err(_) => { fail("route_with_meta /anon"); },
+        }
+        add_open_get(hb.app());
+    }).start() {
+        ok(s) => move s,
+        err(ce) => { discard io::stderr().write_str(ce.detail.view()); fail("default-auth host start"); return; },
+    };
+    var cli = srv.client();
+    discard cli.get("/health/live").send().assert_status(200);
+    discard cli.get("/health/ready").send().assert_status(200);
+    discard cli.get("/anon").send().assert_status(200);
+    discard cli.get("/p").send().assert_status(401);
+    srv.shutdown();
 }
 
 fn test_jwt_audience_policy() {
@@ -1777,6 +1858,7 @@ fn main(): i32 {
     test_bare_app_authorize_without_filter_rejected();
     test_with_tag_no_csrf_config_error();
     test_auth_gate_fail_closed();
+    test_registry_gate_require_auth_by_default();
     test_jwt_audience_policy();
     test_server_api_key();
     test_server_csrf_method_allowlist();

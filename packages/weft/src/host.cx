@@ -17,6 +17,7 @@ import auth::JwtVerifier;
 import auth::JwtVerifyConfig;
 import auth::Principal;
 import auth::install_cookie_session_refresh_middleware;
+import auth::InstalledAuthRegistry;
 import auth::install_shared_auth_registry;
 import auth::register_auth_route_checks;
 import binding::BindingError;
@@ -998,7 +999,7 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
     if let sa = move shared_auth_opt {
         install_shared_auth_registry(&mut self.app_inner, move sa);
     }
-    if (self.app_inner.get_extension<AtomicShared<AuthRegistry>>() != null
+    if (self.app_inner.get_extension<InstalledAuthRegistry>() != null
         || self.app_inner.get_extension<AuthRegistry>() != null) {
         // Any registry (add_*_auth, or install_auth_registry / set_extension via hb.app()) gets
         // exactly one global AuthFilter; a registry without the filter would serve @Authorize open.

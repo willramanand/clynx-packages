@@ -29,6 +29,7 @@ import std::http::types::ServerLimits;
 import std::io;
 import std::io::error::Error as IoError;
 import std::memory::core as memory;
+import std::meta;
 import std::net::tcp::TcpListener;
 import std::net::tls::ServerContext;
 import std::net::tls::TlsError;
@@ -615,7 +616,14 @@ struct ExtensionEntry {
     type_id: reflect::TypeId;
     raw: u8*?;
     release: ExtReleaseFn;
+    /// True when the stored type carries `@router::AuthGate` (an installed auth registry).
+    auth_gate: bool;
 }
+
+/// Marks an `App` extension type whose presence makes every matched route require an auth
+/// enforcer (`AuthFilter`) to run before its handler (`RequestContext.auth_gate`).
+@meta::annotation("struct")
+pub ref struct AuthGate {}
 
 /// SAFETY: Extensions inside `AppExtBag` are mutated only during `&mut App` setup before
 /// serving and require `Share + Transfer` at `App.set_extension` registration.
@@ -771,10 +779,25 @@ pub fn RequestContext.auth_enforced(self: &Self): bool {
 /// enforcer ran, returns a `500` `ProblemDetails` (configuration error) instead of the handler.
 /// Called at every point that invokes a route handler.
 pub fn RequestContext.auth_gate(self: &Self): Response? {
-    if (self.auth_ran || !route_tags_demand_auth(&self.route_tags)) {
+    if (self.auth_ran) {
         return null;
     }
-    return auth_gate_denied();
+    if (self.app_has_auth_registry() || route_tags_demand_auth(&self.route_tags)) {
+        return auth_gate_denied();
+    }
+    return null;
+}
+
+/// True when the dispatching `App` has an auth registry extension (`@router::AuthGate` type):
+/// then every matched route requires an auth enforcer, incl. `require_auth_by_default` routes
+/// that carry no `auth.*` tags.
+fn RequestContext.app_has_auth_registry(self: &Self): bool {
+    if let ap = self.app_ptr {
+        unsafe {
+            return (*ap).has_auth_gate_extension();
+        }
+    }
+    return false;
 }
 
 /// True when `tags` carry a D11 auth requirement (plain tag strings; `auth.anonymous=true` and
@@ -875,7 +898,7 @@ pub fn RequestContext.set<T>(self: &mut Self, val: T) {
         i += 1;
     }
     self.extensions.push(
-        ExtensionEntry { type_id: tid, raw: boxed, release: ext_release_boxed<T>, }
+        ExtensionEntry { type_id: tid, raw: boxed, release: ext_release_boxed<T>, auth_gate: false, }
     );
 }
 
@@ -1185,13 +1208,14 @@ pub fn App.set_extension<T: Share + Transfer>(self: &mut Self, val: T) {
             }
             self.app_extensions.entries[i].raw = boxed;
             self.app_extensions.entries[i].release = ext_release_boxed<T>;
+            self.app_extensions.entries[i].auth_gate = meta::of<T>().has<AuthGate>();
             return;
         }
         i += 1;
     }
     let rel_fn: ExtReleaseFn = ext_release_boxed<T>;
     self.app_extensions.entries.push(
-        ExtensionEntry { type_id: tid, raw: boxed, release: rel_fn, }
+        ExtensionEntry { type_id: tid, raw: boxed, release: rel_fn, auth_gate: meta::of<T>().has<AuthGate>(), }
     );
 }
 
@@ -1351,8 +1375,10 @@ pub fn Next.run(self: &mut Self, ctx: &mut RequestContext): Response {
         var resp: Response? = null;
         if (route.meta.uses_filter_pipeline) {
             // A pipeline handler runs AuthFilter itself (mount tags `auth.filter`); a closure with a
-            // hand-set flag never would, so an auth route without that tag fails closed here.
-            if (route_tags_demand_auth(&route.meta.tags) && route.meta.get_tag("auth.filter") == null) {
+            // hand-set flag never would, so an auth route (or any route once a registry is
+            // installed) without that tag fails closed here.
+            if (route.meta.get_tag("auth.filter") == null
+                && ((*app_ptr).has_auth_gate_extension() || route_tags_demand_auth(&route.meta.tags))) {
                 resp = auth_gate_denied();
             }
         } else if let runner = &(*app_ptr).global_filter_runner {
@@ -1902,6 +1928,19 @@ pub fn App.handle(self: &Self, ex: Exchange): Response {
     let (req, body) = (move ex).into_parts();
     var ctx = RequestContext.with_body(move req, move body);
     return self.dispatch_ctx(&mut ctx);
+}
+
+/// True when an extension whose type carries `@router::AuthGate` (an auth registry) is installed.
+/// Read per request by the handler auth gate, so a raw `set_extension` is covered too.
+pub fn App.has_auth_gate_extension(self: &Self): bool {
+    var i: usize = 0;
+    while (i < self.app_extensions.entries.len()) {
+        if (self.app_extensions.entries[i].auth_gate && self.app_extensions.entries[i].raw != null) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
 }
 
 /// True when at least one `on_server_event` callback is registered.
