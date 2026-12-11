@@ -17,6 +17,7 @@ import std::collection::ArrayList;
 import std::collection::Map;
 import std::context::CancelSource;
 import std::context::Context;
+import std::context::Reason as ContextReason;
 import std::diag::listener;
 import std::diag::metric;
 import std::diag::trace;
@@ -1945,14 +1946,24 @@ fn wait_check(
             limit = rem;
         }
     }
-    if (d.wait(limit) != null) {
+    // Wake on the run finishing or on the probe's own scope ending (request cancelled, server
+    // shutdown, probe budget), whichever comes first; the run itself keeps going (single-flight).
+    let waker = CancelSource.child_of(budget_ctx);
+    let wake = waker.canceller();
+    let hook = d.on_done(fn [move wake](_r: ContextReason) {
+        wake.cancel();
+    });
+    discard waker.context().wait(limit);
+    discard move hook;
+    if (d.is_done()) {
         var g = chk.state.get().lock();
         let st = g.get();
         if let last = &st.last {
             return clone_health_result(last);
         }
     }
-    var res = HealthCheckResult.unhealthy("check timed out");
+    let cancelled = (budget_ctx.reason() ?? ContextReason.deadline_exceeded) == ContextReason.cancelled;
+    var res = HealthCheckResult.unhealthy(if (cancelled) { "probe cancelled" } else { "check timed out" });
     res.duration_ms = probe_start.elapsed().as_millis();
     return move res;
 }
@@ -1983,8 +1994,8 @@ fn evaluate_kind(
     }
 
     let probe_start = Instant.now();
-    // TODO(A2): parent_ctx becomes the request Context once std Exchange.into_parts keeps it;
-    // health handlers pass Context.timeout(max_probe_budget) until then.
+    // The probe endpoints pass the request Context (audit #7): server shutdown or a cancelled
+    // request ends the wait early; the budget bounds it otherwise.
     let budget_ctx = parent_ctx.with_timeout(reg.max_probe_budget);
 
     // Phase 1: start (or join) one run per stale check so checks run in parallel and the probe
@@ -2063,10 +2074,9 @@ pub fn mount_health_endpoints(
         .get,
         cfg.live_path.view(),
         move meta_live,
-        fn [move reg_live, move cfg_live](_ctx: &mut RequestContext): Response {
-            // TODO(A2): derive from the request Context (client disconnect / server shutdown)
-            // once std Exchange.into_parts hands it to handlers; deadline-only until then.
-            let ctx = Context.timeout(cfg_live.get().max_probe_budget);
+        fn [move reg_live, move cfg_live](rc: &mut RequestContext): Response {
+            // Request Context (server shutdown / deadline) bounded by the probe budget.
+            let ctx = rc.context().with_timeout(cfg_live.get().max_probe_budget);
             let rep = reg_live.get().evaluate_live(&ctx);
             return rep.to_response(cfg_live.get());
         }
@@ -2082,9 +2092,9 @@ pub fn mount_health_endpoints(
         .get,
         cfg.ready_path.view(),
         move meta_ready,
-        fn [move reg_ready, move cfg_ready](_ctx: &mut RequestContext): Response {
-            // TODO(A2): request Context, as for the liveness probe above.
-            let ctx = Context.timeout(cfg_ready.get().max_probe_budget);
+        fn [move reg_ready, move cfg_ready](rc: &mut RequestContext): Response {
+            // Request Context, as for the liveness probe above.
+            let ctx = rc.context().with_timeout(cfg_ready.get().max_probe_budget);
             let rep = reg_ready.get().evaluate_ready(&ctx);
             return rep.to_response(cfg_ready.get());
         }
