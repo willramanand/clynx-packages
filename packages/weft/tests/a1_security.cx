@@ -4,11 +4,20 @@
 module test_a1_security;
 
 import std::collection::ArrayList;
+import std::env;
+import std::fs;
 import std::http;
+import std::io::stdio;
+import std::path::Path;
 import std::string::String;
 import std::string::StringView;
 import weft;
 import weft::middleware;
+
+fn fail(tag: StringView): bool {
+    discard stdio::eprintln(tag);
+    return false;
+}
 
 fn eq_sv(a: StringView, b: StringView): bool {
     return a.byte_len() == b.byte_len() && a.starts_with(b);
@@ -191,10 +200,228 @@ fn check_cors(): bool {
     return true;
 }
 
+// --- #3 static dotfiles -------------------------------------------------------------------------
+
+fn get_status_dir(sdir: &weft::StaticDir, path: StringView): u16 {
+    match http::Request.new(.get, path) {
+        ok(r) => {
+            return sdir.serve(&r).status.code;
+        },
+        err(_) => {
+            return 0;
+        },
+    }
+}
+
+fn get_status_assets(assets: &weft::StaticAssets, path: StringView): u16 {
+    match http::Request.new(.get, path) {
+        ok(r) => {
+            return assets.serve(&r).status.code;
+        },
+        err(_) => {
+            return 0;
+        },
+    }
+}
+
+fn work_dir(name: StringView): Path {
+    var exe_dir = Path.from(".");
+    match env::current_exe() {
+        ok(p) => {
+            let ep = Path.from_os(move p);
+            let epv = ep.view();
+            if let par = epv.parent() {
+                exe_dir = par.to_path();
+            }
+        },
+        err(_) => {},
+    }
+    let root = exe_dir.view().join(name);
+    discard fs::remove_dir_all(&root);
+    return move root;
+}
+
+fn mkdir_or_fail(path: &Path): bool {
+    match fs::create_dir_all(path) {
+        ok() => {
+            return true;
+        },
+        err(_) => {
+            return false;
+        },
+    }
+}
+
+fn write_or_fail(path: &Path, bytes: Slice<u8>): bool {
+    match fs::write_file(path, bytes) {
+        ok() => {
+            return true;
+        },
+        err(_) => {
+            return false;
+        },
+    }
+}
+
+/// Every request below names a hidden file or directory: literal, percent-encoded dot, other
+/// case (resolves on Windows / macOS case-insensitive volumes), trailing dot / space (stripped
+/// by Win32), nested, and backslash-separated.
+fn dotfile_probes(): ArrayList<String> {
+    var p = ArrayList<String>.new();
+    p.push(String.from("/.env"));
+    p.push(String.from("/%2Eenv"));
+    p.push(String.from("/%2eenv"));
+    p.push(String.from("/.ENV"));
+    p.push(String.from("/.Env"));
+    p.push(String.from("/.env."));
+    p.push(String.from("/.env%20"));
+    p.push(String.from("/.git/config"));
+    p.push(String.from("/%2Egit/config"));
+    p.push(String.from("/.GIT/config"));
+    p.push(String.from("/.git%5Cconfig"));
+    p.push(String.from("/.git\\config"));
+    p.push(String.from("/sub/.hidden"));
+    p.push(String.from("/sub/%2Ehidden"));
+    p.push(String.from("/.well-known/acme.txt"));
+    return move p;
+}
+
+fn check_dotfiles(): bool {
+    let root = work_dir("a1_static_dot");
+    let sub = root.view().join("sub");
+    let git = root.view().join(".git");
+    let wk = root.view().join(".well-known");
+    if (!mkdir_or_fail(&sub) || !mkdir_or_fail(&git) || !mkdir_or_fail(&wk)) {
+        return false;
+    }
+    if (!write_or_fail(&root.view().join(".env"), "SECRET=1".bytes()) || !write_or_fail(
+        &git.view().join("config"),
+        "[core]".bytes()
+    ) || !write_or_fail(&sub.view().join(".hidden"), "h".bytes()) || !write_or_fail(
+        &sub.view().join("ok.txt"),
+        "ok".bytes()
+    ) || !write_or_fail(&wk.view().join("acme.txt"), "token".bytes()) || !write_or_fail(
+        &root.view().join("index.html"),
+        "<p>i</p>".bytes()
+    )) {
+        return false;
+    }
+
+    var ok_all = true;
+    let probes = dotfile_probes();
+    {
+        var cfg = weft::StaticConfig.default();
+        cfg.spa_fallback = true;
+        let sdir = match weft::StaticDir.new(&root, move cfg) {
+            ok(s) => move s,
+            err(_) => {
+                return false;
+            },
+        };
+        if (get_status_dir(&sdir, "/sub/ok.txt") != 200) {
+            ok_all = fail("a1_security line 316");
+        }
+        var i: usize = 0;
+        while (i < probes.len()) {
+            let code = get_status_dir(&sdir, probes[i].view());
+            if (code == 200 || code == 206) {
+                ok_all = fail(probes[i].view());
+            }
+            i += 1;
+        }
+        // Windows 8.3 short name of `.git` (only when the volume generates short names). SPA
+        // fallback may answer 200 with index.html; the secret body must never come back.
+        let short_dir = root.view().join("GIT~1");
+        let short_cfg = short_dir.view().join("config");
+        match fs::metadata(&short_cfg) {
+            ok(_) => {
+                match http::Request.new(.get, "/GIT~1/config") {
+                    ok(r) => {
+                        let resp = sdir.serve(&r);
+                        if (eq_sv(String.from_utf8_lossy(resp.body_bytes()).view(), "[core]")) {
+                            ok_all = fail("dotfiles: 8.3 short name GIT~1 served .git/config");
+                        }
+                    },
+                    err(_) => {},
+                }
+            },
+            err(_) => {},
+        }
+    }
+    {
+        // Opt-in: allowlisted `.well-known` only; other dotfiles stay hidden.
+        var cfg = weft::StaticConfig.default();
+        cfg.hidden_allow.push(String.from(".well-known"));
+        let sdir = match weft::StaticDir.new(&root, move cfg) {
+            ok(s) => move s,
+            err(_) => {
+                return false;
+            },
+        };
+        if (get_status_dir(&sdir, "/.well-known/acme.txt") != 200) {
+            ok_all = fail("a1_security line 349");
+        }
+        if (get_status_dir(&sdir, "/.env") != 404 || get_status_dir(&sdir, "/.git/config") != 404) {
+            ok_all = fail("a1_security line 352");
+        }
+    }
+    {
+        var cfg = weft::StaticConfig.default();
+        cfg.serve_hidden = true;
+        let sdir = match weft::StaticDir.new(&root, move cfg) {
+            ok(s) => move s,
+            err(_) => {
+                return false;
+            },
+        };
+        if (get_status_dir(&sdir, "/.env") != 200) {
+            ok_all = fail("a1_security line 365");
+        }
+    }
+    {
+        // Embedded store: `@build::embed_dir` can pick up dotfiles too.
+        var assets = weft::StaticAssets.new(weft::StaticConfig.default());
+        assets.add("/.env", "SECRET=1".bytes());
+        assets.add("/.git/config", "[core]".bytes());
+        assets.add("/sub/.hidden", "h".bytes());
+        assets.add("/.well-known/acme.txt", "token".bytes());
+        assets.add("/sub/ok.txt", "ok".bytes());
+        if (get_status_assets(&assets, "/sub/ok.txt") != 200) {
+            ok_all = fail("a1_security line 377");
+        }
+        var i: usize = 0;
+        while (i < probes.len()) {
+            let code = get_status_assets(&assets, probes[i].view());
+            if (code == 200 || code == 206) {
+                ok_all = fail(probes[i].view());
+            }
+            i += 1;
+        }
+    }
+    {
+        var cfg = weft::StaticConfig.default();
+        cfg.hidden_allow.push(String.from(".well-known"));
+        var assets = weft::StaticAssets.new(move cfg);
+        assets.add("/.well-known/acme.txt", "token".bytes());
+        assets.add("/.env", "SECRET=1".bytes());
+        if (get_status_assets(&assets, "/.well-known/acme.txt") != 200 || get_status_assets(
+            &assets,
+            "/.env"
+        ) != 404) {
+            ok_all = fail("a1_security line 398");
+        }
+    }
+    discard fs::remove_dir_all(&root);
+    return ok_all;
+}
+
 fn main(): i32 {
     var bad: i32 = 0;
     if (!check_cors()) {
         bad = bad | 1;
+    }
+    if (!check_dotfiles()) {
+        bad = bad | 2;
     }
     return bad;
 }

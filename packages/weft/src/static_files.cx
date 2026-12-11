@@ -86,6 +86,13 @@ pub struct StaticConfig {
     pub enable_etag: bool;
     /// Enables `Accept-Ranges: bytes` and single-range `206`/`416` responses (default `true`).
     pub enable_range: bool;
+    /// Serves hidden files and directories (any path segment starting with `.`, such as `.env`
+    /// or `.git/`) when `true`. Default `false`: such requests get `404`, whatever the
+    /// spelling (percent-encoded dot, other case, Windows short name or trailing dot / space).
+    pub serve_hidden: bool;
+    /// Hidden segment names served even when `serve_hidden` is `false`, matched ASCII
+    /// case-insensitively (for example `.well-known` for ACME / `security.txt`). Default empty.
+    pub hidden_allow: ArrayList<String>;
 }
 
 /// Returns the default `StaticConfig` suitable for SPA + immutable asset hosting.
@@ -99,7 +106,80 @@ pub fn StaticConfig.default(): Self {
         default_cache_control: String.from("no-cache"),
         enable_etag: true,
         enable_range: true,
+        serve_hidden: false,
+        hidden_allow: ArrayList<String>.new(),
     };
+}
+
+fn eq_bytes_icase(a: Slice<u8>, b: Slice<u8>): bool {
+    if (a.len() != b.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < a.len()) {
+        var ca = a[i];
+        var cb = b[i];
+        if (ca >= 65 && ca <= 90) {
+            ca += 32;
+        }
+        if (cb >= 65 && cb <= 90) {
+            cb += 32;
+        }
+        if (ca != cb) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+/// True when the (decoded) path segment `seg` may be served under `cfg`'s hidden-file policy.
+fn hidden_segment_allowed(cfg: &StaticConfig, seg: Slice<u8>): bool {
+    if (seg.len() == 0 || seg[0] != 46 || (*cfg).serve_hidden) {
+        return true;
+    }
+    var i: usize = 0;
+    while (i < (*cfg).hidden_allow.len()) {
+        if (eq_bytes_icase((*cfg).hidden_allow[i].view().bytes(), seg)) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+/// True when any decoded request segment names a hidden entry `cfg` does not serve.
+fn request_names_hidden(cfg: &StaticConfig, sp: &SafePath): bool {
+    var i: usize = 0;
+    while (i < (*sp).segments.len()) {
+        if (!hidden_segment_allowed(cfg, (*sp).segments[i].view().bytes())) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+/// Checks every component of canonical file path `canon` below canonical `root` (both `/` and
+/// `\` separate). This catches what the request spelling hides: Windows 8.3 short names
+/// (`GIT~1`), trailing dots / spaces Win32 strips, and symlinks onto hidden entries.
+fn canonical_names_hidden(cfg: &StaticConfig, canon: Slice<u8>, root: Slice<u8>): bool {
+    if ((*cfg).serve_hidden || canon.len() <= root.len()) {
+        return false;
+    }
+    let rel = canon[root.len()..canon.len()];
+    var start: usize = 0;
+    var i: usize = 0;
+    while (i <= rel.len()) {
+        if (i == rel.len() || rel[i] == 47 || rel[i] == 92) {
+            if (!hidden_segment_allowed(cfg, rel[start..i])) {
+                return true;
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    return false;
 }
 
 fn push_u64_dec(dst: &mut ArrayList<u8>, v: u64) {
@@ -346,6 +426,9 @@ fn StaticDir.resolve_candidate(
     if (!is_strictly_inside(canon.as_bytes(), self.root.view().bytes())) {
         return null;
     }
+    if (canonical_names_hidden(&self.cfg, canon.as_bytes(), self.root.view().bytes())) {
+        return null;
+    }
     return ResolvedDiskFile {
         canon: move canon,
         meta: meta,
@@ -473,6 +556,9 @@ pub fn StaticDir.serve(self: &Self, req: &Request): Response {
         return method_not_allowed_response();
     }
     if let parsed = parse_safe_path(req) {
+        if (request_names_hidden(&self.cfg, &parsed)) {
+            return not_found_response();
+        }
         var candidate = safe_join(self.root.view(), &parsed);
         var resolved: ResolvedDiskFile? = null;
         if (parsed.segments.is_empty() || parsed.trailing_slash) {
@@ -686,6 +772,9 @@ pub fn StaticAssets.serve(self: &Self, req: &Request): Response {
         return method_not_allowed_response();
     }
     if let parsed = parse_safe_path(req) {
+        if (request_names_hidden(&self.cfg, &parsed)) {
+            return not_found_response();
+        }
         var is_spa = false;
         var lookup_entry: &StaticAssetEntry? = null;
         if (parsed.segments.is_empty() || parsed.trailing_slash) {
