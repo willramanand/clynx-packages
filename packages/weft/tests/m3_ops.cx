@@ -744,6 +744,28 @@ fn test_trusted_proxy_header_source() {
     check(sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6;for=198.51.100.7").view(), "-"), "duplicate for= parameter is malformed");
 }
 
+/// Fix 2 regression guards: `,` / `;` inside an RFC 7239 quoted-string do not split.
+fn test_forwarded_quoted_strings() {
+    let fwd = fwd_cfg();
+    // A quoted `,` must not split the element: the proxy's own element stays rightmost.
+    check(
+        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.7;by=\"a,for=6.6.6.6\"").view(), "198.51.100.7"),
+        "quoted comma does not start a new element"
+    );
+    check(
+        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.7;by=\"x;for=6.6.6.6\"").view(), "198.51.100.7"),
+        "quoted semicolon does not start a new pair"
+    );
+    check(
+        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.7;ext=\"q\\\"u,o;te\"").view(), "198.51.100.7"),
+        "escaped quote stays inside the quoted-string"
+    );
+    check(
+        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6, for=198.51.100.7;by=\"open").view(), "-"),
+        "unterminated quoted-string makes its element unknown"
+    );
+}
+
 fn test_trusted_proxy_rules() {
     let cfg = trusted_cfg();
     let fwd = fwd_cfg();
@@ -830,6 +852,7 @@ fn main(): i32 {
     test_drain_grace_window();
     test_trusted_proxy_rules();
     test_trusted_proxy_header_source();
+    test_forwarded_quoted_strings();
     test_trusted_proxy_middleware();
     return 0;
 }

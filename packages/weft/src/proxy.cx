@@ -319,19 +319,46 @@ fn push_span(spans: &mut ArrayList<ElemSpan>, line: usize, value: StringView, st
     }
 }
 
-/// Splits one header line into `,`-separated element ranges.
-fn split_line(spans: &mut ArrayList<ElemSpan>, line: usize, value: StringView) {
-    let b = value.bytes();
-    var start: usize = 0;
-    var i: usize = 0;
+/// Index of the first `sep` byte at or after `from`, or the length when there is none. With
+/// `quoted`, separators inside an RFC 9110 quoted-string (`"..."`, `\` escapes the next byte)
+/// do not count; an unterminated quoted-string runs to the end (that element is then malformed).
+fn next_sep(text: StringView, from: usize, sep: u8, quoted: bool): usize {
+    let b = text.bytes();
+    var in_q = false;
+    var i = from;
     while (i < b.len()) {
-        if (b[i] == 0x2C) {
-            push_span(spans, line, value, start, i);
-            start = i + 1;
+        let ch = b[i];
+        if (in_q) {
+            if (ch == 0x5C) {
+                i += 2;
+                continue;
+            }
+            if (ch == 0x22) {
+                in_q = false;
+            }
+        } else if (ch == sep) {
+            return i;
+        } else if (quoted && ch == 0x22) {
+            in_q = true;
         }
         i += 1;
     }
-    push_span(spans, line, value, start, b.len());
+    return b.len();
+}
+
+/// Splits one header line into `,`-separated element ranges (`quoted`: `Forwarded` syntax,
+/// where a quoted-string may contain `,` and `;`).
+fn split_line(spans: &mut ArrayList<ElemSpan>, line: usize, value: StringView, quoted: bool) {
+    let len = value.byte_len();
+    var start: usize = 0;
+    while (true) {
+        let end = next_sep(value, start, 0x2C, quoted);
+        push_span(spans, line, value, start, end);
+        if (end >= len) {
+            break;
+        }
+        start = end + 1;
+    }
 }
 
 /// The `for=` node of one `Forwarded` element, or null when the element has no `for=`, names
@@ -342,13 +369,9 @@ fn forwarded_element_ip(elem: StringView): IpAddr? {
     let elen = elem.byte_len();
     var ppos: usize = 0;
     while (ppos <= elen) {
-        let ptail = elem.slice(ppos, elen);
-        var pair_len = ptail.byte_len();
-        if let k = ptail.find(";") {
-            pair_len = k;
-        }
-        let pt = ptail.slice(0, pair_len).trim();
-        ppos += pair_len + 1;
+        let pend = next_sep(elem, ppos, 0x3B, true);
+        let pt = elem.slice(ppos, pend).trim();
+        ppos = pend + 1;
         if (pt.byte_len() == 0) {
             continue;
         }
@@ -364,6 +387,13 @@ fn forwarded_element_ip(elem: StringView): IpAddr? {
                 return null;
             }
             ip = parse_node_ip(v.view());
+        } else {
+            // Other parameters are unused, but a broken quoted-string anywhere makes the whole
+            // element malformed (its extent is no longer known).
+            var scratch = String.new();
+            if (!unquote(kv.1.trim(), &mut scratch)) {
+                return null;
+            }
         }
     }
     return ip;
@@ -411,7 +441,7 @@ pub fn resolve_client_ip(cfg: &TrustedProxyConfig, peer: StringView, headers: &H
     var li: usize = 0;
     while (li < all.len()) {
         if (all[li].name.view().eq_ignore_ascii_case(name)) {
-            split_line(&mut spans, li, all[li].value.view());
+            split_line(&mut spans, li, all[li].value.view(), forwarded);
         }
         li += 1;
     }
