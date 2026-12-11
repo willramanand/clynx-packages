@@ -45,7 +45,7 @@ Design: `docs/architecture/weft.md`. Steps gate on build + touched tests; networ
 - [ ] A3 weft perf: dispatch borrows (#11), typed auth meta (#12), metric store (#13), lazy DI scope (#14), openapi bytes (#15); bench A/B
 - [ ] A4 weft vocab: StringView helpers (#21), SystemTime (#17), std Duration/Secret (#16, #22), std http types / cookie jar (#18, #20)
 - [ ] A5 design: DescribeResponse (#24), ws borrows/logger + same-origin default (#25, #2), trusted proxy (#27), raw_json (#28), docs escape/CSP (#9)
-- [ ] A6 decide JOSE home: weft vs `knot` (#23) — user call
+- [x] A6 JOSE home (#23): stays in weft `auth.cx` now; moves to `knot` right after warp completes (user 2026-12-11)
 
 ## M4 — Later
 - [ ] D13 Views

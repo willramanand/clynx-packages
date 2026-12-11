@@ -125,6 +125,8 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 3. **Resume weft + syn on the post-sweep std:** weft M0 E2–E4 (skeleton + move, E3, E4) → rest of weft; syn S6–S8
    (v0.1) → M2+. Built against new std types from the start (context, diag, x509, toml, ...) → less to migrate.
 4. sql split (warp + drivers), incl. `std::context` threading through sql. G0 toolchain separately.
+   - **Then knot (user 2026-12-11):** once warp completes, build `knot` next and move weft `auth.cx` JWT / JOSE into
+     it (weft depends on knot).
 5. **M — consumer migration (user 2026-12-09): after the G1–G4 sweep + std reworks (vocabulary, context, sql split)
    land, bring every consumer to the new designs + standards.** One crew step per repo / package, own worktree.
    - Scope: vortex-crux, veyl, rhift, and every package in this repo (weft, syn, warp + drivers, any later pkg).
