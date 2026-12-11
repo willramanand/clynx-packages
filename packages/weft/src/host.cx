@@ -927,6 +927,7 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
     var health_raw = memory::replace(&mut self.health_reg, HealthRegistry.new());
     if let oc = &self.ops_cfg {
         health_raw.set_probe_budget(oc.max_probe_budget);
+        health_raw.set_cache_ttl(oc.health_cache_ttl);
     }
     let shared_health = AtomicShared.new(move health_raw);
     discard self.svcs.try_add_singleton_shared<HealthRegistry>(shared_health.clone());

@@ -15,6 +15,7 @@ import router::RouteMeta;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::collection::Map;
+import std::context::CancelSource;
 import std::context::Context;
 import std::diag::listener;
 import std::diag::metric;
@@ -47,6 +48,7 @@ import std::sync::AtomicShared;
 import std::sync::Mutex;
 import std::sync::RwLock;
 import std::test;
+import std::thread;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
 
@@ -164,7 +166,8 @@ pub struct OpsConfig impl InjectField, unsafe Share, unsafe Transfer {
     pub metrics_path: String;
     /// Require D11 authentication on the metrics endpoint (default `false`).
     pub metrics_require_auth: bool;
-    /// Maximum unique `(metric, labels)` series tracked before rolling labels into `route="_overflow"`.
+    /// Maximum unique `(metric, labels)` series tracked before rolling new label sets into the
+    /// per-metric `otel_metric_overflow="true"` series.
     pub max_metric_series: usize;
     /// Expose `/health/live` and `/health/ready` endpoints (default `true`).
     pub expose_health_endpoints: bool;
@@ -178,6 +181,8 @@ pub struct OpsConfig impl InjectField, unsafe Share, unsafe Transfer {
     pub degraded_returns_503: bool;
     /// Overall deadline budget for running health checks on a probe request (default `5s`).
     pub max_probe_budget: Duration;
+    /// Reuse a finished health check result for this long across probes (default `1s`; zero = no cache).
+    pub health_cache_ttl: Duration;
     /// Case-insensitive header names whose values are always masked `[REDACTED]` in diagnostic dumps.
     pub redacted_headers: ArrayList<String>;
 }
@@ -210,6 +215,7 @@ pub fn OpsConfig.default(): Self {
         expose_health_details: false,
         degraded_returns_503: false,
         max_probe_budget: Duration.from_secs(5),
+        health_cache_ttl: Duration.from_secs(1),
         redacted_headers: move redacted,
     };
 }
@@ -285,6 +291,7 @@ fn clone_ops_config(src: &OpsConfig): OpsConfig {
         expose_health_details: src.expose_health_details,
         degraded_returns_503: src.degraded_returns_503,
         max_probe_budget: src.max_probe_budget,
+        health_cache_ttl: src.health_cache_ttl,
         redacted_headers: move redacted,
     };
 }
@@ -1490,7 +1497,31 @@ pub interface HealthCheck {
     fn check(self: &Self, ctx: &Context): HealthCheckResult;
 }
 
+fn clone_health_result(r: &HealthCheckResult): HealthCheckResult {
+    return HealthCheckResult { status: r.status, detail: String.from(r.detail.view()), duration_ms: r.duration_ms };
+}
+
 type HealthCheckFn = own Fn(&Context): HealthCheckResult;
+
+/// Boxed check closure shared with runner threads.
+///
+/// SAFETY: Built only from `C: HealthCheck + Share + Transfer` / `F: Fn + Share + Transfer`
+/// (see `HealthCheckBox.from_check`, `add_ready_fn`, `add_live_fn`).
+struct SharedCheckFn impl unsafe Share, unsafe Transfer {
+    f: HealthCheckFn;
+}
+
+/// Per-check runner state: last finished result (TTL cache) and the in-flight run, if any.
+///
+/// SAFETY: Owned result, scalars, and a `Context` handle (shared cancel state is `Share + Transfer`).
+struct CheckState impl unsafe Share, unsafe Transfer {
+    last: HealthCheckResult?;
+    last_at: Instant?;
+    /// Done-signal of the running check (cancelled by the runner thread when it finishes).
+    /// Non-null = a run is in flight; probes join it instead of spawning another thread, so a
+    /// check that ignores its `Context` pins at most one thread instead of one per probe.
+    inflight: Context?;
+}
 
 /// Type-erased `HealthCheck` entry stored in `HealthRegistry`.
 ///
@@ -1499,7 +1530,18 @@ pub struct HealthCheckBox impl unsafe Share, unsafe Transfer {
     pub name: String;
     pub kind: HealthKind;
     pub timeout: Duration;
-    run: AtomicShared<HealthCheckFn>;
+    run: AtomicShared<SharedCheckFn>;
+    state: AtomicShared<Mutex<CheckState>>;
+}
+
+fn HealthCheckBox.make(name: StringView, kind: HealthKind, timeout: Duration, fn_box: HealthCheckFn): Self {
+    return HealthCheckBox {
+        name: String.from(name),
+        kind: kind,
+        timeout: timeout,
+        run: AtomicShared.new(SharedCheckFn { f: move fn_box }),
+        state: AtomicShared.new(Mutex<CheckState>.new(CheckState { last: null, last_at: null, inflight: null })),
+    };
 }
 
 /// Boxes a `HealthCheck` implementation into a shareable `HealthCheckBox`.
@@ -1511,12 +1553,7 @@ pub fn HealthCheckBox.from_check<C: HealthCheck + Share + Transfer>(chk: C): Sel
     let fn_box: HealthCheckFn = new fn [move shared_c](ctx: &Context): HealthCheckResult {
         return shared_c.get().check(ctx);
     };
-    return HealthCheckBox {
-        name: move name,
-        kind: kind,
-        timeout: timeout,
-        run: AtomicShared.new(move fn_box),
-    };
+    return HealthCheckBox.make(name.view(), kind, timeout, move fn_box);
 }
 
 /// Single check entry inside a `HealthReport`.
@@ -1621,20 +1658,28 @@ pub struct HealthRegistry impl InjectField, unsafe Share, unsafe Transfer {
     checks: ArrayList<HealthCheckBox>;
     draining: Atomic<bool>;
     max_probe_budget: Duration;
+    cache_ttl: Duration;
 }
 
-/// Creates an empty `HealthRegistry` with a 5-second overall probe budget.
+/// Creates an empty `HealthRegistry` with a 5-second overall probe budget and 1-second result cache.
 pub fn HealthRegistry.new(): Self {
     return HealthRegistry {
         checks: ArrayList<HealthCheckBox>.new(),
         draining: Atomic<bool>.new(false),
         max_probe_budget: Duration.from_secs(5),
+        cache_ttl: Duration.from_secs(1),
     };
 }
 
 /// Updates the maximum aggregate time budget for a probe request.
 pub fn HealthRegistry.set_probe_budget(self: &mut Self, budget: Duration) {
     self.max_probe_budget = budget;
+}
+
+/// Sets how long a finished check result is reused by later probes (zero = always re-run).
+/// Bounds dependency load from aggressive probers (k8s, load balancers) to one run per check per TTL.
+pub fn HealthRegistry.set_cache_ttl(self: &mut Self, ttl: Duration) {
+    self.cache_ttl = ttl;
 }
 
 /// Registers a typed `HealthCheck` implementation.
@@ -1652,14 +1697,7 @@ pub fn HealthRegistry.add_ready_fn<F: Fn(&Context): HealthCheckResult + Share + 
     let fn_box: HealthCheckFn = new fn [move f](ctx: &Context): HealthCheckResult {
         return f(ctx);
     };
-    self.checks.push(
-        HealthCheckBox {
-            name: String.from(name),
-            kind: .readiness,
-            timeout: timeout,
-            run: AtomicShared.new(move fn_box),
-        }
-    );
+    self.checks.push(HealthCheckBox.make(name, .readiness, timeout, move fn_box));
 }
 
 /// Registers a functional liveness check.
@@ -1672,14 +1710,7 @@ pub fn HealthRegistry.add_live_fn<F: Fn(&Context): HealthCheckResult + Share + T
     let fn_box: HealthCheckFn = new fn [move f](ctx: &Context): HealthCheckResult {
         return f(ctx);
     };
-    self.checks.push(
-        HealthCheckBox {
-            name: String.from(name),
-            kind: .liveness,
-            timeout: timeout,
-            run: AtomicShared.new(move fn_box),
-        }
-    );
+    self.checks.push(HealthCheckBox.make(name, .liveness, timeout, move fn_box));
 }
 
 /// Flips the atomic draining flag so readiness probes immediately return `503 Service Unavailable`.
@@ -1711,6 +1742,99 @@ fn worst_status(a: HealthStatus, b: HealthStatus): HealthStatus {
     return a;
 }
 
+/// One matching check of a probe: a ready result (TTL cache hit / spawn failure) or the
+/// done-signal of the run to wait for.
+struct PendingCheck {
+    index: usize;
+    result: HealthCheckResult?;
+    done: Context?;
+}
+
+fn begin_check(chk: &HealthCheckBox, ttl: Duration, index: usize): PendingCheck {
+    var g = chk.state.get().lock();
+    let st = g.get_mut();
+    if let at = st.last_at {
+        if (!ttl.is_zero() && at.elapsed() < ttl) {
+            if let last = &st.last {
+                return PendingCheck { index: index, result: clone_health_result(last), done: null };
+            }
+        }
+    }
+    if let running = &st.inflight {
+        return PendingCheck { index: index, result: null, done: running.clone() };
+    }
+    let done_src = CancelSource.new();
+    let done_ctx = done_src.context();
+    st.inflight = done_ctx.clone();
+    let f = chk.run.clone();
+    let state = chk.state.clone();
+    let timeout = chk.timeout;
+    let spawned = thread::Builder.new().name("weft-health").start(
+        fn [move f, move state, move done_src, move timeout](): i32 {
+            let run_ctx = Context.timeout(timeout);
+            let t0 = Instant.now();
+            let check = &f.get().f;
+            var res = (*check)(&run_ctx);
+            if (res.duration_ms == 0) {
+                res.duration_ms = t0.elapsed().as_millis();
+            }
+            if (run_ctx.is_done() && res.status != HealthStatus.unhealthy) {
+                res.status = .unhealthy;
+                res.detail = String.from("check timed out");
+            }
+            {
+                var sg = state.get().lock();
+                let s = sg.get_mut();
+                s.last = move res;
+                s.last_at = Instant.now();
+                s.inflight = null;
+            }
+            done_src.cancel();
+            return 0;
+        }
+    );
+    match move spawned {
+        ok(handle) => {
+            // Detached: a check that ignores its Context must not pin the probing worker.
+            discard move handle;
+            return PendingCheck { index: index, result: null, done: move done_ctx };
+        },
+        err(_) => {
+            st.inflight = null;
+            return PendingCheck {
+                index: index,
+                result: HealthCheckResult.unhealthy("health check runner unavailable"),
+                done: null,
+            };
+        },
+    }
+}
+
+fn wait_check(
+    chk: &HealthCheckBox,
+    d: &Context,
+    budget_ctx: &Context,
+    probe_start: Instant
+): HealthCheckResult {
+    // Per-check deadline counts from probe start (checks run in parallel), capped by the budget.
+    var limit = chk.timeout.saturating_sub(probe_start.elapsed());
+    if let rem = budget_ctx.remaining() {
+        if (rem < limit) {
+            limit = rem;
+        }
+    }
+    if (d.wait(limit) != null) {
+        var g = chk.state.get().lock();
+        let st = g.get();
+        if let last = &st.last {
+            return clone_health_result(last);
+        }
+    }
+    var res = HealthCheckResult.unhealthy("check timed out");
+    res.duration_ms = probe_start.elapsed().as_millis();
+    return move res;
+}
+
 fn evaluate_kind(
     reg: &HealthRegistry,
     parent_ctx: &Context,
@@ -1737,57 +1861,48 @@ fn evaluate_kind(
     }
 
     let probe_start = Instant.now();
+    // TODO(A2): parent_ctx becomes the request Context once std Exchange.into_parts keeps it;
+    // health handlers pass Context.timeout(max_probe_budget) until then.
     let budget_ctx = parent_ctx.with_timeout(reg.max_probe_budget);
 
+    // Phase 1: start (or join) one run per stale check so checks run in parallel and the probe
+    // costs max(check) instead of sum(check).
+    var pending = ArrayList<PendingCheck>.new();
     var i: usize = 0;
     while (i < reg.checks.len()) {
         let chk = &reg.checks[i];
-        if (!kind_matches(chk.kind, target_kind)) {
-            i += 1;
-            continue;
+        if (kind_matches(chk.kind, target_kind)) {
+            pending.push(begin_check(chk, reg.cache_ttl, i));
         }
-        if (budget_ctx.is_done()) {
-            overall = .unhealthy;
-            entries.push(
-                HealthCheckReportEntry {
-                    name: String.from(chk.name.view()),
-                    status: .unhealthy,
-                    duration_ms: 0,
-                    detail: String.from("probe budget exceeded"),
-                }
-            );
-            i += 1;
-            continue;
+        i += 1;
+    }
+
+    // Phase 2: wait for each run up to min(check timeout, probe budget); a run that misses its
+    // deadline reports unhealthy while the runner thread keeps going (single-flight).
+    var k: usize = 0;
+    while (k < pending.len()) {
+        let p = &mut pending[k];
+        let chk = &reg.checks[p.index];
+        var res = HealthCheckResult.unhealthy("check timed out");
+        if let cached = &p.result {
+            res = clone_health_result(cached);
+        } else if let d = &p.done {
+            res = wait_check(chk, d, &budget_ctx, probe_start);
         }
-        let check_ctx = budget_ctx.with_timeout(chk.timeout);
-        let t0 = Instant.now();
-        let f = chk.run.get();
-        var res = f(&check_ctx);
-        let elapsed_ms = t0.elapsed().as_millis();
-        var rec_ms = res.duration_ms;
-        if (rec_ms == 0) {
-            rec_ms = elapsed_ms;
-        }
-        if (check_ctx.is_done() && res.status != HealthStatus.unhealthy) {
-            res.status = .unhealthy;
-            if (res.detail.is_empty()) {
-                res.detail = String.from("check timed out");
-            } else {
-                res.detail = String.from("check timed out");
-            }
+        if (res.duration_ms == 0) {
+            res.duration_ms = probe_start.elapsed().as_millis();
         }
         overall = worst_status(overall, res.status);
         entries.push(
             HealthCheckReportEntry {
                 name: String.from(chk.name.view()),
                 status: res.status,
-                duration_ms: rec_ms,
+                duration_ms: res.duration_ms,
                 detail: move res.detail,
             }
         );
-        i += 1;
+        k += 1;
     }
-
     let total_ms = probe_start.elapsed().as_millis();
     return HealthReport {
         status: overall,
@@ -1827,7 +1942,9 @@ pub fn mount_health_endpoints(
         cfg.live_path.view(),
         move meta_live,
         fn [move reg_live, move cfg_live](_ctx: &mut RequestContext): Response {
-            let ctx = Context.none();
+            // TODO(A2): derive from the request Context (client disconnect / server shutdown)
+            // once std Exchange.into_parts hands it to handlers; deadline-only until then.
+            let ctx = Context.timeout(cfg_live.get().max_probe_budget);
             let rep = reg_live.get().evaluate_live(&ctx);
             return rep.to_response(cfg_live.get());
         }
@@ -1844,7 +1961,8 @@ pub fn mount_health_endpoints(
         cfg.ready_path.view(),
         move meta_ready,
         fn [move reg_ready, move cfg_ready](_ctx: &mut RequestContext): Response {
-            let ctx = Context.none();
+            // TODO(A2): request Context, as for the liveness probe above.
+            let ctx = Context.timeout(cfg_ready.get().max_probe_budget);
             let rep = reg_ready.get().evaluate_ready(&ctx);
             return rep.to_response(cfg_ready.get());
         }
