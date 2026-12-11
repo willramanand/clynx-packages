@@ -3051,8 +3051,10 @@ fn AuthRegistry.find_policy(self: &Self, name: StringView): &AuthPolicyFn? from 
     return null;
 }
 
+/// CSRF applies to every method except the RFC 9110 safe ones. Allowlist, so `.other`
+/// (PROPFIND, custom verbs, TRACE, which `Method` cannot tell apart) and CONNECT stay protected.
 fn is_unsafe_csrf_method(m: Method): bool {
-    return m == .post || m == .put || m == .patch || m == .delete;
+    return !(m == .get || m == .head || m == .options);
 }
 
 fn is_cookie_scheme(reg: &AuthRegistry, p: &Principal): bool {
