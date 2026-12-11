@@ -246,6 +246,7 @@ pub import ops::mount_metrics_endpoint;
 pub import ops::redact_headers;
 pub import ops::span_context;
 pub import proxy::DEFAULT_MAX_PROXY_HOPS;
+pub import proxy::ForwardedHeader;
 pub import proxy::IpNet;
 pub import proxy::PeerAddr;
 pub import proxy::TrustedProxyConfig;

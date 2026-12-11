@@ -562,8 +562,8 @@ pub fn HostBuilder.with_logger(self: &mut Self, logger: jlog::JsonLogger): &mut 
 }
 
 /// Opts in to trusted reverse-proxy client addresses: requests whose transport peer is inside
-/// `cfg` get `ctx.req.remote_addr` from `Forwarded` / `X-Forwarded-For` (rightmost untrusted
-/// hop). Installed outermost, so access logs, auth, and rate limits all see the client address.
+/// `cfg` get `ctx.req.remote_addr` from the configured forwarding header (`cfg.header`,
+/// rightmost untrusted hop). Installed outermost, so access logs, auth, and rate limits all see the client address.
 pub fn HostBuilder.with_trusted_proxies(self: &mut Self, cfg: TrustedProxyConfig): &mut Self from self {
     self.trusted_proxies = move cfg;
     return move self;

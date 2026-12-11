@@ -1,6 +1,7 @@
 /// Opt-in trusted reverse-proxy support (`weft::proxy`, audit #27):
 /// - `IpNet` CIDR ranges, `TrustedProxyConfig` (which peers may speak for the client),
-/// - `resolve_client_ip` (RFC 7239 `Forwarded` / `X-Forwarded-For`, rightmost-untrusted rule),
+/// - `resolve_client_ip` (one configured header, `X-Forwarded-For` or RFC 7239 `Forwarded`;
+///   rightmost-untrusted rule),
 /// - `install_trusted_proxies` middleware rewriting `ctx.req.remote_addr` (original peer kept as
 ///   the `PeerAddr` request extension).
 ///
@@ -19,6 +20,7 @@ import std::http::types::Headers;
 import std::net::addr::IpAddr;
 import std::net::addr::Ipv6Addr;
 import std::net::addr::SocketAddr;
+import std::ops::Eq;
 import std::string::String;
 import std::string::StringView;
 import std::sync::AtomicShared;
@@ -143,25 +145,39 @@ pub fn IpNet.contains(self: &Self, ip: &IpAddr): bool {
     return true;
 }
 
-/// Which peers may report the client address, and through which headers.
+/// The one forwarding header the client address is read from.
+///
+/// Exactly one header is ever read, with no preference or fallback between them: a client can
+/// always send the header your proxy does not write, so reading (or falling back to) a second
+/// header lets it choose its own address. Pick the header your proxy appends to.
+pub enum ForwardedHeader: u8 impl Eq {
+    /// `X-Forwarded-For: client, proxy1, ...` (default; what most proxies append).
+    x_forwarded_for = 0,
+    /// RFC 7239 `Forwarded: for=client, for=proxy1` (only the `for=` parameter is used).
+    forwarded = 1,
+}
+
+/// Structural equality for `ForwardedHeader`.
+pub fn ForwardedHeader.eq(self: &Self, other: &Self): bool {
+    return self.raw() == other.raw();
+}
+
+/// Which peers may report the client address, and through which header.
 ///
 /// SAFETY: Owned list of plain-data `IpNet` and scalars.
 pub struct TrustedProxyConfig impl unsafe Share, unsafe Transfer {
     pub proxies: ArrayList<IpNet>;
-    /// Read RFC 7239 `Forwarded: for=...` (default `true`; preferred over `X-Forwarded-For`).
-    pub use_forwarded: bool;
-    /// Read `X-Forwarded-For` when no usable `Forwarded` header is present (default `true`).
-    pub use_x_forwarded_for: bool;
+    /// Header carrying the client address (default `.x_forwarded_for`).
+    pub header: ForwardedHeader;
     /// Hops examined per request, right to left (default `DEFAULT_MAX_PROXY_HOPS`).
     pub max_hops: usize;
 }
 
-/// Empty config (trusts no one until `trust` is called).
+/// Empty config (trusts no one until `trust` is called; reads `X-Forwarded-For`).
 pub fn TrustedProxyConfig.new(): Self {
     return TrustedProxyConfig {
         proxies: ArrayList<IpNet>.new(),
-        use_forwarded: true,
-        use_x_forwarded_for: true,
+        header: .x_forwarded_for,
         max_hops: DEFAULT_MAX_PROXY_HOPS,
     };
 }
@@ -193,8 +209,7 @@ fn TrustedProxyConfig.clone(self: &Self): Self {
         out.proxies.push(IpNet { bytes: n.bytes, v4: n.v4, prefix: n.prefix });
         i += 1;
     }
-    out.use_forwarded = self.use_forwarded;
-    out.use_x_forwarded_for = self.use_x_forwarded_for;
+    out.header = self.header;
     out.max_hops = self.max_hops;
     return move out;
 }
@@ -288,113 +303,92 @@ fn unquote(v: StringView, out: &mut String): bool {
     return true;
 }
 
-/// One hop extracted from a forwarding header: the parsed IP, or null when the hop is
-/// `unknown`, obfuscated, or malformed.
-struct Hop {
-    ip: IpAddr?;
+/// One list element of a forwarding header: byte range `start..end` of header line `line`.
+/// Only ranges are collected; elements are parsed lazily during the right-to-left walk, so at
+/// most `max_hops` of them are ever parsed however long the chain is.
+struct ElemSpan {
+    line: usize;
+    start: usize;
+    end: usize;
 }
 
-/// Collects `for=` nodes of all `Forwarded` header lines, in order (left = original client).
-/// Returns false when the header is malformed (then it is ignored as a whole).
-fn collect_forwarded(headers: &Headers, max: usize, hops: &mut ArrayList<Hop>): bool {
-    let all = headers.as_slice();
-    var li: usize = 0;
-    while (li < all.len()) {
-        if (!all[li].name.view().eq_ignore_ascii_case("forwarded")) {
-            li += 1;
-            continue;
-        }
-        let value = all[li].value.view();
-        let vlen = value.byte_len();
-        var pos: usize = 0;
-        while (pos <= vlen) {
-            let tail = value.slice(pos, vlen);
-            var elem_len = tail.byte_len();
-            if let k = tail.find(",") {
-                elem_len = k;
-            }
-            let elem = tail.slice(0, elem_len);
-            pos += elem_len + 1;
-            var for_val: String? = null;
-            let elen = elem.byte_len();
-            var ppos: usize = 0;
-            while (ppos <= elen) {
-                let ptail = elem.slice(ppos, elen);
-                var pair_len = ptail.byte_len();
-                if let k = ptail.find(";") {
-                    pair_len = k;
-                }
-                let pt = ptail.slice(0, pair_len).trim();
-                ppos += pair_len + 1;
-                if (pt.byte_len() > 0) {
-                    let kv = if let k = pt.split_once("=") { k } else { return false; };
-                    if (kv.0.trim().eq_ignore_ascii_case("for")) {
-                        var v = String.new();
-                        if (!unquote(kv.1.trim(), &mut v)) {
-                            return false;
-                        }
-                        for_val = move v;
-                    }
-                }
-            }
-            if let fv = &for_val {
-                if (hops.len() >= max) {
-                    // Hostile length: only the rightmost `max` hops are ever examined.
-                    discard hops.remove(0);
-                }
-                hops.push(Hop { ip: parse_node_ip(fv.view()) });
-            }
-        }
-        li += 1;
-    }
-    return true;
-}
-
-fn collect_xff(headers: &Headers, max: usize, hops: &mut ArrayList<Hop>) {
-    let all = headers.as_slice();
-    var li: usize = 0;
-    while (li < all.len()) {
-        if (!all[li].name.view().eq_ignore_ascii_case("x-forwarded-for")) {
-            li += 1;
-            continue;
-        }
-        let value = all[li].value.view();
-        let vlen = value.byte_len();
-        var pos: usize = 0;
-        while (pos <= vlen) {
-            let tail = value.slice(pos, vlen);
-            var item_len = tail.byte_len();
-            if let k = tail.find(",") {
-                item_len = k;
-            }
-            let item = tail.slice(0, item_len);
-            pos += item_len + 1;
-            if (item.trim().byte_len() > 0) {
-                if (hops.len() >= max) {
-                    discard hops.remove(0);
-                }
-                hops.push(Hop { ip: parse_node_ip(item) });
-            }
-        }
-        li += 1;
+fn push_span(spans: &mut ArrayList<ElemSpan>, line: usize, value: StringView, start: usize, end: usize) {
+    // Empty list elements ("a, , b") are not hops (RFC 9110 section 5.6.1 list syntax).
+    if (value.slice(start, end).trim().byte_len() > 0) {
+        spans.push(ElemSpan { line: line, start: start, end: end });
     }
 }
 
-/// Walks `hops` right to left: skips trusted proxies; the first untrusted hop is the client.
-/// An unknown / malformed hop stops the walk at the last trusted hop. If every examined hop is
-/// trusted, the leftmost examined one is the client.
-fn walk_hops(cfg: &TrustedProxyConfig, hops: &ArrayList<Hop>): IpAddr? {
+/// Splits one header line into `,`-separated element ranges.
+fn split_line(spans: &mut ArrayList<ElemSpan>, line: usize, value: StringView) {
+    let b = value.bytes();
+    var start: usize = 0;
+    var i: usize = 0;
+    while (i < b.len()) {
+        if (b[i] == 0x2C) {
+            push_span(spans, line, value, start, i);
+            start = i + 1;
+        }
+        i += 1;
+    }
+    push_span(spans, line, value, start, b.len());
+}
+
+/// The `for=` node of one `Forwarded` element, or null when the element has no `for=`, names
+/// an `unknown` / obfuscated node, or is malformed (each of these is an unknown hop).
+fn forwarded_element_ip(elem: StringView): IpAddr? {
+    var ip: IpAddr? = null;
+    var seen_for = false;
+    let elen = elem.byte_len();
+    var ppos: usize = 0;
+    while (ppos <= elen) {
+        let ptail = elem.slice(ppos, elen);
+        var pair_len = ptail.byte_len();
+        if let k = ptail.find(";") {
+            pair_len = k;
+        }
+        let pt = ptail.slice(0, pair_len).trim();
+        ppos += pair_len + 1;
+        if (pt.byte_len() == 0) {
+            continue;
+        }
+        let kv = if let k = pt.split_once("=") { k } else { return null; };
+        if (kv.0.trim().eq_ignore_ascii_case("for")) {
+            if (seen_for) {
+                // RFC 7239 section 4: a parameter appears at most once per element.
+                return null;
+            }
+            seen_for = true;
+            var v = String.new();
+            if (!unquote(kv.1.trim(), &mut v)) {
+                return null;
+            }
+            ip = parse_node_ip(v.view());
+        }
+    }
+    return ip;
+}
+
+/// Walks the elements right to left (at most `max_hops`): skips trusted proxies; the first
+/// untrusted hop is the client. An unknown / malformed hop stops the walk at the last trusted
+/// hop (null = keep the peer). If every examined hop is trusted, the leftmost examined one is
+/// the client.
+fn walk_spans(cfg: &TrustedProxyConfig, headers: &Headers, spans: &ArrayList<ElemSpan>, forwarded: bool): IpAddr? {
+    let all = headers.as_slice();
     var last: IpAddr? = null;
     var n: usize = 0;
-    var i = hops.len();
+    var i = spans.len();
     while (i > 0 && n < cfg.max_hops) {
         i -= 1;
         n += 1;
-        if let ip = &hops[i].ip {
-            if (!cfg.is_trusted(ip)) {
-                return *ip;
+        let sp = &spans[i];
+        let text = all[sp.line].value.view().slice(sp.start, sp.end);
+        let hop = if (forwarded) { forwarded_element_ip(text) } else { parse_node_ip(text) };
+        if let ip = hop {
+            if (!cfg.is_trusted(&ip)) {
+                return ip;
             }
-            last = *ip;
+            last = ip;
         } else {
             return last;
         }
@@ -403,27 +397,28 @@ fn walk_hops(cfg: &TrustedProxyConfig, hops: &ArrayList<Hop>): IpAddr? {
 }
 
 /// Client address for a request from transport peer `peer` with `headers`, or null to keep the
-/// peer. Forwarding headers are read only when `peer` is a trusted proxy (a spoofed header from
-/// any other peer is ignored).
+/// peer. The configured forwarding header is read only when `peer` is a trusted proxy (a
+/// spoofed header from any other peer is ignored); the other forwarding header is never read.
 pub fn resolve_client_ip(cfg: &TrustedProxyConfig, peer: StringView, headers: &Headers): IpAddr? {
     let peer_ip = if let p = parse_peer_ip(peer) { p } else { return null; };
     if (cfg.max_hops == 0 || !cfg.is_trusted(&peer_ip)) {
         return null;
     }
-    var hops = ArrayList<Hop>.new();
-    if (cfg.use_forwarded && headers.get("forwarded") != null) {
-        if (collect_forwarded(headers, cfg.max_hops, &mut hops) && !hops.is_empty()) {
-            return walk_hops(cfg, &hops);
+    let forwarded = cfg.header == ForwardedHeader.forwarded;
+    let name: StringView = if (forwarded) { "forwarded" } else { "x-forwarded-for" };
+    var spans = ArrayList<ElemSpan>.new();
+    let all = headers.as_slice();
+    var li: usize = 0;
+    while (li < all.len()) {
+        if (all[li].name.view().eq_ignore_ascii_case(name)) {
+            split_line(&mut spans, li, all[li].value.view());
         }
-        hops = ArrayList<Hop>.new();
+        li += 1;
     }
-    if (cfg.use_x_forwarded_for) {
-        collect_xff(headers, cfg.max_hops, &mut hops);
-        if (!hops.is_empty()) {
-            return walk_hops(cfg, &hops);
-        }
+    if (spans.is_empty()) {
+        return null;
     }
-    return null;
+    return walk_spans(cfg, headers, &spans, forwarded);
 }
 
 /// Installs the trusted-proxy middleware outermost on `app` (prepended): when the peer is a

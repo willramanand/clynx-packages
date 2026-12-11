@@ -697,11 +697,59 @@ fn trusted_cfg(): TrustedProxyConfig {
     return move cfg;
 }
 
+fn fwd_cfg(): TrustedProxyConfig {
+    var cfg = trusted_cfg();
+    cfg.header = .forwarded;
+    return move cfg;
+}
+
+fn resolve2(cfg: &TrustedProxyConfig, n1: StringView, v1: StringView, n2: StringView, v2: StringView): String {
+    var req = get_with("/", n1, v1);
+    discard req.headers.append(n2, v2);
+    if let ip = proxy::resolve_client_ip(cfg, "10.0.0.5:443", &req.headers) {
+        return ip.to_string();
+    }
+    return String.from("-");
+}
+
+/// Blocker 1 regression guards: one configured header, never a preference or fallback.
+fn test_trusted_proxy_header_source() {
+    let xff = trusted_cfg();
+    let fwd = fwd_cfg();
+    // (a) The proxy appends X-Forwarded-For only; the client sent its own Forwarded header.
+    check(
+        sv_eq(resolve2(&xff, "Forwarded", "for=6.6.6.6", "X-Forwarded-For", "198.51.100.7").view(), "198.51.100.7"),
+        "xff mode: client Forwarded header never read"
+    );
+    // (b) The proxy appends Forwarded; the client makes its own element malformed and adds a
+    // spoofed X-Forwarded-For. The malformed element is one unknown hop, not a reason to
+    // drop the header and fall back to XFF.
+    check(
+        sv_eq(resolve2(&fwd, "Forwarded", "nonsense, for=198.51.100.7", "X-Forwarded-For", "6.6.6.6").view(), "198.51.100.7"),
+        "forwarded mode: malformed client element is one hop, no XFF fallback"
+    );
+    check(
+        sv_eq(resolve2(&fwd, "Forwarded", "for=6.6.6.6, for=\"unterminated", "X-Forwarded-For", "6.6.6.6").view(), "-"),
+        "forwarded mode: malformed rightmost element keeps the peer"
+    );
+    check(
+        sv_eq(resolve2(&fwd, "Forwarded", "for=6.6.6.6, nonsense, for=10.0.0.7", "X-Forwarded-For", "6.6.6.6").view(), "10.0.0.7"),
+        "forwarded mode: malformed hop stops at the last trusted hop"
+    );
+    check(
+        sv_eq(resolve2(&fwd, "X-Forwarded-For", "6.6.6.6", "X-Real-Ip", "6.6.6.6").view(), "-"),
+        "forwarded mode: no Forwarded header keeps the peer (XFF never read)"
+    );
+    check(sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "proto=https;by=10.0.0.5").view(), "-"), "element without for= is an unknown hop");
+    check(sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6;for=198.51.100.7").view(), "-"), "duplicate for= parameter is malformed");
+}
+
 fn test_trusted_proxy_rules() {
     let cfg = trusted_cfg();
+    let fwd = fwd_cfg();
     // Untrusted peer: spoofed headers ignored.
     check(sv_eq(resolve(&cfg, "203.0.113.9:5000", "X-Forwarded-For", "1.2.3.4").view(), "-"), "spoofed XFF from untrusted peer ignored");
-    check(sv_eq(resolve(&cfg, "203.0.113.9:5000", "Forwarded", "for=1.2.3.4").view(), "-"), "spoofed Forwarded from untrusted peer ignored");
+    check(sv_eq(resolve(&fwd, "203.0.113.9:5000", "Forwarded", "for=1.2.3.4").view(), "-"), "spoofed Forwarded from untrusted peer ignored");
     // Trusted peer: rightmost untrusted hop wins; client-supplied left entries are ignored.
     check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "198.51.100.7, 10.0.0.2").view(), "198.51.100.7"), "XFF skips trusted hops");
     check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "6.6.6.6, 198.51.100.7").view(), "198.51.100.7"), "XFF rightmost-untrusted beats spoofed left entry");
@@ -710,20 +758,15 @@ fn test_trusted_proxy_rules() {
     check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "garbage").view(), "-"), "malformed only hop -> keep peer");
     // RFC 7239 Forwarded (examples from RFC 7239 section 4 / 7.1).
     check(
-        sv_eq(resolve(&cfg, "10.0.0.5:443", "Forwarded", "for=192.0.2.60;proto=http;by=203.0.113.43, for=\"[2001:db8:cafe::17]:4711\"").view(), "2001:db8:cafe::17"),
+        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=192.0.2.60;proto=http;by=203.0.113.43, for=\"[2001:db8:cafe::17]:4711\"").view(), "2001:db8:cafe::17"),
         "Forwarded quoted IPv6 with port"
     );
-    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "Forwarded", "For=\"192.0.2.43:47011\", for=10.9.9.9").view(), "192.0.2.43"), "Forwarded case-insensitive key, v4:port, trusted hop skipped");
-    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "Forwarded", "for=198.51.100.1, for=unknown").view(), "-"), "Forwarded unknown rightmost -> keep peer");
-    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "Forwarded", "for=198.51.100.1, for=_hidden, for=10.3.3.3").view(), "10.3.3.3"), "obfuscated node stops at last trusted");
-    // Forwarded preferred over X-Forwarded-For.
-    var both = get_with("/", "Forwarded", "for=198.51.100.1");
-    discard both.headers.append("X-Forwarded-For", "198.51.100.2");
-    if let ip = proxy::resolve_client_ip(&cfg, "10.0.0.5:443", &both.headers) {
-        check(sv_eq(ip.to_string().view(), "198.51.100.1"), "Forwarded preferred over XFF");
-    } else {
-        fail("Forwarded+XFF resolved");
-    }
+    check(sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "For=\"192.0.2.43:47011\", for=10.9.9.9").view(), "192.0.2.43"), "Forwarded case-insensitive key, v4:port, trusted hop skipped");
+    check(sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.1, for=unknown").view(), "-"), "Forwarded unknown rightmost -> keep peer");
+    check(sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.1, for=_hidden, for=10.3.3.3").view(), "10.3.3.3"), "obfuscated node stops at last trusted");
+    // Each mode reads only its own header.
+    check(sv_eq(resolve2(&fwd, "Forwarded", "for=198.51.100.1", "X-Forwarded-For", "198.51.100.2").view(), "198.51.100.1"), "forwarded mode reads Forwarded");
+    check(sv_eq(resolve2(&cfg, "Forwarded", "for=198.51.100.1", "X-Forwarded-For", "198.51.100.2").view(), "198.51.100.2"), "xff mode reads X-Forwarded-For");
     // IPv6 and IPv4-mapped peers.
     check(sv_eq(resolve(&cfg, "[fd00::1]:443", "X-Forwarded-For", "198.51.100.8").view(), "198.51.100.8"), "trusted IPv6 peer");
     check(sv_eq(resolve(&cfg, "[::ffff:10.0.0.5]:443", "X-Forwarded-For", "198.51.100.9").view(), "198.51.100.9"), "IPv4-mapped peer matches v4 range");
@@ -786,6 +829,7 @@ fn main(): i32 {
     test_health_ttl_cache();
     test_drain_grace_window();
     test_trusted_proxy_rules();
+    test_trusted_proxy_header_source();
     test_trusted_proxy_middleware();
     return 0;
 }
