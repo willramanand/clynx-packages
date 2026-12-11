@@ -97,9 +97,43 @@ pub fn CorsConfig.default(): Self {
     };
 }
 
+/// Why `o` can never equal a browser's serialized `Origin` (`scheme "://" host [":" port]`,
+/// lowercase scheme and host, default port omitted, no path), or `null` when it can.
+fn unmatchable_origin_reason(o: StringView): StringView? {
+    let b = o.bytes();
+    var i: usize = 0;
+    while (i < b.len()) {
+        if (b[i] >= b'A' && b[i] <= b'Z') {
+            return "allowed_origins entries must be lowercase (browsers send scheme and host lowercase)";
+        }
+        i += 1;
+    }
+    var scheme: StringView = "";
+    var rest: StringView = "";
+    if let sr = o.split_once("://") {
+        scheme = sr.0;
+        rest = sr.1;
+    } else {
+        return "allowed_origins entries must be `scheme://host[:port]`";
+    }
+    if (scheme.byte_len() == 0 || rest.byte_len() == 0) {
+        return "allowed_origins entries must be `scheme://host[:port]`";
+    }
+    if (rest.find("/") != null || rest.find("?") != null || rest.find("#") != null) {
+        return "allowed_origins entries carry no path, query or trailing `/` (an Origin never does)";
+    }
+    if ((scheme == "https" && rest.ends_with(":443")) || (scheme == "http" && rest.ends_with(":80"))) {
+        return "allowed_origins entries must omit the scheme's default port (an Origin never carries it)";
+    }
+    return null;
+}
+
 /// Checks `self` against the Fetch standard CORS rules: no wildcard origin with credentials, no
-/// `"*"` entry in `allowed_origins`, and no `"null"` entry when credentials are allowed (any
-/// sandboxed iframe or `file:` page sends `Origin: null`).
+/// `"*"` entry in `allowed_origins`, no `"null"` entry when credentials are allowed (any
+/// sandboxed iframe or `file:` page sends `Origin: null`), and no entry that can never equal a
+/// browser's `Origin` (uppercase, a path or trailing `/`, the scheme's default port, no
+/// `scheme://`). Call it once at startup, before serving with this config: weft has no CORS
+/// registration hook yet that would call it for you.
 ///
 /// @fails Returns `ConfigError` (`config_validation`, section `cors`) naming the broken rule.
 pub fn CorsConfig.validate(self: &Self): void fails ConfigError {
@@ -132,6 +166,11 @@ pub fn CorsConfig.validate(self: &Self): void fails ConfigError {
                     "allowed_origins must not contain `null` when allow_credentials is set"
                 )
             );
+        }
+        if (o != "null") {
+            if let why = unmatchable_origin_reason(o) {
+                return err(ConfigError.of(.config_validation, "cors", why));
+            }
         }
         i += 1;
     }
@@ -207,7 +246,8 @@ fn has_vary_origin(resp: &Response): bool {
 /// Otherwise the request `Origin` is reflected only when it is in `allowed_origins`, and
 /// `Vary: Origin` is added to every response (allowed, refused, or no `Origin`) so shared caches
 /// never serve one origin's CORS answer to another. `allow_all_origins` + `allow_credentials`
-/// is invalid (see `CorsConfig.validate`) and fails closed: no CORS headers.
+/// is invalid and fails closed: no CORS headers. Call `cfg.validate()` once at startup; it
+/// turns that and every other broken setting into a `ConfigError` instead of silent refusals.
 pub fn apply_cors(req: &Request, resp: &mut Response, cfg: &CorsConfig) {
     if ((*cfg).allow_all_origins) {
         if ((*cfg).allow_credentials) {

@@ -73,6 +73,51 @@ fn cors_valid(cfg: &middleware::CorsConfig): bool {
     }
 }
 
+fn origin_entry_valid(entry: StringView): bool {
+    var c = middleware::CorsConfig.default();
+    c.allowed_origins.push(String.from(entry));
+    return cors_valid(&c);
+}
+
+/// Entries a browser `Origin` can never equal are config errors; real origin shapes pass.
+fn check_cors_origin_shapes(): bool {
+    var ok_all = true;
+    let bad: StringView[9] = [
+        "https://app.example/",
+        "https://app.example/path",
+        "https://App.example",
+        "HTTPS://app.example",
+        "https://app.example:443",
+        "http://app.example:80",
+        "https://app.example?x=1",
+        "app.example",
+        "https://",
+    ];
+    var i: usize = 0;
+    while (i < bad.len()) {
+        if (origin_entry_valid(bad[i])) {
+            ok_all = fail(bad[i]);
+        }
+        i += 1;
+    }
+    let good: StringView[6] = [
+        "https://app.example",
+        "https://app.example:8443",
+        "http://localhost:8080",
+        "http://app.example:443",
+        "https://[::1]:8443",
+        "null",
+    ];
+    i = 0;
+    while (i < good.len()) {
+        if (!origin_entry_valid(good[i])) {
+            ok_all = fail(good[i]);
+        }
+        i += 1;
+    }
+    return ok_all;
+}
+
 fn check_cors(): bool {
     // Wildcard + credentials must never reflect an arbitrary Origin with credentials (Fetch
     // standard: `*` is never valid with credentials). The config is refused by validate() and
@@ -179,6 +224,10 @@ fn check_cors(): bool {
     null_creds.allowed_origins.push(String.from("null"));
     null_creds.allow_credentials = true;
     if (cors_valid(&null_creds)) {
+        return false;
+    }
+
+    if (!check_cors_origin_shapes()) {
         return false;
     }
 
