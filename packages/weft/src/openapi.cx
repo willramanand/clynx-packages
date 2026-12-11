@@ -2324,11 +2324,11 @@ pub fn record_controller_action<C: meta::Record, Input: meta::Record>(
             );
         }
 
-        // Capture auth flags from RouteMeta
-        if (rmeta.get_tag("auth.anonymous") != null) {
+        // Capture auth flags from RouteMeta (same predicate as `AuthFilter`).
+        if (route_is_anonymous(rmeta)) {
             op.allow_anonymous = true;
         }
-        if (rmeta.get_tag("auth.required") != null) {
+        if (auth::route_has_explicit_auth(rmeta)) {
             op.auth_required = true;
         }
         if let sc = rmeta.get_tag("auth.schemes") {
@@ -2495,6 +2495,14 @@ fn unique_security_key(schemes: &ArrayList<OpenApiSecurityScheme>, base: String)
 /// `raw_name` (several verifiers may share one name, e.g. two JWT issuers both "Bearer"). Only
 /// when no scheme name matches does it fall back to a spec key (`bearerAuth`), so a custom scheme
 /// *named* `bearerAuth` wins over the JWT scheme merely *keyed* `bearerAuth`.
+/// `AuthFilter`'s anonymous test: the `auth.anonymous` tag counts only when its value is `"true"`.
+fn route_is_anonymous(meta: &RouteMeta): bool {
+    if let a = meta.get_tag("auth.anonymous") {
+        return eq_sv(a, "true");
+    }
+    return false;
+}
+
 fn resolve_security_keys(schemes: &ArrayList<OpenApiSecurityScheme>, raw_name: StringView): ArrayList<String> {
     var out = ArrayList<String>.new();
     var i: usize = 0;
@@ -2654,10 +2662,10 @@ fn build_openapi_doc_from(app: &App, oa: &OpenApiRegistry): OpenApiDoc? {
                     return;
                 }
                 let op = &mut (*ops_ptr)[fi];
-                if (meta.get_tag("auth.anonymous") != null) {
+                if (route_is_anonymous(meta)) {
                     op.allow_anonymous = true;
                 }
-                if (meta.get_tag("auth.required") != null) {
+                if (auth::route_has_explicit_auth(meta)) {
                     op.auth_required = true;
                 }
                 if let sc = meta.get_tag("auth.schemes") {
@@ -2698,10 +2706,10 @@ fn build_openapi_doc_from(app: &App, oa: &OpenApiRegistry): OpenApiDoc? {
             } else if (is_ws) {
                 extra.tags.push(String.from("WebSocket"));
             }
-            if (meta.get_tag("auth.anonymous") != null) {
+            if (route_is_anonymous(meta)) {
                 extra.allow_anonymous = true;
             }
-            if (meta.get_tag("auth.required") != null) {
+            if (auth::route_has_explicit_auth(meta)) {
                 extra.auth_required = true;
             }
             if let sc = meta.get_tag("auth.schemes") {

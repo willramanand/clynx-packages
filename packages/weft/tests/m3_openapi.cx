@@ -719,6 +719,85 @@ fn test_spec_security_keys_follow_scheme_names() {
     }
 }
 
+// --- Spec auth predicate == AuthFilter's (review S6) ---
+
+fn raw_tag_meta(key: StringView, value: StringView): RouteMeta {
+    var m = RouteMeta.new();
+    m.set_tag(key, value);
+    return move m;
+}
+
+fn raw_auth_server(require_by_default: bool): TestServer {
+    match TestServer.configure(fn [move require_by_default](hb: &mut HostBuilder) {
+        var reg = auth::AuthRegistry.new();
+        reg.require_auth_by_default = require_by_default;
+        reg.add_scheme(jwt_verifier());
+        discard hb.enable_auth(move reg);
+        discard hb.enable_openapi(OpenApiConfig.new("Raw", "1.0.0"));
+        add_doc_route(hb, "/plain", RouteMeta.new());
+        var anon = RouteMeta.new();
+        auth::allow_anonymous(&mut anon);
+        add_doc_route(hb, "/anon", move anon);
+        // Raw tags, no `require_auth`: AuthFilter treats any auth.roles_* / scopes / policy /
+        // schemes tag as an explicit requirement, and `auth.anonymous` only when "true".
+        add_doc_route(hb, "/roles-only", raw_tag_meta("auth.roles_any", "admin"));
+        add_doc_route(hb, "/anon-false", raw_tag_meta("auth.anonymous", "false"));
+    }).start() {
+        ok(s) => { return move s; },
+        err(ce) => {
+            discard io::stderr().write_str(ce.detail.view());
+            fail("raw auth server start");
+            return raw_auth_server(require_by_default);
+        },
+    }
+}
+
+fn documented_secured(paths: document::Value, path: StringView): bool {
+    let op = paths.get(path).get("get");
+    if (is_missing(op)) {
+        fail("route not documented");
+    }
+    let secured = !is_missing(op.get("security"));
+    let has_401 = !is_missing(op.get("responses").get("401"));
+    check(secured == has_401, "security and 401 emitted together");
+    return secured;
+}
+
+fn test_spec_auth_predicate_matches_auth_filter() {
+    var bools = ArrayList<bool>.new();
+    bools.push(false);
+    bools.push(true);
+    var bi: usize = 0;
+    while (bi < bools.len()) {
+        let by_default = bools[bi];
+        var srv = raw_auth_server(by_default);
+        var cli = srv.client();
+        // Runtime truth (no credentials): 401 == AuthFilter requires auth.
+        let plain_401 = cli.get("/plain").send().status == 401;
+        let anon_401 = cli.get("/anon").send().status == 401;
+        let roles_401 = cli.get("/roles-only").send().status == 401;
+        let anon_false_401 = cli.get("/anon-false").send().status == 401;
+        let text = fetch_spec(&mut srv);
+        srv.shutdown();
+        check(plain_401 == by_default, "runtime: plain route follows require_auth_by_default");
+        check(!anon_401, "runtime: allow_anonymous route open");
+        check(roles_401, "runtime: raw auth.roles_any tag enforced");
+        check(anon_false_401 == by_default, "runtime: auth.anonymous=false is not anonymous");
+        match document::parse(text.view()) {
+            ok(doc) => {
+                let paths = doc.root().get("paths");
+                check(documented_secured(paths, "/plain") == plain_401, "spec == runtime: plain");
+                check(documented_secured(paths, "/anon") == anon_401, "spec == runtime: allow_anonymous");
+                check(documented_secured(paths, "/roles-only") == roles_401, "spec == runtime: raw auth.roles_any tag");
+                check(!is_missing(paths.get("/roles-only").get("get").get("responses").get("403")), "raw roles tag -> 403");
+                check(documented_secured(paths, "/anon-false") == anon_false_401, "spec == runtime: auth.anonymous=false");
+            },
+            err(_) => { fail("spec parse"); },
+        }
+        bi += 1;
+    }
+}
+
 fn test_spec_response_shapes() {
     var srv = catalog_server(false);
     let text = fetch_spec(&mut srv);
@@ -789,6 +868,7 @@ fn main() {
     test_spec_validity_and_schemas();
     test_spec_security_emission();
     test_spec_security_keys_follow_scheme_names();
+    test_spec_auth_predicate_matches_auth_filter();
     test_spec_response_shapes();
     test_spec_deterministic();
     test_docs_anonymous_under_require_auth_by_default();
