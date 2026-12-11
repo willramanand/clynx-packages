@@ -287,6 +287,7 @@ pub struct JwtVerifyConfig impl unsafe Share, unsafe Transfer {
     key_resolver: JwtKeyResolverFn?;       // optional kid/JWKS callback constrained Share+Transfer on setter
     pub expected_issuer: String?;
     pub expected_audience: String?;
+    pub allow_unvalidated_audience: bool;  // default false: `aud` with no expected_audience -> reject
     pub clock_skew: Duration;              // default 60s
     pub require_exp: bool;                 // default true (fail-closed against immortal tokens)
     pub max_token_bytes: usize;            // default 16384
@@ -320,10 +321,12 @@ pub fn JwtVerifier.verify(self: &Self, token: StringView): Principal fails AuthE
 6. **Overflow-Safe Claims Validation**:
    - Require JSON object payload.
    - Use checked `i128` arithmetic for clock-skew adjustments (`let now = SystemTime.now().unix_secs() as i128; let skew = clock_skew.as_secs() as i128;` -> `now - skew < (exp as i128)` / `now + skew >= (nbf as i128)`) so extreme near-`I64_MAX`/`I64_MIN` token claims or large skews never wrap!
+   - `exp` / `nbf` are integer NumericDates only: a fractional value (`1700000000.5`, allowed by RFC 7519 §2) is unsupported and fails closed (`.invalid_token`), never truncated.
    - If `require_exp`: `"exp"` must exist as finite integer and satisfy `now - skew < (exp as i128)` (else `.expired_token`).
    - If `"nbf"` present: require `now + skew >= (nbf as i128)` (else `.not_yet_valid`).
    - If `expected_issuer != null`: `"iss"` must equal expected value.
    - If `expected_audience != null`: `"aud"` (string or array of strings) must contain expected audience.
+   - **Audience decision (S1 fix round)**: if `expected_audience == null` and the token carries `"aud"`, reject `.invalid_audience` (RFC 7519 §4.1.3: a recipient that does not identify with a value in `aud` must reject; RFC 8725 §3.9; matches ASP.NET `ValidateAudience = true`). Tokens without `aud` still pass. `JwtVerifyConfig.with_allow_unvalidated_audience(true)` is the explicit opt-out for deployments that check audience elsewhere; it never weakens a configured `expected_audience`.
    - Extract `sub`, `jti`, `roles`, `scopes`, and scalar custom claims into `Principal`.
 
 **`JwtSigner`** (for token issuance endpoints & deterministic auth tests):
@@ -350,6 +353,7 @@ pub fn JwtSigner.sign(self: &Self, claims: &Principal, ttl: Duration): String fa
 2. **`BasicAuth` (`AuthScheme`)**:
    - Parses `Authorization: Basic <base64>` via `base64::decode`, splits on first `:` (validates UTF-8, rejects NUL/CTL), and invokes user verifier callback constrained via `<F: Fn(StringView, Slice<u8>): Principal? + Share + Transfer>` (alias: `pub type BasicAuthVerifyFn = own Fn(StringView, Slice<u8>): Principal?;`) where implementations verify passwords via `std::crypto::password::verify(pw_bytes, phc_hash, caps)` (Argon2id PHC) + `std::crypto::cleanse`.
    - Emits `WWW-Authenticate: Basic realm="<realm>", charset="UTF-8"` on `401`.
+   - `BasicAuth.new(realm, verifier): BasicAuth fails ConfigError`: an empty realm or one containing `"`, `\`, or a control byte is rejected (it is emitted inside a quoted-string).
 3. **`CookieSessionManager` (`AuthScheme` + Session Issuer)**:
    - Encrypted, authenticated stateless cookie sessions using `std::crypto::aead`:
      - Default cipher: `aead::Algorithm.xchacha20_poly1305` (24-byte CSPRNG nonce via `os::fill`, safe against random nonce collisions across restarts) or `aes_256_gcm`.
@@ -359,7 +363,8 @@ pub fn JwtSigner.sign(self: &Self, claims: &Principal, ttl: Duration): String fa
      - **Session Expiration & Rolling Refresh**: Inner JSON/binary payload carries `sub`, `roles`, `scopes`, `claims`, `iat`, `exp`, `csrf_token` (32 random bytes Base64URL-encoded). Expired payloads reject even if AEAD tag is valid! When `rolling_refresh: bool` is enabled and remaining TTL is within `refresh_threshold: Duration`, authentication marks `ctx` for refresh and the installed session middleware stamps a freshly sealed `Set-Cookie` (new nonce + extended `exp`) onto the outgoing `Response`!
      - **`SetCookie` Hardening Invariants**: Sets `HttpOnly = true`, `Path = "/"`, `SameSite = .lax` (configurable `.strict`), `Max-Age = ttl.as_secs()`, and `Secure = true` **by default** (`allow_insecure_http: bool` must be explicitly enabled in local/HTTP test setups!).
      - **`clear_session(resp: &mut Response)`**: Emits `Set-Cookie` with empty value and `Max-Age=0` for logout.
-     - **CSRF Protection Helper (`CsrfConfig`)**: Validates double-submit or session-bound `X-CSRF-Token` header against `principal.claim("csrf")` using `std::crypto::constant_time_eq` on state-changing HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`) whenever authentication succeeded via `"Cookie"` scheme (never penalizes stateless `Bearer` / `ApiKey` API calls!).
+     - **CSRF Protection**: Validates session-bound `X-CSRF-Token` header against `principal.claim("csrf")` using `std::crypto::constant_time_eq` on every method except the safe allowlist (`GET`, `HEAD`, `OPTIONS`; `Method` cannot tell `TRACE` from other extension methods, so `.other` is protected too) whenever the principal came from a `"Cookie"` scheme, including `@AllowAnonymous` routes under `optional_auth_on_anonymous` (never penalizes stateless `Bearer` / `ApiKey` API calls!). The CSRF switch and header name live only on `AuthRegistry` (`csrf_enabled`, `csrf_header`); `CookieSessionConfig` has no CSRF fields.
+     - **Plaintext check**: decrypted payload bytes are UTF-8 validated (`String.from_utf8`) before JSON parsing; invalid -> `.session_tampered`.
 
 ### 2.6 `AuthRegistry` & `AuthFilter` (`ActionFilter` + D7 Startup Validation)
 
@@ -391,10 +396,12 @@ pub struct AuthRegistry impl unsafe Share, unsafe Transfer {
 2. **Scheme Resolution**:
    - If route metadata has `auth.anonymous == "true"`: allow immediately (optionally run passive authentication if `try_authenticate_anonymous == true` without rejecting invalid/missing tokens? Safer default: skip auth on `@AllowAnonymous` unless explicitly configured `optional_auth`).
    - Otherwise, determine candidate schemes: `auth.schemes` from `@Authorize` (or `default_scheme`, or all registered schemes in registration order).
-   - For each candidate scheme:
-     - First `.authenticated { p }` wins -> `ctx.set_principal(move p)`.
-     - If `.invalid { err }` -> record failure and stop unless another explicit scheme matches (default fail immediately on malformed credentials for a matched scheme).
+   - For each candidate scheme (as implemented, S1 fix round):
+     - **First success wins**: the first `.authenticated { p }` in candidate order -> `ctx.set_principal(move p)`. Invalid credentials for one scheme do not stop later schemes (a request with a bad cookie and a valid Bearer authenticates via Bearer).
+     - If no scheme authenticates and at least one returned `.invalid { err }` -> `401` with the first recorded error.
      - If all schemes return `.absent` and route requires auth (explicit `@Authorize`/`@Require*` OR `require_auth_by_default`) -> return `401 Unauthorized` `ProblemDetails` with `WWW-Authenticate`.
+   - **No registry (hand-wired `App`)**: an explicit `@Authorize`/`@Require*` route with `AuthFilter` installed but no `AuthRegistry` extension fails closed with `500` `ProblemDetails` (`HostBuilder` always installs a registry, so D7 rejects this at build instead).
+   - **Reserved tags**: route tag keys with the `auth.` prefix (any case) belong to the auth annotations / `auth::skip_csrf`. `@Tags` entries with that prefix are a `ConfigError` (`.invalid_route`) at registration; `EndpointSpec.with_tag` with that prefix marks the route `auth.conflict` (D7 `ConfigError`, `500` if run). `auth::skip_csrf` is the only way to set `auth.no_csrf`.
 3. **Authorization Evaluation**:
    - Check `@RequireRole` (all listed roles required), `@RequireAnyRole`, `@RequireScope`, and `@RequirePolicy` (`policies.get_str(name)`). Missing/failing -> `403 Forbidden` `ProblemDetails`.
    - If authenticated via `Cookie` scheme and CSRF middleware/check enabled on unsafe method -> verify `X-CSRF-Token` via `constant_time_eq`, fail `403` `.csrf_mismatch`.
