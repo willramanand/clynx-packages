@@ -92,7 +92,8 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
       `openapi::js_string_escape` until then; swap it for the std call + drop the local copy.
 - [ ] G2.7 Data-format pass (user 2026-12-11: json top-level, toml / xml / csv under `encoding` = history accident —
       json landed 11-28, `encoding` made 12-06 for byte codecs, later formats copied it). Design doc first (cairn
-      `docs/architecture/data-formats.md`). Decided:
+      `docs/architecture/data-formats.md`). Decided (user OK 2026-12-11, shared annotations included). Slot: right
+      after G0.10 catch-up sweep, before warp / loom grow more format users:
       1. Layout: structured formats top-level peers → `std::json`, `std::toml`, `std::xml`, `std::csv`.
          `std::encoding` = byte / text codecs only (base64, base32, hex, pem, escape / percent).
       2. One typed-mapping vocabulary: shared `@serial::{Skip, Default, Rename, DenyUnknown}` across formats;
