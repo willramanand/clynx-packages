@@ -788,6 +788,15 @@ fn test_origin_tls_only_host_rejects_plain_http_origin() {
             discard &*s;
             discard c;
         });
+        // S3 follow-up (a): a route mounted straight on the App (not via hb.ws*) gets the same
+        // TLS-only secure-Origin policy.
+        match ws::ws_route(hb.app(), "/raw", WsRouteConfig.new(), fn(s: &mut WsSession, c: &Context) {
+            discard &*s;
+            discard c;
+        }) {
+            ok() => {},
+            err(_) => { fail("ws_route /raw via hb.app()"); },
+        }
     }).with_mode(.live_http).start() {
         ok(s) => move s,
         err(ce) => {
@@ -812,6 +821,25 @@ fn test_origin_tls_only_host_rejects_plain_http_origin() {
         err(_) => { fail("with_origin plain h1"); return; },
     };
     check(rejected_status(url.view(), move h1_plain) == 403, "tls-only h1: http Origin same host+port -> 403");
+    var raw_url = ws_url(srv.base_url(), "wss", "/raw");
+    let raw_plain = match h1_tls_client(pin).with_origin(plain_origin.view()) {
+        ok(c) => move c,
+        err(_) => { fail("with_origin plain raw"); return; },
+    };
+    check(rejected_status(raw_url.view(), move raw_plain) == 403,
+        "tls-only h1: App-mounted ws_route, http Origin same host+port -> 403");
+    let raw_secure = match h1_tls_client(pin).with_origin(secure_origin.view()) {
+        ok(c) => move c,
+        err(_) => { fail("with_origin secure raw"); return; },
+    };
+    let raw_ctx = Context.timeout(Duration.from_secs(5));
+    match websocket::connect_with(&raw_ctx, raw_url.view(), move raw_secure) {
+        ok(_) => {},
+        err(e) => {
+            discard io::stderr().write_str(e.description());
+            fail("tls-only h1: App-mounted ws_route, https Origin upgrade");
+        },
+    }
     let h1_secure = match h1_tls_client(pin).with_origin(secure_origin.view()) {
         ok(c) => move c,
         err(_) => { fail("with_origin secure h1"); return; },

@@ -72,6 +72,7 @@ import std::collection::ArrayList;
 import std::context::CancelSource;
 import std::context::Context;
 import std::context::Reason as ContextReason;
+import ws::WsHostOriginPolicy;
 import ws::WsRouteConfig;
 import ws::WsSession;
 import ws::WsSessionError;
@@ -1122,6 +1123,10 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
 
     // 6.1. Mount WebSocket routes.
     let tls_only = self.all_listeners_tls();
+    if (tls_only) {
+        // App-wide: also covers routes mounted on `hb.app()` via `ws::ws_route`.
+        self.app_inner.set_extension<WsHostOriginPolicy>(WsHostOriginPolicy { require_secure_origin: true });
+    }
     var wi: usize = 0;
     while (wi < self.ws_mounters.len()) {
         let wm = &self.ws_mounters[wi];

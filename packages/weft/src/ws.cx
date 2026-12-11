@@ -467,8 +467,9 @@ pub type WsRouteHandlerFn = own Fn(&mut WsSession, &Context): void;
 ///   host and port (`Host` header, or HTTP/2 `:authority`), compared case-insensitively with
 ///   default ports (`http`/`ws` 80, `https`/`wss` 443) filled in. The request scheme is not
 ///   visible to weft, so a same-host, same-port Origin with the other scheme also passes,
-///   unless `require_secure_origin()` (set automatically by `HostBuilder` when every listener
-///   is TLS) limits same-origin to `https` / `wss` Origins.
+///   unless `require_secure_origin()` limits same-origin to `https` / `wss` Origins. `HostBuilder`
+///   applies it to every WebSocket route on the App when every listener is TLS
+///   (`WsHostOriginPolicy`), however the route was mounted.
 /// - `ws.allowed_origins` (`with_allowed_origin`): extra origins accepted besides same-origin,
 ///   compared in normalized form; the entry `null` accepts the opaque `null` Origin.
 /// - no `Origin` header (non-browser client): accepted unless `require_origin_header()`.
@@ -1008,7 +1009,12 @@ fn is_same_origin(req: &Request, origin: &TupleOrigin): bool {
 }
 
 /// Applies the route's Origin policy; returns the rejection reason, or `null` to accept.
-fn check_ws_origin(req: &Request, cfg: &WsRouteConfig, allowed: &ArrayList<String>): String? {
+fn check_ws_origin(
+    req: &Request,
+    cfg: &WsRouteConfig,
+    allowed: &ArrayList<String>,
+    host_secure_only: bool
+): String? {
     if (cfg.any_origin) {
         return null;
     }
@@ -1030,7 +1036,7 @@ fn check_ws_origin(req: &Request, cfg: &WsRouteConfig, allowed: &ArrayList<Strin
         return String.from("opaque (null) Origin not allowed");
     }
     let origin = if let o = parse_tuple_origin(raw) { move o } else { return String.from("malformed Origin header"); };
-    let scheme_ok = !cfg.secure_origin_required
+    let scheme_ok = !(cfg.secure_origin_required || host_secure_only)
         || eq_sv(origin.scheme.view(), "https") || eq_sv(origin.scheme.view(), "wss");
     if (scheme_ok && is_same_origin(req, &origin)) {
         return null;
@@ -1052,6 +1058,17 @@ fn contains_str(items: &ArrayList<String>, s: StringView): bool {
         i += 1;
     }
     return false;
+}
+
+/// App-wide WebSocket Origin policy, installed as an `App` extension by `HostBuilder.build()`.
+///
+/// `require_secure_origin` (set when every listener is TLS) applies `WsRouteConfig.require_secure_origin()`
+/// to every WebSocket route on the App, however it was mounted (`hb.ws*`, or `ws::ws_route` on
+/// `hb.app()`), checked per upgrade in `dispatch_ws_upgrade`.
+///
+/// SAFETY: Plain `bool`.
+pub struct WsHostOriginPolicy impl unsafe Share, unsafe Transfer {
+    pub require_secure_origin: bool;
 }
 
 /// Per-route state shared by the GET / CONNECT closures: config + normalized origin allowlist.
@@ -1080,7 +1097,11 @@ fn dispatch_ws_upgrade(
     let cfg = &state.cfg;
 
     // Audit #2 (CSWSH): Origin policy before any upgrade work; rejection never reaches `101`.
-    if let reason = check_ws_origin(&ctx.req, cfg, &state.allowed_origins) {
+    var host_secure_only = false;
+    if let hp = ctx.app_extension<WsHostOriginPolicy>() {
+        host_secure_only = hp.require_secure_origin;
+    }
+    if let reason = check_ws_origin(&ctx.req, cfg, &state.allowed_origins, host_secure_only) {
         return Response.problem(403, "Forbidden", reason.view());
     }
 
