@@ -236,6 +236,28 @@ fn test_cdn_docs_require_sri() {
     sc.shutdown();
 }
 
+fn unpinned_cdn(url: StringView): OpenApiConfig {
+    return OpenApiConfig.new("Cdn", "1.0.0")
+        .with_docs_path("/docs")
+        .with_docs_ui(.scalar_cdn)
+        .with_cdn_url(url)
+        .allow_unpinned_cdn();
+}
+
+/// The cdn_url origin is copied into the CSP: its authority must be host chars + `:port` only.
+fn test_cdn_url_strict_authority() {
+    expect_sri_error(unpinned_cdn("https://*.example.test/ui"), "cdn_url wildcard host accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test;script-src/ui"), "cdn_url ; in authority accepted");
+    expect_sri_error(unpinned_cdn("https://a.test,https:/ui"), "cdn_url , in authority accepted");
+    expect_sri_error(unpinned_cdn("https://user@cdn.example.test/ui"), "cdn_url userinfo accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test:/ui"), "cdn_url empty port accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test:84a3/ui"), "cdn_url non-digit port accepted");
+    expect_sri_error(unpinned_cdn("https://.example.test/ui"), "cdn_url leading dot accepted");
+    expect_sri_error(unpinned_cdn("https:///ui"), "cdn_url empty host accepted");
+    check(docs_start_error(unpinned_cdn("https://cdn.example.test:8443/ui/x.js")) == null, "cdn_url host:port rejected");
+    check(docs_start_error(unpinned_cdn("https://10.0.0.1/ui")) == null, "cdn_url IPv4 rejected");
+}
+
 fn test_js_string_escape() {
     let raw = "é\u{2028}x\u{2029}</script>'\"\\\u{1}\u{7f}&";
     let esc = openapi::js_string_escape(raw);
@@ -965,5 +987,6 @@ fn main() {
     test_js_string_escape();
     test_swagger_docs_csp_hashes_inline_script();
     test_cdn_docs_require_sri();
+    test_cdn_url_strict_authority();
     test_spec_endpoint_bytes_etag();
 }

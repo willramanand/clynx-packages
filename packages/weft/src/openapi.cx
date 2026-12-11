@@ -3471,6 +3471,56 @@ fn validate_cdn_url(url: StringView) fails ConfigError {
         }
         i += 1;
     }
+    // Authority (`origin_from_https_url` copies it into the CSP): host chars + optional `:port`
+    // only, so no `*` wildcard, `;` / `,` directive or source-list injection, no userinfo.
+    var end: usize = 8;
+    while (end < b.len() && b[end] != b'/' && b[end] != b'?' && b[end] != b'#') {
+        end += 1;
+    }
+    var host_end = end;
+    var k: usize = 8;
+    while (k < end) {
+        if (b[k] == b':') {
+            host_end = k;
+            break;
+        }
+        k += 1;
+    }
+    var authority_ok = host_end > 8 && b[8] != b'.' && b[8] != b'-' && b[host_end - 1] != b'.'
+        && b[host_end - 1] != b'-';
+    k = 8;
+    while (authority_ok && k < host_end) {
+        let c = b[k];
+        let host_ch = (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9')
+            || c == b'.' || c == b'-';
+        if (!host_ch) {
+            authority_ok = false;
+        }
+        k += 1;
+    }
+    if (authority_ok && host_end < end) {
+        // `:port`: 1-5 digits.
+        let digits = end - host_end - 1;
+        if (digits == 0 || digits > 5) {
+            authority_ok = false;
+        }
+        k = host_end + 1;
+        while (authority_ok && k < end) {
+            if (b[k] < b'0' || b[k] > b'9') {
+                authority_ok = false;
+            }
+            k += 1;
+        }
+    }
+    if (!authority_ok) {
+        return err(
+            ConfigError.of(
+                .host_lifecycle,
+                "/docs",
+                "OpenApiConfig.cdn_url host must be a DNS name or IPv4 address with an optional :port (no userinfo, wildcard or CSP separators)"
+            )
+        );
+    }
     return ok();
 }
 
