@@ -1,0 +1,283 @@
+// Phase A2 context + lifecycle (docs/audit-2026-12-11.md #6, #7, #26): handlers see the request
+// Context (cancellation / deadline), health probes end with it, and `Host.run_as_service`
+// falls back to a console run outside the Windows SCM.
+// Exit = bitmask (1 = dispatch ctx, 2 = served cancel, 4 = health probe, 8 = health endpoint,
+// 16 = service fallback).
+module test_a2_ctx_lifecycle;
+
+import std::atomic::Atomic;
+import std::context::CancelSource;
+import std::context::Context;
+import std::context::Reason;
+import std::http::client as http_cli;
+import std::http::message::Request;
+import std::http::message::Response;
+import std::io::stdio;
+import std::string::String;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::thread;
+import std::time::Duration;
+import std::time::Instant;
+import weft;
+import weft::host;
+import weft::host::HostBuilder;
+import weft::ops::HealthCheckResult;
+import weft::ops::HealthRegistry;
+import weft::ops::OpsConfig;
+import weft::router::App;
+import weft::router::RequestContext;
+import weft::testkit::TestServer;
+
+fn fail(tag: StringView): bool {
+    discard stdio::eprintln(tag);
+    return false;
+}
+
+fn get_req(path: StringView): Request? {
+    match Request.new(.get, path) {
+        ok(r) => {
+            return move r;
+        },
+        err(_) => {
+            return null;
+        },
+    }
+}
+
+fn url_of(base: StringView, path: StringView): String {
+    var u = String.from(base);
+    u.push_str(path);
+    return move u;
+}
+
+// #6: `RequestContext.context()` is the Context the request was dispatched with.
+fn check_dispatch_ctx(): bool {
+    var app = App.new();
+    app.get(
+        "/ctx",
+        fn(rc: &mut RequestContext): Response {
+            if (rc.context().is_done()) {
+                return Response.text(499, "done");
+            }
+            return Response.text(200, "live");
+        }
+    );
+    let src = CancelSource.new();
+    src.cancel();
+    let cancelled = src.context();
+    if let r1 = get_req("/ctx") {
+        if (app.dispatch_with_context(move r1, &cancelled).status.code != 499) {
+            return fail("dispatch ctx: handler did not see the cancelled request Context");
+        }
+    } else {
+        return fail("dispatch ctx: request");
+    }
+    if let r2 = get_req("/ctx") {
+        if (app.dispatch(move r2).status.code != 200) {
+            return fail("dispatch ctx: plain dispatch saw a done Context");
+        }
+    } else {
+        return fail("dispatch ctx: request 2");
+    }
+    return true;
+}
+
+fn configure_wait(hb: &mut HostBuilder, saw: AtomicShared<Atomic<i32>>) {
+    discard hb.with_drain_timeout(Duration.from_secs(5));
+    hb.app().get(
+        "/wait",
+        fn [move saw](rc: &mut RequestContext): Response {
+            saw.get().store_explicit(1, .release);
+            let r = rc.context().wait(Duration.from_secs(5));
+            if ((r ?? Reason.deadline_exceeded) == Reason.cancelled) {
+                saw.get().store_explicit(2, .release);
+                return Response.text(503, "cancelled");
+            }
+            return Response.text(200, "timeout");
+        }
+    );
+}
+
+// #6 over real HTTP: server shutdown cancels the Context of an in-flight handler, so a handler
+// that waits on it returns at once and the drain does not sit out its timeout.
+fn check_served_cancel(): bool {
+    let saw = AtomicShared.new(Atomic<i32>.new(0));
+    let saw_cfg = saw.clone();
+    var srv = match TestServer.configure(
+        fn [move saw_cfg](hb: &mut HostBuilder) {
+            configure_wait(hb, move saw_cfg);
+        }
+    ).with_mode(.live_http).start() {
+        ok(s) => move s,
+        err(_) => {
+            return fail("served cancel: server start");
+        },
+    };
+    let url = url_of(srv.base_url(), "/wait");
+    let client_thread = thread::start(
+        fn [move url](): i32 {
+            let cli = match http_cli::Client.new() {
+                ok(c) => move c,
+                err(_) => {
+                    return 1;
+                },
+            };
+            discard cli.get(&Context.timeout(Duration.from_secs(10)), url.view());
+            return 0;
+        }
+    );
+    let entered = Instant.now();
+    while (saw.get().load_explicit(.acquire) == 0 && entered.elapsed() < Duration.from_secs(5)) {
+        thread::sleep(Duration.from_millis(5));
+    }
+    if (saw.get().load_explicit(.acquire) == 0) {
+        srv.shutdown();
+        discard (move client_thread).join();
+        return fail("served cancel: handler never ran");
+    }
+    let t0 = Instant.now();
+    srv.shutdown();
+    let took = t0.elapsed();
+    discard (move client_thread).join();
+    if (saw.get().load_explicit(.acquire) != 2) {
+        return fail("served cancel: handler did not see shutdown on its request Context");
+    }
+    if (took > Duration.from_secs(2)) {
+        return fail("served cancel: shutdown waited for the handler instead of cancelling it");
+    }
+    return true;
+}
+
+fn slow_check(ctx: &Context): HealthCheckResult {
+    discard ctx.wait(Duration.from_millis(2500));
+    return HealthCheckResult.healthy("slow");
+}
+
+// #7: a probe whose Context is cancelled mid-wait (request gone, server stopping) returns at
+// once instead of sitting out the check's timeout.
+fn check_health_probe(): bool {
+    var reg = HealthRegistry.new();
+    reg.set_cache_ttl(Duration.from_secs(0));
+    reg.add_ready_fn("slow", Duration.from_secs(3), slow_check);
+    let src = CancelSource.new();
+    let probe_ctx = src.context();
+    let canc = src.canceller();
+    let killer = thread::start(
+        fn [move canc](): i32 {
+            thread::sleep(Duration.from_millis(50));
+            canc.cancel();
+            return 0;
+        }
+    );
+    let t0 = Instant.now();
+    let rep = reg.evaluate_ready(&probe_ctx);
+    let took = t0.elapsed();
+    discard (move killer).join();
+    if (took > Duration.from_secs(1)) {
+        return fail("health probe: cancelled probe waited for the slow check");
+    }
+    if (rep.entries.len() != 1 || !rep.entries[0].detail.view().starts_with("probe cancelled")) {
+        return fail("health probe: entry detail is not 'probe cancelled'");
+    }
+    return true;
+}
+
+fn quiet_ops(): OpsConfig {
+    var cfg = OpsConfig.with_service("a2-ctx", "0.0.0");
+    cfg.log_requests = false;
+    return move cfg;
+}
+
+fn configure_health(hb: &mut HostBuilder) {
+    discard hb.enable_ops(quiet_ops());
+    discard hb.with_drain_timeout(Duration.from_secs(5));
+    discard hb.add_live_check("slow", Duration.from_secs(3), slow_check);
+}
+
+// #7 over real HTTP: the liveness endpoint derives its probe Context from the request, so a
+// server shutdown during a slow probe ends it instead of holding the drain.
+fn check_health_endpoint(): bool {
+    var srv = match TestServer.configure(configure_health).with_mode(.live_http).start() {
+        ok(s) => move s,
+        err(ce) => {
+            discard stdio::eprintln(ce.detail.view());
+            return fail("health endpoint: server start");
+        },
+    };
+    let url = url_of(srv.base_url(), "/health/live");
+    let client_thread = thread::start(
+        fn [move url](): i32 {
+            let cli = match http_cli::Client.new() {
+                ok(c) => move c,
+                err(_) => {
+                    return 1;
+                },
+            };
+            discard cli.get(&Context.timeout(Duration.from_secs(10)), url.view());
+            return 0;
+        }
+    );
+    thread::sleep(Duration.from_millis(200));
+    let t0 = Instant.now();
+    srv.shutdown();
+    let took = t0.elapsed();
+    discard (move client_thread).join();
+    if (took > Duration.from_millis(1500)) {
+        return fail("health endpoint: shutdown waited for the slow liveness probe");
+    }
+    return true;
+}
+
+// #26: outside the Windows SCM (and on every other OS) `run_as_service` is `run_until_signal`.
+// A host whose listeners an earlier run consumed fails that run at once, so the fallback is
+// observable without sending this process a signal.
+fn check_service_fallback(): bool {
+    var hb = host::Host.builder();
+    discard hb.bind_http("127.0.0.1:0");
+    var h = match hb.build() {
+        ok(b) => move b,
+        err(_) => {
+            return fail("service fallback: build");
+        },
+    };
+    let first = Context.timeout(Duration.from_millis(50));
+    match h.run(&first) {
+        ok() => {},
+        err(_) => {
+            return fail("service fallback: first run");
+        },
+    }
+    match h.run_as_service("weft-a2-test") {
+        ok() => {
+            return fail("service fallback: second run succeeded");
+        },
+        err(e) => {
+            if (e.kind != .host_lifecycle || e.detail.view().find("consumed") == null) {
+                discard stdio::eprintln(e.detail.view());
+                return fail("service fallback: not the console run_until_signal path");
+            }
+        },
+    }
+    return true;
+}
+
+fn main(): i32 {
+    var bad: i32 = 0;
+    if (!check_dispatch_ctx()) {
+        bad = bad | 1;
+    }
+    if (!check_served_cancel()) {
+        bad = bad | 2;
+    }
+    if (!check_health_probe()) {
+        bad = bad | 4;
+    }
+    if (!check_health_endpoint()) {
+        bad = bad | 8;
+    }
+    if (!check_service_fallback()) {
+        bad = bad | 16;
+    }
+    return bad;
+}
