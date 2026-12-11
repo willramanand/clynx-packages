@@ -3445,9 +3445,10 @@ pub fn OpenApiDoc.to_json(self: &Self, pretty: bool): String {
 
 // --- Hardened Docs UI & Endpoint Mounting ---
 
+/// Validates the raw `cdn_url` (no trimming): the HTML and the CSP origin are both built from
+/// this exact value, so any space / control byte anywhere is rejected, not stripped.
 fn validate_cdn_url(url: StringView) fails ConfigError {
-    let trimmed = trim_sv(url);
-    if (!starts_with_sv(trimmed, "https://") || trimmed.byte_len() <= 8) {
+    if (!starts_with_sv(url, "https://") || url.byte_len() <= 8) {
         return err(
             ConfigError.of(
                 .host_lifecycle,
@@ -3456,7 +3457,7 @@ fn validate_cdn_url(url: StringView) fails ConfigError {
             )
         );
     }
-    let b = trimmed.bytes();
+    let b = url.bytes();
     var i: usize = 0;
     while (i < b.len()) {
         let ch = b[i];
@@ -3499,17 +3500,23 @@ fn validate_cdn_url(url: StringView) fails ConfigError {
         k += 1;
     }
     if (authority_ok && host_end < end) {
-        // `:port`: 1-5 digits.
+        // `:port`: 1-5 digits, value 1..65535.
         let digits = end - host_end - 1;
         if (digits == 0 || digits > 5) {
             authority_ok = false;
         }
+        var port: u32 = 0;
         k = host_end + 1;
         while (authority_ok && k < end) {
             if (b[k] < b'0' || b[k] > b'9') {
                 authority_ok = false;
+            } else {
+                port = port * 10 + ((b[k] - b'0') as u32);
             }
             k += 1;
+        }
+        if (authority_ok && (port == 0 || port > 65535)) {
+            authority_ok = false;
         }
     }
     if (!authority_ok) {

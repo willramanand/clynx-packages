@@ -258,6 +258,53 @@ fn test_cdn_url_strict_authority() {
     expect_sri_error(unpinned_cdn("https:///ui"), "cdn_url empty host accepted");
     check(docs_start_error(unpinned_cdn("https://cdn.example.test:8443/ui/x.js")) == null, "cdn_url host:port rejected");
     check(docs_start_error(unpinned_cdn("https://10.0.0.1/ui")) == null, "cdn_url IPv4 rejected");
+    // Raw value is validated (no trim): whitespace / control bytes anywhere -> ConfigError.
+    expect_sri_error(unpinned_cdn("  https://cdn.example.test/ui"), "cdn_url leading spaces accepted");
+    expect_sri_error(unpinned_cdn("\n\nhttps://cdn.example.test/ui"), "cdn_url leading LF accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test/ui\n"), "cdn_url trailing LF accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test/ui "), "cdn_url trailing space accepted");
+    expect_sri_error(unpinned_cdn("\thttps://cdn.example.test/ui"), "cdn_url leading tab accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test/u\ri"), "cdn_url inner CR accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test/u i"), "cdn_url inner space accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test/u\u{7f}i"), "cdn_url DEL accepted");
+    // Port range 1..65535.
+    expect_sri_error(unpinned_cdn("https://cdn.example.test:99999/ui"), "cdn_url port 99999 accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test:65536/ui"), "cdn_url port 65536 accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test:0/ui"), "cdn_url port 0 accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test:00000/ui"), "cdn_url port 00000 accepted");
+    check(docs_start_error(unpinned_cdn("https://cdn.example.test:65535/ui")) == null, "cdn_url port 65535 rejected");
+    check(docs_start_error(unpinned_cdn("https://cdn.example.test:1/ui")) == null, "cdn_url port 1 rejected");
+}
+
+/// Every accepted CDN config serves /docs with a CSP whose script-src is exactly the origin.
+fn expect_cdn_csp(cfg: OpenApiConfig, origin: StringView, label: StringView) {
+    var srv = docs_server(move cfg);
+    var cli = srv.client();
+    let r = cli.get("/docs").send();
+    discard r.assert_ok();
+    if let csp = r.headers.get("Content-Security-Policy") {
+        // Exact origin, then end of the source (Scalar: `;`) or a hash pin (Swagger: ` 'sha256-`).
+        var want_end = String.from("script-src ");
+        want_end.push_str(origin);
+        var want_hash = String.from(want_end.view());
+        want_end.push_str(";");
+        want_hash.push_str(" 'sha256-");
+        check(contains(csp, want_end.view()) || contains(csp, want_hash.view()), label);
+        check(contains(csp, "default-src 'none'"), label);
+    } else {
+        fail(label);
+    }
+    srv.shutdown();
+}
+
+fn test_cdn_docs_always_have_csp() {
+    expect_cdn_csp(cdn_cfg(.swagger_cdn).with_cdn_integrity(PIN_JS, PIN_CSS), "https://cdn.example.test", "csp: swagger pinned");
+    expect_cdn_csp(cdn_cfg(.scalar_cdn).with_cdn_integrity(PIN_JS, ""), "https://cdn.example.test", "csp: scalar pinned");
+    expect_cdn_csp(unpinned_cdn("https://cdn.example.test/ui"), "https://cdn.example.test", "csp: scalar unpinned");
+    expect_cdn_csp(unpinned_cdn("https://cdn.example.test:8443/ui/x.js"), "https://cdn.example.test:8443", "csp: host:port");
+    expect_cdn_csp(unpinned_cdn("https://cdn.example.test:65535/ui"), "https://cdn.example.test:65535", "csp: max port");
+    expect_cdn_csp(unpinned_cdn("https://10.0.0.1/ui"), "https://10.0.0.1", "csp: IPv4");
+    expect_cdn_csp(unpinned_cdn("https://cdn.example.test?v=1"), "https://cdn.example.test", "csp: query, no path");
 }
 
 // --- CSP hashes == served inline bodies (review S5) ---
@@ -1115,5 +1162,6 @@ fn main() {
     test_cdn_docs_require_sri();
     test_docs_csp_hashes_match_served_bodies();
     test_cdn_url_strict_authority();
+    test_cdn_docs_always_have_csp();
     test_spec_endpoint_bytes_etag();
 }
