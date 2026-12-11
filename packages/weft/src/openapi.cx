@@ -1721,6 +1721,13 @@ pub struct OpenApiConfig impl unsafe Share, unsafe Transfer {
     pub docs_path: String?;
     pub docs_ui: DocsUi;
     pub cdn_url: String;
+    /// Subresource Integrity (`integrity="..."`) for the CDN script (`swagger-ui-bundle.js` /
+    /// the Scalar bundle); see `with_cdn_integrity`.
+    pub cdn_js_integrity: String;
+    /// Subresource Integrity for the CDN stylesheet (`swagger-ui.css`; Scalar loads none).
+    pub cdn_css_integrity: String;
+    /// Opt-out: serve a CDN docs UI without SRI pins (`allow_unpinned_cdn`).
+    pub cdn_allow_unpinned: bool;
     pub pretty_json: bool;
     pub include_untagged_routes: bool;
     pub require_auth: bool;
@@ -1737,6 +1744,9 @@ pub fn OpenApiConfig.new(title: StringView, version: StringView): Self {
         docs_path: null,
         docs_ui: .builtin_html,
         cdn_url: String.new(),
+        cdn_js_integrity: String.new(),
+        cdn_css_integrity: String.new(),
+        cdn_allow_unpinned: false,
         pretty_json: true,
         include_untagged_routes: false,
         require_auth: false,
@@ -1758,6 +1768,9 @@ pub fn OpenApiConfig.clone(self: &Self): Self {
     }
     out.docs_ui = self.docs_ui;
     out.cdn_url = String.from(self.cdn_url.view());
+    out.cdn_js_integrity = String.from(self.cdn_js_integrity.view());
+    out.cdn_css_integrity = String.from(self.cdn_css_integrity.view());
+    out.cdn_allow_unpinned = self.cdn_allow_unpinned;
     out.pretty_json = self.pretty_json;
     out.include_untagged_routes = self.include_untagged_routes;
     out.require_auth = self.require_auth;
@@ -1800,6 +1813,28 @@ pub fn OpenApiConfig.with_docs_ui(self: Self, ui: DocsUi): Self {
 pub fn OpenApiConfig.with_cdn_url(self: Self, url: StringView): Self {
     var next = move self;
     next.cdn_url = String.from(url);
+    return move next;
+}
+
+/// Pins the CDN docs assets with Subresource Integrity: `js` / `css` are SRI metadata
+/// (`"sha384-<base64>"`, several space-separated hashes allowed; `sha256` / `sha384` / `sha512`).
+/// The `<script>` / `<link>` tags get `integrity="..." crossorigin="anonymous"`, so a compromised
+/// or swapped CDN file is refused by the browser instead of running on the docs origin.
+/// `swagger_cdn` needs both (`swagger-ui-bundle.js`, `swagger-ui.css`); `scalar_cdn` loads one
+/// script and needs only `js` (`css` may be empty). Compute a pin for the exact versioned file
+/// the `cdn_url` names, e.g. `openssl dgst -sha384 -binary f.js | openssl base64 -A`.
+pub fn OpenApiConfig.with_cdn_integrity(self: Self, js: StringView, css: StringView): Self {
+    var next = move self;
+    next.cdn_js_integrity = String.from(js);
+    next.cdn_css_integrity = String.from(css);
+    return move next;
+}
+
+/// Explicitly serves a CDN docs UI without SRI pins (the CDN can then run any script on the
+/// docs origin). Without this or `with_cdn_integrity`, a CDN `docs_ui` is a `ConfigError`.
+pub fn OpenApiConfig.allow_unpinned_cdn(self: Self): Self {
+    var next = move self;
+    next.cdn_allow_unpinned = true;
     return move next;
 }
 
@@ -3439,6 +3474,82 @@ fn validate_cdn_url(url: StringView) fails ConfigError {
     return ok();
 }
 
+fn is_b64_char(ch: u8): bool {
+    return (ch >= b'A' && ch <= b'Z') || (ch >= b'a' && ch <= b'z') || (ch >= b'0' && ch <= b'9')
+        || ch == b'+' || ch == b'/' || ch == b'=';
+}
+
+/// True when `v` is SRI metadata: one or more space-separated `sha256-` / `sha384-` /
+/// `sha512-` + base64 tokens (no options, no other characters).
+fn is_valid_sri(v: StringView): bool {
+    let b = v.bytes();
+    if (b.len() == 0) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < b.len()) {
+        let rest = slice_sv(v, i, b.len());
+        if (!(starts_with_sv(rest, "sha256-") || starts_with_sv(rest, "sha384-") || starts_with_sv(rest, "sha512-"))) {
+            return false;
+        }
+        i += 7;
+        let start = i;
+        while (i < b.len() && is_b64_char(b[i])) {
+            i += 1;
+        }
+        if (i == start) {
+            return false;
+        }
+        if (i < b.len()) {
+            if (b[i] != b' ' || i + 1 == b.len()) {
+                return false;
+            }
+            i += 1;
+        }
+    }
+    return true;
+}
+
+fn sri_error(detail: StringView): ConfigError {
+    return ConfigError.of(.config_validation, "/docs", detail);
+}
+
+/// CDN docs UIs need SRI pins (`with_cdn_integrity`) unless `allow_unpinned_cdn()`.
+fn validate_cdn_integrity(cfg: &OpenApiConfig) fails ConfigError {
+    let js = cfg.cdn_js_integrity.view();
+    let css = cfg.cdn_css_integrity.view();
+    if (!js.is_empty() && !is_valid_sri(js)) {
+        return err(sri_error("OpenApiConfig.with_cdn_integrity: js must be SRI metadata like \"sha384-<base64>\""));
+    }
+    if (!css.is_empty() && !is_valid_sri(css)) {
+        return err(sri_error("OpenApiConfig.with_cdn_integrity: css must be SRI metadata like \"sha384-<base64>\""));
+    }
+    if (cfg.cdn_allow_unpinned) {
+        return ok();
+    }
+    let missing = js.is_empty() || (cfg.docs_ui == .swagger_cdn && css.is_empty());
+    if (missing) {
+        return err(
+            sri_error(
+                "CDN docs UI without Subresource Integrity: set OpenApiConfig.with_cdn_integrity(js, css) (swagger_cdn: both; scalar_cdn: js), or opt out with allow_unpinned_cdn()"
+            )
+        );
+    }
+    return ok();
+}
+
+/// ` integrity="..." crossorigin="anonymous"` for a pinned CDN asset; empty when unpinned.
+fn sri_attrs(integrity: StringView): String {
+    var out = String.new();
+    if (integrity.is_empty()) {
+        return move out;
+    }
+    out.push_str(" integrity=\"");
+    out.push_str(html_escape(integrity).view());
+    out.push_str("\" crossorigin=\"anonymous\"");
+    return move out;
+}
+
 /// HTML-escapes `raw` for element text and quoted attributes (`&`, `<`, `>`, `"`, `'`) via
 /// `std::encoding::escape`; non-ASCII UTF-8 passes through unchanged.
 fn html_escape(raw: StringView): String {
@@ -3559,9 +3670,13 @@ fn build_docs_html(cfg: &OpenApiConfig): (String, String) {
         html.push_str(h_title.view());
         html.push_str("</title><link rel=\"stylesheet\" href=\"");
         html.push_str(h_cdn.view());
-        html.push_str("/swagger-ui.css\"></head><body><div id=\"swagger-ui\"></div><script src=\"");
+        html.push_str("/swagger-ui.css\"");
+        html.push_str(sri_attrs(cfg.cdn_css_integrity.view()).view());
+        html.push_str("></head><body><div id=\"swagger-ui\"></div><script src=\"");
         html.push_str(h_cdn.view());
-        html.push_str("/swagger-ui-bundle.js\"></script><script>");
+        html.push_str("/swagger-ui-bundle.js\"");
+        html.push_str(sri_attrs(cfg.cdn_js_integrity.view()).view());
+        html.push_str("></script><script>");
         html.push_str(script.view());
         html.push_str("</script></body></html>");
         return (move html, move csp);
@@ -3584,7 +3699,9 @@ fn build_docs_html(cfg: &OpenApiConfig): (String, String) {
         html.push_str(h_spec.view());
         html.push_str("\"></script><script src=\"");
         html.push_str(h_cdn.view());
-        html.push_str("\"></script></body></html>");
+        html.push_str("\"");
+        html.push_str(sri_attrs(cfg.cdn_js_integrity.view()).view());
+        html.push_str("></script></body></html>");
         return (move html, move csp);
     }
 
@@ -3626,7 +3743,8 @@ fn build_docs_html(cfg: &OpenApiConfig): (String, String) {
 // Mounts the OpenAPI 3.1 spec endpoint (`config.spec_path`, default `"/openapi.json"`)
 /// and optional interactive docs endpoint (`config.docs_path`) on `app`.
 ///
-/// Validates `cdn_url` (`https://` strict) when `docs_ui` uses a CDN, attaches `auth.*` metadata
+/// Validates `cdn_url` (`https://` strict) and its SRI pins (`with_cdn_integrity`, or
+/// `allow_unpinned_cdn`) when `docs_ui` uses a CDN, attaches `auth.*` metadata
 /// honoring `config.require_auth`, and sets strict CSP headers on `/docs`.
 pub fn mount_openapi_endpoints(app: &mut App) fails ConfigError {
     var cfg_opt: OpenApiConfig? = null;
@@ -3657,6 +3775,7 @@ fn mount_openapi_endpoints_cfg(app: &mut App, cfg: OpenApiConfig) fails ConfigEr
 
     if (cfg.docs_path != null && (cfg.docs_ui == .swagger_cdn || cfg.docs_ui == .scalar_cdn)) {
         try validate_cdn_url(cfg.cdn_url.view());
+        try validate_cdn_integrity(&cfg);
     }
 
     // Built once at mount (routes are frozen by then); every request serves the same bytes.

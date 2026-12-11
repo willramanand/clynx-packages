@@ -135,6 +135,7 @@ fn test_swagger_docs_csp_hashes_inline_script() {
             .with_docs_path("/docs")
             .with_docs_ui(.swagger_cdn)
             .with_cdn_url("https://cdn.example.test/swagger-ui")
+            .with_cdn_integrity(PIN_JS, PIN_CSS)
     );
     var cli = srv.client();
     let r = cli.get("/docs").send();
@@ -145,6 +146,94 @@ fn test_swagger_docs_csp_hashes_inline_script() {
     }
     check(contains(r.text(), "SwaggerUIBundle({url:'/openapi.json'"), "swagger: spec url literal");
     srv.shutdown();
+}
+
+// --- CDN Subresource Integrity (review S1) ---
+
+const PIN_JS: StringView = "sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC";
+const PIN_CSS: StringView = "sha384-Sx8T3dMqxbGiUj5O0qBcl1iGr9Gr0eXYbLwtM+dVJm3ZzOGr2VKd5o5aZ8m9mHAy";
+
+/// Starts a docs server with `cfg`; returns the startup `ConfigError` detail, or null (and
+/// shuts the server down) when it starts.
+fn docs_start_error(cfg: OpenApiConfig): String? {
+    let shared = AtomicShared.new(move cfg);
+    match TestServer.configure(fn [move shared](hb: &mut HostBuilder) {
+        discard hb.enable_openapi(shared.get().clone());
+    }).start() {
+        ok(s) => {
+            var srv = move s;
+            srv.shutdown();
+            return null;
+        },
+        err(ce) => { return String.from(ce.detail.view()); },
+    }
+}
+
+fn cdn_cfg(ui: DocsUi): OpenApiConfig {
+    return OpenApiConfig.new("Cdn", "1.0.0")
+        .with_docs_path("/docs")
+        .with_docs_ui(ui)
+        .with_cdn_url("https://cdn.example.test/ui");
+}
+
+fn expect_sri_error(cfg: OpenApiConfig, label: StringView) {
+    if let d = docs_start_error(move cfg) {
+        discard move d;
+    } else {
+        fail(label);
+    }
+}
+
+fn test_cdn_docs_require_sri() {
+    // Unpinned CDN script / stylesheet -> ConfigError at startup.
+    if let d = docs_start_error(cdn_cfg(.swagger_cdn)) {
+        check(contains(d.view(), "Subresource Integrity"), "swagger unpinned: SRI error detail");
+    } else {
+        fail("swagger_cdn without integrity accepted");
+    }
+    expect_sri_error(cdn_cfg(.scalar_cdn), "scalar_cdn without integrity accepted");
+    expect_sri_error(cdn_cfg(.swagger_cdn).with_cdn_integrity(PIN_JS, ""), "swagger_cdn without css pin accepted");
+    // Malformed SRI metadata is rejected even with the opt-out.
+    expect_sri_error(cdn_cfg(.swagger_cdn).with_cdn_integrity("md5-abc", PIN_CSS), "md5 pin accepted");
+    expect_sri_error(cdn_cfg(.swagger_cdn).with_cdn_integrity("sha384-", PIN_CSS), "empty hash accepted");
+    expect_sri_error(cdn_cfg(.swagger_cdn).with_cdn_integrity(PIN_JS, "sha384-ab\" onload=\"x"), "attribute breakout accepted");
+    expect_sri_error(cdn_cfg(.scalar_cdn).with_cdn_integrity("sha384-abc ", "").allow_unpinned_cdn(), "trailing space accepted");
+
+    // Explicit opt-out: no integrity attributes.
+    var unpinned = docs_server(cdn_cfg(.swagger_cdn).allow_unpinned_cdn());
+    var ucli = unpinned.client();
+    let ur = ucli.get("/docs").send();
+    discard ur.assert_ok();
+    check(!contains(ur.text(), "integrity="), "allow_unpinned_cdn: no integrity attribute");
+    unpinned.shutdown();
+
+    // Pinned Swagger: both assets carry integrity + crossorigin.
+    var sw = docs_server(cdn_cfg(.swagger_cdn).with_cdn_integrity(PIN_JS, PIN_CSS));
+    var scli = sw.client();
+    let sr = scli.get("/docs").send();
+    discard sr.assert_ok();
+    var want_css = String.from("/swagger-ui.css\" integrity=\"");
+    want_css.push_str(PIN_CSS);
+    want_css.push_str("\" crossorigin=\"anonymous\">");
+    check(contains(sr.text(), want_css.view()), "swagger: css integrity + crossorigin");
+    var want_js = String.from("/swagger-ui-bundle.js\" integrity=\"");
+    want_js.push_str(PIN_JS);
+    want_js.push_str("\" crossorigin=\"anonymous\"></script>");
+    check(contains(sr.text(), want_js.view()), "swagger: js integrity + crossorigin");
+    sw.shutdown();
+
+    // Pinned Scalar: one script, css pin not needed; multiple hashes allowed.
+    var multi = String.from(PIN_JS);
+    multi.push_str(" sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg==");
+    var sc = docs_server(cdn_cfg(.scalar_cdn).with_cdn_integrity(multi.view(), ""));
+    var ccli = sc.client();
+    let cr = ccli.get("/docs").send();
+    discard cr.assert_ok();
+    var want_sc = String.from("<script src=\"https://cdn.example.test/ui\" integrity=\"");
+    want_sc.push_str(multi.view());
+    want_sc.push_str("\" crossorigin=\"anonymous\"></script>");
+    check(contains(cr.text(), want_sc.view()), "scalar: js integrity + crossorigin");
+    sc.shutdown();
 }
 
 fn test_js_string_escape() {
@@ -875,5 +964,6 @@ fn main() {
     test_docs_html_escapes_title_keeps_utf8();
     test_js_string_escape();
     test_swagger_docs_csp_hashes_inline_script();
+    test_cdn_docs_require_sri();
     test_spec_endpoint_bytes_etag();
 }

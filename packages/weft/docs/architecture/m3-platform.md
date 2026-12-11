@@ -820,6 +820,9 @@ pub struct OpenApiConfig impl unsafe Share, unsafe Transfer {
     pub docs_path: String?;         // default null (disabled by default; opt-in e.g. "/docs")
     pub docs_ui: DocsUi;            // default .builtin_html when docs_path != null
     pub cdn_url: String;            // configurable Swagger/Scalar asset URL when using CDN modes
+    pub cdn_js_integrity: String;   // SRI pin for the CDN script (with_cdn_integrity)
+    pub cdn_css_integrity: String;  // SRI pin for swagger-ui.css (Scalar: unused)
+    pub cdn_allow_unpinned: bool;   // allow_unpinned_cdn(): explicit opt-out of SRI
     pub pretty_json: bool;          // default true
     pub include_untagged_routes: bool; // include closure routes registered via App.get/post/ws
     pub require_auth: bool;         // protect /openapi.json and /docs behind AuthFilter when true
@@ -832,6 +835,7 @@ pub struct OpenApiConfig impl unsafe Share, unsafe Transfer {
 - `<script>` string literals: `openapi::js_string_escape` — `\` -> `\\`; `'` `"` `<` `>` `&` -> `'` `"` `<` `>` `&`; bytes < 0x20 and 0x7F -> `\u00XX`; U+2028 / U+2029 -> ` ` / ` `; other UTF-8 kept. No `</script>` breakout, no line-terminator break. (No std JS-string escape yet — std gap.)
 - Inline code pinned by CSP hash, never `'unsafe-inline'` for script: builtin explorer `script-src 'sha256-..'; style-src 'sha256-..'`; Swagger `script-src <cdn origin> 'sha256-..'` (style keeps `'unsafe-inline'`, Swagger UI injects styles). All modes add `base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. Hash = `sha256` + base64 of the exact inline body (`csp_hash_source`).
 - Validates `cdn_url` when `docs_ui` is `.swagger_cdn` or `.scalar_cdn`: MUST start with `"https://"` and contain no whitespace/quotes/control chars, failing fast with `ConfigError` at `HostBuilder.build()`.
+- CDN assets pinned by Subresource Integrity (review S1): `OpenApiConfig.with_cdn_integrity(js, css)` -> `integrity="sha384-..." crossorigin="anonymous"` on the CDN `<script>` (and Swagger's `<link rel=stylesheet>`). SRI metadata = space-separated `sha256-` / `sha384-` / `sha512-` + base64 tokens, validated (anything else -> `ConfigError(.config_validation)`). A CDN `docs_ui` without pins (Swagger: js + css; Scalar: js) -> `ConfigError` at build unless `allow_unpinned_cdn()` (explicit: a compromised CDN then runs script on the docs origin). No pinned defaults: weft ships no default `cdn_url` / version, so the app pins the exact versioned file it names (`openssl dgst -sha384 -binary f.js | openssl base64 -A`). `builtin_html` needs no CDN (default, recommended).
 - Emits strict security headers on `/docs`: `Content-Security-Policy` (`default-src 'none'; connect-src 'self'; script-src ...; style-src ...`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`.
 
 **`/openapi.json` serving** (S4, audit #15): spec built once at mount (after every route is registered, `HostBuilder.build` step 6.3), held as `SpecPayload { json, etag }` (strong ETag = quoted base64 sha256). Per request: `If-None-Match` match -> `304` (empty body); else `200 application/json`, `ETag`, `Cache-Control: no-cache`, `X-Content-Type-Options: nosniff`. One memcpy per request: `ResponseBody` has no shared-bytes variant (std gap). Routes added after mount are not in the spec (none can be: build is the last registration point). Both endpoints carry `openapi.hide`; `allow_anonymous` unless `OpenApiConfig.require_auth` -> served under `require_auth_by_default` (tested).
