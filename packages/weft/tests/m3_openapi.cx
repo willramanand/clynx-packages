@@ -600,12 +600,12 @@ pub fn CatalogCtrl.file(self: &Self, ctx: &mut RequestContext, input: FileInput)
     return Response.text(200, input.rest.view());
 }
 
-@ctrl::Get { path: "/{id}/secret" }
+@ctrl::Get { path: "/secret" }
 @openapi::HideFromDocs
-pub fn CatalogCtrl.secret(self: &Self, ctx: &mut RequestContext, input: ShowInput): Response {
+pub fn CatalogCtrl.secret(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput): Response {
     discard self;
     discard &*ctx;
-    discard move input;
+    discard _q;
     return Response.text(200, "s");
 }
 
@@ -767,7 +767,7 @@ fn test_spec_validity_and_schemas() {
             check(!has_param(show.get("parameters"), "svc"), "@FromServices omitted");
             check(!has_param(show.get("parameters"), "me"), "@FromPrincipal omitted");
             check(!contains(text.view(), "CatalogSvc"), "service type not in spec");
-            check(is_missing(paths.get("/items/{id}/secret")), "@HideFromDocs method omitted");
+            check(is_missing(paths.get("/items/secret")), "@HideFromDocs method omitted");
             check(is_missing(paths.get("/internal/x")), "@HideFromDocs controller omitted");
             check(is_missing(paths.get("/openapi.json")) && is_missing(paths.get("/docs")), "spec + docs endpoints not self-documented");
         },
@@ -1067,7 +1067,10 @@ fn test_docs_anonymous_under_require_auth_by_default() {
     discard cli.get("/docs").send().assert_ok().assert_content_type("text/html");
     discard cli.get("/items/7").send().assert_ok();
     discard cli.get("/internal/x").send().assert_ok();
-    discard cli.get("/items/7/secret").send().assert_status(401);
+    // Static siblings of /items/{id} win regardless of registration order (router precedence).
+    discard cli.get("/items/hello").send().assert_ok();
+    check(sv_eq(cli.get("/items/hello").send().text(), "hi"), "/items/hello -> hello action, not {id}");
+    discard cli.get("/items/secret").send().assert_status(401);
     srv.shutdown();
 }
 
