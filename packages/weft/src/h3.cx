@@ -25,8 +25,10 @@ pub fn serve_endpoint_with_drain(
 ): bool fails quic::Error {
     let svc = (*app).clone();
     let limits = (*app).get().limits();
-    let handler = fn [move svc](req: Request): Response {
-        return svc.get().dispatch(move req);
+    // std's HTTP/3 handler has no per-exchange Context: requests see the serving one (shutdown).
+    let scope = ctx.clone();
+    let handler = fn [move svc, move scope](req: Request): Response {
+        return svc.get().dispatch_with_context(move req, &scope);
     };
     return std_h3::serve_handler_endpoint_with_drain(
         move handler,
@@ -63,8 +65,9 @@ pub fn serve_with_drain(
 ): bool fails quic::Error {
     let svc = (*app).clone();
     let limits = (*app).get().limits();
-    let handler = fn [move svc](req: Request): Response {
-        return svc.get().dispatch(move req);
+    let scope = ctx.clone();
+    let handler = fn [move svc, move scope](req: Request): Response {
+        return svc.get().dispatch_with_context(move req, &scope);
     };
     return std_h3::serve_handler_with_drain(
         move handler,

@@ -779,6 +779,8 @@ pub ref struct RequestContext {
     app_ptr: (const App*)?;
     body: BodySource;
     auth_ran: bool;
+    // Serving scope (audit #6): server shutdown / deadline; `Context.none()` for `dispatch`.
+    scope: Context;
 }
 
 drop fn RequestContext(self: &mut RequestContext) {
@@ -799,10 +801,24 @@ drop fn RequestContext(self: &mut RequestContext) {
 
 /// Creates a `RequestContext` from an already-populated `Request` (used by `app.dispatch`).
 pub fn RequestContext.from_request(req: Request, max_body_bytes: usize): Self {
-    return RequestContext.with_body(move req, BodySource.detached(max_body_bytes));
+    return RequestContext.with_body(move req, BodySource.detached(max_body_bytes), Context.none());
 }
 
-fn RequestContext.with_body(req: Request, body: BodySource): Self {
+/// Like `from_request`, with `ctx` as the request's cancellation scope (`context()`): an
+/// in-memory dispatch that still sees a deadline or cancellation (tests, embedding hosts).
+pub fn RequestContext.from_request_with_context(req: Request, max_body_bytes: usize, ctx: &Context): Self {
+    return RequestContext.with_body(move req, BodySource.detached(max_body_bytes), ctx.clone());
+}
+
+/// The request's cancellation scope: cancelled when the server shuts down (or the transport
+/// gives up on the exchange), carrying its deadline if any. Handlers, filters and health checks
+/// pass it to blocking calls (`ctx.context().wait(..)`, std I/O taking a `&Context`) so a
+/// shutdown or deadline ends their work. `Context.none()` (never done) for a plain `dispatch`.
+pub fn RequestContext.context(self: &Self): &Context from self {
+    return &self.scope;
+}
+
+fn RequestContext.with_body(req: Request, body: BodySource, scope: Context): Self {
     return RequestContext {
         req: move req,
         handler_ran: false,
@@ -819,6 +835,7 @@ fn RequestContext.with_body(req: Request, body: BodySource): Self {
         app_ptr: null,
         body: move body,
         auth_ran: false,
+        scope: move scope,
     };
 }
 
@@ -1980,13 +1997,19 @@ pub fn App.dispatch(self: &Self, req: Request): Response {
     return self.dispatch_ctx(&mut ctx);
 }
 
+/// `dispatch` under `ctx` (`RequestContext.context()`): handlers see its cancellation and deadline.
+pub fn App.dispatch_with_context(self: &Self, req: Request, ctx: &Context): Response {
+    var rc = RequestContext.from_request_with_context(move req, self.server_limits.max_body_bytes, ctx);
+    return self.dispatch_ctx(&mut rc);
+}
+
 // --- Serving: `App` runs on `std::http::server::Server` --------------------------------------
 
 /// Runs the pipeline on one transport `Exchange` (`ExchangeHandler`): wraps the request and its
-/// body state in a `RequestContext`.
+/// body state in a `RequestContext`, keeping the serving Context (`RequestContext.context()`).
 pub fn App.handle(self: &Self, ex: Exchange): Response {
-    let (req, body) = (move ex).into_parts();
-    var ctx = RequestContext.with_body(move req, move body);
+    let (req, body, scope) = (move ex).into_parts();
+    var ctx = RequestContext.with_body(move req, move body, move scope);
     return self.dispatch_ctx(&mut ctx);
 }
 
