@@ -749,7 +749,31 @@ fn check_range_target(t: &RangeTarget, path: StringView, tag: StringView): bool 
         ok_all = fail(tag);
         discard fail("range: if-range date");
     }
+    // A number past u64 is a syntax error, not a huge position: Range ignored, full 200.
+    let r13 = range_get(t, path, "bytes=0-99999999999999999999999", null);
+    if (r13.status.code != 200 || r13.body_bytes().len() != 16) {
+        ok_all = fail(tag);
+        discard fail("range: overflow last-pos");
+    }
+    let r14 = range_get(t, path, "bytes=99999999999999999999999-", null);
+    if (r14.status.code != 200 || r14.body_bytes().len() != 16) {
+        ok_all = fail(tag);
+        discard fail("range: overflow first-pos");
+    }
+    let r15 = range_get(t, path, "bytes=-99999999999999999999999", null);
+    if (r15.status.code != 200 || r15.body_bytes().len() != 16) {
+        ok_all = fail(tag);
+        discard fail("range: overflow suffix");
+    }
     if let etag = r1.headers.get("ETag") {
+        // If-Range needs a strong match (RFC 9110 §13.1.5): the weak form of our own ETag -> 200.
+        var weak = String.from("W/");
+        weak.push_str(etag);
+        let r16 = range_get(t, path, "bytes=2-5", weak.view());
+        if (r16.status.code != 200 || r16.body_bytes().len() != 16) {
+            ok_all = fail(tag);
+            discard fail("range: if-range weak etag");
+        }
         let r12 = range_get(t, path, "bytes=2-5", etag);
         if (r12.status.code != 206 || !body_is(&r12, "2345")) {
             ok_all = fail(tag);
@@ -785,6 +809,15 @@ fn check_range(): bool {
     if (!write_or_fail(&big_path, big.as_slice())) {
         return false;
     }
+    if (!write_or_fail(&root.view().join("e.bin"), "".bytes())) {
+        return false;
+    }
+    let huge_len: usize = 9 * 1024 * 1024;
+    var huge_bytes = ArrayList<u8>.new();
+    huge_bytes.resize_zeroed(huge_len);
+    if (!write_or_fail(&root.view().join("huge.bin"), huge_bytes.as_slice())) {
+        return false;
+    }
     let dir = match weft::StaticDir.new(&root, weft::StaticConfig.default()) {
         ok(s) => move s,
         err(_) => {
@@ -797,9 +830,29 @@ fn check_range(): bool {
     }
     var assets = weft::StaticAssets.new(weft::StaticConfig.default());
     assets.add("/r.bin", "0123456789ABCDEF".bytes());
+    assets.add("/e.bin", "".bytes());
     let ta = RangeTarget { dir: null, assets: move assets };
     if (!check_range_target(&ta, "/r.bin", "range target: StaticAssets")) {
         ok_all = false;
+    }
+    // Suffix range on a zero-length representation: nothing is satisfiable -> 416 */0.
+    let er = range_get(&td, "/e.bin", "bytes=-5", null);
+    if (er.status.code != 416 || !header_is(&er, "Content-Range", "bytes */0")) {
+        ok_all = fail("range: suffix on empty file (StaticDir)");
+    }
+    let ea = range_get(&ta, "/e.bin", "bytes=-5", null);
+    if (ea.status.code != 416 || !header_is(&ea, "Content-Range", "bytes */0")) {
+        ok_all = fail("range: suffix on empty asset (StaticAssets)");
+    }
+    // Multi-range payload above the 8 MiB buffering cap on disk: Range ignored, full 200
+    // (streamed), never a buffered multi-megabyte multipart body.
+    let huge = range_get(&td, "/huge.bin", "bytes=0-4194303, 4194305-8400000", null);
+    if (huge.status.code != 200 || huge.content_length() != huge_len as u64) {
+        ok_all = fail("range: multi-range over 8 MiB cap");
+    }
+    let huge_ok = range_get(&td, "/huge.bin", "bytes=0-1, 9000000-9000001", null);
+    if (huge_ok.status.code != 206) {
+        ok_all = fail("range: small multi-range on huge file");
     }
 
     // Large offset, small span: exact bytes from the seek target.
