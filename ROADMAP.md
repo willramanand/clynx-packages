@@ -38,6 +38,11 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 
 - [ ] G0.4 Linux (+ later macOS) CI for cairn: no `.github/workflows` today → F2-class breaks go unseen. Also loosen
       the exact clang `23.1.1` pin to an accepted patch range (or a documented override); write the Linux build doc.
+- [ ] G0.6 Borrowck (found weft M3 S3, 2026-12-11): `&mut` method call straight through a `&mut` field of a `&mut Self`
+      ref struct fails `E0902: reference liveness could not be established`; explicit reborrow compiles. Repro:
+      `ref struct Session { conn: &mut Conn; }` + `fn Session.bump(self: &mut Self): i32 { let v = self.conn.bump(); return v; }`
+      → E0902; `let c = &mut *self.conn; return c.bump();` OK; field write `self.conn.n += 1` OK. Workaround in
+      `packages/weft/src/ws.cx` (`WsSession`).
 
 ## G1 — std: cross-cutting foundations
 
@@ -69,6 +74,14 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 - [x] G3.2 `std::http::websocket` (RFC 6455 client + server upgrade on `std::http::server` Exchange; RFC 8441 over h2). (`d546cf216`)
 - [x] G3.3 `std::net::dns`: resolver for SRV / TXT / MX / CAA, system config, timeouts (beyond `resolve_host`). (`e8d6495a0`)
 - [x] G3.4 `std::net::smtp` client (STARTTLS, AUTH) + MIME message builder. (`9c636dbd9`)
+- [ ] G3.5 WebSocket graceful close after cancel (found weft M3 S3): on HTTP/1.1 (TCP + TLS) a cancelled read fires
+      `stream_abort_hook` (`std/net/tcp.cx`: `CancelIoEx` + `shutdown(SD_BOTH)` / `SHUT_RDWR`) → write half gone, server
+      can't send Close(1001) on shutdown; peer sees EOF. H2 upgraded streams only wake waiters → fine. Fix: keep the
+      write half of an upgraded stream open after a cancelled read, or std server sends Close(1001) itself. Then flip
+      `STD_H1_CANCEL_KEEPS_WRITE_HALF` in `packages/weft/tests/m3_ws.cx`.
+- [ ] G3.6 `std::http::message::Request` exposes scheme / is-secure (found weft M3 S3): std drops `:scheme` and has no
+      TLS flag, so weft's WS same-origin check can't tell `http` from `https` per request (falls back to
+      "every listener TLS" → https/wss Origins only). Per-request flag → exact RFC 6454 tuple compare, mixed hosts too.
 
 ## G4 — std: terminal
 
