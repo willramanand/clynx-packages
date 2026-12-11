@@ -38,6 +38,11 @@ import weft::host::HostBuilder;
 import weft::router::ConfigError;
 import weft::router::RequestContext;
 import weft::testkit::TestServer;
+import weft::router::RouteMeta;
+import weft::ws;
+import weft::ws::WsRouteConfig;
+import weft::ws::WsSession;
+import std::context::Context;
 
 // --- Vectors ---
 
@@ -1482,6 +1487,65 @@ fn test_with_tag_no_csrf_config_error() {
     }
 }
 
+// --- Fix round 3: handler auth gate (no AuthFilter ran on an auth route -> 500) ---
+
+fn role_meta(): RouteMeta {
+    var m = RouteMeta.new();
+    auth::require_role(&mut m, "admin");
+    return move m;
+}
+
+fn add_role_closure(app: &mut weft::App, meta: RouteMeta) {
+    match app.route_with_meta(.get, "/c", move meta, fn(ctx: &mut RequestContext): Response {
+        discard &*ctx;
+        return Response.text(200, "open");
+    }) {
+        ok() => {},
+        err(ce) => { discard io::stderr().write_str(ce.detail.view()); fail("route_with_meta /c"); },
+    }
+}
+
+fn test_auth_gate_fail_closed() {
+    // (1) Bare App, no auth: closure + require_role -> 500, never the handler.
+    var a = weft::App.new();
+    add_role_closure(&mut a, role_meta());
+    let ra = dispatch_get(&a, "/c");
+    check(ra.status.code == 500, "no-auth closure require_role -> 500");
+    check(body_has(&ra, "no AuthFilter ran"), "gate detail names the missing AuthFilter");
+
+    // (2) Bare App, no auth: ws_route(require_auth) must not reach the upgrade handler.
+    var b = weft::App.new();
+    match ws::ws_route(&mut b, "/w", WsRouteConfig.new().require_auth(), fn(s: &mut WsSession, c: &Context) {
+        discard &*s;
+        discard c;
+    }) {
+        ok() => {},
+        err(_) => { fail("ws_route /w"); return; },
+    }
+    check(dispatch_get(&b, "/w").status.code == 500, "no-auth ws require_auth -> 500");
+
+    // (3) install_auth_registry, then a raw FilterRegistry extension replaces it (no AuthFilter).
+    var d = weft::App.new();
+    auth::install_auth_registry(&mut d, jwt_registry());
+    d.set_extension(FilterRegistry.new());
+    add_role_closure(&mut d, role_meta());
+    check(dispatch_get(&d, "/c").status.code == 500, "raw FilterRegistry replace -> 500");
+
+    // (4) Hand-set uses_filter_pipeline on a closure skips the global runner: still gated.
+    var e = weft::App.new();
+    auth::install_auth_registry(&mut e, jwt_registry());
+    var m = role_meta();
+    m.uses_filter_pipeline = true;
+    add_role_closure(&mut e, move m);
+    check(dispatch_get(&e, "/c").status.code == 500, "hand-set uses_filter_pipeline -> 500");
+
+    // With AuthFilter wired the same closure is a normal 401 (gate passes, AuthFilter decides).
+    var ok_app = weft::App.new();
+    auth::install_auth_registry(&mut ok_app, jwt_registry());
+    add_role_closure(&mut ok_app, role_meta());
+    check(dispatch_get(&ok_app, "/c").status.code == 401, "wired closure require_role -> 401");
+}
+
 fn test_jwt_audience_policy() {
     let s = hs256_signer(null, 3);
     let now: i64 = 1700000000;
@@ -1712,6 +1776,7 @@ fn main(): i32 {
     test_bare_app_install_auth_registry_wires_filter();
     test_bare_app_authorize_without_filter_rejected();
     test_with_tag_no_csrf_config_error();
+    test_auth_gate_fail_closed();
     test_jwt_audience_policy();
     test_server_api_key();
     test_server_csrf_method_allowlist();

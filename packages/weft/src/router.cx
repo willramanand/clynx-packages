@@ -712,6 +712,7 @@ pub ref struct RequestContext {
     di_scope: DiScopeHandle?;
     app_ptr: (const App*)?;
     body: BodySource;
+    auth_ran: bool;
 }
 
 drop fn RequestContext(self: &mut RequestContext) {
@@ -751,7 +752,56 @@ fn RequestContext.with_body(req: Request, body: BodySource): Self {
         di_scope: null,
         app_ptr: null,
         body: move body,
+        auth_ran: false,
     };
+}
+
+/// Records that an auth enforcer (`AuthFilter`, or custom middleware enforcing the route's
+/// `auth.*` tags) ran for this request; the handler auth gate requires it on auth routes.
+pub fn RequestContext.mark_auth_ran(self: &mut Self) {
+    self.auth_ran = true;
+}
+
+/// True once `mark_auth_ran()` was called for this request.
+pub fn RequestContext.auth_enforced(self: &Self): bool {
+    return self.auth_ran;
+}
+
+/// Fail-closed handler gate: when the matched route's tags demand authentication and no auth
+/// enforcer ran, returns a `500` `ProblemDetails` (configuration error) instead of the handler.
+/// Called at every point that invokes a route handler.
+pub fn RequestContext.auth_gate(self: &Self): Response? {
+    if (self.auth_ran || !route_tags_demand_auth(&self.route_tags)) {
+        return null;
+    }
+    return auth_gate_denied();
+}
+
+/// True when `tags` carry a D11 auth requirement (plain tag strings; `auth.anonymous=true` and
+/// no requirement -> false). A conflict tag counts as a requirement (fail closed).
+pub fn route_tags_demand_auth(tags: &ArrayList<QueryParam>): bool {
+    if (find_tag(tags, "auth.conflict") != null) {
+        return true;
+    }
+    if let a = find_tag(tags, "auth.anonymous") {
+        if (a.byte_len() == 4 && a.starts_with("true")) {
+            return false;
+        }
+    }
+    return find_tag(tags, "auth.required") != null
+        || find_tag(tags, "auth.schemes") != null
+        || find_tag(tags, "auth.roles_all") != null
+        || find_tag(tags, "auth.roles_any") != null
+        || find_tag(tags, "auth.scopes") != null
+        || find_tag(tags, "auth.policy") != null;
+}
+
+fn auth_gate_denied(): Response {
+    return Response.problem(
+        500,
+        "Configuration Error",
+        "route requires authentication but no AuthFilter ran; configure an AuthRegistry (install_auth_registry / HostBuilder auth)"
+    );
 }
 
 /// True once `read_body()` or `body_stream*()` succeeded for this request (read-only: the
@@ -1299,10 +1349,16 @@ pub fn Next.run(self: &mut Self, ctx: &mut RequestContext): Response {
         // Stage 2..4: Run through global D4 filter runner if installed and route doesn't manage filters itself.
         ctx.last_stage = .handler;
         var resp: Response? = null;
-        if (!route.meta.uses_filter_pipeline) {
-            if let runner = &(*app_ptr).global_filter_runner {
-                resp = runner(ctx, &route.meta, &route.handler);
+        if (route.meta.uses_filter_pipeline) {
+            // A pipeline handler runs AuthFilter itself (mount tags `auth.filter`); a closure with a
+            // hand-set flag never would, so an auth route without that tag fails closed here.
+            if (route_tags_demand_auth(&route.meta.tags) && route.meta.get_tag("auth.filter") == null) {
+                resp = auth_gate_denied();
             }
+        } else if let runner = &(*app_ptr).global_filter_runner {
+            resp = runner(ctx, &route.meta, &route.handler);
+        } else {
+            resp = ctx.auth_gate();
         }
         var final_resp = Response.no_content();
         if let r = move resp {

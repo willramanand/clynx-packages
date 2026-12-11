@@ -873,6 +873,10 @@ fn call_action_phase<ref B, ref H: Fn(&mut RequestContext): Response>(
     data: u8*,
     ctx: &mut RequestContext
 ): Response {
+    // Shared choke point for every filtered handler: no AuthFilter ran on an auth route -> 500.
+    if let deny = ctx.auth_gate() {
+        return move deny;
+    }
     unsafe {
         let env_ptr = memory::transmute<const PipelineEnv<B, H>*>(data);
         return invoke_handler_ref(&*(*env_ptr).handler_ptr, ctx);
@@ -975,6 +979,9 @@ pub fn install_filter_registry(app: &mut App, reg: FilterRegistry) {
             discard _cap;
             if let reg_ref = ctx.app_extension<FilterRegistry>() {
                 if (reg_ref.global_filters.is_empty()) {
+                    if let deny = ctx.auth_gate() {
+                        return move deny;
+                    }
                     return (*handler)(ctx);
                 }
                 let plan = build_phase_plan(&reg_ref.global_filters);
@@ -991,6 +998,9 @@ pub fn install_filter_registry(app: &mut App, reg: FilterRegistry) {
                         }
                     }
                 );
+            }
+            if let deny = ctx.auth_gate() {
+                return move deny;
             }
             return (*handler)(ctx);
         }

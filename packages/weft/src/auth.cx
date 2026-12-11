@@ -3179,6 +3179,7 @@ pub fn AuthFilter.before(
     fctx: &FilterContext
 ): Response? {
     discard self;
+    ctx.mark_auth_ran();
     if let conflict = fctx.tag("auth.conflict") {
         return ProblemDetails.new(500, "Configuration Error")
             .with_detail(conflict)
