@@ -11,7 +11,7 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 
 ## G0 — Toolchain (cairn) — biggest unlock
 
-- [ ] G0.1 Git deps, CPM-style (user 2026-12-08: "like CMake CPM — name the git package + commit / tag / revision in
+- [x] G0.1 Git deps, CPM-style (user 2026-12-08: "like CMake CPM — name the git package + commit / tag / revision in
       clynx.toml, it pulls + links"). **Exists today** (`cairn/docs/manual/10-modules.md:291`, `src/git_source.cpp`):
       `{ git, rev = <full 40-hex> }`, shared cache, checksum in lock, `--offline` / `--locked`, hardened fetch (no
       hooks / filters / global config), lock `subdir` rows. **Add:**
@@ -80,7 +80,7 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 | --- | --- | --- |
 | weft | web framework (MVC, DI, config, auth, OpenAPI) | M0 in progress |
 | syn | secret storage | M1 in progress |
-| warp + pg / mysql / mssql | sql framework + drivers split from std::sql | design pass |
+| warp + pg / mysql / mssql | sql framework (Typed SQL Toolkit + Micro-ORM + Migrations: Dapper+ `meta` mapping, dialect query builder, migrations, `with_tx` + `std::diag`) + drivers split from std::sql | design pass (locked 2026-12-10) |
 | shuttle | gRPC + protobuf: `protoc` plugin / `meta` codegen, h2 transport | — |
 | skein | templating (text + auto-escaped html), feeds weft D13 views | — |
 | knot | auth tokens: JOSE / JWT, OAuth2 + OIDC client, feeds weft D11 | — |
