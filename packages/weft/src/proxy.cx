@@ -80,6 +80,8 @@ pub fn IpNet.parse(text: StringView): IpNet fails ConfigError {
     };
     var bytes: u8[16] = [0; 16];
     var v4 = false;
+    var mapped = false;
+    var mapped_octets: u8[4] = [0; 4];
     match ip {
         .v4 { addr } => {
             let o = addr.octets();
@@ -92,6 +94,10 @@ pub fn IpNet.parse(text: StringView): IpNet fails ConfigError {
         },
         .v6 { addr } => {
             bytes = addr.octets();
+            if let m = addr.to_ipv4_mapped() {
+                mapped = true;
+                mapped_octets = m.octets();
+            }
         },
     }
     let max: u32 = if (v4) { 32 } else { 128 };
@@ -115,6 +121,21 @@ pub fn IpNet.parse(text: StringView): IpNet fails ConfigError {
             return err(ConfigError.of(.config_validation, "trusted_proxies", "CIDR prefix out of range"));
         }
         prefix = v;
+    }
+    if (mapped) {
+        // `contains` matches IPv4-mapped addresses as IPv4, so an IPv4-mapped network
+        // (`::ffff:10.0.0.0/104`) is stored as the IPv4 network it names (`10.0.0.0/8`).
+        if (prefix < 96) {
+            return err(ConfigError.of(.config_validation, "trusted_proxies", "IPv4-mapped network needs a prefix of at least 96"));
+        }
+        bytes = [0; 16];
+        var i: usize = 0;
+        while (i < 4) {
+            bytes[i] = mapped_octets[i];
+            i += 1;
+        }
+        v4 = true;
+        prefix -= 96;
     }
     return ok(IpNet { bytes: bytes, v4: v4, prefix: prefix as u8 });
 }
@@ -246,8 +267,21 @@ fn parse_node_ip(raw: StringView): IpAddr? {
         return null;
     }
     if (b[0] == 0x5B) {
-        // "[v6]" or "[v6]:port"
+        // "[v6]" or "[v6]:port": after `]` only the end or `:` + 1..5 digits may follow.
         if let close = t.find("]") {
+            let rest = b.len() - close - 1;
+            if (rest > 0) {
+                if (b[close + 1] != 0x3A || rest < 2 || rest > 6) {
+                    return null;
+                }
+                var k = close + 2;
+                while (k < b.len()) {
+                    if (b[k] < 0x30 || b[k] > 0x39) {
+                        return null;
+                    }
+                    k += 1;
+                }
+            }
             let inner = t.slice(1, close);
             match Ipv6Addr.parse(inner) {
                 ok(v6) => {
