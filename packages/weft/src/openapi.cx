@@ -3589,17 +3589,33 @@ pub fn mount_openapi_endpoints(app: &mut App) fails ConfigError {
     return ok();
 }
 
+/// Pre-rendered spec + strong ETag, shared read-only by every request.
+///
+/// SAFETY: Immutable owned strings after construction.
+struct SpecPayload impl unsafe Share, unsafe Transfer {
+    json: String;
+    etag: String;
+}
+
+/// Clients revalidate with `If-None-Match` (cheap 304) instead of caching a stale spec.
+const SPEC_CACHE_CONTROL: StringView = "no-cache";
+
 fn mount_openapi_endpoints_cfg(app: &mut App, cfg: OpenApiConfig) fails ConfigError {
 
     if (cfg.docs_path != null && (cfg.docs_ui == .swagger_cdn || cfg.docs_ui == .scalar_cdn)) {
         try validate_cdn_url(cfg.cdn_url.view());
     }
 
+    // Built once at mount (routes are frozen by then); every request serves the same bytes.
     var spec_json = String.from("{}");
     if let doc = openapi_document(&*app) {
         spec_json = doc.to_json(cfg.pretty_json);
     }
-    let shared_json = AtomicShared.new(move spec_json);
+    let spec = SpecPayload {
+        etag: conditional::etag_from_bytes(spec_json.view().bytes()),
+        json: move spec_json,
+    };
+    let shared_spec = AtomicShared.new(move spec);
 
     var spec_meta = RouteMeta.new();
     spec_meta.set_tag("openapi.hide", "true");
@@ -3613,11 +3629,19 @@ fn mount_openapi_endpoints_cfg(app: &mut App, cfg: OpenApiConfig) fails ConfigEr
         .get,
         cfg.spec_path.view(),
         move spec_meta,
-        fn [move shared_json](ctx: &mut RequestContext): Response {
-            discard &*ctx;
-            var bytes = ArrayList<u8>.new();
-            bytes.extend_from_slice(shared_json.get().view().bytes());
-            return Response.bytes(200, "application/json; charset=utf-8", move bytes);
+        fn [move shared_spec](ctx: &mut RequestContext): Response {
+            let payload = shared_spec.get();
+            if (conditional::if_none_match_matches(&ctx.req, payload.etag.view())) {
+                return conditional::not_modified_response(payload.etag.view(), SPEC_CACHE_CONTROL, true);
+            }
+            // std ResponseBody has no shared / borrowed-bytes variant: one copy per request.
+            var bytes = ArrayList<u8>.with_capacity(payload.json.view().bytes().len());
+            bytes.extend_from_slice(payload.json.view().bytes());
+            var resp = Response.bytes(200, "application/json", move bytes);
+            discard resp.headers.set("ETag", payload.etag.view());
+            discard resp.headers.set("Cache-Control", SPEC_CACHE_CONTROL);
+            discard resp.headers.set("X-Content-Type-Options", "nosniff");
+            return move resp;
         }
     );
 

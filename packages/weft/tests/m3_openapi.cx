@@ -149,8 +149,39 @@ fn test_js_string_escape() {
     check(sv_eq(openapi::js_string_escape("日本語").view(), "日本語"), "js_string_escape: CJK unchanged");
 }
 
+// --- /openapi.json serving (audit #15) ---
+
+fn test_spec_endpoint_bytes_etag() {
+    var srv = docs_server(OpenApiConfig.new("Etag", "2.0.0"));
+    var cli = srv.client();
+    let r1 = cli.get("/openapi.json").send();
+    discard r1.assert_ok().assert_header("Content-Type", "application/json");
+    discard r1.assert_header("Cache-Control", "no-cache");
+    discard r1.assert_header("X-Content-Type-Options", "nosniff");
+    var etag = String.new();
+    if let e = r1.headers.get("ETag") {
+        etag = String.from(e);
+    } else {
+        fail("spec: ETag missing");
+    }
+    check(etag.view().starts_with("\""), "spec: strong quoted ETag");
+    let r2 = cli.get("/openapi.json").send();
+    discard r2.assert_ok();
+    check(sv_eq(r1.text(), r2.text()), "spec: identical bytes across requests");
+    if let e2 = r2.headers.get("ETag") {
+        check(sv_eq(e2, etag.view()), "spec: stable ETag");
+    }
+    let r3 = cli.get("/openapi.json").header("If-None-Match", etag.view()).send();
+    discard r3.assert_status(304);
+    check(r3.text().byte_len() == 0, "spec: 304 has no body");
+    let r4 = cli.get("/openapi.json").header("If-None-Match", "\"other\"").send();
+    discard r4.assert_ok();
+    srv.shutdown();
+}
+
 fn main() {
     test_docs_html_escapes_title_keeps_utf8();
     test_js_string_escape();
     test_swagger_docs_csp_hashes_inline_script();
+    test_spec_endpoint_bytes_etag();
 }
