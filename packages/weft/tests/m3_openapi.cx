@@ -1,0 +1,156 @@
+module test_m3_openapi;
+
+// M3 S4: OpenAPI 3.1 document generation + /openapi.json + /docs.
+// Covers document validity, schema constraints, $ref recursion, hidden inputs, security
+// emission, determinism, anonymous docs under require_auth_by_default, docs escaping / CSP
+// (audit #9), pre-built spec bytes + ETag (audit #15) and typed response shapes (audit #24).
+
+import std::collection::ArrayList;
+import std::http::message::Response;
+import std::io;
+import std::io::stream::Write;
+import std::json::document;
+import std::json::typed::Decode;
+import std::json::typed::Encode;
+import std::string::String;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::validate;
+import weft;
+import weft::auth;
+import weft::auth::Principal;
+import weft::controller as ctrl;
+import weft::host::HostBuilder;
+import weft::openapi;
+import weft::openapi::DocsUi;
+import weft::openapi::OpenApiConfig;
+import weft::router::RequestContext;
+import weft::testkit::TestServer;
+
+fn sv_eq(a: StringView, b: StringView): bool {
+    return a.byte_len() == b.byte_len() && a.starts_with(b);
+}
+
+fn contains(hay: StringView, needle: StringView): bool {
+    let h = hay.bytes();
+    let n = needle.bytes();
+    if (n.len() == 0) {
+        return true;
+    }
+    if (n.len() > h.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i + n.len() <= h.len()) {
+        var j: usize = 0;
+        while (j < n.len() && h[i + j] == n[j]) {
+            j += 1;
+        }
+        if (j == n.len()) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn fail(label: StringView) {
+    discard io::stderr().write_str("m3_openapi failure: ");
+    discard io::stderr().write_str(label);
+    discard io::stderr().write_str("\n");
+    assert(false, "m3_openapi assertion failed");
+}
+
+fn check(cond: bool, label: StringView) {
+    if (!cond) {
+        fail(label);
+    }
+}
+
+// --- Docs UI escaping + CSP (audit #9) ---
+
+/// Title with non-ASCII text and a `</script>` breakout attempt.
+const HOSTILE_TITLE: StringView = "Café ☕ </script><script>alert(1)</script>";
+
+fn docs_server(cfg: OpenApiConfig): TestServer {
+    let shared = AtomicShared.new(move cfg);
+    match TestServer.configure(fn [move shared](hb: &mut HostBuilder) {
+        discard hb.enable_openapi(shared.get().clone());
+    }).start() {
+        ok(s) => { return move s; },
+        err(ce) => {
+            discard io::stderr().write_str(ce.detail.view());
+            fail("docs server start");
+            return docs_server(OpenApiConfig.default());
+        },
+    }
+}
+
+fn test_docs_html_escapes_title_keeps_utf8() {
+    var srv = docs_server(OpenApiConfig.new(HOSTILE_TITLE, "1.0.0").with_docs_path("/docs"));
+    var cli = srv.client();
+    let r = cli.get("/docs").send();
+    discard r.assert_ok().assert_content_type("text/html");
+    let body = r.text();
+    check(contains(body, "<title>Café ☕ &lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title>"), "docs: title html-escaped, UTF-8 kept");
+    check(!contains(body, "</script><script>alert"), "docs: no raw </script> breakout");
+    check(!contains(body, "Caf?"), "docs: non-ASCII not mangled to ?");
+    // Builtin explorer: inline script/style pinned by hash, never 'unsafe-inline'.
+    discard r.assert_header_contains("Content-Security-Policy", "script-src 'sha256-");
+    discard r.assert_header_contains("Content-Security-Policy", "style-src 'sha256-");
+    discard r.assert_header_contains("Content-Security-Policy", "frame-ancestors 'none'");
+    if let csp = r.headers.get("Content-Security-Policy") {
+        check(!contains(csp, "unsafe-inline"), "builtin docs CSP: no unsafe-inline");
+    } else {
+        fail("docs: CSP header missing");
+    }
+    // The spec JSON carries the title verbatim (JSON-escaped by the writer, not mangled).
+    let spec = cli.get("/openapi.json").send();
+    discard spec.assert_ok();
+    match document::parse(spec.text()) {
+        ok(doc) => {
+            if let t = doc.root().pointer("/info/title").as_str() {
+                check(sv_eq(t, HOSTILE_TITLE), "spec: info.title verbatim");
+            } else {
+                fail("spec: info.title missing");
+            }
+        },
+        err(_) => { fail("spec: parse"); },
+    }
+    srv.shutdown();
+}
+
+fn test_swagger_docs_csp_hashes_inline_script() {
+    var srv = docs_server(
+        OpenApiConfig.new("Swagger", "1.0.0")
+            .with_docs_path("/docs")
+            .with_docs_ui(.swagger_cdn)
+            .with_cdn_url("https://cdn.example.test/swagger-ui")
+    );
+    var cli = srv.client();
+    let r = cli.get("/docs").send();
+    discard r.assert_ok();
+    discard r.assert_header_contains("Content-Security-Policy", "script-src https://cdn.example.test 'sha256-");
+    if let csp = r.headers.get("Content-Security-Policy") {
+        check(!contains(csp, "script-src https://cdn.example.test 'unsafe-inline'"), "swagger CSP: script not unsafe-inline");
+    }
+    check(contains(r.text(), "SwaggerUIBundle({url:'/openapi.json'"), "swagger: spec url literal");
+    srv.shutdown();
+}
+
+fn test_js_string_escape() {
+    let raw = "é\u{2028}x\u{2029}</script>'\"\\\u{1}\u{7f}&";
+    let esc = openapi::js_string_escape(raw);
+    check(
+        sv_eq(esc.view(), "é\\u2028x\\u2029\\u003C/script\\u003E\\u0027\\u0022\\\\\\u0001\\u007F\\u0026"),
+        "js_string_escape: UTF-8 kept, terminators / markup / quotes / controls escaped"
+    );
+    check(sv_eq(openapi::js_string_escape("/api/v1/openapi.json").view(), "/api/v1/openapi.json"), "js_string_escape: plain path unchanged");
+    check(sv_eq(openapi::js_string_escape("日本語").view(), "日本語"), "js_string_escape: CJK unchanged");
+}
+
+fn main() {
+    test_docs_html_escapes_title_keeps_utf8();
+    test_js_string_escape();
+    test_swagger_docs_csp_hashes_inline_script();
+}

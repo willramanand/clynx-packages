@@ -50,7 +50,11 @@ import router::RouteMeta;
 import router::RouteTemplate;
 import std::collection::ArrayList;
 import std::collection::array_list;
+import std::crypto::sha2;
+import std::encoding::base64;
+import std::encoding::escape;
 import std::fmt;
+import std::http::conditional;
 import std::http::message::Response;
 import std::http::types::Method;
 import std::io::buffered::ByteWriter;
@@ -3382,59 +3386,78 @@ fn validate_cdn_url(url: StringView) fails ConfigError {
     return ok();
 }
 
+/// HTML-escapes `raw` for element text and quoted attributes (`&`, `<`, `>`, `"`, `'`) via
+/// `std::encoding::escape`; non-ASCII UTF-8 passes through unchanged.
 fn html_escape(raw: StringView): String {
+    return escape::escape_attr(raw);
+}
+
+fn push_js_hex_escape(out: &mut String, ch: u8) {
+    let hex = "0123456789ABCDEF".bytes();
+    out.push_str("\\u00");
+    push_ascii_byte(out, hex[(ch >> 4) as usize]);
+    push_ascii_byte(out, hex[(ch & 15) as usize]);
+}
+
+/// Escapes `raw` for a JavaScript string literal (single- or double-quoted) embedded in an
+/// inline HTML `<script>`: `\`, quotes, `<`, `>`, `&` (no `</script>` / `<!--` breakout),
+/// C0 controls + DEL, and U+2028 / U+2029 (line terminators in pre-ES2019 engines) become
+/// `\uXXXX` / `\\`; every other UTF-8 sequence passes through unchanged.
+pub fn js_string_escape(raw: StringView): String {
     let b = raw.bytes();
-    var out = String.with_capacity(b.len());
+    var out = String.with_capacity(b.len() + 8);
+    var run: usize = 0;
     var i: usize = 0;
     while (i < b.len()) {
         let ch = b[i];
-        if (ch == b'&') {
-            out.push_str("&amp;");
-        } else if (ch == b'<') {
-            out.push_str("&lt;");
-        } else if (ch == b'>') {
-            out.push_str("&gt;");
-        } else if (ch == b'"') {
-            out.push_str("&quot;");
+        var esc: StringView? = null;
+        var esc_len: usize = 1;
+        var hex_byte = false;
+        if (ch == b'\\') {
+            esc = "\\\\";
         } else if (ch == b'\'') {
-            out.push_str("&#39;");
-        } else if (ch < 128) {
-            push_ascii_byte(&mut out, ch);
-        } else {
-            out.push('?');
+            esc = "\\u0027";
+        } else if (ch == b'"') {
+            esc = "\\u0022";
+        } else if (ch == b'<') {
+            esc = "\\u003C";
+        } else if (ch == b'>') {
+            esc = "\\u003E";
+        } else if (ch == b'&') {
+            esc = "\\u0026";
+        } else if (ch < 32 || ch == 127) {
+            hex_byte = true;
+        } else if (ch == 0xE2 && i + 2 < b.len() && b[i + 1] == 0x80 && (b[i + 2] == 0xA8 || b[i + 2] == 0xA9)) {
+            esc_len = 3;
+            if (b[i + 2] == 0xA8) {
+                esc = "\\u2028";
+            } else {
+                esc = "\\u2029";
+            }
         }
-        i += 1;
+        if (esc == null && !hex_byte) {
+            i += 1;
+            continue;
+        }
+        out.push_str(slice_sv(raw, run, i));
+        if let e = esc {
+            out.push_str(e);
+        } else {
+            push_js_hex_escape(&mut out, ch);
+        }
+        i += esc_len;
+        run = i;
     }
+    out.push_str(slice_sv(raw, run, b.len()));
     return move out;
 }
 
-fn js_string_escape(raw: StringView): String {
-    let b = raw.bytes();
-    var out = String.with_capacity(b.len());
-    var i: usize = 0;
-    while (i < b.len()) {
-        let ch = b[i];
-        if (ch == b'\\') {
-            out.push_str("\\\\");
-        } else if (ch == b'\'') {
-            out.push_str("\\'");
-        } else if (ch == b'"') {
-            out.push_str("\\\"");
-        } else if (ch == b'<') {
-            out.push_str("\\u003C");
-        } else if (ch == b'>') {
-            out.push_str("\\u003E");
-        } else if (ch == b'&') {
-            out.push_str("\\u0026");
-        } else if (ch == b'\n') {
-            out.push_str("\\n");
-        } else if (ch == b'\r') {
-            out.push_str("\\r");
-        } else if (ch >= 32 && ch < 127) {
-            push_ascii_byte(&mut out, ch);
-        }
-        i += 1;
-    }
+/// CSP source expression `'sha256-<base64>'` pinning one inline `<script>` / `<style>` body.
+fn csp_hash_source(body: StringView): String {
+    let digest = sha2::sha256(body.bytes());
+    var out = String.from("'sha256-");
+    out.push_str(base64::encode(&digest[..]).view());
+    out.push('\'');
     return move out;
 }
 
@@ -3447,6 +3470,14 @@ fn origin_from_https_url(url: StringView): String {
     return String.from(slice_sv(url, 0, i));
 }
 
+/// CSP directives shared by every docs UI: no plugins / base / forms / framing.
+const DOCS_CSP_TAIL: StringView = "; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/// Builds the docs page and its `Content-Security-Policy`.
+///
+/// Inline `<script>` / `<style>` bodies are pinned by `'sha256-...'` hashes instead of
+/// `'unsafe-inline'`, so an injection that slips past escaping still cannot run script.
+/// CDN UIs keep `style-src 'unsafe-inline'` (Swagger UI / Scalar set inline styles at runtime).
 fn build_docs_html(cfg: &OpenApiConfig): (String, String) {
     let h_title = html_escape(cfg.title.view());
     let h_desc = html_escape(cfg.description.view());
@@ -3456,13 +3487,20 @@ fn build_docs_html(cfg: &OpenApiConfig): (String, String) {
 
     if (cfg.docs_ui == .swagger_cdn) {
         let origin = origin_from_https_url(cfg.cdn_url.view());
+        var script = String.from("window.onload=function(){SwaggerUIBundle({url:'");
+        script.push_str(j_spec.view());
+        script.push_str("',dom_id:'#swagger-ui'});};");
+
         var csp = String.from("default-src 'none'; connect-src 'self'; img-src 'self' data: ");
         csp.push_str(origin.view());
         csp.push_str("; script-src ");
         csp.push_str(origin.view());
-        csp.push_str(" 'unsafe-inline'; style-src ");
+        csp.push(' ');
+        csp.push_str(csp_hash_source(script.view()).view());
+        csp.push_str("; style-src ");
         csp.push_str(origin.view());
         csp.push_str(" 'unsafe-inline'");
+        csp.push_str(DOCS_CSP_TAIL);
 
         var html = String.from("<!doctype html><html><head><meta charset=\"utf-8\"><title>");
         html.push_str(h_title.view());
@@ -3470,9 +3508,9 @@ fn build_docs_html(cfg: &OpenApiConfig): (String, String) {
         html.push_str(h_cdn.view());
         html.push_str("/swagger-ui.css\"></head><body><div id=\"swagger-ui\"></div><script src=\"");
         html.push_str(h_cdn.view());
-        html.push_str("/swagger-ui-bundle.js\"></script><script>window.onload=function(){SwaggerUIBundle({url:'");
-        html.push_str(j_spec.view());
-        html.push_str("',dom_id:'#swagger-ui'});};</script></body></html>");
+        html.push_str("/swagger-ui-bundle.js\"></script><script>");
+        html.push_str(script.view());
+        html.push_str("</script></body></html>");
         return (move html, move csp);
     }
 
@@ -3485,6 +3523,7 @@ fn build_docs_html(cfg: &OpenApiConfig): (String, String) {
         csp.push_str("; style-src ");
         csp.push_str(origin.view());
         csp.push_str(" 'unsafe-inline'");
+        csp.push_str(DOCS_CSP_TAIL);
 
         var html = String.from("<!doctype html><html><head><meta charset=\"utf-8\"><title>");
         html.push_str(h_title.view());
@@ -3496,17 +3535,24 @@ fn build_docs_html(cfg: &OpenApiConfig): (String, String) {
         return (move html, move csp);
     }
 
-    // Self-contained zero-CDN builtin HTML explorer (CSP allows inline script/style only for this document)
-    let csp = String.from(
-        "default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'"
+    // Self-contained zero-CDN builtin explorer.
+    let style = "body{font-family:system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#111}pre{background:#f5f5f5;padding:1rem;border-radius:6px;overflow:auto}";
+    var script = String.from("fetch('");
+    script.push_str(j_spec.view());
+    script.push_str(
+        "').then(function(r){return r.text();}).then(function(t){document.getElementById('spec').textContent=t;}).catch(function(e){document.getElementById('spec').textContent=String(e);});"
     );
-    var html = String.from(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>"
-    );
+    var csp = String.from("default-src 'none'; connect-src 'self'; script-src ");
+    csp.push_str(csp_hash_source(script.view()).view());
+    csp.push_str("; style-src ");
+    csp.push_str(csp_hash_source(style).view());
+    csp.push_str(DOCS_CSP_TAIL);
+
+    var html = String.from("<!doctype html><html><head><meta charset=\"utf-8\"><title>");
     html.push_str(h_title.view());
-    html.push_str(
-        "</title><style>body{font-family:system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem;color:#111}pre{background:#f5f5f5;padding:1rem;border-radius:6px;overflow:auto}</style></head><body><h1>"
-    );
+    html.push_str("</title><style>");
+    html.push_str(style);
+    html.push_str("</style></head><body><h1>");
     html.push_str(h_title.view());
     html.push_str("</h1>");
     if (!h_desc.is_empty()) {
@@ -3518,17 +3564,13 @@ fn build_docs_html(cfg: &OpenApiConfig): (String, String) {
     html.push_str(h_spec.view());
     html.push_str("\">");
     html.push_str(h_spec.view());
-    html.push_str(
-        "</a></p><pre id=\"spec\">Loading OpenAPI specification...</pre><script>fetch('"
-    );
-    html.push_str(j_spec.view());
-    html.push_str(
-        "').then(function(r){return r.text();}).then(function(t){document.getElementById('spec').textContent=t;}).catch(function(e){document.getElementById('spec').textContent=String(e);});</script></body></html>"
-    );
+    html.push_str("</a></p><pre id=\"spec\">Loading OpenAPI specification...</pre><script>");
+    html.push_str(script.view());
+    html.push_str("</script></body></html>");
     return (move html, move csp);
 }
 
-/// Mounts the OpenAPI 3.1 spec endpoint (`config.spec_path`, default `"/openapi.json"`)
+// Mounts the OpenAPI 3.1 spec endpoint (`config.spec_path`, default `"/openapi.json"`)
 /// and optional interactive docs endpoint (`config.docs_path`) on `app`.
 ///
 /// Validates `cdn_url` (`https://` strict) when `docs_ui` uses a CDN, attaches `auth.*` metadata
