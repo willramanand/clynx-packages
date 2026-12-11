@@ -39,6 +39,7 @@ import std::json::writer::WriteError;
 import std::json::writer::Writer;
 import std::log::json_logger as jlog;
 import std::math;
+import std::ops;
 import std::ops::Eq;
 import std::ops::Ordering;
 import std::slice;
@@ -52,71 +53,6 @@ import std::test;
 import std::thread;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
-
-fn eq_sv(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (ab[i] != bb[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
-fn to_lower_ascii(b: u8): u8 {
-    if (b >= b'A' && b <= b'Z') {
-        return b + 32;
-    }
-    return b;
-}
-
-fn eq_ascii_icase(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (to_lower_ascii(ab[i]) != to_lower_ascii(bb[i])) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
-fn cmp_sv(a: StringView, b: StringView): i32 {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    var n = ab.len();
-    if (bb.len() < n) {
-        n = bb.len();
-    }
-    var i: usize = 0;
-    while (i < n) {
-        if (ab[i] < bb[i]) {
-            return -1;
-        }
-        if (ab[i] > bb[i]) {
-            return 1;
-        }
-        i += 1;
-    }
-    if (ab.len() < bb.len()) {
-        return -1;
-    }
-    if (ab.len() > bb.len()) {
-        return 1;
-    }
-    return 0;
-}
 
 fn push_u64_dec(dst: &mut String, value: u64) {
     var digits: u8[24] = [0; 24];
@@ -238,7 +174,7 @@ pub fn OpsConfig.with_service(service_name: StringView, service_version: StringV
 pub fn OpsConfig.is_redacted_header(self: &Self, name: StringView): bool {
     var i: usize = 0;
     while (i < self.redacted_headers.len()) {
-        if (eq_ascii_icase(self.redacted_headers[i].view(), name)) {
+        if (self.redacted_headers[i].view().eq_ignore_ascii_case(name)) {
             return true;
         }
         i += 1;
@@ -398,7 +334,7 @@ fn is_valid_route_path_match(route_label: StringView, cfg_path: StringView): boo
     if (cfg_path.byte_len() == 0) {
         return false;
     }
-    return eq_sv(route_label, cfg_path);
+    return route_label == cfg_path;
 }
 
 fn run_ops_middleware(
@@ -504,7 +440,7 @@ fn run_ops_middleware(
         discard metrics.active_requests.get().fetch_sub_wrapping_explicit(1, .acq_rel);
         // OTel semconv http.server.request.duration: seconds, bounded label set.
         // Unknown methods collapse to "_OTHER" so arbitrary verbs cannot mint series.
-        let metric_method = if (eq_sv(method_label, "OTHER")) { "_OTHER" } else { method_label };
+        let metric_method = if (method_label == "OTHER") { "_OTHER" } else { method_label };
         var mtags: Tag[3] = [
             Tag.str("http.request.method", metric_method),
             Tag.str("http.route", route_label),
@@ -672,9 +608,9 @@ const DEFAULT_BOUNDS: f64[15] = [0.0, 5.0, 10.0, 25.0, 50.0, 75.0, 100.0, 250.0,
 
 fn histogram_bounds_for_unit(unit: StringView): ArrayList<f64> {
     var out = ArrayList<f64>.new();
-    if (eq_sv(unit, "s")) {
+    if (unit == "s") {
         out.extend_from_slice(SECONDS_BOUNDS[..]);
-    } else if (eq_sv(unit, "ms")) {
+    } else if (unit == "ms") {
         out.extend_from_slice(MS_BOUNDS[..]);
     } else {
         out.extend_from_slice(DEFAULT_BOUNDS[..]);
@@ -722,34 +658,25 @@ fn sanitize_prom_label_name(raw: StringView): String {
     return sanitize_prom_name(raw, false, "label");
 }
 
-fn ends_with_sv(s: StringView, suffix: StringView): bool {
-    let sb = s.bytes();
-    let fb = suffix.bytes();
-    if (fb.len() > sb.len()) {
-        return false;
-    }
-    return eq_sv(s.slice(sb.len() - fb.len(), sb.len()), suffix);
-}
-
 /// Prometheus family name for an instrument: sanitized name + unit suffix (`s` -> `_seconds`,
 /// `ms` -> `_milliseconds`, `By` -> `_bytes`) + `_total` for counters (OpenMetrics naming).
 fn prom_family_name(info: &metric::InstrumentInfo): String {
     var name = sanitize_prom_metric_name(info.name.view());
     let unit = info.unit.view();
-    let suffix: StringView = if (eq_sv(unit, "s")) {
+    let suffix: StringView = if (unit == "s") {
         "_seconds"
-    } else if (eq_sv(unit, "ms")) {
+    } else if (unit == "ms") {
         "_milliseconds"
-    } else if (eq_sv(unit, "By")) {
+    } else if (unit == "By") {
         "_bytes"
     } else {
         ""
     };
-    if (suffix.byte_len() > 0 && !ends_with_sv(name.view(), suffix)) {
+    if (suffix.byte_len() > 0 && !name.view().ends_with(suffix)) {
         name.push_str(suffix);
     }
     let is_counter = info.kind == metric::InstrumentKind.counter_u64 || info.kind == metric::InstrumentKind.counter_f64;
-    if (is_counter && !ends_with_sv(name.view(), "_total")) {
+    if (is_counter && !name.view().ends_with("_total")) {
         name.push_str("_total");
     }
     return move name;
@@ -1007,7 +934,7 @@ fn build_label_key(tags: Slice<Tag>, dst: &mut LabelBuf) {
         var i: usize = 0;
         while (i < n) {
             var j = i;
-            while (j > 0 && cmp_sv(tags[order[j - 1]].key, tags[i].key) > 0) {
+            while (j > 0 && tags[order[j - 1]].key.compare(&tags[i].key).is_gt()) {
                 order[j] = order[j - 1];
                 j -= 1;
             }
@@ -1025,12 +952,9 @@ fn build_label_key(tags: Slice<Tag>, dst: &mut LabelBuf) {
     }
     order.as_mut_slice().sort_unstable_by(
         fn(a: &usize, b: &usize): Ordering {
-            let c = cmp_sv(tags[*a].key, tags[*b].key);
-            if (c < 0) {
-                return .less;
-            }
-            if (c > 0) {
-                return .greater;
+            let c = tags[*a].key.compare(&tags[*b].key);
+            if (!c.is_eq()) {
+                return c;
             }
             // Equal keys: record order, so which duplicate wins is deterministic.
             return if (*a < *b) { .less } else if (*a > *b) { .greater } else { .equal };
@@ -1168,7 +1092,7 @@ fn PromStoreInner.binding_slot(self: &Self, addr: usize): usize? {
 fn PromStoreInner.lookup_family(self: &Self, info: &metric::InstrumentInfo): usize? {
     if let bi = self.binding_slot(info_addr(info)) {
         let b = &self.by_info[bi];
-        if (b.kind == info.kind && eq_sv(b.raw_name.view(), info.name.view())) {
+        if (b.kind == info.kind && b.raw_name.view() == info.name.view()) {
             return b.family;
         }
     }
@@ -1347,16 +1271,6 @@ fn append_prom_series_name_with_labels(
     }
 }
 
-fn cmp_to_ordering(c: i32): Ordering {
-    if (c < 0) {
-        return .less;
-    }
-    if (c > 0) {
-        return .greater;
-    }
-    return .equal;
-}
-
 fn render_series(out: &mut String, fam: &PromFamily, ser: &PromSeries) {
     let labels = ser.label_key.view();
     match fam.kind {
@@ -1431,7 +1345,7 @@ pub fn PrometheusMetricStore.render_prometheus(self: &Self): String {
     }
     fam_order.as_mut_slice().sort_unstable_by(
         fn(a: &usize, b: &usize): Ordering {
-            return cmp_to_ordering(cmp_sv(st.families[*a].name.view(), st.families[*b].name.view()));
+            return st.families[*a].name.view().compare(&st.families[*b].name.view());
         }
     );
 
@@ -1471,7 +1385,7 @@ pub fn PrometheusMetricStore.render_prometheus(self: &Self): String {
         }
         ser_order.as_mut_slice().sort_unstable_by(
             fn(a: &usize, b: &usize): Ordering {
-                return cmp_to_ordering(cmp_sv(fam.series[*a].label_key.view(), fam.series[*b].label_key.view()));
+                return fam.series[*a].label_key.view().compare(&fam.series[*b].label_key.view());
             }
         );
         var k: usize = 0;

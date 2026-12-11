@@ -2,6 +2,7 @@ module main;
 
 import std::http;
 import weft;
+import std::slice;
 import std::string::String;
 import std::string::StringView;
 
@@ -9,24 +10,6 @@ const DIST_CONST: Slice<(StringView, Slice<u8>)> = @build::embed_dir("dist");
 
 fn load_dist(): Slice<(StringView, Slice<u8>)> {
     return @build::embed_dir("dist");
-}
-
-fn eq_sv(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
-fn eq_bytes(a: Slice<u8>, b: Slice<u8>): bool {
-    if (a.len() != b.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < a.len()) {
-        if (a[i] != b[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
 }
 
 fn main(): i32 {
@@ -40,13 +23,18 @@ fn main(): i32 {
         return 2;
     }
     // Bytewise UTF-8 sorted order: '.' (46) < '/' (47), so a.txt < a/b.txt.
-    if (!eq_sv(inferred[0].0, "a.txt") || !eq_sv(inferred[1].0, "a/b.txt")) {
+    let n0 = inferred[0].0;
+    let n1 = inferred[1].0;
+    let n2 = inferred[2].0;
+    let n3 = inferred[3].0;
+    let n4 = inferred[4].0;
+    if (n0 != "a.txt" || n1 != "a/b.txt") {
         return 3;
     }
-    if (!eq_sv(inferred[2].0, "assets/app-abc.js") || !eq_sv(inferred[3].0, "assets/logo.bin")) {
+    if (n2 != "assets/app-abc.js" || n3 != "assets/logo.bin") {
         return 4;
     }
-    if (!eq_sv(inferred[4].0, "index.html")) {
+    if (n4 != "index.html") {
         return 5;
     }
     let bin = DIST_CONST[3].1;
@@ -63,7 +51,7 @@ fn main(): i32 {
         },
     };
     let resp_root = assets.serve(&req_root);
-    if (resp_root.status.code != 200 || !eq_bytes(resp_root.body_bytes(), "<h1>hi</h1>".bytes())) {
+    if (resp_root.status.code != 200 || !slice::eq<u8>(resp_root.body_bytes(), "<h1>hi</h1>".bytes())) {
         return 8;
     }
     var etag_val = String.new();
@@ -94,11 +82,11 @@ fn main(): i32 {
         },
     };
     let resp_js = assets.serve(&req_js);
-    if (resp_js.status.code != 200 || !eq_bytes(resp_js.body_bytes(), "console.log(1)".bytes())) {
+    if (resp_js.status.code != 200 || !slice::eq<u8>(resp_js.body_bytes(), "console.log(1)".bytes())) {
         return 14;
     }
     if let cc = resp_js.headers.get("Cache-Control") {
-        if (!eq_sv(cc, "public, max-age=31536000, immutable")) {
+        if (cc != "public, max-age=31536000, immutable") {
             return 15;
         }
     } else {
@@ -116,7 +104,7 @@ fn main(): i32 {
         },
     };
     let resp_range = assets.serve(&req_range);
-    if (resp_range.status.code != 206 || !eq_bytes(resp_range.body_bytes(), "console".bytes())) {
+    if (resp_range.status.code != 206 || !slice::eq<u8>(resp_range.body_bytes(), "console".bytes())) {
         return 19;
     }
     let req_spa = match http::Request.new(.get, "/dashboard/users") {
@@ -126,7 +114,7 @@ fn main(): i32 {
         },
     };
     let resp_spa = assets.serve(&req_spa);
-    if (resp_spa.status.code != 200 || !eq_bytes(resp_spa.body_bytes(), "<h1>hi</h1>".bytes())) {
+    if (resp_spa.status.code != 200 || !slice::eq<u8>(resp_spa.body_bytes(), "<h1>hi</h1>".bytes())) {
         return 21;
     }
     let req_bin = match http::Request.new(.get, "/assets/logo.bin") {

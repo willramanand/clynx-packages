@@ -8,22 +8,6 @@ import std::string::String;
 import std::string::StringView;
 import weft;
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    let x = a.bytes();
-    let y = b.bytes();
-    if (x.len() != y.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < x.len()) {
-        if (x[i] != y[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
 fn body_of(app: &weft::App, target: StringView): String {
     let req = match http::Request.new(.get, target) {
         ok(r) => move r,
@@ -75,38 +59,38 @@ fn main(): i32 {
     });
 
     var bad: i32 = 0;
-    if (!sv_eq(body_of(&app, "/files/a%2Fb").view(), "one:a/b") || !sv_eq(body_of(&app, "/files/a%5Cb").view(), "one:a\\b")) {
+    if (body_of(&app, "/files/a%2Fb") != "one:a/b" || body_of(&app, "/files/a%5Cb") != "one:a\\b") {
         bad = bad | 1;
     }
-    if (!sv_eq(path_of("/files/a%2Fb").view(), "/files/a%2Fb")
-        || !sv_eq(path_of("/static/..%5C..%5Cetc").view(), "/static/..%5C..%5Cetc")
-        || !sv_eq(path_of("/static/a%5cb").view(), "/static/a%5Cb")) {
+    if (path_of("/files/a%2Fb") != "/files/a%2Fb"
+        || path_of("/static/..%5C..%5Cetc") != "/static/..%5C..%5Cetc"
+        || path_of("/static/a%5cb") != "/static/a%5Cb") {
         bad = bad | 2;
     }
-    if (!sv_eq(path_of("/static/..\\..\\etc").view(), "<err>")
-        || !sv_eq(path_of("/a\\b?q=1").view(), "<err>")
-        || !sv_eq(body_of(&app, "/static/..\\..\\etc").view(), "<bad-request>")) {
+    if (path_of("/static/..\\..\\etc") != "<err>"
+        || path_of("/a\\b?q=1") != "<err>"
+        || body_of(&app, "/static/..\\..\\etc") != "<bad-request>") {
         bad = bad | 2;
     }
-    if (!sv_eq(path_of("/public/../admin/x").view(), "/admin/x") || !sv_eq(body_of(&app, "/public/../admin/x").view(), "admin")) {
+    if (path_of("/public/../admin/x") != "/admin/x" || body_of(&app, "/public/../admin/x") != "admin") {
         bad = bad | 4;
     }
-    if (!sv_eq(path_of("/public/%2E%2E/admin/x").view(), "/admin/x")) {
+    if (path_of("/public/%2E%2E/admin/x") != "/admin/x") {
         bad = bad | 8;
     }
-    if (!sv_eq(path_of("/../../public/./x").view(), "/public/x") || !sv_eq(path_of("//admin//x/").view(), "/admin/x/")) {
+    if (path_of("/../../public/./x") != "/public/x" || path_of("//admin//x/") != "/admin/x/") {
         bad = bad | 16;
     }
-    if (!sv_eq(body_of(&app, "/files/a%252Fb").view(), "one:a%2Fb")) {
+    if (body_of(&app, "/files/a%252Fb") != "one:a%2Fb") {
         bad = bad | 32;
     }
-    if (!sv_eq(body_of(&app, "/files/caf%C3%A9").view(), "one:café") || !sv_eq(path_of("*").view(), "*")) {
+    if (body_of(&app, "/files/caf%C3%A9") != "one:café" || path_of("*") != "*") {
         bad = bad | 64;
     }
-    if (!sv_eq(body_of(&app, "/static/..%2F..%2Fetc%2Fpasswd").view(), "rest:..%2F..%2Fetc%2Fpasswd")
-        || !sv_eq(body_of(&app, "/static/a/b%25c/d").view(), "rest:a/b%25c/d")
-        || !sv_eq(body_of(&app, "/static/a/../b").view(), "rest:b")
-        || !sv_eq(body_of(&app, "/static/..%5C..%5Cetc").view(), "rest:..%5C..%5Cetc")) {
+    if (body_of(&app, "/static/..%2F..%2Fetc%2Fpasswd") != "rest:..%2F..%2Fetc%2Fpasswd"
+        || body_of(&app, "/static/a/b%25c/d") != "rest:a/b%25c/d"
+        || body_of(&app, "/static/a/../b") != "rest:b"
+        || body_of(&app, "/static/..%5C..%5Cetc") != "rest:..%5C..%5Cetc") {
         bad = bad | 128;
     }
     return bad;

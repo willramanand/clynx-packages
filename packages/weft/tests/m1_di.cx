@@ -15,10 +15,6 @@ import std::validate;
 import weft;
 import weft::di;
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 // --- Test Fixtures ---
 
 struct DbPool impl di::InjectField {
@@ -283,11 +279,11 @@ fn run_di_tests(): i32 {
         let x1 = match sc.create<AutoComplex>() { ok(v) => move v, err(_) => { return 18; } };
         let x2 = match sc.create<AutoComplex>() { ok(v) => move v, err(_) => { return 19; } };
         if (x1.db.get().id != 77 || x1.answer != 123) { return 20; }
-        if (!sv_eq(x1.cfg.get().name.view(), "weft-di")) { return 21; }
+        if (x1.cfg.get().name.view() != "weft-di") { return 21; }
         if (x1.tr.seq != 1 || x2.tr.seq != 2) { return 22; }
         if (x1.scoped_a.get().id != x2.scoped_a.get().id) { return 23; }
         if let present = &x1.opt_present {
-            if (!sv_eq(present.get().tag.view(), "opt-on")) { return 24; }
+            if (present.get().tag.view() != "opt-on") { return 24; }
         } else {
             return 24;
         }

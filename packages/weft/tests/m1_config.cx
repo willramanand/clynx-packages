@@ -9,10 +9,6 @@ import std::validate;
 import weft;
 import weft::config;
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 @config::Section { name: "app" }
 struct DbSettings impl config::ConfigBind {
     @config::DefaultStr { value: "localhost" }
@@ -134,18 +130,18 @@ fn run_config_tests(): i32 {
     };
 
     let db = match snap.bind<DbSettings>() { ok(v) => move v, err(_) => { return 2; } };
-    if (!sv_eq(db.host.view(), "override-host") || db.port != 1111 || !sv_eq(db.password.view(), "s3cr3t")) {
+    if (db.host.view() != "override-host" || db.port != 1111 || db.password.view() != "s3cr3t") {
         return 3;
     }
 
     let srv = match snap.bind_validated<ServerSettings>() { ok(v) => move v, err(_) => { return 4; } };
-    if (!sv_eq(srv.host.view(), "127.0.0.9") || srv.port != 6000 || srv.tls) {
+    if (srv.host.view() != "127.0.0.9" || srv.port != 6000 || srv.tls) {
         return 5;
     }
     if (srv.timeout.as_millis() != 2000 || srv.scale < 2.4 || srv.scale > 2.6) {
         return 6;
     }
-    if (srv.peers.len() != 2 || !sv_eq(srv.peers[0].view(), "env-a") || !sv_eq(srv.peers[1].view(), "env-b")) {
+    if (srv.peers.len() != 2 || srv.peers[0].view() != "env-a" || srv.peers[1].view() != "env-b") {
         return 7;
     }
 
@@ -214,7 +210,7 @@ fn run_config_tests(): i32 {
         ok(_) => { return 25; },
         err(e) => {
             if (e.kind != .config_validation) { return 26; }
-            if (!sv_eq(e.route.view(), "server.api_token")) { return 26; }
+            if (e.route.view() != "server.api_token") { return 26; }
             if (e.detail.view().find("redacted") == null || e.detail.view().find("required when tls") != null) {
                 return 26;
             }
@@ -229,9 +225,9 @@ fn run_config_tests(): i32 {
     );
     let snap_int = match b_int.build() { ok(s) => move s, err(_) => { return 27; } };
     let ic = match snap_int.bind<InterpCfg>() { ok(v) => move v, err(_) => { return 28; } };
-    if (!sv_eq(ic.greeting.view(), "hello") ||
-        !sv_eq(ic.fallback.view(), "${WEFT_M1_NONEXISTENT_XYZ:-ok}") ||
-        !sv_eq(ic.escaped.view(), "$100")) {
+    if (ic.greeting.view() != "hello" ||
+        ic.fallback.view() != "${WEFT_M1_NONEXISTENT_XYZ:-ok}" ||
+        ic.escaped.view() != "$100") {
         return 29;
     }
 
@@ -301,7 +297,7 @@ fn run_config_tests(): i32 {
     match snap_empty.bind<OuterWithReq>() {
         ok(_) => { return 44; },
         err(e) => {
-            if (e.kind != .config_bind || !sv_eq(e.route.view(), "nested.api_key")) { return 45; }
+            if (e.kind != .config_bind || e.route.view() != "nested.api_key") { return 45; }
         },
     }
     let ok_nested = match snap_empty.bind<OuterWithDef>() { ok(v) => move v, err(_) => { return 46; } };

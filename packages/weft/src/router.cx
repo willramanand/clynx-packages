@@ -39,22 +39,6 @@ import std::string::StringView;
 import std::sync::AtomicShared;
 import std::time::Duration;
 
-fn eq_sv(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (ab[i] != bb[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
 /// Categories of route, DI, configuration, or host lifecycle errors reported before listening.
 pub enum ConfigErrorKind: u8 impl fmt::Describe {
     invalid_route = 0,
@@ -167,7 +151,7 @@ fn clone_tags(src: &ArrayList<QueryParam>): ArrayList<QueryParam> {
 fn find_tag(items: &ArrayList<QueryParam>, key: StringView): StringView? from items {
     var i: usize = 0;
     while (i < items.len()) {
-        if (eq_sv(items[i].key.view(), key)) {
+        if (items[i].key.view() == key) {
             return items[i].value.view();
         }
         i += 1;
@@ -178,7 +162,7 @@ fn find_tag(items: &ArrayList<QueryParam>, key: StringView): StringView? from it
 fn upsert_tag(items: &mut ArrayList<QueryParam>, key: StringView, value: StringView) {
     var i: usize = 0;
     while (i < items.len()) {
-        if (eq_sv(items[i].key.view(), key)) {
+        if (items[i].key.view() == key) {
             items[i].value = String.from(value);
             return;
         }
@@ -385,7 +369,7 @@ pub fn RouteTemplate.parse(pattern: StringView): Self fails ConfigError {
             let pname = String.from_utf8_lossy(pname_b.as_slice());
             var pi: usize = 0;
             while (pi < params.len()) {
-                if (eq_sv(params[pi].view(), pname.view())) {
+                if (params[pi].view() == pname.view()) {
                     return err(
                         ConfigError.of(.duplicate_path_param, pattern, pname.view())
                     );
@@ -463,7 +447,7 @@ pub fn RouteTemplate.param_names(self: &Self): Slice<String> from self {
 pub fn RouteTemplate.has_param(self: &Self, name: StringView): bool {
     var i: usize = 0;
     while (i < self.params.len()) {
-        if (eq_sv(self.params[i].view(), name)) {
+        if (self.params[i].view() == name) {
             return true;
         }
         i += 1;
@@ -508,7 +492,7 @@ fn RouteTemplate.same_shape(self: &Self, other: &Self): bool {
         if (a.rank() != b.rank()) {
             return false;
         }
-        if (a.rank() == 0 && !eq_sv(a.text.view(), b.text.view())) {
+        if (a.rank() == 0 && a.text.view() != b.text.view()) {
             return false;
         }
         i += 1;
@@ -595,7 +579,7 @@ fn RouteTemplate.matches_segments(self: &Self, incoming: Slice<String>): ArrayLi
                     }
                 );
             } else {
-                if (!eq_sv(incoming[i].view(), seg.text.view())) {
+                if (incoming[i].view() != seg.text.view()) {
                     return null;
                 }
             }
@@ -618,7 +602,7 @@ fn RouteTemplate.matches_segments(self: &Self, incoming: Slice<String>): ArrayLi
                 }
             );
         } else {
-            if (!eq_sv(incoming[i].view(), seg.text.view())) {
+            if (incoming[i].view() != seg.text.view()) {
                 return null;
             }
         }
@@ -1617,7 +1601,7 @@ pub fn App.route_with_meta<F: Fn(&mut RequestContext): Response + Share + Transf
     var i: usize = 0;
     while (i < self.routes.len()) {
         if (self.routes[i].method == method && self.routes[i].template.same_shape(&tmpl)) {
-            if (eq_sv(self.routes[i].template.pattern(), tmpl.pattern())) {
+            if (self.routes[i].template.pattern() == tmpl.pattern()) {
                 return err(
                     ConfigError.of(
                         .invalid_route,

@@ -78,62 +78,6 @@ fn cat3(a: StringView, b: StringView, c: StringView): String {
     return move s;
 }
 
-fn eq_sv(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (ab[i] != bb[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
-fn to_lower_ascii(b: u8): u8 {
-    if (b >= b'A' && b <= b'Z') {
-        return b + 32;
-    }
-    return b;
-}
-
-fn eq_ascii_icase(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (to_lower_ascii(ab[i]) != to_lower_ascii(bb[i])) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
-fn ends_with_sv(hay: StringView, suffix: StringView): bool {
-    let hb = hay.bytes();
-    let sb = suffix.bytes();
-    if (sb.len() > hb.len()) {
-        return false;
-    }
-    let off = hb.len() - sb.len();
-    var i: usize = 0;
-    while (i < sb.len()) {
-        if (hb[off + i] != sb[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
 // --- Field Binding Annotations ---
 
 /// Binds a field from the URL route parameter matching the field's name.
@@ -576,7 +520,7 @@ pub fn prepare_binding_plan_with_params<T: meta::Record>(
                     var found = false;
                     var i: usize = 0;
                     while (i < route_param_names.len()) {
-                        if (eq_sv(route_param_names[i].view(), rw)) {
+                        if (route_param_names[i].view() == rw) {
                             found = true;
                             break;
                         }
@@ -773,7 +717,7 @@ pub struct ParsedForm {
 pub fn ParsedForm.first(self: &Self, key: StringView): StringView? from self {
     var i: usize = 0;
     while (i < self.params.len()) {
-        if (eq_sv(self.params[i].key.view(), key)) {
+        if (self.params[i].key.view() == key) {
             return self.params[i].value.view();
         }
         i += 1;
@@ -785,7 +729,7 @@ pub fn ParsedForm.all(self: &Self, key: StringView): ArrayList<String> {
     var out = ArrayList<String>.new();
     var i: usize = 0;
     while (i < self.params.len()) {
-        if (eq_sv(self.params[i].key.view(), key)) {
+        if (self.params[i].key.view() == key) {
             out.push(String.from(self.params[i].value.view()));
         }
         i += 1;
@@ -884,7 +828,7 @@ fn require_or_load_form(ctx: &mut RequestContext): &ParsedForm fails BindingErro
         }
         match parse_media_type(ct_raw) {
             ok(mt) => {
-                if (!eq_sv(mt.essence.view(), "application/x-www-form-urlencoded")) {
+                if (mt.essence.view() != "application/x-www-form-urlencoded") {
                     return err(BindingError.unsupported_media("application/x-www-form-urlencoded"));
                 }
             },
@@ -1006,7 +950,7 @@ pub fn MultipartForm.new(): Self {
 pub fn MultipartForm.field(self: &Self, name: StringView): StringView? from self {
     var i: usize = 0;
     while (i < self.fields.len()) {
-        if (eq_sv(self.fields[i].name.view(), name)) {
+        if (self.fields[i].name.view() == name) {
             return self.fields[i].value.view();
         }
         i += 1;
@@ -1017,7 +961,7 @@ pub fn MultipartForm.field(self: &Self, name: StringView): StringView? from self
 pub fn MultipartForm.file(self: &Self, name: StringView): &UploadedFile? from self {
     var i: usize = 0;
     while (i < self.files.len()) {
-        if (eq_sv(self.files[i].field_name.view(), name)) {
+        if (self.files[i].field_name.view() == name) {
             return &self.files[i];
         }
         i += 1;
@@ -1065,7 +1009,7 @@ pub fn MultipartForm.from_request(
                     }
                     var p = move part;
                     if let rf = move pfile_raw {
-                        var valid_fn = !rf.is_empty() && !eq_sv(rf.view(), ".") && !eq_sv(rf.view(), "..");
+                        var valid_fn = !rf.is_empty() && rf.view() != "." && rf.view() != "..";
                         if (valid_fn) {
                             let rfb = rf.view().bytes();
                             var rfi: usize = 0;
@@ -1135,10 +1079,10 @@ pub fn MultipartForm.from_request(
 // --- Field-Level Binder (`BindField`) ---
 
 fn parse_bool_str(sv: StringView): bool? {
-    if (eq_ascii_icase(sv, "true") || eq_sv(sv, "1")) {
+    if (sv.eq_ignore_ascii_case("true") || sv == "1") {
         return true;
     }
-    if (eq_ascii_icase(sv, "false") || eq_sv(sv, "0")) {
+    if (sv.eq_ignore_ascii_case("false") || sv == "0") {
         return false;
     }
     return null;
@@ -1616,7 +1560,7 @@ pub fn JsonBody.validate_body_field(
         i += 1;
     }
     const for (vm in meta::methods<T>()) {
-        if (eq_sv(vm.name(), "validate_struct")) {
+        if (vm.name() == "validate_struct") {
             if let vf = vm.as_fn<fn(&T, &mut ValidationErrors)>() {
                 vf(&self.value, out);
             }
@@ -1631,8 +1575,8 @@ fn check_json_content_type(req: &Request): Result<void, BindingError> {
     if let raw_ct = req.content_type() {
         match parse_media_type(raw_ct) {
             ok(mt) => {
-                if (eq_sv(mt.essence.view(), "application/json")
-                    || (eq_sv(mt.type_part.view(), "application") && ends_with_sv(mt.subtype_part.view(), "+json"))) {
+                if (mt.essence.view() == "application/json"
+                    || (mt.type_part.view() == "application" && mt.subtype_part.view().ends_with("+json"))) {
                     return ok();
                 }
                 return err(BindingError.unsupported_media("application/json"));
@@ -1718,7 +1662,7 @@ fn header_all_values(req: &Request, name: StringView): ArrayList<String> {
     let hdrs = req.headers.as_slice();
     var i: usize = 0;
     while (i < hdrs.len()) {
-        if (eq_ascii_icase(hdrs[i].name.view(), name)) {
+        if (hdrs[i].name.view().eq_ignore_ascii_case(name)) {
             out.push(String.from(hdrs[i].value.view()));
         }
         i += 1;
@@ -2453,7 +2397,7 @@ pub fn bind_record_unbounded<T: meta::Record>(
     );
 
     const for (bm in meta::methods<T>()) {
-        if (eq_sv(bm.name(), "bind_request")) {
+        if (bm.name() == "bind_request") {
             if let bf = bm.as_fn<BindReqFn<T>>() {
                 return bf(ctx, compiled_patterns);
             }
@@ -2680,7 +2624,7 @@ pub fn bind_record_unbounded<T: meta::Record>(
         var val_errs = validate_fields<T>(&bound);
         validate_record_patterns<T>(&bound, compiled_patterns, &mut val_errs);
         const for (vm in meta::methods<T>()) {
-            if (eq_sv(vm.name(), "validate_struct")) {
+            if (vm.name() == "validate_struct") {
                 if let vf = vm.as_fn<fn(&T, &mut ValidationErrors)>() {
                     vf(&bound, &mut val_errs);
                 }
@@ -3222,7 +3166,7 @@ pub interface BindFromRequest {
             var val_errs = validate_fields<Self>(&bound);
             validate_record_patterns<Self>(&bound, compiled_patterns, &mut val_errs);
             const for (vm in meta::methods<Self>()) {
-                if (eq_sv(vm.name(), "validate_struct")) {
+                if (vm.name() == "validate_struct") {
                     if let vf = vm.as_fn<fn(&Self, &mut ValidationErrors)>() {
                         vf(&bound, &mut val_errs);
                     }

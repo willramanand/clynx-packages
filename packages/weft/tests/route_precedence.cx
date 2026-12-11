@@ -11,10 +11,6 @@ import std::string::StringView;
 import weft;
 import weft::router::RouteMeta;
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 fn fail(label: StringView) {
     discard io::stderr().write_str("route_precedence failure: ");
     discard io::stderr().write_str(label);
@@ -48,7 +44,7 @@ fn body_of(app: &weft::App, target: StringView): String {
 
 fn expect_body(app: &weft::App, target: StringView, want: StringView, label: StringView) {
     let got = body_of(app, target);
-    if (!sv_eq(got.view(), want)) {
+    if (got.view() != want) {
         discard io::stderr().write_str("  got: ");
         discard io::stderr().write_str(got.view());
         discard io::stderr().write_str("\n");

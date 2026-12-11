@@ -81,10 +81,6 @@ pub fn ItemCtrl.create_item(
     });
 }
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 fn run_suite(): i32 {
     // 1. Direct controller::register without enrichment.
     var app1 = weft::App.new();
@@ -98,7 +94,7 @@ fn run_suite(): i32 {
     let r_health = app1.dispatch(match http::Request.new(.get, "/api/items/health") {
         ok(r) => move r, err(_) => { return 3; },
     });
-    if (r_health.status.code != 200 || !sv_eq(String.from_utf8_lossy(r_health.body_bytes()).view(), "ok-v1")) { return 4; }
+    if (r_health.status.code != 200 || String.from_utf8_lossy(r_health.body_bytes()) != "ok-v1") { return 4; }
 
     let r_ok = app1.dispatch(match http::Request.new(.get, "/api/items/7?tag=alpha") {
         ok(r) => move r, err(_) => { return 5; },
@@ -130,7 +126,7 @@ fn run_suite(): i32 {
     let r_created = app1.dispatch(move post_ok);
     if (r_created.status.code != 201) { return 14; }
     if let loc = r_created.headers.get("Location") {
-        if (!sv_eq(loc, "/api/items/42")) { return 15; }
+        if (loc != "/api/items/42") { return 15; }
     } else { return 15; }
 
     // 2. controller::register_with attaching role tag + PreAuth policy from @RequireRole.
@@ -139,13 +135,13 @@ fn run_suite(): i32 {
     match ctrl::register_with(&mut app2, &c2, fn (mname: StringView, spec: ctrl::EndpointSpec): ctrl::EndpointSpec fails weft::ConfigError {
         var out = move spec;
         const for (m in meta::methods<ItemCtrl>()) {
-            if (sv_eq(m.name(), mname)) {
+            if (m.name() == mname) {
                 if let rr = m.annotation<RequireRole>() {
                     let role = String.from(rr.role);
                     out.meta.set_tag("role", role.view());
                     out.meta.add_policy(fn [move role](ctx: &mut weft::RequestContext): http::Response? {
                         if let got = ctx.req.headers.get("X-Role") {
-                            if (sv_eq(got, role.view())) { return null; }
+                            if (got == role.view()) { return null; }
                         }
                         return http::Response.problem(403, "Forbidden", "role required");
                     });

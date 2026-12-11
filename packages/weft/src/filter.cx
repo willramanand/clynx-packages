@@ -24,22 +24,6 @@ import std::string::String;
 import std::string::StringView;
 import std::sync::AtomicShared;
 
-fn eq_sv(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (ab[i] != bb[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
 // --- Declarative Controller/Action Filter & Tag Annotations ---
 
 /// Attaches a single named filter (with optional argument string and order override)
@@ -149,7 +133,7 @@ pub fn RouteMetadata.from_context(ctx: &RequestContext): Self {
 pub fn RouteMetadata.tag(self: &Self, key: StringView): StringView? from self {
     var i: usize = 0;
     while (i < self.tags.len()) {
-        if (eq_sv(self.tags[i].key.view(), key)) {
+        if (self.tags[i].key.view() == key) {
             return self.tags[i].value.view();
         }
         i += 1;
@@ -676,7 +660,7 @@ pub fn FilterRegistry.register_named<F: ActionFilter + Share + Transfer>(
     let entry = make_filter_entry<F>(name, .action, seq, move filter);
     var i: usize = 0;
     while (i < self.named_filters.len()) {
-        if (eq_sv(self.named_filters[i].name.view(), name)) {
+        if (self.named_filters[i].name.view() == name) {
             self.named_filters[i] = move entry;
             return;
         }
@@ -696,7 +680,7 @@ pub fn FilterRegistry.register_named_scoped<F: ActionFilter>(
     let entry = make_scoped_filter_entry<F>(name, .action, phase, order, seq);
     var i: usize = 0;
     while (i < self.named_filters.len()) {
-        if (eq_sv(self.named_filters[i].name.view(), name)) {
+        if (self.named_filters[i].name.view() == name) {
             self.named_filters[i] = move entry;
             return;
         }
@@ -717,7 +701,7 @@ pub fn FilterRegistry.register_named_before<F: Fn(&mut RequestContext, &FilterCo
     let entry = make_before_filter_entry<F>(name, .action, phase, order, seq, move cb);
     var i: usize = 0;
     while (i < self.named_filters.len()) {
-        if (eq_sv(self.named_filters[i].name.view(), name)) {
+        if (self.named_filters[i].name.view() == name) {
             self.named_filters[i] = move entry;
             return;
         }
@@ -735,7 +719,7 @@ pub fn FilterRegistry.resolve_named(
 ): FilterEntry fails ConfigError {
     var i: usize = 0;
     while (i < self.named_filters.len()) {
-        if (eq_sv(self.named_filters[i].name.view(), spec.name.view())) {
+        if (self.named_filters[i].name.view() == spec.name.view()) {
             return ok(
                 self.named_filters[i].instantiated(
                     scope,

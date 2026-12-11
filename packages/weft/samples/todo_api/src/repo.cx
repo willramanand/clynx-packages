@@ -11,10 +11,6 @@ import std::sync::Mutex;
 import std::time::system::SystemTime;
 import weft::di;
 
-fn eq_sv(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 fn format_location(id: i64): String {
     var storage: u8[64] = [0; 64];
     var buf = fmt::Buffer.over(&mut storage);
@@ -148,7 +144,7 @@ pub fn TodoRepoState.create(
         var i: usize = 0;
         while (i < st.items.len()) {
             if let existing_s = &st.items[i].slug {
-                if (eq_sv((*existing_s).view(), (*s).view())) {
+                if ((*existing_s).view() == (*s).view()) {
                     return err(TodoError.conflict { slug: String.from((*s).view()) });
                 }
             }

@@ -28,44 +28,15 @@ import std::io::error::ErrorKind as IoErrorKind;
 import std::path::Path;
 import std::path::PathLike;
 import std::random::os;
+import std::slice;
 import std::string::String;
 import std::string::StringView;
-
-fn eq_sv(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (ab[i] != bb[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
 
 // Buffer files up to 8 MiB in memory so downstream response compression middleware
 // (`compress_response`) can compress `.html`/`.js`/`.css`/`.wasm` assets; stream larger files.
 const MAX_BUFFERED_STATIC_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_BUFFERED_RANGE_BYTES: u64 = 1024 * 1024;
 const MAX_BUFFERED_MULTIRANGE_BYTES: u64 = 8 * 1024 * 1024;
-
-fn eq_bytes_exact(a: Slice<u8>, b: Slice<u8>): bool {
-    if (a.len() != b.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < a.len()) {
-        if (a[i] != b[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
 
 /// Configuration for `StaticDir` and `StaticAssets`.
 pub struct StaticConfig {
@@ -201,10 +172,10 @@ fn is_spa_excluded(path: StringView, exclude_prefix: StringView): bool {
     }
     let pb = exclude_prefix.bytes();
     if (pb[pb.len() - 1] == 47 && pb.len() > 1) {
-        return eq_bytes_exact(path.bytes(), pb[0..(pb.len() - 1)]);
+        return slice::eq<u8>(path.bytes(), pb[0..(pb.len() - 1)]);
     }
     if (pb[pb.len() - 1] != 47) {
-        if (eq_sv(path, exclude_prefix)) {
+        if (path == exclude_prefix) {
             return true;
         }
         if (path.starts_with(exclude_prefix) && path.byte_len() > pb.len() && path.bytes()[pb.len()] == 47) {

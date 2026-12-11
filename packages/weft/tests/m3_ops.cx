@@ -58,14 +58,6 @@ fn check(cond: bool, label: StringView) {
     }
 }
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
-fn contains(hay: StringView, needle: StringView): bool {
-    return hay.find(needle) != null;
-}
-
 fn count_of(hay: StringView, needle: StringView): usize {
     var n: usize = 0;
     let len = hay.byte_len();
@@ -176,13 +168,13 @@ fn valid_traceparent(tp: StringView): bool {
     if (tp.byte_len() != 55) {
         return false;
     }
-    if (!sv_eq(tp.slice(0, 3), "00-") || !sv_eq(tp.slice(35, 36), "-") || !sv_eq(tp.slice(52, 53), "-")) {
+    if (tp.slice(0, 3) != "00-" || tp.slice(35, 36) != "-" || tp.slice(52, 53) != "-") {
         return false;
     }
     let tid = tp.slice(3, 35);
     let sid = tp.slice(36, 52);
     return is_lower_hex(tid) && is_lower_hex(sid) && is_lower_hex(tp.slice(53, 55))
-        && !sv_eq(tid, "00000000000000000000000000000000") && !sv_eq(sid, "0000000000000000");
+        && tid != "00000000000000000000000000000000" && sid != "0000000000000000";
 }
 
 // --- Tracing / request id ---
@@ -194,13 +186,13 @@ fn test_traceparent_propagation() {
     check(r.status.code == 200, "traceparent: 200");
     if let tp = r.headers.get("traceparent") {
         check(valid_traceparent(tp), "traceparent: response header well-formed");
-        check(sv_eq(tp.slice(3, 35), "4bf92f3577b34da6a3ce929d0e0e4736"), "traceparent: trace id propagated");
-        check(!sv_eq(tp.slice(36, 52), "00f067aa0ba902b7"), "traceparent: server span id is new");
+        check(tp.slice(3, 35) == "4bf92f3577b34da6a3ce929d0e0e4736", "traceparent: trace id propagated");
+        check(tp.slice(36, 52) != "00f067aa0ba902b7", "traceparent: server span id is new");
     } else {
         fail("traceparent: response header missing");
     }
     if let rid = r.headers.get("X-Request-Id") {
-        check(sv_eq(rid, "4bf92f3577b34da6a3ce929d0e0e4736"), "request id defaults to trace id");
+        check(rid == "4bf92f3577b34da6a3ce929d0e0e4736", "request id defaults to trace id");
     } else {
         fail("request id header missing");
     }
@@ -210,7 +202,7 @@ fn test_traceparent_propagation() {
     let r2 = app.dispatch(get_with("/todos/1", "traceparent", "00-00000000000000000000000000000000-00f067aa0ba902b7-01"));
     if let tp2 = r2.headers.get("traceparent") {
         check(valid_traceparent(tp2), "invalid traceparent: fresh valid header");
-        check(!sv_eq(tp2.slice(3, 35), "00000000000000000000000000000000"), "invalid traceparent: zero trace id not propagated");
+        check(tp2.slice(3, 35) != "00000000000000000000000000000000", "invalid traceparent: zero trace id not propagated");
     } else {
         fail("invalid traceparent: response header missing");
     }
@@ -222,14 +214,14 @@ fn test_traceparent_propagation() {
     let r3 = app.dispatch(get_with("/todos/1", "traceparent", "00-ZZZZ2f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
     if let tp3 = r3.headers.get("traceparent") {
         check(valid_traceparent(tp3), "garbage traceparent: fresh valid header");
-        check(!contains(tp3, "ZZZZ"), "garbage traceparent not echoed");
+        check(!tp3.contains("ZZZZ"), "garbage traceparent not echoed");
     } else {
         fail("garbage traceparent: response header missing");
     }
 
     // Request id: a clean incoming id is echoed; one with spaces / too long is replaced.
     let r4 = app.dispatch(get_with("/todos/1", "X-Request-Id", "abc-123"));
-    check(sv_eq(hdr(&r4, "X-Request-Id").view(), "abc-123"), "clean request id echoed");
+    check(hdr(&r4, "X-Request-Id") == "abc-123", "clean request id echoed");
     let r5 = app.dispatch(get_with("/todos/1", "X-Request-Id", "evil id with spaces"));
     let rid5_s = hdr(&r5, "X-Request-Id");
     let rid5 = rid5_s.view();
@@ -239,10 +231,10 @@ fn test_traceparent_propagation() {
     let rf = app.dispatch(get_with("/todos/1", "traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-ff"));
     let tpf = hdr(&rf, "traceparent");
     check(valid_traceparent(tpf.view()), "flags ff: valid response traceparent");
-    check(tpf.view().byte_len() == 55 && sv_eq(tpf.view().slice(53, 55), "01"), "flags ff: only the sampled bit echoed");
+    check(tpf.view().byte_len() == 55 && tpf.view().slice(53, 55) == "01", "flags ff: only the sampled bit echoed");
     let rf2 = app.dispatch(get_with("/todos/1", "traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-02"));
     let tpf2 = hdr(&rf2, "traceparent");
-    check(tpf2.view().byte_len() == 55 && sv_eq(tpf2.view().slice(53, 55), "00"), "flags 02: unsampled, unknown bit dropped");
+    check(tpf2.view().byte_len() == 55 && tpf2.view().slice(53, 55) == "00", "flags 02: unsampled, unknown bit dropped");
 }
 
 // --- Metrics ---
@@ -269,18 +261,18 @@ fn test_route_label_invariance() {
     }
     let text = render(&store);
     let tv = text.view();
-    check(!contains(tv, "/nope"), "raw 404 paths never become labels");
-    check(!contains(tv, "/todos/1"), "raw matched path never becomes a label");
+    check(!tv.contains("/nope"), "raw 404 paths never become labels");
+    check(!tv.contains("/todos/1"), "raw matched path never becomes a label");
     check(
-        contains(tv, "http_server_request_duration_seconds_count{http_request_method=\"GET\",http_response_status_code=\"200\",http_route=\"/todos/{id}\"} 2"),
+        tv.contains("http_server_request_duration_seconds_count{http_request_method=\"GET\",http_response_status_code=\"200\",http_route=\"/todos/{id}\"} 2"),
         "matched requests labelled by route template"
     );
     check(
-        contains(tv, "http_server_request_duration_seconds_count{http_request_method=\"GET\",http_response_status_code=\"404\",http_route=\"_unmatched\"} 10000"),
+        tv.contains("http_server_request_duration_seconds_count{http_request_method=\"GET\",http_response_status_code=\"404\",http_route=\"_unmatched\"} 10000"),
         "10k distinct 404s collapse into one _unmatched series"
     );
     check(count_of(tv, "http_server_request_duration_seconds_count{") == 3, "exactly 3 request series (200, 500, 404)");
-    check(contains(tv, "http_response_status_code=\"500\",http_route=\"/boom\""), "500 series present");
+    check(tv.contains("http_response_status_code=\"500\",http_route=\"/boom\""), "500 series present");
     discard move guard;
 }
 
@@ -299,8 +291,8 @@ fn test_series_cap_overflow() {
     check(store.series_count() == 3, "series cap holds at max_series");
     let text = store.render_prometheus();
     let tv = text.view();
-    check(contains(tv, "http_server_request_duration_seconds_count{otel_metric_overflow=\"true\"} 7"), "overflow series absorbs the rest");
-    check(!contains(tv, "/r9"), "capped label values never rendered");
+    check(tv.contains("http_server_request_duration_seconds_count{otel_metric_overflow=\"true\"} 7"), "overflow series absorbs the rest");
+    check(!tv.contains("/r9"), "capped label values never rendered");
 }
 
 /// Minimal text-format 0.0.4 line grammar: comments are HELP/TYPE, samples are
@@ -325,7 +317,7 @@ fn validate_exposition(text: StringView): bool {
         if (line.starts_with("# TYPE ")) {
             let rest = line.slice(7, line.byte_len());
             if let sp = rest.split_once(" ") {
-                if (!(sv_eq(sp.1, "counter") || sv_eq(sp.1, "gauge") || sv_eq(sp.1, "histogram"))) {
+                if (!(sp.1 == "counter" || sp.1 == "gauge" || sp.1 == "histogram")) {
                     return false;
                 }
                 typed.push(String.from(sp.0));
@@ -392,7 +384,7 @@ fn validate_exposition(text: StringView): bool {
         if (value.byte_len() == 0) {
             return false;
         }
-        if (!(sv_eq(value, "+Inf") || sv_eq(value, "-Inf") || sv_eq(value, "NaN"))) {
+        if (!(value == "+Inf" || value == "-Inf" || value == "NaN")) {
             let vb = value.bytes();
             var j: usize = 0;
             while (j < vb.len()) {
@@ -423,32 +415,32 @@ fn test_prometheus_exposition_format() {
     let text = store.render_prometheus();
     let tv = text.view();
     check(validate_exposition(tv), "exposition passes text 0.0.4 line grammar");
-    check(contains(tv, "# HELP http_server_request_duration_seconds Duration of \"HTTP\" requests\\\\ok\n"), "HELP escapes backslash");
-    check(contains(tv, "# TYPE http_server_request_duration_seconds histogram\n"), "histogram TYPE line");
+    check(tv.contains("# HELP http_server_request_duration_seconds Duration of \"HTTP\" requests\\\\ok\n"), "HELP escapes backslash");
+    check(tv.contains("# TYPE http_server_request_duration_seconds histogram\n"), "histogram TYPE line");
     let lbl = "http_request_method=\"GET\",http_route=\"/a\\\"b\\\\c\\nd\"";
     var b1 = String.from("http_server_request_duration_seconds_bucket{");
     b1.push_str(lbl);
     b1.push_str(",le=\"0.005\"} 1\n");
-    check(contains(tv, b1.view()), "first semconv bucket cumulative 1 with escaped labels");
+    check(tv.contains(b1.view()), "first semconv bucket cumulative 1 with escaped labels");
     var b2 = String.from("http_server_request_duration_seconds_bucket{");
     b2.push_str(lbl);
     b2.push_str(",le=\"10\"} 2\n");
-    check(contains(tv, b2.view()), "le=10 bucket cumulative 2");
+    check(tv.contains(b2.view()), "le=10 bucket cumulative 2");
     var binf = String.from("http_server_request_duration_seconds_bucket{");
     binf.push_str(lbl);
     binf.push_str(",le=\"+Inf\"} 3\n");
-    check(contains(tv, binf.view()), "+Inf bucket = total");
+    check(tv.contains(binf.view()), "+Inf bucket = total");
     var cnt = String.from("http_server_request_duration_seconds_count{");
     cnt.push_str(lbl);
     cnt.push_str("} 3\n");
-    check(contains(tv, cnt.view()), "_count = +Inf bucket");
+    check(tv.contains(cnt.view()), "_count = +Inf bucket");
     var sum = String.from("http_server_request_duration_seconds_sum{");
     sum.push_str(lbl);
     sum.push_str("} 42.203");
-    check(contains(tv, sum.view()), "_sum in seconds");
+    check(tv.contains(sum.view()), "_sum in seconds");
     check(count_of(tv, "_bucket{") == 15, "14 semconv bounds + +Inf");
-    check(contains(tv, "# TYPE jobs_done_total counter\njobs_done_total 3\n"), "counter gets _total suffix");
-    check(contains(tv, "# TYPE queue_depth gauge\nqueue_depth -4\n"), "gauge sample");
+    check(tv.contains("# TYPE jobs_done_total counter\njobs_done_total 3\n"), "counter gets _total suffix");
+    check(tv.contains("# TYPE queue_depth gauge\nqueue_depth -4\n"), "gauge sample");
 }
 
 /// Fix 5 regression guard: seconds buckets only for unit `s`; other units get OTel defaults.
@@ -464,14 +456,14 @@ fn test_histogram_bounds_by_unit() {
     store.on_metric(ms.info(), metric::MetricValue.histogram_f64 { value: 3.0 }, none[..]);
     let text = store.render_prometheus();
     let tv = text.view();
-    check(contains(tv, "http_server_request_body_size_bytes_bucket{le=\"0\"} 0\n"), "bytes histogram starts at le=0");
-    check(contains(tv, "http_server_request_body_size_bytes_bucket{le=\"250\"} 0\n"), "bytes le=250 excludes 300");
-    check(contains(tv, "http_server_request_body_size_bytes_bucket{le=\"500\"} 1\n"), "bytes le=500 holds 300");
-    check(contains(tv, "http_server_request_body_size_bytes_bucket{le=\"10000\"} 1\n"), "bytes histogram ends at le=10000");
+    check(tv.contains("http_server_request_body_size_bytes_bucket{le=\"0\"} 0\n"), "bytes histogram starts at le=0");
+    check(tv.contains("http_server_request_body_size_bytes_bucket{le=\"250\"} 0\n"), "bytes le=250 excludes 300");
+    check(tv.contains("http_server_request_body_size_bytes_bucket{le=\"500\"} 1\n"), "bytes le=500 holds 300");
+    check(tv.contains("http_server_request_body_size_bytes_bucket{le=\"10000\"} 1\n"), "bytes histogram ends at le=10000");
     check(count_of(tv, "http_server_request_body_size_bytes_bucket{") == 16, "15 OTel default bounds + +Inf");
-    check(contains(tv, "batch_size_bucket{le=\"5\"} 1\n"), "count-unit histogram uses OTel defaults");
-    check(!contains(tv, "le=\"0.005\""), "no seconds buckets for non-seconds units");
-    check(contains(tv, "op_latency_milliseconds_bucket{le=\"5\"} 1\n"), "ms histogram keeps ms bounds");
+    check(tv.contains("batch_size_bucket{le=\"5\"} 1\n"), "count-unit histogram uses OTel defaults");
+    check(!tv.contains("le=\"0.005\""), "no seconds buckets for non-seconds units");
+    check(tv.contains("op_latency_milliseconds_bucket{le=\"5\"} 1\n"), "ms histogram keeps ms bounds");
     check(count_of(tv, "op_latency_milliseconds_bucket{") == 13, "12 ms bounds + +Inf");
 }
 
@@ -491,12 +483,12 @@ fn test_label_collision_and_nan() {
     let text = store.render_prometheus();
     let tv = text.view();
     check(validate_exposition(tv), "collision exposition valid");
-    check(contains(tv, "jobs_total{a_b=\"first\"} 1\n"), "a.b / a_b collide: first in key order kept");
-    check(!contains(tv, "\"second\""), "colliding second label dropped");
-    check(contains(tv, "jobs_total{k=\"one\"} 1\n"), "repeated key: first in record order kept");
-    check(!contains(tv, "\"two\""), "repeated key second value dropped");
-    check(contains(tv, "lat_seconds_sum 1.5\n"), "NaN sample kept out of _sum");
-    check(contains(tv, "lat_seconds_count 2\n"), "NaN sample still counted");
+    check(tv.contains("jobs_total{a_b=\"first\"} 1\n"), "a.b / a_b collide: first in key order kept");
+    check(!tv.contains("\"second\""), "colliding second label dropped");
+    check(tv.contains("jobs_total{k=\"one\"} 1\n"), "repeated key: first in record order kept");
+    check(!tv.contains("\"two\""), "repeated key second value dropped");
+    check(tv.contains("lat_seconds_sum 1.5\n"), "NaN sample kept out of _sum");
+    check(tv.contains("lat_seconds_count 2\n"), "NaN sample still counted");
 }
 
 fn hammer_same(store: AtomicShared<PrometheusMetricStore>, hist: metric::Histogram, per: usize): thread::JoinHandle<i32> {
@@ -575,7 +567,7 @@ fn test_metric_store_concurrency() {
     var want = String.from("conc_same_seconds_count{http_request_method=\"GET\",http_route=\"/same\"} ");
     push_usize(&mut want, threads * per);
     want.push_str("\n");
-    check(contains(st.view(), want.view()), "concurrent on_metric: _count == threads * per");
+    check(st.view().contains(want.view()), "concurrent on_metric: _count == threads * per");
     check(sum_samples(st.view(), "conc_same_seconds_bucket{http_request_method=\"GET\",http_route=\"/same\",le=\"0.01\"}") == (threads * per) as u64, "concurrent on_metric: every sample bucketed");
 
     let cap: usize = 100;
@@ -615,8 +607,8 @@ fn test_scrape_gauges_authoritative() {
     check(r.status.code == 200, "metrics 200");
     let text = body_text(&r);
     let tv = text.view();
-    check(contains(tv, "\nhttp_server_ws_active_connections 3\n"), "ws gauge read from the atomic at scrape");
-    check(contains(tv, "\nhttp_server_active_requests 6\n"), "active requests = atomic (5) + the scrape itself");
+    check(tv.contains("\nhttp_server_ws_active_connections 3\n"), "ws gauge read from the atomic at scrape");
+    check(tv.contains("\nhttp_server_active_requests 6\n"), "active requests = atomic (5) + the scrape itself");
     // Concurrent open/close leaves the scrape exact.
     metrics.ws_active_connections.get().store_explicit(0, .release);
     let m1 = metrics.clone();
@@ -643,7 +635,7 @@ fn test_scrape_gauges_authoritative() {
     discard (move w2).join();
     let r2 = app.dispatch(get_req("/metrics"));
     let t2 = body_text(&r2);
-    check(contains(t2.view(), "\nhttp_server_ws_active_connections 0\n"), "ws gauge exact after concurrent open/close");
+    check(t2.view().contains("\nhttp_server_ws_active_connections 0\n"), "ws gauge exact after concurrent open/close");
     discard move guard;
 }
 
@@ -695,11 +687,11 @@ fn test_access_log_redaction() {
     discard app.dispatch(get_req("/missing"));
     let text = read_text(p.view());
     let tv = text.view();
-    check(contains(tv, "\"http.request\""), "access log line written to installed logger");
-    check(contains(tv, "/todos/{id}"), "access log carries route template");
-    check(!contains(tv, "SECRET"), "no secret (query, Authorization, Cookie, X-API-Key) in access log");
-    check(!contains(tv, "/todos/7"), "raw path not logged");
-    check(contains(tv, "_unmatched"), "404 logged as _unmatched");
+    check(tv.contains("\"http.request\""), "access log line written to installed logger");
+    check(tv.contains("/todos/{id}"), "access log carries route template");
+    check(!tv.contains("SECRET"), "no secret (query, Authorization, Cookie, X-API-Key) in access log");
+    check(!tv.contains("/todos/7"), "raw path not logged");
+    check(tv.contains("_unmatched"), "404 logged as _unmatched");
 
     // Diagnostic header dumps mask sensitive headers.
     var hreq = get_req("/x");
@@ -710,8 +702,8 @@ fn test_access_log_redaction() {
     var i: usize = 0;
     var redacted: usize = 0;
     while (i < dump.len()) {
-        check(!contains(dump[i].value.view(), "SECRET"), "redact_headers masks secret values");
-        if (sv_eq(dump[i].value.view(), "[REDACTED]")) {
+        check(!dump[i].value.view().contains("SECRET"), "redact_headers masks secret values");
+        if (dump[i].value.view() == "[REDACTED]") {
             redacted += 1;
         }
         i += 1;
@@ -752,7 +744,7 @@ fn test_health_status_and_draining() {
     check(app.dispatch(get_req("/health/live")).status.code == 200, "live 200");
     let ready = app.dispatch(get_req("/health/ready"));
     check(ready.status.code == 200, "ready 200 when healthy");
-    check(sv_eq(hdr(&ready, "Cache-Control").view(), "no-store"), "health no-store");
+    check(hdr(&ready, "Cache-Control") == "no-store", "health no-store");
     flag.get().store_explicit(false, .release);
     check(app.dispatch(get_req("/health/ready")).status.code == 503, "ready 503 when check unhealthy");
     check(app.dispatch(get_req("/health/live")).status.code == 200, "live unaffected by readiness check");
@@ -790,7 +782,7 @@ fn test_health_timeout_does_not_hang() {
     var i: usize = 0;
     while (i < rep.entries.len()) {
         check(rep.entries[i].status == ops::HealthStatus.unhealthy, "each timed-out check unhealthy");
-        check(contains(rep.entries[i].detail.view(), "timed out"), "timeout detail");
+        check(rep.entries[i].detail.view().contains("timed out"), "timeout detail");
         i += 1;
     }
     // A second probe while the hung run is still in flight joins it: no second thread.
@@ -862,7 +854,7 @@ fn test_health_join_past_deadline() {
     let took = t0.elapsed();
     check(took < Duration.from_millis(150), "probe joining an overdue run returns well under the timeout");
     check(r2.status == ops::HealthStatus.unhealthy, "overdue run reports unhealthy");
-    check(r2.entries.len() == 1 && contains(r2.entries[0].detail.view(), "timed out"), "overdue run reports timed out");
+    check(r2.entries.len() == 1 && r2.entries[0].detail.view().contains("timed out"), "overdue run reports timed out");
 }
 
 // --- ops endpoints under the S1 auth gate ---
@@ -1018,17 +1010,17 @@ fn test_host_logger_and_ws_logs() {
     let t0 = Instant.now();
     while (t0.elapsed() < Duration.from_secs(3)) {
         text = read_text(p.view());
-        if (contains(text.view(), "ws.close")) {
+        if (text.view().contains("ws.close")) {
             break;
         }
         thread::sleep(Duration.from_millis(20));
     }
     srv.shutdown();
     let tv = text.view();
-    check(contains(tv, "\"http.request\""), "access log line in the with_logger sink");
-    check(contains(tv, "ws.open"), "ws.open logged through the installed logger");
-    check(contains(tv, "ws.close"), "ws.close logged through the installed logger");
-    check(contains(tv, "/echo"), "ws log carries the route");
+    check(tv.contains("\"http.request\""), "access log line in the with_logger sink");
+    check(tv.contains("ws.open"), "ws.open logged through the installed logger");
+    check(tv.contains("ws.close"), "ws.close logged through the installed logger");
+    check(tv.contains("/echo"), "ws log carries the route");
     discard move logger;
     discard fs::remove_file(Path.from<StringView>(p.view()));
 }
@@ -1077,30 +1069,30 @@ fn test_trusted_proxy_header_source() {
     let fwd = fwd_cfg();
     // (a) The proxy appends X-Forwarded-For only; the client sent its own Forwarded header.
     check(
-        sv_eq(resolve2(&xff, "Forwarded", "for=6.6.6.6", "X-Forwarded-For", "198.51.100.7").view(), "198.51.100.7"),
+        resolve2(&xff, "Forwarded", "for=6.6.6.6", "X-Forwarded-For", "198.51.100.7") == "198.51.100.7",
         "xff mode: client Forwarded header never read"
     );
     // (b) The proxy appends Forwarded; the client makes its own element malformed and adds a
     // spoofed X-Forwarded-For. The malformed element is one unknown hop, not a reason to
     // drop the header and fall back to XFF.
     check(
-        sv_eq(resolve2(&fwd, "Forwarded", "nonsense, for=198.51.100.7", "X-Forwarded-For", "6.6.6.6").view(), "198.51.100.7"),
+        resolve2(&fwd, "Forwarded", "nonsense, for=198.51.100.7", "X-Forwarded-For", "6.6.6.6") == "198.51.100.7",
         "forwarded mode: malformed client element is one hop, no XFF fallback"
     );
     check(
-        sv_eq(resolve2(&fwd, "Forwarded", "for=6.6.6.6, for=\"unterminated", "X-Forwarded-For", "6.6.6.6").view(), "-"),
+        resolve2(&fwd, "Forwarded", "for=6.6.6.6, for=\"unterminated", "X-Forwarded-For", "6.6.6.6") == "-",
         "forwarded mode: malformed rightmost element keeps the peer"
     );
     check(
-        sv_eq(resolve2(&fwd, "Forwarded", "for=6.6.6.6, nonsense, for=10.0.0.7", "X-Forwarded-For", "6.6.6.6").view(), "10.0.0.7"),
+        resolve2(&fwd, "Forwarded", "for=6.6.6.6, nonsense, for=10.0.0.7", "X-Forwarded-For", "6.6.6.6") == "10.0.0.7",
         "forwarded mode: malformed hop stops at the last trusted hop"
     );
     check(
-        sv_eq(resolve2(&fwd, "X-Forwarded-For", "6.6.6.6", "X-Real-Ip", "6.6.6.6").view(), "-"),
+        resolve2(&fwd, "X-Forwarded-For", "6.6.6.6", "X-Real-Ip", "6.6.6.6") == "-",
         "forwarded mode: no Forwarded header keeps the peer (XFF never read)"
     );
-    check(sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "proto=https;by=10.0.0.5").view(), "-"), "element without for= is an unknown hop");
-    check(sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6;for=198.51.100.7").view(), "-"), "duplicate for= parameter is malformed");
+    check(resolve(&fwd, "10.0.0.5:443", "Forwarded", "proto=https;by=10.0.0.5") == "-", "element without for= is an unknown hop");
+    check(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6;for=198.51.100.7") == "-", "duplicate for= parameter is malformed");
 }
 
 /// Fix 2 regression guards: `,` / `;` inside an RFC 7239 quoted-string do not split.
@@ -1108,19 +1100,19 @@ fn test_forwarded_quoted_strings() {
     let fwd = fwd_cfg();
     // A quoted `,` must not split the element: the proxy's own element stays rightmost.
     check(
-        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.7;by=\"a,for=6.6.6.6\"").view(), "198.51.100.7"),
+        resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.7;by=\"a,for=6.6.6.6\"") == "198.51.100.7",
         "quoted comma does not start a new element"
     );
     check(
-        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.7;by=\"x;for=6.6.6.6\"").view(), "198.51.100.7"),
+        resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.7;by=\"x;for=6.6.6.6\"") == "198.51.100.7",
         "quoted semicolon does not start a new pair"
     );
     check(
-        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.7;ext=\"q\\\"u,o;te\"").view(), "198.51.100.7"),
+        resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.7;ext=\"q\\\"u,o;te\"") == "198.51.100.7",
         "escaped quote stays inside the quoted-string"
     );
     check(
-        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6, for=198.51.100.7;by=\"open").view(), "-"),
+        resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6, for=198.51.100.7;by=\"open") == "-",
         "unterminated quoted-string makes its element unknown"
     );
 }
@@ -1130,35 +1122,35 @@ fn test_forwarded_quoted_strings() {
 fn test_forwarded_dangling_quote() {
     let fwd = fwd_cfg();
     check(
-        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6;x=\", for=\"198.51.100.7:1234\"").view(), "-"),
+        resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6;x=\", for=\"198.51.100.7:1234\"") == "-",
         "probe 1: quoted-string absorbing the proxy element is malformed"
     );
     check(
-        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6;x=\"\\, for=\"[2001:db8::7]\"").view(), "-"),
+        resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6;x=\"\\, for=\"[2001:db8::7]\"") == "-",
         "probe 2: escaped comma absorbing the proxy element is malformed"
     );
     check(
-        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6;x=a\", for=\"198.51.100.7:1234\"").view(), "-"),
+        resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6;x=a\", for=\"198.51.100.7:1234\"") == "-",
         "probe 3: quote inside a token value is malformed"
     );
     check(
-        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6;\"=1, for=\"198.51.100.7:1\"").view(), "-"),
+        resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6;\"=1, for=\"198.51.100.7:1\"") == "-",
         "probe 4: quote as a parameter name is malformed"
     );
     check(
-        sv_eq(resolve2(&fwd, "Forwarded", "for=6.6.6.6;x=\"\\, for=\"[2001:db8::7]\"", "X-Forwarded-For", "6.6.6.6").view(), "-"),
+        resolve2(&fwd, "Forwarded", "for=6.6.6.6;x=\"\\, for=\"[2001:db8::7]\"", "X-Forwarded-For", "6.6.6.6") == "-",
         "probe 5: malformed Forwarded line never falls back to X-Forwarded-For"
     );
     check(
-        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=\"6.6.6.6\"x, for=198.51.100.7").view(), "-"),
+        resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=\"6.6.6.6\"x, for=198.51.100.7") == "-",
         "junk after a closing quote is malformed"
     );
     check(
-        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for = 6.6.6.6").view(), "-"),
+        resolve(&fwd, "10.0.0.5:443", "Forwarded", "for = 6.6.6.6") == "-",
         "whitespace around = is malformed"
     );
     check(
-        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.7 ; proto=https , for=10.1.1.1").view(), "198.51.100.7"),
+        resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.7 ; proto=https , for=10.1.1.1") == "198.51.100.7",
         "OWS around ; and , accepted"
     );
 }
@@ -1200,9 +1192,9 @@ fn test_forwarded_client_prefix_table() {
                     let got = resolve(&fwd, "10.0.0.5:443", "Forwarded", value.view());
                     let g = got.view();
                     let allowed = if (si == 2) {
-                        sv_eq(g, "-") || sv_eq(g, "10.1.1.1") || sv_eq(g, "2001:db8::7")
+                        g == "-" || g == "10.1.1.1" || g == "2001:db8::7"
                     } else {
-                        sv_eq(g, "-") || sv_eq(g, "198.51.100.7")
+                        g == "-" || g == "198.51.100.7"
                     };
                     if (!allowed) {
                         if (bad < 5) {
@@ -1228,37 +1220,37 @@ fn test_trusted_proxy_rules() {
     let cfg = trusted_cfg();
     let fwd = fwd_cfg();
     // Untrusted peer: spoofed headers ignored.
-    check(sv_eq(resolve(&cfg, "203.0.113.9:5000", "X-Forwarded-For", "1.2.3.4").view(), "-"), "spoofed XFF from untrusted peer ignored");
-    check(sv_eq(resolve(&fwd, "203.0.113.9:5000", "Forwarded", "for=1.2.3.4").view(), "-"), "spoofed Forwarded from untrusted peer ignored");
+    check(resolve(&cfg, "203.0.113.9:5000", "X-Forwarded-For", "1.2.3.4") == "-", "spoofed XFF from untrusted peer ignored");
+    check(resolve(&fwd, "203.0.113.9:5000", "Forwarded", "for=1.2.3.4") == "-", "spoofed Forwarded from untrusted peer ignored");
     // Trusted peer: rightmost untrusted hop wins; client-supplied left entries are ignored.
-    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "198.51.100.7, 10.0.0.2").view(), "198.51.100.7"), "XFF skips trusted hops");
-    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "6.6.6.6, 198.51.100.7").view(), "198.51.100.7"), "XFF rightmost-untrusted beats spoofed left entry");
-    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "10.1.1.1, 10.2.2.2").view(), "10.1.1.1"), "all-trusted chain -> leftmost");
-    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "garbage, 10.2.2.2").view(), "10.2.2.2"), "malformed hop stops at last trusted");
-    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "garbage").view(), "-"), "malformed only hop -> keep peer");
+    check(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "198.51.100.7, 10.0.0.2") == "198.51.100.7", "XFF skips trusted hops");
+    check(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "6.6.6.6, 198.51.100.7") == "198.51.100.7", "XFF rightmost-untrusted beats spoofed left entry");
+    check(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "10.1.1.1, 10.2.2.2") == "10.1.1.1", "all-trusted chain -> leftmost");
+    check(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "garbage, 10.2.2.2") == "10.2.2.2", "malformed hop stops at last trusted");
+    check(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "garbage") == "-", "malformed only hop -> keep peer");
     // RFC 7239 Forwarded (examples from RFC 7239 section 4 / 7.1).
     check(
-        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=192.0.2.60;proto=http;by=203.0.113.43, for=\"[2001:db8:cafe::17]:4711\"").view(), "2001:db8:cafe::17"),
+        resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=192.0.2.60;proto=http;by=203.0.113.43, for=\"[2001:db8:cafe::17]:4711\"") == "2001:db8:cafe::17",
         "Forwarded quoted IPv6 with port"
     );
-    check(sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "For=\"192.0.2.43:47011\", for=10.9.9.9").view(), "192.0.2.43"), "Forwarded case-insensitive key, v4:port, trusted hop skipped");
-    check(sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.1, for=unknown").view(), "-"), "Forwarded unknown rightmost -> keep peer");
-    check(sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.1, for=_hidden, for=10.3.3.3").view(), "10.3.3.3"), "obfuscated node stops at last trusted");
+    check(resolve(&fwd, "10.0.0.5:443", "Forwarded", "For=\"192.0.2.43:47011\", for=10.9.9.9") == "192.0.2.43", "Forwarded case-insensitive key, v4:port, trusted hop skipped");
+    check(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.1, for=unknown") == "-", "Forwarded unknown rightmost -> keep peer");
+    check(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.1, for=_hidden, for=10.3.3.3") == "10.3.3.3", "obfuscated node stops at last trusted");
     // Each mode reads only its own header.
-    check(sv_eq(resolve2(&fwd, "Forwarded", "for=198.51.100.1", "X-Forwarded-For", "198.51.100.2").view(), "198.51.100.1"), "forwarded mode reads Forwarded");
-    check(sv_eq(resolve2(&cfg, "Forwarded", "for=198.51.100.1", "X-Forwarded-For", "198.51.100.2").view(), "198.51.100.2"), "xff mode reads X-Forwarded-For");
+    check(resolve2(&fwd, "Forwarded", "for=198.51.100.1", "X-Forwarded-For", "198.51.100.2") == "198.51.100.1", "forwarded mode reads Forwarded");
+    check(resolve2(&cfg, "Forwarded", "for=198.51.100.1", "X-Forwarded-For", "198.51.100.2") == "198.51.100.2", "xff mode reads X-Forwarded-For");
     // IPv6 and IPv4-mapped peers.
-    check(sv_eq(resolve(&cfg, "[fd00::1]:443", "X-Forwarded-For", "198.51.100.8").view(), "198.51.100.8"), "trusted IPv6 peer");
-    check(sv_eq(resolve(&cfg, "[::ffff:10.0.0.5]:443", "X-Forwarded-For", "198.51.100.9").view(), "198.51.100.9"), "IPv4-mapped peer matches v4 range");
+    check(resolve(&cfg, "[fd00::1]:443", "X-Forwarded-For", "198.51.100.8") == "198.51.100.8", "trusted IPv6 peer");
+    check(resolve(&cfg, "[::ffff:10.0.0.5]:443", "X-Forwarded-For", "198.51.100.9") == "198.51.100.9", "IPv4-mapped peer matches v4 range");
     // Hop cap: only the rightmost max_hops entries are examined.
     var capped = trusted_cfg();
     capped.max_hops = 2;
-    check(sv_eq(resolve(&capped, "10.0.0.5:443", "X-Forwarded-For", "198.51.100.1, 10.0.0.1, 10.0.0.2, 10.0.0.3").view(), "10.0.0.2"), "hop cap bounds the walk");
+    check(resolve(&capped, "10.0.0.5:443", "X-Forwarded-For", "198.51.100.1, 10.0.0.1, 10.0.0.2, 10.0.0.3") == "10.0.0.2", "hop cap bounds the walk");
     // Multiple header lines concatenate in order.
     var multi = get_with("/", "X-Forwarded-For", "198.51.100.1");
     discard multi.headers.append("X-Forwarded-For", "198.51.100.2, 10.0.0.9");
     if let ip = proxy::resolve_client_ip(&cfg, "10.0.0.5:443", &multi.headers) {
-        check(sv_eq(ip.to_string().view(), "198.51.100.2"), "multi-line XFF");
+        check(ip.to_string() == "198.51.100.2", "multi-line XFF");
     } else {
         fail("multi-line XFF resolved");
     }
@@ -1273,19 +1265,19 @@ fn test_trusted_proxy_rules() {
         ok() => {},
         err(_) => { fail("trust /25"); },
     }
-    check(sv_eq(resolve(&narrow, "192.168.1.127:1", "X-Forwarded-For", "198.51.100.3").view(), "198.51.100.3"), "/25 contains .127");
-    check(sv_eq(resolve(&narrow, "192.168.1.128:1", "X-Forwarded-For", "198.51.100.3").view(), "-"), "/25 excludes .128");
+    check(resolve(&narrow, "192.168.1.127:1", "X-Forwarded-For", "198.51.100.3") == "198.51.100.3", "/25 contains .127");
+    check(resolve(&narrow, "192.168.1.128:1", "X-Forwarded-For", "198.51.100.3") == "-", "/25 excludes .128");
 }
 
 /// Nits 10 / 11 regression guards: strict `[v6]` node syntax; IPv4-mapped CIDR normalized.
 fn test_proxy_node_and_cidr_syntax() {
     let cfg = trusted_cfg();
-    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "[2001:db8::1]").view(), "2001:db8::1"), "[v6] accepted");
-    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "[2001:db8::1]:8080").view(), "2001:db8::1"), "[v6]:port accepted");
-    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "[2001:db8::1]junk").view(), "-"), "[v6] followed by junk rejected");
-    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "[2001:db8::1]:").view(), "-"), "[v6]: without digits rejected");
-    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "[2001:db8::1]:80x").view(), "-"), "[v6]:port with junk rejected");
-    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "[2001:db8::1]:1234567").view(), "-"), "[v6]:port too long rejected");
+    check(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "[2001:db8::1]") == "2001:db8::1", "[v6] accepted");
+    check(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "[2001:db8::1]:8080") == "2001:db8::1", "[v6]:port accepted");
+    check(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "[2001:db8::1]junk") == "-", "[v6] followed by junk rejected");
+    check(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "[2001:db8::1]:") == "-", "[v6]: without digits rejected");
+    check(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "[2001:db8::1]:80x") == "-", "[v6]:port with junk rejected");
+    check(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "[2001:db8::1]:1234567") == "-", "[v6]:port too long rejected");
 
     // An IPv4-mapped network names the IPv4 network: it matches IPv4 and IPv4-mapped peers.
     var mapped = TrustedProxyConfig.new();
@@ -1293,15 +1285,15 @@ fn test_proxy_node_and_cidr_syntax() {
         ok() => {},
         err(_) => { fail("trust ::ffff:192.168.1.0/120"); },
     }
-    check(sv_eq(resolve(&mapped, "192.168.1.9:1", "X-Forwarded-For", "198.51.100.4").view(), "198.51.100.4"), "v4-mapped CIDR matches v4 peer");
-    check(sv_eq(resolve(&mapped, "[::ffff:192.168.1.9]:1", "X-Forwarded-For", "198.51.100.4").view(), "198.51.100.4"), "v4-mapped CIDR matches v4-mapped peer");
-    check(sv_eq(resolve(&mapped, "192.168.2.9:1", "X-Forwarded-For", "198.51.100.4").view(), "-"), "v4-mapped CIDR keeps its prefix");
+    check(resolve(&mapped, "192.168.1.9:1", "X-Forwarded-For", "198.51.100.4") == "198.51.100.4", "v4-mapped CIDR matches v4 peer");
+    check(resolve(&mapped, "[::ffff:192.168.1.9]:1", "X-Forwarded-For", "198.51.100.4") == "198.51.100.4", "v4-mapped CIDR matches v4-mapped peer");
+    check(resolve(&mapped, "192.168.2.9:1", "X-Forwarded-For", "198.51.100.4") == "-", "v4-mapped CIDR keeps its prefix");
     var mapped_host = TrustedProxyConfig.new();
     match mapped_host.trust("::ffff:10.1.2.3") {
         ok() => {},
         err(_) => { fail("trust ::ffff:10.1.2.3"); },
     }
-    check(sv_eq(resolve(&mapped_host, "10.1.2.3:1", "X-Forwarded-For", "198.51.100.5").view(), "198.51.100.5"), "bare v4-mapped address matches its v4 host");
+    check(resolve(&mapped_host, "10.1.2.3:1", "X-Forwarded-For", "198.51.100.5") == "198.51.100.5", "bare v4-mapped address matches its v4 host");
     check(!net_ok("::ffff:0.0.0.0/95"), "v4-mapped network shorter than /96 rejected");
 }
 
@@ -1319,11 +1311,11 @@ fn test_trusted_proxy_middleware() {
     var via_proxy = get_with("/who", "X-Forwarded-For", "6.6.6.6, 198.51.100.7");
     via_proxy.remote_addr = String.from("10.0.0.5:443");
     let r1 = app.dispatch(move via_proxy);
-    check(sv_eq(body_text(&r1).view(), "198.51.100.7|10.0.0.5:443"), "middleware rewrites remote_addr, keeps peer");
+    check(body_text(&r1) == "198.51.100.7|10.0.0.5:443", "middleware rewrites remote_addr, keeps peer");
     var direct = get_with("/who", "X-Forwarded-For", "6.6.6.6");
     direct.remote_addr = String.from("203.0.113.9:5000");
     let r2 = app.dispatch(move direct);
-    check(sv_eq(body_text(&r2).view(), "203.0.113.9:5000|"), "untrusted peer keeps transport address");
+    check(body_text(&r2) == "203.0.113.9:5000|", "untrusted peer keeps transport address");
 }
 
 fn main(): i32 {

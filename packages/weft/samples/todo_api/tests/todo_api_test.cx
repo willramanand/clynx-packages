@@ -41,10 +41,6 @@ fn check(cond: bool, label: StringView) {
     }
 }
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 fn start(mode: TestServerMode, now: i64): TestServer? {
     var tb = TestServer.new().override_toml(TEST_TOML).with_mode(mode);
     configure_host(tb.host_builder());
@@ -107,7 +103,7 @@ fn test_crud_behind_api_key() {
         .assert_header_contains("X-Api-Route", "/api/v1/todos");
     let created = created_resp.assert_json<Todo>();
     check(created.id == 2 && created.created_at == 1_700_000_000, "create: id + fixed clock");
-    check(sv_eq(created.title.view(), "Ship weft M3"), "create: title");
+    check(created.title.view() == "Ship weft M3", "create: title");
 
     // `Authorization: ApiKey <key>` works too.
     let alt = client.post("/api/v1/todos")
@@ -142,14 +138,14 @@ fn test_crud_behind_api_key() {
     discard upd.assert_ok();
     let updated = upd.assert_json<Todo>();
     check(updated.completed, "update: completed");
-    check(sv_eq(updated.title.view(), "Shipped weft M3"), "update: title");
+    check(updated.title.view() == "Shipped weft M3", "update: title");
 
     // Bounded multipart + filename sanitization (D6).
     let mp_body = "--b123\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nrelease notes\r\n--b123\r\nContent-Disposition: form-data; name=\"file\"; filename=\"../../spec/plan.txt\"\r\nContent-Type: text/plain\r\n\r\nhello multipart\r\n--b123--\r\n";
     let up = client.post("/api/v1/todos/2/attachment").multipart_bytes("b123", mp_body.bytes()).send();
     discard up.assert_ok();
     let att = up.assert_json<AttachmentInfo>();
-    check(att.size == 15 && sv_eq(att.filename.view(), "plan.txt"), "multipart: sanitized filename");
+    check(att.size == 15 && att.filename.view() == "plan.txt", "multipart: sanitized filename");
     check(att.todo_id == 2, "multipart: todo_id");
 
     discard client.delete("/api/v1/todos/2").send().assert_no_content();
@@ -206,9 +202,9 @@ fn test_openapi_spec_and_docs() {
         ok(doc) => {
             let root = doc.root();
             let scheme = root.get("components").get("securitySchemes").get("apiKeyAuth");
-            check(sv_eq(scheme.get("type").as_str() ?? "", "apiKey"), "spec: apiKey scheme");
-            check(sv_eq(scheme.get("in").as_str() ?? "", "header"), "spec: apiKey in header");
-            check(sv_eq(scheme.get("name").as_str() ?? "", "X-API-Key"), "spec: apiKey header name");
+            check((scheme.get("type").as_str() ?? "") == "apiKey", "spec: apiKey scheme");
+            check((scheme.get("in").as_str() ?? "") == "header", "spec: apiKey in header");
+            check((scheme.get("name").as_str() ?? "") == "X-API-Key", "spec: apiKey header name");
             let paths = root.get("paths");
             let create = paths.get("/api/v1/todos").get("post");
             check(create.get("security").len() == 1, "spec: POST /todos has security");
@@ -220,7 +216,7 @@ fn test_openapi_spec_and_docs() {
             check(paths.get("/api/v1/todos/{id}/attachment").get("post").get("security").len() == 1, "spec: attachment POST has security");
             check(paths.get("/api/v1/todos").get("get").get("security").kind() == .missing, "spec: GET list anonymous");
             check(paths.get("/api/v1/todos/{id}").get("get").get("security").kind() == .missing, "spec: GET one anonymous");
-            check(sv_eq(paths.get("/api/v1/todos").get("get").get("summary").as_str() ?? "", "List todos"), "spec: summary");
+            check((paths.get("/api/v1/todos").get("get").get("summary").as_str() ?? "") == "List todos", "spec: summary");
         },
         err(_) => { fail("spec: parse"); },
     }
@@ -340,8 +336,8 @@ fn test_live_http_and_change_feed() {
     check(poll(&mut w, &ctx), "ws: send poll");
     if let b = read_batch(&mut w, &ctx) {
         check(b.events.len() == 2, "feed: two changes");
-        check(sv_eq(b.events[0].kind.view(), "created") && b.events[0].id == 2, "feed: created #2");
-        check(sv_eq(b.events[1].kind.view(), "deleted") && b.events[1].id == 2, "feed: deleted #2");
+        check(b.events[0].kind.view() == "created" && b.events[0].id == 2, "feed: created #2");
+        check(b.events[1].kind.view() == "deleted" && b.events[1].id == 2, "feed: deleted #2");
         check(b.cursor == b.events[1].seq, "feed: cursor = last seq");
     } else {
         fail("feed: first batch");

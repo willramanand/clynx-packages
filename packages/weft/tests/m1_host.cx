@@ -22,10 +22,6 @@ import weft::controller as ctrl;
 import weft::di;
 import weft::host;
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 fn format_url(port: u16, path: StringView): String {
     var storage: u8[128] = [0; 128];
     var buf = fmt::Buffer.over(&mut storage);
@@ -237,7 +233,7 @@ fn run_host_tests(): i32 {
         var g = rb_events.get().lock();
         let evs = g.get_mut();
         if (evs.len() != 3) { return 17; }
-        if (!sv_eq((*evs)[0].view(), "S1") || !sv_eq((*evs)[1].view(), "S2") || !sv_eq((*evs)[2].view(), "T1")) {
+        if ((*evs)[0].view() != "S1" || (*evs)[1].view() != "S2" || (*evs)[2].view() != "T1") {
             return 18;
         }
     }
@@ -315,15 +311,15 @@ fn run_host_tests(): i32 {
     let r_i2 = match cli.get(&Context.none(), u1.view()) { ok(r) => move r, err(_) => { shutdown.cancel(); discard (move runner).join(); return 24; } };
     let t1 = match r_i1.text() { ok(t) => t, err(_) => { shutdown.cancel(); discard (move runner).join(); return 25; } };
     let t2 = match r_i2.text() { ok(t) => t, err(_) => { shutdown.cancel(); discard (move runner).join(); return 26; } };
-    if (r_i1.status.code != 200 || !sv_eq(t1, "weft-host:prod:1")) { shutdown.cancel(); discard (move runner).join(); return 27; }
-    if (r_i2.status.code != 200 || !sv_eq(t2, "weft-host:prod:2")) { shutdown.cancel(); discard (move runner).join(); return 28; }
+    if (r_i1.status.code != 200 || t1 != "weft-host:prod:1") { shutdown.cancel(); discard (move runner).join(); return 27; }
+    if (r_i2.status.code != 200 || t2 != "weft-host:prod:2") { shutdown.cancel(); discard (move runner).join(); return 28; }
 
     let u_sc = format_url(port, "/scoped/seq");
     let r_s1 = match cli.get(&Context.none(), u_sc.view()) { ok(r) => move r, err(_) => { shutdown.cancel(); discard (move runner).join(); return 29; } };
     let r_s2 = match cli.get(&Context.none(), u_sc.view()) { ok(r) => move r, err(_) => { shutdown.cancel(); discard (move runner).join(); return 30; } };
     let s1 = match r_s1.text() { ok(t) => t, err(_) => { shutdown.cancel(); discard (move runner).join(); return 31; } };
     let s2 = match r_s2.text() { ok(t) => t, err(_) => { shutdown.cancel(); discard (move runner).join(); return 32; } };
-    if (!sv_eq(s1, "1") || !sv_eq(s2, "2")) { shutdown.cancel(); discard (move runner).join(); return 33; }
+    if (s1 != "1" || s2 != "2") { shutdown.cancel(); discard (move runner).join(); return 33; }
 
     // Graceful &Context drain: start in-flight /api/slow (80ms) and cancel Host after 20ms!
     let u_slow = format_url(port, "/api/slow");
@@ -344,7 +340,7 @@ fn run_host_tests(): i32 {
     discard (move cancel_thread).join();
     if (r_slow.status.code != 200) { discard (move runner).join(); return 35; }
     match r_slow.text() {
-        ok(txt) => { if (!sv_eq(txt, "drained-ok")) { discard (move runner).join(); return 36; } },
+        ok(txt) => { if (txt != "drained-ok") { discard (move runner).join(); return 36; } },
         err(_) => { discard (move runner).join(); return 36; },
     }
 
@@ -356,10 +352,10 @@ fn run_host_tests(): i32 {
         var g = life_events.get().lock();
         let evs = g.get_mut();
         if (evs.len() != 4) { return 38; }
-        if (!sv_eq((*evs)[0].view(), "S1") ||
-            !sv_eq((*evs)[1].view(), "S2") ||
-            !sv_eq((*evs)[2].view(), "T2") ||
-            !sv_eq((*evs)[3].view(), "T1")) {
+        if ((*evs)[0].view() != "S1" ||
+            (*evs)[1].view() != "S2" ||
+            (*evs)[2].view() != "T2" ||
+            (*evs)[3].view() != "T1") {
             return 39;
         }
     }

@@ -41,33 +41,6 @@ import weft::router::RequestContext;
 import weft::router::RouteMeta;
 import weft::testkit::TestServer;
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
-fn contains(hay: StringView, needle: StringView): bool {
-    let h = hay.bytes();
-    let n = needle.bytes();
-    if (n.len() == 0) {
-        return true;
-    }
-    if (n.len() > h.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i + n.len() <= h.len()) {
-        var j: usize = 0;
-        while (j < n.len() && h[i + j] == n[j]) {
-            j += 1;
-        }
-        if (j == n.len()) {
-            return true;
-        }
-        i += 1;
-    }
-    return false;
-}
-
 fn fail(label: StringView) {
     discard io::stderr().write_str("m3_openapi failure: ");
     discard io::stderr().write_str(label);
@@ -106,15 +79,15 @@ fn test_docs_html_escapes_title_keeps_utf8() {
     let r = cli.get("/docs").send();
     discard r.assert_ok().assert_content_type("text/html");
     let body = r.text();
-    check(contains(body, "<title>Café ☕ &lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title>"), "docs: title html-escaped, UTF-8 kept");
-    check(!contains(body, "</script><script>alert"), "docs: no raw </script> breakout");
-    check(!contains(body, "Caf?"), "docs: non-ASCII not mangled to ?");
+    check(body.contains("<title>Café ☕ &lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title>"), "docs: title html-escaped, UTF-8 kept");
+    check(!body.contains("</script><script>alert"), "docs: no raw </script> breakout");
+    check(!body.contains("Caf?"), "docs: non-ASCII not mangled to ?");
     // Builtin explorer: inline script/style pinned by hash, never 'unsafe-inline'.
     discard r.assert_header_contains("Content-Security-Policy", "script-src 'sha256-");
     discard r.assert_header_contains("Content-Security-Policy", "style-src 'sha256-");
     discard r.assert_header_contains("Content-Security-Policy", "frame-ancestors 'none'");
     if let csp = r.headers.get("Content-Security-Policy") {
-        check(!contains(csp, "unsafe-inline"), "builtin docs CSP: no unsafe-inline");
+        check(!csp.contains("unsafe-inline"), "builtin docs CSP: no unsafe-inline");
     } else {
         fail("docs: CSP header missing");
     }
@@ -124,7 +97,7 @@ fn test_docs_html_escapes_title_keeps_utf8() {
     match document::parse(spec.text()) {
         ok(doc) => {
             if let t = doc.root().pointer("/info/title").as_str() {
-                check(sv_eq(t, HOSTILE_TITLE), "spec: info.title verbatim");
+                check(t == HOSTILE_TITLE, "spec: info.title verbatim");
             } else {
                 fail("spec: info.title missing");
             }
@@ -147,9 +120,9 @@ fn test_swagger_docs_csp_hashes_inline_script() {
     discard r.assert_ok();
     discard r.assert_header_contains("Content-Security-Policy", "script-src https://cdn.example.test 'sha256-");
     if let csp = r.headers.get("Content-Security-Policy") {
-        check(!contains(csp, "script-src https://cdn.example.test 'unsafe-inline'"), "swagger CSP: script not unsafe-inline");
+        check(!csp.contains("script-src https://cdn.example.test 'unsafe-inline'"), "swagger CSP: script not unsafe-inline");
     }
-    check(contains(r.text(), "SwaggerUIBundle({url:'/openapi.json'"), "swagger: spec url literal");
+    check(r.text().contains("SwaggerUIBundle({url:'/openapi.json'"), "swagger: spec url literal");
     srv.shutdown();
 }
 
@@ -192,7 +165,7 @@ fn expect_sri_error(cfg: OpenApiConfig, label: StringView) {
 fn test_cdn_docs_require_sri() {
     // Unpinned CDN script / stylesheet -> ConfigError at startup.
     if let d = docs_start_error(cdn_cfg(.swagger_cdn)) {
-        check(contains(d.view(), "Subresource Integrity"), "swagger unpinned: SRI error detail");
+        check(d.view().contains("Subresource Integrity"), "swagger unpinned: SRI error detail");
     } else {
         fail("swagger_cdn without integrity accepted");
     }
@@ -209,7 +182,7 @@ fn test_cdn_docs_require_sri() {
     var ucli = unpinned.client();
     let ur = ucli.get("/docs").send();
     discard ur.assert_ok();
-    check(!contains(ur.text(), "integrity="), "allow_unpinned_cdn: no integrity attribute");
+    check(!ur.text().contains("integrity="), "allow_unpinned_cdn: no integrity attribute");
     unpinned.shutdown();
 
     // Pinned Swagger: both assets carry integrity + crossorigin.
@@ -220,11 +193,11 @@ fn test_cdn_docs_require_sri() {
     var want_css = String.from("/swagger-ui.css\" integrity=\"");
     want_css.push_str(PIN_CSS);
     want_css.push_str("\" crossorigin=\"anonymous\">");
-    check(contains(sr.text(), want_css.view()), "swagger: css integrity + crossorigin");
+    check(sr.text().contains(want_css.view()), "swagger: css integrity + crossorigin");
     var want_js = String.from("/swagger-ui-bundle.js\" integrity=\"");
     want_js.push_str(PIN_JS);
     want_js.push_str("\" crossorigin=\"anonymous\"></script>");
-    check(contains(sr.text(), want_js.view()), "swagger: js integrity + crossorigin");
+    check(sr.text().contains(want_js.view()), "swagger: js integrity + crossorigin");
     sw.shutdown();
 
     // Pinned Scalar: one script, css pin not needed; multiple hashes allowed.
@@ -237,7 +210,7 @@ fn test_cdn_docs_require_sri() {
     var want_sc = String.from("<script src=\"https://cdn.example.test/ui\" integrity=\"");
     want_sc.push_str(multi.view());
     want_sc.push_str("\" crossorigin=\"anonymous\"></script>");
-    check(contains(cr.text(), want_sc.view()), "scalar: js integrity + crossorigin");
+    check(cr.text().contains(want_sc.view()), "scalar: js integrity + crossorigin");
     sc.shutdown();
 }
 
@@ -292,8 +265,8 @@ fn expect_cdn_csp(cfg: OpenApiConfig, origin: StringView, label: StringView) {
         var want_hash = String.from(want_end.view());
         want_end.push_str(";");
         want_hash.push_str(" 'sha256-");
-        check(contains(csp, want_end.view()) || contains(csp, want_hash.view()), label);
-        check(contains(csp, "default-src 'none'"), label);
+        check(csp.contains(want_end.view()) || csp.contains(want_hash.view()), label);
+        check(csp.contains("default-src 'none'"), label);
     } else {
         fail(label);
     }
@@ -358,7 +331,7 @@ fn check_csp_pins(csp: StringView, bodies: &ArrayList<String>, label: StringView
         var src = String.from("'sha256-");
         src.push_str(base64::encode(&digest[..]).view());
         src.push('\'');
-        if (!contains(csp, src.view())) {
+        if (!csp.contains(src.view())) {
             discard io::stderr().write_str("  missing CSP source: ");
             discard io::stderr().write_str(src.view());
             discard io::stderr().write_str("\n");
@@ -391,7 +364,7 @@ fn test_docs_csp_hashes_match_served_bodies() {
         } else {
             fail("docs: CSP header missing");
         }
-        check(!contains(csp.view(), "script-src 'unsafe-inline'"), "CSP: inline script not unsafe-inline");
+        check(!csp.view().contains("script-src 'unsafe-inline'"), "CSP: inline script not unsafe-inline");
         let scripts = inline_bodies(r.text(), "<script>", "</script>");
         check(scripts.len() == 1, "docs: one inline script");
         check_csp_pins(csp.view(), &scripts, "CSP pins served inline <script> body");
@@ -409,11 +382,11 @@ fn test_js_string_escape() {
     let raw = "é\u{2028}x\u{2029}</script>'\"\\\u{1}\u{7f}&";
     let esc = openapi::js_string_escape(raw);
     check(
-        sv_eq(esc.view(), "é\\u2028x\\u2029\\u003C/script\\u003E\\u0027\\u0022\\\\\\u0001\\u007F\\u0026"),
+        esc.view() == "é\\u2028x\\u2029\\u003C/script\\u003E\\u0027\\u0022\\\\\\u0001\\u007F\\u0026",
         "js_string_escape: UTF-8 kept, terminators / markup / quotes / controls escaped"
     );
-    check(sv_eq(openapi::js_string_escape("/api/v1/openapi.json").view(), "/api/v1/openapi.json"), "js_string_escape: plain path unchanged");
-    check(sv_eq(openapi::js_string_escape("日本語").view(), "日本語"), "js_string_escape: CJK unchanged");
+    check(openapi::js_string_escape("/api/v1/openapi.json") == "/api/v1/openapi.json", "js_string_escape: plain path unchanged");
+    check(openapi::js_string_escape("日本語") == "日本語", "js_string_escape: CJK unchanged");
 }
 
 // --- /openapi.json serving (audit #15) ---
@@ -434,9 +407,9 @@ fn test_spec_endpoint_bytes_etag() {
     check(etag.view().starts_with("\""), "spec: strong quoted ETag");
     let r2 = cli.get("/openapi.json").send();
     discard r2.assert_ok();
-    check(sv_eq(r1.text(), r2.text()), "spec: identical bytes across requests");
+    check(r1.text() == r2.text(), "spec: identical bytes across requests");
     if let e2 = r2.headers.get("ETag") {
-        check(sv_eq(e2, etag.view()), "spec: stable ETag");
+        check(e2 == etag.view(), "spec: stable ETag");
     }
     let r3 = cli.get("/openapi.json").header("If-None-Match", etag.view()).send();
     discard r3.assert_status(304);
@@ -453,7 +426,7 @@ fn test_spec_endpoint_bytes_etag() {
     let r6 = cli.get("/openapi.json").header("If-None-Match", list.view()).send();
     discard r6.assert_status(304);
     if let e6 = r6.headers.get("ETag") {
-        check(sv_eq(e6, etag.view()), "spec: 304 repeats ETag");
+        check(e6 == etag.view(), "spec: 304 repeats ETag");
     } else {
         fail("spec: 304 without ETag");
     }
@@ -463,7 +436,7 @@ fn test_spec_endpoint_bytes_etag() {
     let rh = cli.request(.head, "/openapi.json").send();
     discard rh.assert_ok().assert_header("Content-Type", "application/json");
     if let eh = rh.headers.get("ETag") {
-        check(sv_eq(eh, etag.view()), "spec: HEAD ETag == GET ETag");
+        check(eh == etag.view(), "spec: HEAD ETag == GET ETag");
     } else {
         fail("spec: HEAD without ETag");
     }
@@ -754,7 +727,7 @@ fn sec_has(reqs: document::Value, key: StringView): bool {
 
 fn check_str(v: document::Value, want: StringView, label: StringView) {
     if let s = v.as_str() {
-        if (!sv_eq(s, want)) {
+        if (s != want) {
             discard io::stderr().write_str("  got: ");
             discard io::stderr().write_str(s);
             discard io::stderr().write_str("\n");
@@ -781,7 +754,7 @@ fn has_param(params: document::Value, name: StringView): bool {
     var i: usize = 0;
     while (i < params.len()) {
         if let n = params.at(i).get("name").as_str() {
-            if (sv_eq(n, name)) {
+            if (n == name) {
                 return true;
             }
         }
@@ -806,7 +779,7 @@ fn test_spec_validity_and_schemas() {
             check(!is_missing(paths.get("/items/{id}")), "paths has /items/{id}");
             // Catch-all route documented with an OpenAPI template, not `{*rest}`.
             check(!is_missing(paths.get("/items/files/{rest}").get("get")), "wildcard path key -> {rest}");
-            check(!contains(text.view(), "{*"), "no {* in spec");
+            check(!text.view().contains("{*"), "no {* in spec");
             check(has_param(paths.get("/items/files/{rest}").get("get").get("parameters"), "rest"), "wildcard path param documented");
             // Body constraints.
             let ci = root.get("components").get("schemas").get("CreateItem");
@@ -825,8 +798,8 @@ fn test_spec_validity_and_schemas() {
             var ri: usize = 0;
             while (ri < req.len()) {
                 if let r = req.at(ri).as_str() {
-                    if (sv_eq(r, "name")) { req_name = true; }
-                    if (sv_eq(r, "note")) { req_note = true; }
+                    if (r == "name") { req_name = true; }
+                    if (r == "note") { req_note = true; }
                 }
                 ri += 1;
             }
@@ -842,7 +815,7 @@ fn test_spec_validity_and_schemas() {
             check(has_param(show.get("parameters"), "id"), "show: id path param");
             check(!has_param(show.get("parameters"), "svc"), "@FromServices omitted");
             check(!has_param(show.get("parameters"), "me"), "@FromPrincipal omitted");
-            check(!contains(text.view(), "CatalogSvc"), "service type not in spec");
+            check(!text.view().contains("CatalogSvc"), "service type not in spec");
             check(is_missing(paths.get("/items/secret")), "@HideFromDocs method omitted");
             check(is_missing(paths.get("/internal/x")), "@HideFromDocs controller omitted");
             check(is_missing(paths.get("/openapi.json")) && is_missing(paths.get("/docs")), "spec + docs endpoints not self-documented");
@@ -1200,7 +1173,7 @@ fn test_spec_deterministic() {
     var b = catalog_server(false);
     let tb = fetch_spec(&mut b);
     b.shutdown();
-    check(sv_eq(ta.view(), tb.view()), "spec bytes identical across runs");
+    check(ta.view() == tb.view(), "spec bytes identical across runs");
 }
 
 fn test_docs_anonymous_under_require_auth_by_default() {
@@ -1212,7 +1185,8 @@ fn test_docs_anonymous_under_require_auth_by_default() {
     discard cli.get("/internal/x").send().assert_ok();
     // Static siblings of /items/{id} win regardless of registration order (router precedence).
     discard cli.get("/items/hello").send().assert_ok();
-    check(sv_eq(cli.get("/items/hello").send().text(), "hi"), "/items/hello -> hello action, not {id}");
+    let hello = cli.get("/items/hello").send();
+    check(hello.text() == "hi", "/items/hello -> hello action, not {id}");
     discard cli.get("/items/secret").send().assert_status(401);
     srv.shutdown();
 }

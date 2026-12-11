@@ -16,10 +16,6 @@ import weft::host::HostBuilder;
 import weft::router::RequestContext;
 import weft::testkit::TestServer;
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 fn find_sv(hay: StringView, needle: StringView): usize? {
     let hb = hay.bytes();
     let nb = needle.bytes();
@@ -155,9 +151,9 @@ fn test_overrides_and_rfc6265_cookie_jar() {
     let pr = cli.get("/tk/ping").send();
     discard pr.assert_ok();
     let p = pr.assert_json<PingResult>();
-    assert(sv_eq(p.banner.view(), "overridden"));
+    assert(p.banner.view() == "overridden");
     assert(p.max_items == 99);
-    assert(sv_eq(p.label.view(), "mocked"));
+    assert(p.label.view() == "mocked");
 
     // RFC 6265 CookieJar checks:
     // 1. Ingest Set-Cookie headers
@@ -165,7 +161,7 @@ fn test_overrides_and_rfc6265_cookie_jar() {
     assert(cli.cookie("evil") == null); // Foreign Domain=evil.com rejected
     assert(cli.cookie("session") != null);
     if let hv = cli.cookie("huge") {
-        assert(sv_eq(hv, "alive"));
+        assert(hv == "alive");
     } else {
         assert(false, "huge Max-Age overflowed or dropped cookie");
     }
@@ -208,7 +204,7 @@ fn test_live_http_mode_and_clean_drop() {
     let pr = cli.get("/tk/ping").send();
     discard pr.assert_ok();
     let p = pr.assert_json<PingResult>();
-    assert(sv_eq(p.label.view(), "live"));
+    assert(p.label.view() == "live");
     // Implicit drop runs shutdown() cleanly without double-shutdown or hang
 }
 

@@ -99,13 +99,6 @@ pub(pkg) fn key_ok(bytes: Slice<u8>): bool {
     return true;
 }
 
-fn ascii_lower(b: u8): u8 {
-    if (b >= b'A' && b <= b'Z') {
-        return b + 32;
-    }
-    return b;
-}
-
 /// Windows reserved device stem, any case: `con`, `prn`, `aux`, `nul`, `com0`-`com9`,
 /// `lpt0`-`lpt9`. `stem` = the leaf up to its first `.` (Windows maps `nul.txt` to `NUL` too).
 fn is_device_stem(stem: Slice<u8>): bool {
@@ -113,9 +106,9 @@ fn is_device_stem(stem: Slice<u8>): bool {
     if (n != 3 && n != 4) {
         return false;
     }
-    let a = ascii_lower(stem[0]);
-    let b = ascii_lower(stem[1]);
-    let c = ascii_lower(stem[2]);
+    let a = stem[0].to_ascii_lowercase();
+    let b = stem[1].to_ascii_lowercase();
+    let c = stem[2].to_ascii_lowercase();
     if (n == 3) {
         return (a == b'c' && b == b'o' && c == b'n') || (a == b'p' && b == b'r' && c == b'n')
             || (a == b'a' && b == b'u' && c == b'x') || (a == b'n' && b == b'u' && c == b'l');

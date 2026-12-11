@@ -34,31 +34,15 @@ import std::string::view;
 import std::validate;
 import std::validate::ValidationErrors;
 
-fn eq_sv(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (ab[i] != bb[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
 fn is_reserved_problem_key(key: StringView): bool {
-    return eq_sv(key, "type")
-        || eq_sv(key, "title")
-        || eq_sv(key, "status")
-        || eq_sv(key, "detail")
-        || eq_sv(key, "instance")
-        || eq_sv(key, "traceId")
-        || eq_sv(key, "errors")
-        || eq_sv(key, "errorDetails");
+    return key == "type"
+        || key == "title"
+        || key == "status"
+        || key == "detail"
+        || key == "instance"
+        || key == "traceId"
+        || key == "errors"
+        || key == "errorDetails";
 }
 
 /// Validates an incoming trace/request ID token (1..=128 printable ASCII chars, no CR/LF/NUL/whitespace).
@@ -368,7 +352,7 @@ fn write_problem_details_json(w: &mut Writer, p: &ProblemDetails) fails WriteErr
             var seen = false;
             var k: usize = 0;
             while (k < i) {
-                if (eq_sv(p.errors[k].field.view(), f)) {
+                if (p.errors[k].field.view() == f) {
                     seen = true;
                     break;
                 }
@@ -379,7 +363,7 @@ fn write_problem_details_json(w: &mut Writer, p: &ProblemDetails) fails WriteErr
                 try w.begin_array();
                 var j = i;
                 while (j < p.errors.len()) {
-                    if (eq_sv(p.errors[j].field.view(), f)) {
+                    if (p.errors[j].field.view() == f) {
                         try w.string_view(p.errors[j].message.view());
                     }
                     j += 1;

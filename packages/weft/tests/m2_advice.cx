@@ -19,10 +19,6 @@ import weft::host::HostBuilder;
 import weft::router::RequestContext;
 import weft::testkit::TestServer;
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 enum DomainErr {
     boom { pub msg: String },
     conflict { pub code: String },

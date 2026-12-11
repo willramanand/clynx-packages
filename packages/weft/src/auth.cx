@@ -51,76 +51,6 @@ import std::sync::AtomicShared;
 import std::time::duration::Duration;
 import std::time::system::SystemTime;
 
-fn eq_sv(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (ab[i] != bb[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
-fn to_lower_ascii(b: u8): u8 {
-    if (b >= b'A' && b <= b'Z') {
-        return b + 32;
-    }
-    return b;
-}
-
-fn eq_ascii_icase(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (to_lower_ascii(ab[i]) != to_lower_ascii(bb[i])) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
-fn starts_with_icase(hay: StringView, prefix: StringView): bool {
-    let hb = hay.bytes();
-    let pb = prefix.bytes();
-    if (hb.len() < pb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < pb.len()) {
-        if (to_lower_ascii(hb[i]) != to_lower_ascii(pb[i])) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
-fn trim_sv(sv: StringView): StringView {
-    let b = sv.bytes();
-    var s: usize = 0;
-    var e = b.len();
-    while (s < e && (b[s] == b' ' || b[s] == b'\t' || b[s] == b'\r' || b[s] == b'\n')) {
-        s += 1;
-    }
-    while (e > s && (b[e - 1] == b' ' || b[e - 1] == b'\t' || b[e - 1] == b'\r' || b[e - 1] == b'\n')) {
-        e -= 1;
-    }
-    unsafe {
-        return StringView.from_utf8_unchecked(b[s..e]);
-    }
-}
-
 fn split_csv_trimmed(raw: StringView): ArrayList<String> {
     var out = ArrayList<String>.new();
     let b = raw.bytes();
@@ -129,7 +59,7 @@ fn split_csv_trimmed(raw: StringView): ArrayList<String> {
     while (i <= b.len()) {
         if (i == b.len() || b[i] == b',') {
             unsafe {
-                let seg = trim_sv(StringView.from_utf8_unchecked(b[start..i]));
+                let seg = StringView.from_utf8_unchecked(b[start..i]).trim_ascii();
                 if (!seg.is_empty()) {
                     out.push(String.from(seg));
                 }
@@ -352,7 +282,7 @@ pub fn Principal.with_claim(self: Self, key: StringView, value: StringView): Sel
     var next = move self;
     var i: usize = 0;
     while (i < next.claims.len()) {
-        if (eq_sv(next.claims[i].key.view(), key)) {
+        if (next.claims[i].key.view() == key) {
             next.claims[i].value = String.from(value);
             return move next;
         }
@@ -377,7 +307,7 @@ pub fn Principal.with_expires_at(self: Self, exp: i64): Self {
 pub fn Principal.has_role(self: &Self, role: StringView): bool {
     var i: usize = 0;
     while (i < self.roles.len()) {
-        if (eq_sv(self.roles[i].view(), role)) {
+        if (self.roles[i].view() == role) {
             return true;
         }
         i += 1;
@@ -399,7 +329,7 @@ pub fn Principal.has_any_role(self: &Self, roles: Slice<StringView>): bool {
 pub fn Principal.has_scope(self: &Self, scope: StringView): bool {
     var i: usize = 0;
     while (i < self.scopes.len()) {
-        if (eq_sv(self.scopes[i].view(), scope)) {
+        if (self.scopes[i].view() == scope) {
             return true;
         }
         i += 1;
@@ -410,7 +340,7 @@ pub fn Principal.has_scope(self: &Self, scope: StringView): bool {
 pub fn Principal.claim(self: &Self, key: StringView): StringView? from self {
     var i: usize = 0;
     while (i < self.claims.len()) {
-        if (eq_sv(self.claims[i].key.view(), key)) {
+        if (self.claims[i].key.view() == key) {
             return self.claims[i].value.view();
         }
         i += 1;
@@ -480,7 +410,7 @@ pub ref struct RequirePolicy {
 }
 
 fn append_csv_tag(meta: &mut RouteMeta, key: StringView, val: StringView) {
-    let trimmed = trim_sv(val);
+    let trimmed = val.trim_ascii();
     if (trimmed.is_empty()) {
         return;
     }
@@ -509,7 +439,7 @@ pub fn allow_anonymous(meta: &mut RouteMeta) {
 /// Marks functional `RouteMeta` as requiring authentication (with optional comma-separated `schemes`).
 pub fn require_auth(meta: &mut RouteMeta, schemes: StringView) {
     if let anon = meta.get_tag("auth.anonymous") {
-        if (eq_sv(anon, "true")) {
+        if (anon == "true") {
             meta.set_tag(
                 "auth.conflict",
                 "cannot combine allow_anonymous and require_auth on the same target"
@@ -681,14 +611,14 @@ pub fn JwsAlg.description(self: &Self): StringView {
 
 /// Parses a JWS `alg` header string. Unconditionally returns `null` for `"none"` or unknown values.
 pub fn JwsAlg.parse(raw: StringView): Self? {
-    if (eq_sv(raw, "HS256")) { return .hs256; }
-    if (eq_sv(raw, "HS384")) { return .hs384; }
-    if (eq_sv(raw, "HS512")) { return .hs512; }
-    if (eq_sv(raw, "EdDSA")) { return .eddsa; }
-    if (eq_sv(raw, "ES256")) { return .es256; }
-    if (eq_sv(raw, "RS256")) { return .rs256; }
-    if (eq_sv(raw, "RS384")) { return .rs384; }
-    if (eq_sv(raw, "RS512")) { return .rs512; }
+    if (raw == "HS256") { return .hs256; }
+    if (raw == "HS384") { return .hs384; }
+    if (raw == "HS512") { return .hs512; }
+    if (raw == "EdDSA") { return .eddsa; }
+    if (raw == "ES256") { return .es256; }
+    if (raw == "RS256") { return .rs256; }
+    if (raw == "RS384") { return .rs384; }
+    if (raw == "RS512") { return .rs512; }
     return null;
 }
 
@@ -1171,7 +1101,7 @@ pub fn JwtVerifier.verify_at(self: &Self, token: StringView, now_unix: i64): Pri
             )
         );
     }
-    if (eq_ascii_icase(alg_str, "none")) {
+    if (alg_str.eq_ignore_ascii_case("none")) {
         return err(
             AuthError.unauthorized(
                 .unsupported_algorithm,
@@ -1253,7 +1183,7 @@ pub fn JwtVerifier.verify_at(self: &Self, token: StringView, now_unix: i64): Pri
             var kid_ok = false;
             if (has_kid) {
                 if let ek = &entry.kid {
-                    if (eq_sv((*ek).view(), kid_val)) {
+                    if ((*ek).view() == kid_val) {
                         kid_ok = true;
                     }
                 }
@@ -1472,7 +1402,7 @@ pub fn JwtVerifier.verify_at(self: &Self, token: StringView, now_unix: i64): Pri
     }
     if let want_iss = &self.cfg.expected_issuer {
         if let got_iss = &iss_opt {
-            if (!eq_sv((*got_iss).view(), (*want_iss).view())) {
+            if ((*got_iss).view() != (*want_iss).view()) {
                 return err(
                     AuthError.unauthorized(
                         .invalid_issuer,
@@ -1529,7 +1459,7 @@ pub fn JwtVerifier.verify_at(self: &Self, token: StringView, now_unix: i64): Pri
         var matched_aud = false;
         var ui: usize = 0;
         while (ui < auds.len()) {
-            if (eq_sv(auds[ui].view(), (*want_aud).view())) {
+            if (auds[ui].view() == (*want_aud).view()) {
                 matched_aud = true;
                 break;
             }
@@ -1581,7 +1511,7 @@ pub fn JwtVerifier.verify_at(self: &Self, token: StringView, now_unix: i64): Pri
     if (role_node.kind() == JKind.array) {
         for (item in role_node.items()) {
             if let rv = item.as_str() {
-                let t = trim_sv(rv);
+                let t = rv.trim_ascii();
                 if (!t.is_empty()) {
                     roles.push(String.from(t));
                 }
@@ -1598,7 +1528,7 @@ pub fn JwtVerifier.verify_at(self: &Self, token: StringView, now_unix: i64): Pri
     if (scope_node.kind() == JKind.array) {
         for (item in scope_node.items()) {
             if let sv = item.as_str() {
-                let t = trim_sv(sv);
+                let t = sv.trim_ascii();
                 if (!t.is_empty()) {
                     scopes.push(String.from(t));
                 }
@@ -1612,10 +1542,10 @@ pub fn JwtVerifier.verify_at(self: &Self, token: StringView, now_unix: i64): Pri
 
     var claims = ArrayList<AuthClaim>.new();
     for (mem in root.members()) {
-        if (eq_sv(mem.key, "sub") || eq_sv(mem.key, "iss") || eq_sv(mem.key, "aud")
-            || eq_sv(mem.key, "jti") || eq_sv(mem.key, "exp") || eq_sv(mem.key, "nbf")
-            || eq_sv(mem.key, "iat") || eq_sv(mem.key, self.cfg.role_claim.view())
-            || eq_sv(mem.key, self.cfg.scope_claim.view())) {
+        if (mem.key == "sub" || mem.key == "iss" || mem.key == "aud"
+            || mem.key == "jti" || mem.key == "exp" || mem.key == "nbf"
+            || mem.key == "iat" || mem.key == self.cfg.role_claim.view()
+            || mem.key == self.cfg.scope_claim.view()) {
             continue;
         }
         if let vs = mem.value.as_str() {
@@ -1673,9 +1603,9 @@ pub fn JwtVerifier.security_info(self: &Self): AuthSchemeInfo {
 
 pub fn JwtVerifier.authenticate(self: &Self, ctx: &RequestContext): AuthResult {
     if let hdr = ctx.req.header("Authorization") {
-        if (starts_with_icase(hdr, "Bearer ")) {
+        if (hdr.starts_with_ignore_ascii_case("Bearer ")) {
             unsafe {
-                let raw = trim_sv(StringView.from_utf8_unchecked(hdr.bytes()[7..hdr.byte_len()]));
+                let raw = StringView.from_utf8_unchecked(hdr.bytes()[7..hdr.byte_len()]).trim_ascii();
                 return match self.verify(raw) {
                     ok(p) => AuthResult.authenticated { principal: move p },
                     err(e) => AuthResult.invalid { error: move e },
@@ -2048,16 +1978,16 @@ pub fn ApiKeyAuth.security_info(self: &Self): AuthSchemeInfo {
 pub fn ApiKeyAuth.authenticate(self: &Self, ctx: &RequestContext): AuthResult {
     var raw_opt: StringView? = null;
     if let hv = ctx.req.header(self.header_name.view()) {
-        let t = trim_sv(hv);
+        let t = hv.trim_ascii();
         if (!t.is_empty()) {
             raw_opt = t;
         }
     }
     if (raw_opt == null && self.accept_auth_header) {
         if let ah = ctx.req.header("Authorization") {
-            if (starts_with_icase(ah, "ApiKey ")) {
+            if (ah.starts_with_ignore_ascii_case("ApiKey ")) {
                 unsafe {
-                    let t = trim_sv(StringView.from_utf8_unchecked(ah.bytes()[7..ah.byte_len()]));
+                    let t = StringView.from_utf8_unchecked(ah.bytes()[7..ah.byte_len()]).trim_ascii();
                     if (!t.is_empty()) {
                         raw_opt = t;
                     }
@@ -2067,7 +1997,7 @@ pub fn ApiKeyAuth.authenticate(self: &Self, ctx: &RequestContext): AuthResult {
     }
     if (raw_opt == null && self.allow_query_param) {
         if let qv = ctx.req.query_param(self.query_param_name.view()) {
-            let t = trim_sv(qv);
+            let t = qv.trim_ascii();
             if (!t.is_empty()) {
                 raw_opt = t;
             }
@@ -2183,9 +2113,9 @@ pub fn BasicAuth.security_info(self: &Self): AuthSchemeInfo {
 pub fn BasicAuth.authenticate(self: &Self, ctx: &RequestContext): AuthResult {
     var token_sv: StringView = "";
     if let ah = ctx.req.header("Authorization") {
-        if (starts_with_icase(ah, "Basic ")) {
+        if (ah.starts_with_ignore_ascii_case("Basic ")) {
             unsafe {
-                token_sv = trim_sv(StringView.from_utf8_unchecked(ah.bytes()[6..ah.byte_len()]));
+                token_sv = StringView.from_utf8_unchecked(ah.bytes()[6..ah.byte_len()]).trim_ascii();
             }
         } else {
             return .absent;
@@ -2445,7 +2375,7 @@ fn write_session_payload_json(
                 try wr.begin_object();
                 var ci: usize = 0;
                 while (ci < pr.claims.len()) {
-                    if (!eq_sv(pr.claims[ci].key.view(), "csrf")) {
+                    if (pr.claims[ci].key.view() != "csrf") {
                         try wr.key_view(pr.claims[ci].key.view());
                         try wr.string_view(pr.claims[ci].value.view());
                     }
@@ -2633,7 +2563,7 @@ pub fn CookieSessionManager.verify_value_at(
             AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "malformed session cookie")
         );
     }
-    if (!eq_sv(ver, "v1")) {
+    if (ver != "v1") {
         return err(
             AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "unsupported session version")
         );
@@ -2665,7 +2595,7 @@ pub fn CookieSessionManager.verify_value_at(
     var key_idx: usize? = null;
     var ki: usize = 0;
     while (ki < self.keyring.len()) {
-        if (eq_sv(self.keyring[ki].kid.view(), kid_str.view())) {
+        if (self.keyring[ki].kid.view() == kid_str.view()) {
             key_idx = ki;
             break;
         }
@@ -2756,7 +2686,7 @@ pub fn CookieSessionManager.verify_value_at(
     }
     for (mem in root.get("claims").members()) {
         if let cv = mem.value.as_str() {
-            if (!eq_sv(mem.key, "csrf")) {
+            if (mem.key != "csrf") {
                 claims.push(AuthClaim { key: String.from(mem.key), value: String.from(cv) });
             }
         }
@@ -2819,7 +2749,7 @@ pub fn CookieSessionManager.should_refresh(self: &Self, p: &Principal, now_unix:
     if (!self.cfg.rolling_refresh) {
         return false;
     }
-    if (!eq_sv(p.scheme.view(), self.cfg.scheme_name.view())) {
+    if (p.scheme.view() != self.cfg.scheme_name.view()) {
         return false;
     }
     if let exp = p.expires_at {
@@ -3022,7 +2952,7 @@ pub fn AuthRegistry.add_policy<F: Fn(&Principal, &RequestContext): bool + Share 
     };
     var i: usize = 0;
     while (i < self.policies.len()) {
-        if (eq_sv(self.policies[i].name.view(), name)) {
+        if (self.policies[i].name.view() == name) {
             self.policies[i].cb = move boxed;
             return;
         }
@@ -3034,7 +2964,7 @@ pub fn AuthRegistry.add_policy<F: Fn(&Principal, &RequestContext): bool + Share 
 pub fn AuthRegistry.has_scheme(self: &Self, name: StringView): bool {
     var i: usize = 0;
     while (i < self.schemes.len()) {
-        if (eq_sv(self.schemes[i].info.name.view(), name)) {
+        if (self.schemes[i].info.name.view() == name) {
             return true;
         }
         i += 1;
@@ -3045,7 +2975,7 @@ pub fn AuthRegistry.has_scheme(self: &Self, name: StringView): bool {
 pub fn AuthRegistry.has_policy(self: &Self, name: StringView): bool {
     var i: usize = 0;
     while (i < self.policies.len()) {
-        if (eq_sv(self.policies[i].name.view(), name)) {
+        if (self.policies[i].name.view() == name) {
             return true;
         }
         i += 1;
@@ -3079,7 +3009,7 @@ pub fn AuthRegistry.scheme_infos(self: &Self): ArrayList<AuthSchemeInfo> {
 fn AuthRegistry.find_policy(self: &Self, name: StringView): &AuthPolicyFn? from self {
     var i: usize = 0;
     while (i < self.policies.len()) {
-        if (eq_sv(self.policies[i].name.view(), name)) {
+        if (self.policies[i].name.view() == name) {
             return &self.policies[i].cb;
         }
         i += 1;
@@ -3097,12 +3027,12 @@ fn is_cookie_scheme(reg: &AuthRegistry, p: &Principal): bool {
     var i: usize = 0;
     while (i < reg.schemes.len()) {
         let info = &reg.schemes[i].info;
-        if (info.kind == .cookie && eq_sv(info.name.view(), p.scheme.view())) {
+        if (info.kind == .cookie && info.name.view() == p.scheme.view()) {
             return true;
         }
         i += 1;
     }
-    return eq_sv(p.scheme.view(), "Cookie");
+    return p.scheme.view() == "Cookie";
 }
 
 fn run_candidate_schemes(
@@ -3119,7 +3049,7 @@ fn run_candidate_schemes(
         if (!take) {
             var si: usize = 0;
             while (si < explicit_schemes.len()) {
-                if (eq_sv(sname, explicit_schemes[si].view())) {
+                if (sname == explicit_schemes[si].view()) {
                     take = true;
                     break;
                 }
@@ -3157,7 +3087,7 @@ fn combined_challenge(reg: &AuthRegistry, explicit_schemes: Slice<String>): Stri
         if (!take) {
             var si: usize = 0;
             while (si < explicit_schemes.len()) {
-                if (eq_sv(s.info.name.view(), explicit_schemes[si].view())) {
+                if (s.info.name.view() == explicit_schemes[si].view()) {
                     take = true;
                     break;
                 }
@@ -3207,7 +3137,7 @@ pub fn AuthFilter.before(
     }
     var is_anon = false;
     if let anon_tag = fctx.tag("auth.anonymous") {
-        if (eq_sv(anon_tag, "true")) {
+        if (anon_tag == "true") {
             is_anon = true;
         }
     }
@@ -3307,12 +3237,12 @@ pub fn AuthFilter.before(
             // CSRF enforcement on unsafe methods authenticated via Cookie session scheme. Runs on
             // @AllowAnonymous routes too: with optional_auth_on_anonymous the handler sees the
             // cookie principal, so a cross-site form POST would otherwise act as the user.
-            let no_csrf = if let nc = fctx.tag("auth.no_csrf") { eq_sv(nc, "true") } else { false };
+            let no_csrf = if let nc = fctx.tag("auth.no_csrf") { nc == "true" } else { false };
             if (reg_ref.csrf_enabled && !no_csrf && is_unsafe_csrf_method(ctx.req.method) && is_cookie_scheme(reg_ref, p)) {
                 var csrf_ok = false;
                 if let expected_csrf = p.claim("csrf") {
                     if let got_csrf = ctx.req.header(reg_ref.csrf_header.view()) {
-                        let clean_got = trim_sv(got_csrf);
+                        let clean_got = got_csrf.trim_ascii();
                         if (!expected_csrf.is_empty() && crypto::constant_time_eq(expected_csrf.bytes(), clean_got.bytes())) {
                             csrf_ok = true;
                         }
@@ -3447,7 +3377,7 @@ pub fn validate_auth_route(
         msg.push_str("' lists no entries (empty or separators only)");
         return err(ConfigError.of(.policy_violation, pattern, msg.view()));
     }
-    let is_anon = if let a = meta.get_tag("auth.anonymous") { eq_sv(a, "true") } else { false };
+    let is_anon = if let a = meta.get_tag("auth.anonymous") { a == "true" } else { false };
     if (is_anon) {
         return ok();
     }
@@ -3556,7 +3486,7 @@ fn empty_auth_list_tag(meta: &RouteMeta): StringView? {
 /// Returns true when `meta` carries an explicit, non-anonymous D11 auth requirement.
 pub fn route_has_explicit_auth(meta: &RouteMeta): bool {
     if let a = meta.get_tag("auth.anonymous") {
-        if (eq_sv(a, "true")) {
+        if (a == "true") {
             return false;
         }
     }

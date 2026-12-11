@@ -17,10 +17,6 @@ import weft::router::ConfigError;
 import weft::router::RequestContext;
 import weft::testkit::TestServer;
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 struct TraceLog impl di::InjectField {
     events: Mutex<ArrayList<String>>;
 }
@@ -231,10 +227,9 @@ fn test_full_filter_pipeline() {
     discard ok_r.assert_ok().assert_text("alice");
     let seq1 = log.get().joined();
     assert(
-        sv_eq(
-            seq1.view(),
+        seq1.view() ==
             "g_auth:before[admin],c_auth:before(c_arg)[admin],g_res:before[admin],a1:before(custom)[admin],a2:before[admin],handler,scoped:after,a2:after,a1:after,g_res:after,c_auth:after,g_auth:after"
-        )
+        
     );
 
     // 2. Short-circuit in c_auth: skips g_res, JSON body read/bind, action filters, handler, and c_auth:after,
@@ -246,7 +241,7 @@ fn test_full_filter_pipeline() {
         .send();
     discard sc_r.assert_status(403).assert_text("blocked");
     let seq2 = log.get().joined();
-    assert(sv_eq(seq2.view(), "g_auth:before[admin],c_auth:before(c_arg)[admin],g_auth:after"));
+    assert(seq2.view() == "g_auth:before[admin],c_auth:before(c_arg)[admin],g_auth:after");
 
     // 3. Short-circuit in resource filter (g_res): skips bind (malformed JSON not parsed!), action, handler; outer auth unwinds
     log.get().clear();
@@ -257,10 +252,9 @@ fn test_full_filter_pipeline() {
     discard res_r.assert_status(403).assert_text("blocked");
     let seq3 = log.get().joined();
     assert(
-        sv_eq(
-            seq3.view(),
+        seq3.view() ==
             "g_auth:before[admin],c_auth:before(c_arg)[admin],g_res:before[admin],c_auth:after,g_auth:after"
-        )
+        
     );
 }
 

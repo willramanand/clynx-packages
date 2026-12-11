@@ -23,42 +23,6 @@ import std::thread;
 import std::time::Duration;
 import std::time::Instant;
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    let x = a.bytes();
-    let y = b.bytes();
-    if (x.len() != y.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < x.len()) {
-        if (x[i] != y[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
-fn contains(hay: StringView, needle: StringView): bool {
-    let h = hay.bytes();
-    let n = needle.bytes();
-    if (n.len() > h.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i + n.len() <= h.len()) {
-        var j: usize = 0;
-        while (j < n.len() && h[i + j] == n[j]) {
-            j += 1;
-        }
-        if (j == n.len()) {
-            return true;
-        }
-        i += 1;
-    }
-    return false;
-}
-
 fn push_str(dst: &mut ArrayList<u8>, s: StringView) {
     dst.extend_from_slice(s.bytes());
 }
@@ -179,7 +143,7 @@ fn check_h1(): bool {
     }
     discard (move h_srv).join();
     let text = String.from_utf8_lossy(out.as_slice());
-    return contains(text.view(), "6\r\nhello-\r\n5\r\nworld\r\n0\r\n\r\n");
+    return text.view().contains("6\r\nhello-\r\n5\r\nworld\r\n0\r\n\r\n");
 }
 
 fn h2_frame(
@@ -333,7 +297,7 @@ fn check_h2(): bool {
     discard move s;
     discard (move h_srv).join();
     let text = String.from_utf8_lossy(body.as_slice());
-    return ok_end && sv_eq(text.view(), "hello-world");
+    return ok_end && text.view() == "hello-world";
 }
 
 // HTTP/3: while `/held` is pending, `/release` on the same connection must still be served (the
@@ -475,10 +439,9 @@ fn check_h3(bad: &mut i32): bool {
         s_held,
         Duration.from_secs(5)
     ) {
-        ok(r) => r.status.code == 200 && sv_eq(
-            String.from_utf8_lossy(r.body_bytes()).view(),
+        ok(r) => r.status.code == 200 && String.from_utf8_lossy(r.body_bytes()) ==
             "released"
-        ),
+        ,
         err(_) => false,
     };
     if (!held) {
@@ -491,10 +454,9 @@ fn check_h3(bad: &mut i32): bool {
         },
     };
     let slow = match client.send(&Context.none(), &r_slow, Duration.from_secs(3)) {
-        ok(r) => r.status.code == 200 && sv_eq(
-            String.from_utf8_lossy(r.body_bytes()).view(),
+        ok(r) => r.status.code == 200 && String.from_utf8_lossy(r.body_bytes()) ==
             "hello-world"
-        ),
+        ,
         err(_) => false,
     };
     if (!fast || !held || !slow) {

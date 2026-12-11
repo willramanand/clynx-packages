@@ -102,22 +102,6 @@ import std::validate::ValidationErrors;
 import std::validate::validate;
 import std::validate::validate_fields;
 
-fn eq_sv(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (ab[i] != bb[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
 // --- HTTP Binding & Routing Annotations ---
 
 /// Marks a struct as an HTTP controller with a shared route `prefix`.
@@ -498,7 +482,7 @@ pub fn EndpointSpec.from_method(method: Method, path: StringView): Self {
 pub fn EndpointSpec.of(route: Route?): Self fails ConfigError {
     if let r = route {
         let m = Method.parse(r.method);
-        if (m == Method.other && !eq_sv(r.method, "OTHER")) {
+        if (m == Method.other && r.method != "OTHER") {
             return err(
                 ConfigError.of(
                     .invalid_route,
@@ -558,7 +542,7 @@ pub fn EndpointSpec.with_after_hook<F: Fn(&RequestContext, &PipelineOutcome, &Re
 fn list_contains_sv(items: &ArrayList<String>, needle: StringView): bool {
     var i: usize = 0;
     while (i < items.len()) {
-        if (eq_sv(items[i].view(), needle)) {
+        if (items[i].view() == needle) {
             return true;
         }
         i += 1;
@@ -647,10 +631,10 @@ pub fn validate_input_bindings<Input: meta::Record>(
 }
 
 fn parse_bool_str(sv: StringView): bool? {
-    if (eq_sv(sv, "true") || eq_sv(sv, "1") || eq_sv(sv, "TRUE")) {
+    if (sv == "true" || sv == "1" || sv == "TRUE") {
         return true;
     }
-    if (eq_sv(sv, "false") || eq_sv(sv, "0") || eq_sv(sv, "FALSE")) {
+    if (sv == "false" || sv == "0" || sv == "FALSE") {
         return false;
     }
     return null;
@@ -666,7 +650,7 @@ fn bad_binding_response(source_kind: StringView, field_name: StringView, msg: St
 }
 
 fn problem_to_binding_response(src_kind: StringView, wire: StringView, prob: HttpProblem): Response {
-    if (prob.status == 400 && eq_sv(prob.title.view(), "Invalid request parameter") && !prob.detail.is_empty()) {
+    if (prob.status == 400 && prob.title.view() == "Invalid request parameter" && !prob.detail.is_empty()) {
         return bad_binding_response(src_kind, wire, prob.detail.view());
     }
     return prob.to_response();
@@ -1063,7 +1047,7 @@ fn validate_body_dto<B: meta::Record>(
 ): ValidationErrors {
     var errs = validate_fields_with_patterns<B>(body, pats);
     const for (vm in meta::methods<B>()) {
-        if (eq_sv(vm.name(), "validate_struct")) {
+        if (vm.name() == "validate_struct") {
             if let vf = vm.as_fn<fn(&B, &mut ValidationErrors)>() {
                 vf(body, &mut errs);
             }
@@ -3099,7 +3083,7 @@ fn bind_m0_param_field<X: FromParam>(
 
 fn default_m0_record_unbounded<Input: meta::Record>(): Input fails Response {
     const for (dm in meta::methods<Input>()) {
-        if (eq_sv(dm.name(), "default_input")) {
+        if (dm.name() == "default_input") {
             if let df = dm.as_fn<fn(): Input>() {
                 return ok(df());
             }

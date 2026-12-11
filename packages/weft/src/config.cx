@@ -34,52 +34,10 @@ import std::time::duration;
 import std::validate as val_mod;
 import std::validate::Validate;
 
-fn eq_sv(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 fn sv_from_utf8_unchecked(b: Slice<u8>): StringView from b {
     unsafe {
         return StringView.from_utf8_unchecked(b);
     }
-}
-
-fn ascii_lower_byte(b: u8): u8 {
-    if (b >= b'A' && b <= b'Z') {
-        return b + 32;
-    }
-    return b;
-}
-
-fn to_ascii_lower(sv: StringView): String {
-    let bytes = sv.bytes();
-    var buf = ArrayList<u8>.new();
-    buf.reserve(bytes.len());
-    var i: usize = 0;
-    while (i < bytes.len()) {
-        buf.push(ascii_lower_byte(bytes[i]));
-        i += 1;
-    }
-    return match String.from_utf8(move buf) {
-        ok(s) => move s,
-        err(_) => String.new(),
-    };
-}
-
-fn eq_ascii_icase(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (ascii_lower_byte(ab[i]) != ascii_lower_byte(bb[i])) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
 }
 
 fn contains_ascii_icase(hay: StringView, needle: StringView): bool {
@@ -96,7 +54,7 @@ fn contains_ascii_icase(hay: StringView, needle: StringView): bool {
         var j: usize = 0;
         var ok_here = true;
         while (j < nb.len()) {
-            if (ascii_lower_byte(hb[i + j]) != ascii_lower_byte(nb[j])) {
+            if (hb[i + j].to_ascii_lowercase() != nb[j].to_ascii_lowercase()) {
                 ok_here = false;
                 break;
             }
@@ -124,13 +82,13 @@ fn join_dotted(prefix: StringView, seg: StringView): String {
 }
 
 fn is_sensitive_leaf(leaf: StringView): bool {
-    return eq_ascii_icase(leaf, "secret") ||
-        eq_ascii_icase(leaf, "password") ||
-        eq_ascii_icase(leaf, "passwd") ||
-        eq_ascii_icase(leaf, "token") ||
-        eq_ascii_icase(leaf, "api_key") ||
-        eq_ascii_icase(leaf, "private_key") ||
-        eq_ascii_icase(leaf, "connection_string") ||
+    return leaf.eq_ignore_ascii_case("secret") ||
+        leaf.eq_ignore_ascii_case("password") ||
+        leaf.eq_ignore_ascii_case("passwd") ||
+        leaf.eq_ignore_ascii_case("token") ||
+        leaf.eq_ignore_ascii_case("api_key") ||
+        leaf.eq_ignore_ascii_case("private_key") ||
+        leaf.eq_ignore_ascii_case("connection_string") ||
         contains_ascii_icase(leaf, "_secret") ||
         contains_ascii_icase(leaf, "_password") ||
         contains_ascii_icase(leaf, "_token") ||
@@ -141,7 +99,7 @@ fn is_sensitive_leaf(leaf: StringView): bool {
 fn list_has_sv(items: &ArrayList<String>, needle: StringView): bool {
     var i: usize = 0;
     while (i < items.len()) {
-        if (eq_sv(items[i].view(), needle)) {
+        if (items[i].view() == needle) {
             return true;
         }
         i += 1;
@@ -338,7 +296,7 @@ fn clone_config_node(src: &ConfigNode): ConfigNode {
 fn find_table_entry_mut(entries: &mut ArrayList<ConfigEntry>, key: StringView): usize? {
     var i: usize = 0;
     while (i < entries.len()) {
-        if (eq_sv(entries[i].key.view(), key)) {
+        if (entries[i].key.view() == key) {
             return i;
         }
         i += 1;
@@ -349,7 +307,7 @@ fn find_table_entry_mut(entries: &mut ArrayList<ConfigEntry>, key: StringView): 
 fn find_table_entry(entries: &ArrayList<ConfigEntry>, key: StringView): &ConfigNode? from entries {
     var i: usize = 0;
     while (i < entries.len()) {
-        if (eq_sv(entries[i].key.view(), key)) {
+        if (entries[i].key.view() == key) {
             return &entries[i].node;
         }
         i += 1;
@@ -806,7 +764,7 @@ fn split_nonempty(raw: StringView, sep: StringView, lower_segments: bool, source
             }
             let seg = sv_from_utf8_unchecked(rb[start..i]);
             if (lower_segments) {
-                out.push(to_ascii_lower(seg));
+                out.push(seg.to_ascii_lowercase());
             } else {
                 out.push(String.from(seg));
             }
@@ -905,7 +863,7 @@ fn parse_cli_into(args: Slice<String>, root: &mut ConfigNode) fails ConfigError 
     var i: usize = 0;
     while (i < args.len()) {
         let arg = args[i].view();
-        if (eq_sv(arg, "--")) {
+        if (arg == "--") {
             break;
         }
         if (!is_cli_flag_token(arg)) {
@@ -953,7 +911,7 @@ fn parse_cli_into(args: Slice<String>, root: &mut ConfigNode) fails ConfigError 
             val_str = String.from("false");
         } else if (i + 1 < args.len()) {
             let nxt = args[i + 1].view();
-            let looks_like_value = if (eq_sv(nxt, "--")) {
+            let looks_like_value = if (nxt == "--") {
                 false
             } else if (is_cli_flag_token(nxt)) {
                 false
@@ -1136,10 +1094,10 @@ fn interpolate_tree(
 // --- Typed Binding (`ConfigBind`) & Primitives ---
 
 fn parse_bool_strict(s: StringView): bool? {
-    if (eq_ascii_icase(s, "true") || eq_sv(s, "1") || eq_ascii_icase(s, "yes") || eq_ascii_icase(s, "on")) {
+    if (s.eq_ignore_ascii_case("true") || s == "1" || s.eq_ignore_ascii_case("yes") || s.eq_ignore_ascii_case("on")) {
         return true;
     }
-    if (eq_ascii_icase(s, "false") || eq_sv(s, "0") || eq_ascii_icase(s, "no") || eq_ascii_icase(s, "off")) {
+    if (s.eq_ignore_ascii_case("false") || s == "0" || s.eq_ignore_ascii_case("no") || s.eq_ignore_ascii_case("off")) {
         return false;
     }
     return null;
@@ -1174,25 +1132,25 @@ fn parse_duration_str(raw: StringView): Duration? {
             return null;
         },
     };
-    if (eq_sv(unit, "ns")) {
+    if (unit == "ns") {
         return Duration.from_nanos(num);
     }
-    if (eq_sv(unit, "us")) {
+    if (unit == "us") {
         return Duration.from_micros(num);
     }
-    if (eq_sv(unit, "ms")) {
+    if (unit == "ms") {
         return Duration.from_millis(num);
     }
-    if (eq_sv(unit, "s")) {
+    if (unit == "s") {
         return Duration.from_secs(num);
     }
-    if (eq_sv(unit, "m")) {
+    if (unit == "m") {
         if (num > 18446744073709551615 / 60) {
             return null;
         }
         return Duration.from_secs(num * 60);
     }
-    if (eq_sv(unit, "h")) {
+    if (unit == "h") {
         if (num > 18446744073709551615 / 3600) {
             return null;
         }
@@ -1290,7 +1248,7 @@ pub fn bind_config_record<T: meta::Record>(
             var known = false;
             const for <F: ConfigBind>(f in meta::fields<T>()) {
                 let fk = if let ka = f.annotation<Key>() { ka.name } else { f.name() };
-                if (eq_sv(ek, fk)) {
+                if (ek == fk) {
                     known = true;
                 }
             }
@@ -2002,7 +1960,7 @@ fn join_validation_field(section: StringView, field: StringView): String {
     if (field.byte_len() == 0) {
         return String.from(section);
     }
-    if (eq_sv(field, section)) {
+    if (field == section) {
         return String.from(field);
     }
     if (field.byte_len() > section.byte_len() && field.starts_with(section) && field.bytes()[section.byte_len()] == b'.') {
@@ -2033,7 +1991,7 @@ fn validation_field_is_secret<T: meta::Record>(
     var matched_secret = false;
     const for <F: ConfigBind>(f in meta::fields<T>()) {
         let key = if let ka = f.annotation<Key>() { ka.name } else { f.name() };
-        if (eq_sv(rel, f.name()) || eq_sv(rel, key)) {
+        if (rel == f.name() || rel == key) {
             if (f.has<Secret>() || is_sensitive_leaf(f.name()) || is_sensitive_leaf(key)) {
                 matched_secret = true;
             } else {

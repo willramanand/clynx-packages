@@ -80,10 +80,6 @@ const NOW: i64 = 1700000000;
 
 // --- Helpers ---
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 fn fail(label: StringView) {
     discard io::stderr().write_str("m3_auth failure: ");
     discard io::stderr().write_str(label);
@@ -248,17 +244,17 @@ fn test_rfc7515_hs256_vector() {
     let v = build_verifier(JwtVerifyConfig.new().with_key(null, move key).with_require_sub(false));
     let p = expect_ok(&v, RFC7515_A1_TOKEN, RFC7515_EXP - 100, "RFC 7515 A.1 HS256 verifies");
     if let iss = &p.issuer {
-        check(sv_eq((*iss).view(), "joe"), "A.1 iss");
+        check((*iss) == "joe", "A.1 iss");
     } else {
         fail("A.1 iss missing");
     }
     if let root = p.claim("http://example.com/is_root") {
-        check(sv_eq(root, "true"), "A.1 bool claim");
+        check(root == "true", "A.1 bool claim");
     } else {
         fail("A.1 custom claim missing");
     }
     check(exp_is(&p, RFC7515_EXP), "A.1 exp");
-    check(sv_eq(p.scheme.view(), "Bearer"), "A.1 scheme");
+    check(p.scheme.view() == "Bearer", "A.1 scheme");
 
     // Tampered payload (iss "evil") keeps the original signature.
     let forged = raw_jwt("{\"typ\":\"JWT\",\"alg\":\"HS256\"}", "{\"iss\":\"evil\",\"exp\":1300819380}", "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
@@ -316,11 +312,11 @@ fn test_rfc8037_eddsa_vector() {
         i += 1;
     }
     let sk = ed25519::SigningKey.from_seed(&da);
-    check(sv_eq(base64::encode_url_nopad(&sk.verifying_key().as_bytes()[..]).view(), RFC8037_X), "RFC 8037 x from d");
+    check(base64::encode_url_nopad(&sk.verifying_key().as_bytes()[..]) == RFC8037_X, "RFC 8037 x from d");
     let signer = JwtSigner.ed25519(null, move sk);
     let tok = sign_hs(&signer, &user("ed-user").with_role("admin"), NOW, NOW + 600, null);
     let p = expect_ok(&v, tok.view(), NOW, "EdDSA sign/verify round-trip");
-    check(sv_eq(p.subject.view(), "ed-user"), "EdDSA sub");
+    check(p.subject.view() == "ed-user", "EdDSA sub");
     check(p.has_role("admin"), "EdDSA roles");
 }
 
@@ -332,7 +328,7 @@ fn test_rs_vectors() {
             .with_key("rsa1", rsa_verify_key(.rs512))
     );
     let p256 = expect_ok(&v, RS256_TOKEN, NOW, "RS256 verifies");
-    check(sv_eq(p256.subject.view(), "rsa-user") && p256.has_role("admin"), "RS256 claims");
+    check(p256.subject.view() == "rsa-user" && p256.has_role("admin"), "RS256 claims");
     discard expect_ok(&v, RS384_TOKEN, NOW, "RS384 verifies");
     discard expect_ok(&v, RS512_TOKEN, NOW, "RS512 verifies");
     // RS384 signature presented under RS256 header -> signature mismatch.
@@ -522,12 +518,12 @@ fn test_exp_nbf_skew() {
     check(pr.has_role("admin") && pr.has_role("ops") && !pr.has_role("root"), "CSV roles");
     check(pr.has_scope("read") && pr.has_scope("write"), "space scopes");
     if let t = pr.claim("tenant") {
-        check(sv_eq(t, "t1"), "string claim");
+        check(t == "t1", "string claim");
     } else {
         fail("tenant claim missing");
     }
     if let n = pr.claim("n") {
-        check(sv_eq(n, "42"), "int claim");
+        check(n == "42", "int claim");
     } else {
         fail("int claim missing");
     }
@@ -613,7 +609,7 @@ fn test_kid_rotation() {
             .allow_alg(.hs256)
             .with_key_resolver(fn(kid: StringView?, alg: JwsAlg): JwtVerifyKey? {
                 if let k = kid {
-                    if (alg == .hs256 && sv_eq(k, "k-old")) {
+                    if (alg == .hs256 && k == "k-old") {
                         return hs256_key(0x11);
                     }
                 }
@@ -683,15 +679,15 @@ fn test_cookie_session_aead() {
 
     match m.verify_value_at(val, NOW + 10) {
         ok(res) => {
-            check(sv_eq(res.0.subject.view(), "carol"), "cookie sub");
+            check(res.0.subject.view() == "carol", "cookie sub");
             check(res.0.has_role("admin"), "cookie roles");
             if let c = res.0.claim("csrf") {
-                check(sv_eq(c, pair.1.view()), "csrf claim bound to session");
+                check(c == pair.1.view(), "csrf claim bound to session");
             } else {
                 fail("csrf claim missing");
             }
             if let t = res.0.claim("tenant") {
-                check(sv_eq(t, "t9"), "custom claim survives");
+                check(t == "t9", "custom claim survives");
             } else {
                 fail("tenant claim missing");
             }
@@ -702,7 +698,7 @@ fn test_cookie_session_aead() {
 
     // Two issues of the same principal differ (fresh random nonce).
     let pair2 = issue(&m, &p, NOW);
-    check(!sv_eq(pair.0.view(), pair2.0.view()), "nonce is fresh per issue");
+    check(pair.0.view() != pair2.0.view(), "nonce is fresh per issue");
 
     // Tamper: flip a ciphertext char near the end, and a nonce char.
     let last = val.byte_len() - 3;
@@ -740,7 +736,7 @@ fn test_cookie_session_aead() {
         err(_) => { fail("add_decryption_key"); return; },
     };
     match rotated.verify_value_at(val, NOW) {
-        ok(res) => { check(sv_eq(res.0.subject.view(), "carol"), "rotated keyring opens k1 cookie"); },
+        ok(res) => { check(res.0.subject.view() == "carol", "rotated keyring opens k1 cookie"); },
         err(_) => { fail("rotated keyring opens k1 cookie"); },
     }
     let fresh = issue(&rotated, &p, NOW);
@@ -974,7 +970,7 @@ fn configure_secure(hb: &mut HostBuilder) {
     discard hb.add_auth_policy("tenant.t1", fn(p: &Principal, ctx: &RequestContext): bool {
         discard ctx;
         if let t = p.claim("tenant") {
-            return sv_eq(t, "t1");
+            return t == "t1";
         }
         return false;
     });
@@ -1786,7 +1782,7 @@ fn api_key_auth(query: bool): auth::ApiKeyAuth {
     let a = auth::ApiKeyAuth.new()
         .add_key("k-123", Principal.new("svc", "ApiKey"))
         .with_lookup(fn(k: StringView): Principal? {
-            if (sv_eq(k, "dyn-key")) {
+            if (k == "dyn-key") {
                 return Principal.new("dyn", "ApiKey");
             }
             return null;
@@ -1916,7 +1912,7 @@ fn test_cookie_plaintext_utf8() {
     let good_plain = "{\"sub\":\"hand\",\"iat\":1700000000,\"exp\":1700000600,\"csrf\":\"c\"}";
     let good = seal_raw_session("weft_session", "k1", COOKIE_FILL, good_plain.bytes());
     match m.verify_value_at(good.view(), now) {
-        ok(pair) => { check(sv_eq(pair.0.subject.view(), "hand"), "hand-sealed subject"); },
+        ok(pair) => { check(pair.0.subject.view() == "hand", "hand-sealed subject"); },
         err(e) => { discard io::stderr().write_str(e.detail.view()); fail("hand-sealed payload must verify"); },
     }
     // Authentic (correct key + AAD) but invalid UTF-8 inside a JSON string -> rejected.
@@ -1949,7 +1945,7 @@ fn test_basic_realm_validation() {
         }
     }
     match auth::BasicAuth.new("Staff area (v2)", verify) {
-        ok(b) => { check(sv_eq(b.challenge_header(), "Basic realm=\"Staff area (v2)\", charset=\"UTF-8\""), "realm challenge"); },
+        ok(b) => { check(b.challenge_header() == "Basic realm=\"Staff area (v2)\", charset=\"UTF-8\"", "realm challenge"); },
         err(_) => { fail("valid Basic realm rejected"); },
     }
 }

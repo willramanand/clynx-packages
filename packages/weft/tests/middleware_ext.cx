@@ -30,10 +30,6 @@ drop fn DropProbe(self: &mut DropProbe) {
 
 struct Marker {}
 
-fn eq_sv(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 fn check_extensions_and_drop(): bool {
     let drops = sync::AtomicShared.new(Atomic<i32>.new(0));
     {
@@ -70,7 +66,7 @@ fn check_extensions_and_drop(): bool {
         ctx.set<Marker>(Marker {});
 
         if let p = ctx.get<Principal>() {
-            if (p.id != 7 || !eq_sv(p.role.view(), "viewer")) {
+            if (p.id != 7 || p.role.view() != "viewer") {
                 return false;
             }
         } else {
@@ -85,7 +81,7 @@ fn check_extensions_and_drop(): bool {
         }
 
         if let removed = ctx.remove<Principal>() {
-            if (removed.id != 42 || !eq_sv(removed.role.view(), "admin")) {
+            if (removed.id != 42 || removed.role.view() != "admin") {
                 return false;
             }
         } else {
@@ -227,11 +223,11 @@ fn check_onion_middleware_and_security_cors(): bool {
         return false;
     }
     let body1 = String.from_utf8_lossy(resp1.body_bytes());
-    if (!eq_sv(body1.view(), "chief")) {
+    if (body1.view() != "chief") {
         return false;
     }
     if let ord = resp1.headers.get("X-Onion-Order") {
-        if (!eq_sv(ord, "g1-pre,g2-pre,r1-pre,handler,r1-post,g2-post,g1-post")) {
+        if (ord != "g1-pre,g2-pre,r1-pre,handler,r1-post,g2-post,g1-post") {
             return false;
         }
     } else {
@@ -253,14 +249,14 @@ fn check_onion_middleware_and_security_cors(): bool {
         return false;
     }
     if let acao = resp1.headers.get("Access-Control-Allow-Origin") {
-        if (!eq_sv(acao, "https://app.example")) {
+        if (acao != "https://app.example") {
             return false;
         }
     } else {
         return false;
     }
     if let acac = resp1.headers.get("Access-Control-Allow-Credentials") {
-        if (!eq_sv(acac, "true")) {
+        if (acac != "true") {
             return false;
         }
     } else {
@@ -282,7 +278,7 @@ fn check_onion_middleware_and_security_cors(): bool {
         return false;
     }
     if let ord2 = resp2.headers.get("X-Onion-Order") {
-        if (!eq_sv(ord2, "g1-pre,g2-pre,g1-post")) {
+        if (ord2 != "g1-pre,g2-pre,g1-post") {
             return false;
         }
     } else {

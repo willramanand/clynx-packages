@@ -11,10 +11,6 @@ import weft::negotiate;
 import weft::router::RequestContext;
 import weft::testkit::TestServer;
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 struct ReportView impl negotiate::Negotiable {
     pub title: String;
     pub count: i32;
@@ -109,7 +105,7 @@ fn test_accept_parsing_bounds_and_vary() {
     negotiate::append_vary(&mut h, "Accept");
     negotiate::append_vary(&mut h, "accept");
     if let v = h.get("Vary") {
-        assert(sv_eq(v, "Origin, Accept"));
+        assert(v == "Origin, Accept");
     } else {
         assert(false);
     }
@@ -118,18 +114,18 @@ fn test_accept_parsing_bounds_and_vary() {
     discard h_star.set("Vary", "*");
     negotiate::append_vary(&mut h_star, "Accept");
     if let v = h_star.get("Vary") {
-        assert(sv_eq(v, "*"));
+        assert(v == "*");
     } else {
         assert(false);
     }
 
     // HTML escaping against XSS
     let escaped = negotiate::default_html_escape_pre("<script>\"'&</script>");
-    assert(sv_eq(escaped.view(), "<pre>&lt;script&gt;&quot;&#39;&amp;&lt;/script&gt;</pre>"));
+    assert(escaped.view() == "<pre>&lt;script&gt;&quot;&#39;&amp;&lt;/script&gt;</pre>");
 
     // Multi-byte UTF-8 MUST NOT be corrupted into U+FFFD replacement bytes
     let utf8_escaped = negotiate::default_html_escape_pre("café 🚀 日本語 & <tag>");
-    assert(sv_eq(utf8_escaped.view(), "<pre>café 🚀 日本語 &amp; &lt;tag&gt;</pre>"));
+    assert(utf8_escaped.view() == "<pre>café 🚀 日本語 &amp; &lt;tag&gt;</pre>");
 }
 
 fn test_http_negotiation_and_custom_codec() {

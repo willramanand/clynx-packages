@@ -41,22 +41,6 @@ import std::string::StringView;
 import std::sync::AtomicShared;
 import std::time::duration::Duration;
 
-fn eq_sv(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (ab[i] != bb[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
 fn clone_params(src: &ArrayList<QueryParam>): ArrayList<QueryParam> {
     var out = ArrayList<QueryParam>.new();
     out.reserve(src.len());
@@ -76,7 +60,7 @@ fn clone_params(src: &ArrayList<QueryParam>): ArrayList<QueryParam> {
 fn find_param(items: &ArrayList<QueryParam>, name: StringView): StringView? from items {
     var i: usize = 0;
     while (i < items.len()) {
-        if (eq_sv(items[i].key.view(), name)) {
+        if (items[i].key.view() == name) {
             return items[i].value.view();
         }
         i += 1;
@@ -744,7 +728,7 @@ fn validate_ws_route_config(pattern: StringView, cfg: &WsRouteConfig): ArrayList
     i = 0;
     while (i < cfg.ws.allowed_origins.len()) {
         let ov = cfg.ws.allowed_origins[i].view();
-        if (eq_sv(ov, "*")) {
+        if (ov == "*") {
             return err(
                 ConfigError.of(
                     .invalid_route,
@@ -753,7 +737,7 @@ fn validate_ws_route_config(pattern: StringView, cfg: &WsRouteConfig): ArrayList
                 )
             );
         }
-        if (eq_sv(ov, "null")) {
+        if (ov == "null") {
             allowed.push(String.from("null"));
             i += 1;
             continue;
@@ -791,7 +775,7 @@ fn validate_ws_route_config(pattern: StringView, cfg: &WsRouteConfig): ArrayList
 fn has_null_origin_entry(entries: &ArrayList<String>): bool {
     var i: usize = 0;
     while (i < entries.len()) {
-        if (eq_sv(entries[i].view(), "null")) {
+        if (entries[i].view() == "null") {
             return true;
         }
         i += 1;
@@ -923,10 +907,10 @@ fn parse_authority(raw: StringView): AuthorityParts? {
 }
 
 fn default_port_for_scheme(scheme: StringView): u16? {
-    if (eq_sv(scheme, "http") || eq_sv(scheme, "ws")) {
+    if (scheme == "http" || scheme == "ws") {
         return 80;
     }
-    if (eq_sv(scheme, "https") || eq_sv(scheme, "wss")) {
+    if (scheme == "https" || scheme == "wss") {
         return 443;
     }
     return null;
@@ -993,7 +977,7 @@ fn is_same_origin(req: &Request, origin: &TupleOrigin): bool {
         return false;
     }
     let ha = if let a = parse_authority(hosts[0].view()) { move a } else { return false; };
-    if (!eq_sv(ha.host.view(), origin.host.view())) {
+    if (ha.host.view() != origin.host.view()) {
         return false;
     }
     var host_port = ha.port;
@@ -1029,7 +1013,7 @@ fn check_ws_origin(
         return String.from("multiple Origin headers");
     }
     let raw = vals[0].view();
-    if (eq_sv(raw, "null")) {
+    if (raw == "null") {
         if (contains_str(allowed, "null")) {
             return null;
         }
@@ -1037,7 +1021,7 @@ fn check_ws_origin(
     }
     let origin = if let o = parse_tuple_origin(raw) { move o } else { return String.from("malformed Origin header"); };
     let scheme_ok = !(cfg.secure_origin_required || host_secure_only)
-        || eq_sv(origin.scheme.view(), "https") || eq_sv(origin.scheme.view(), "wss");
+        || origin.scheme.view() == "https" || origin.scheme.view() == "wss";
     if (scheme_ok && is_same_origin(req, &origin)) {
         return null;
     }
@@ -1052,7 +1036,7 @@ fn check_ws_origin(
 fn contains_str(items: &ArrayList<String>, s: StringView): bool {
     var i: usize = 0;
     while (i < items.len()) {
-        if (eq_sv(items[i].view(), s)) {
+        if (items[i].view() == s) {
             return true;
         }
         i += 1;

@@ -24,10 +24,6 @@ import weft::router::BodyStream;
 import weft::router::RequestContext;
 import weft::testkit::TestServer;
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 struct RequestTagService impl di::InjectField {
     pub env_name: String;
 }
@@ -105,7 +101,7 @@ drop fn TrackedField(self: &mut TrackedField) {
 }
 
 fn TrackedField.parse_single(raw: StringView): Self fails String {
-    if (sv_eq(raw, "boom")) {
+    if (raw == "boom") {
         return err(String.from("forced failure"));
     }
     return ok(TrackedField { value: String.from(raw), counter: null });
@@ -418,7 +414,7 @@ fn test_partial_init_drop_rollback() {
                 err(be) => {
                     assert(be.status == 400);
                     assert(be.errors.len() == 1);
-                    assert(sv_eq(be.errors[0].field.view(), "second"));
+                    assert(be.errors[0].field.view() == "second");
                 },
             }
         },

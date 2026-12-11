@@ -29,22 +29,6 @@ fn ms(n: u64): Duration {
     return Duration.from_millis(n);
 }
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (ab[i] != bb[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
 fn push_u16(dst: &mut String, v: u16) {
     var buf: u8[8] = [0; 8];
     var len: usize = 0;
@@ -337,7 +321,7 @@ fn check_wss_h1_tls(): bool {
                 if let m = move mopt {
                     match move m {
                         .text { data } => {
-                            if (!sv_eq(data.view(), "after-tls-big")) {
+                            if (data.view() != "after-tls-big") {
                                 ok_all = false;
                             }
                         },
@@ -697,7 +681,7 @@ fn check_h2_or_http1_fallback(): bool {
         ok(mopt) => {
             if let m = move mopt {
                 match move m {
-                    .text { data } => { got_fb = sv_eq(data.view(), "fallback-ok"); },
+                    .text { data } => { got_fb = data.view() == "fallback-ok"; },
                     .binary { data } => { discard move data; },
                 }
             }
@@ -763,7 +747,7 @@ fn check_h2_idle_timeout_exemption(): bool {
             ok(mopt) => {
                 if let m = move mopt {
                     match move m {
-                        .text { data } => { ok_after = sv_eq(data.view(), "still-open"); },
+                        .text { data } => { ok_after = data.view() == "still-open"; },
                         .binary { data } => { discard move data; },
                     }
                 }
@@ -800,7 +784,7 @@ fn check_h2_mixed_case_extra_headers(): bool {
         "/hdrs",
         fn [move saw_h2](ctx: &mut weft::RequestContext): http::Response {
             if let hv = (*ctx).req.headers.get("x-mixed-case") {
-                if (sv_eq(hv, "Val-123")) {
+                if (hv == "Val-123") {
                     saw_h2.get().store_explicit(true, .release);
                 }
             }
@@ -858,7 +842,7 @@ fn check_h2_mixed_case_extra_headers(): bool {
                 ok(mopt) => {
                     if let m = move mopt {
                         match move m {
-                            .text { data } => { ok_echo = sv_eq(data.view(), "hdr-ping"); },
+                            .text { data } => { ok_echo = data.view() == "hdr-ping"; },
                             .binary { data } => { discard move data; },
                         }
                     }

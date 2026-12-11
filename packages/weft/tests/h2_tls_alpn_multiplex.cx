@@ -149,9 +149,9 @@ extern C fn cli_on_header(
                 if let idx = find_cli_stream(st, sid) {
                     let nm = cli_str_from_raw(name, namelen as usize);
                     let vl = cli_str_from_raw(value, valuelen as usize);
-                    if (sv_eq(nm.view(), ":status")) {
+                    if (nm.view() == ":status") {
                         st.streams[idx].status = move vl;
-                    } else if (sv_eq(nm.view(), "location")) {
+                    } else if (nm.view() == "location") {
                         st.streams[idx].location = move vl;
                     }
                 }
@@ -241,10 +241,6 @@ extern C fn cli_post_read_cb(
         }
     }
     return 0 as nghttp2::nghttp2_ssize;
-}
-
-fn sv_eq(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
 }
 
 fn cli_nv(n: StringView, v: StringView): nghttp2::nghttp2_nv {
@@ -382,7 +378,7 @@ fn main(): i32 {
             ok(s) => move s, err(_) => { return 10; }
         };
         if let alpn = ts1.alpn_protocol() {
-            if (!sv_eq(alpn.view(), "h2")) { return 11; }
+            if (alpn.view() != "h2") { return 11; }
         } else { return 11; }
 
         var cbs: nghttp2::nghttp2_session_callbacks*? = null;
@@ -453,23 +449,23 @@ fn main(): i32 {
         if (!all_closed(&*cst)) { return 18; }
         if let i0 = find_cli_stream(&mut *cst, s_ver) {
             let b0 = String.from_utf8_lossy(cst.streams[i0].body.as_slice());
-            if (!sv_eq(cst.streams[i0].status.view(), "200") || !sv_eq(b0.view(), "v=2")) { return 19; }
+            if (cst.streams[i0].status.view() != "200" || b0.view() != "v=2") { return 19; }
         } else { return 19; }
         if let i1 = find_cli_stream(&mut *cst, s_get) {
             let b1 = String.from_utf8_lossy(cst.streams[i1].body.as_slice());
-            if (!sv_eq(cst.streams[i1].status.view(), "200") || b1.view().find("\"proto_major\":2") == null || b1.view().find("h2") == null) { return 20; }
+            if (cst.streams[i1].status.view() != "200" || b1.view().find("\"proto_major\":2") == null || b1.view().find("h2") == null) { return 20; }
         } else { return 20; }
         if let i2 = find_cli_stream(&mut *cst, s_err) {
             let b2 = String.from_utf8_lossy(cst.streams[i2].body.as_slice());
-            if (!sv_eq(cst.streams[i2].status.view(), "404") || b2.view().find("missing item") == null) { return 21; }
+            if (cst.streams[i2].status.view() != "404" || b2.view().find("missing item") == null) { return 21; }
         } else { return 21; }
         if let i3 = find_cli_stream(&mut *cst, s_post) {
             let b3 = String.from_utf8_lossy(cst.streams[i3].body.as_slice());
-            if (!sv_eq(cst.streams[i3].status.view(), "201") || !sv_eq(cst.streams[i3].location.view(), "/api/items/42") || b3.view().find("shield") == null) { return 22; }
+            if (cst.streams[i3].status.view() != "201" || cst.streams[i3].location.view() != "/api/items/42" || b3.view().find("shield") == null) { return 22; }
         } else { return 22; }
         if let i4 = find_cli_stream(&mut *cst, s_stream) {
             let b4 = String.from_utf8_lossy(cst.streams[i4].body.as_slice());
-            if (!sv_eq(cst.streams[i4].status.view(), "200") || !sv_eq(b4.view(), "part1-part2-part3")) { return 23; }
+            if (cst.streams[i4].status.view() != "200" || b4.view() != "part1-part2-part3") { return 23; }
         } else { return 23; }
     }
 
@@ -486,7 +482,7 @@ fn main(): i32 {
             ok(s) => move s, err(_) => { return 26; }
         };
         if let alpn2 = ts2.alpn_protocol() {
-            if (!sv_eq(alpn2.view(), "http/1.1")) { return 27; }
+            if (alpn2.view() != "http/1.1") { return 27; }
         } else { return 27; }
         match io::write_all(&mut ts2, "GET /api/items/version HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".bytes()) {
             ok() => {}, err(_) => { return 28; }

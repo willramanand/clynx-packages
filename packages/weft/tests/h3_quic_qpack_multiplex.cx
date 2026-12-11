@@ -86,18 +86,6 @@ pub fn H3ItemCtrl.create_item(
     });
 }
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) { return false; }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (ab[i] != bb[i]) { return false; }
-        i += 1;
-    }
-    return true;
-}
-
 fn append_varint_bytes(dst: &mut ArrayList<u8>, v: u64) {
     discard qpack::encode_varint(dst, v);
 }
@@ -131,7 +119,7 @@ fn check_qpack_unit(): i32 {
         err(_) => { return 4; },
     };
     let hs = String.from_utf8_lossy(hdec.as_slice());
-    if (!sv_eq(hs.view(), "www.example.com")) { return 4; }
+    if (hs.view() != "www.example.com") { return 4; }
 
     let bad_pad: u8[1] = [0x00];
     match qpack::huffman_decode(&bad_pad[..], 64) {
@@ -150,7 +138,7 @@ fn check_qpack_unit(): i32 {
         ok(v) => move v,
         err(_) => { return 6; },
     };
-    if (pdec.len() != 4 || !sv_eq(pdec[3].name.view(), "x-custom") || !sv_eq(pdec[3].value.view(), "hello-h3")) { return 6; }
+    if (pdec.len() != 4 || pdec[3].name.view() != "x-custom" || pdec[3].value.view() != "hello-h3") { return 6; }
 
     var huff_fs = ArrayList<u8>.new();
     qpack::encode_field_section_huffman(&mut huff_fs, hdrs.as_slice());
@@ -158,7 +146,7 @@ fn check_qpack_unit(): i32 {
         ok(v) => move v,
         err(_) => { return 7; },
     };
-    if (fdec.len() != 4 || !sv_eq(fdec[1].value.view(), "/api/items/7?tag=h3") || !sv_eq(fdec[3].value.view(), "hello-h3")) { return 7; }
+    if (fdec.len() != 4 || fdec[1].value.view() != "/api/items/7?tag=h3" || fdec[3].value.view() != "hello-h3") { return 7; }
 
     let dyn_fs: u8[2] = [0x01, 0x00];
     match qpack::decode_field_section(&dyn_fs[..], 32, 4096) {
@@ -168,7 +156,7 @@ fn check_qpack_unit(): i32 {
         },
     }
     let alt = h3::alt_svc_value(8443, 3600);
-    if (!sv_eq(alt.view(), "h3=\":8443\"; ma=3600")) { return 9; }
+    if (alt.view() != "h3=\":8443\"; ma=3600") { return 9; }
 
     var si: usize = 0;
     while (si < qpack::STATIC_TABLE_LEN) {
@@ -177,12 +165,12 @@ fn check_qpack_unit(): i32 {
             let sval = st_entry.1;
             if let exact_i = qpack::find_static_exact(sname, sval) {
                 if let ex_entry = qpack::static_entry(exact_i) {
-                    if (!sv_eq(ex_entry.0, sname) || !sv_eq(ex_entry.1, sval)) { return 40; }
+                    if (ex_entry.0 != sname || ex_entry.1 != sval) { return 40; }
                 } else { return 40; }
             } else { return 40; }
             if let name_i = qpack::find_static_name(sname) {
                 if let nm_entry = qpack::static_entry(name_i) {
-                    if (!sv_eq(nm_entry.0, sname)) { return 41; }
+                    if (nm_entry.0 != sname) { return 41; }
                 } else { return 41; }
             } else { return 41; }
         } else { return 40; }
@@ -343,7 +331,7 @@ fn run_suite(dl_path_in: StringView, big_dl_path_in: StringView): i32 {
 
     let resp0 = match client.await_response(&Context.none(), s0, Duration.from_secs(5)) { ok(r) => move r, err(_) => { return 25; } };
     let b0 = String.from_utf8_lossy(resp0.body_bytes());
-    if (resp0.status.code != 200 || !sv_eq(b0.view(), "v=3")) { return 25; }
+    if (resp0.status.code != 200 || b0.view() != "v=3") { return 25; }
 
     let resp1 = match client.await_response(&Context.none(), s1, Duration.from_secs(5)) { ok(r) => move r, err(_) => { return 26; } };
     let b1 = String.from_utf8_lossy(resp1.body_bytes());
@@ -357,16 +345,16 @@ fn run_suite(dl_path_in: StringView, big_dl_path_in: StringView): i32 {
     let b3 = String.from_utf8_lossy(resp3.body_bytes());
     var loc3: StringView = "";
     if let lv = resp3.headers.get("location") { loc3 = lv; }
-    if (resp3.status.code != 201 || !sv_eq(loc3, "/api/items/42") || b3.view().find("shield") == null) { return 28; }
+    if (resp3.status.code != 201 || loc3 != "/api/items/42" || b3.view().find("shield") == null) { return 28; }
 
     let resp4 = match client.await_response(&Context.none(), s4, Duration.from_secs(5)) { ok(r) => move r, err(_) => { return 29; } };
     let b4 = String.from_utf8_lossy(resp4.body_bytes());
-    if (resp4.status.code != 200 || !sv_eq(b4.view(), "part1-part2-part3")) { return 29; }
+    if (resp4.status.code != 200 || b4.view() != "part1-part2-part3") { return 29; }
 
     let r_dl = match http::Request.new(.get, "/download") { ok(r) => move r, err(_) => { return 30; } };
     let resp_dl = match client.send(&Context.none(), &r_dl, Duration.from_secs(5)) { ok(r) => move r, err(_) => { return 30; } };
     let b_dl = String.from_utf8_lossy(resp_dl.body_bytes());
-    if (resp_dl.status.code != 200 || !sv_eq(b_dl.view(), "file-payload-h3")) { return 31; }
+    if (resp_dl.status.code != 200 || b_dl.view() != "file-payload-h3") { return 31; }
 
     let cid = client.conn_id();
     let raw_sid = match client.endpoint().engine().open_bidi_stream(cid) {
@@ -394,7 +382,7 @@ fn run_suite(dl_path_in: StringView, big_dl_path_in: StringView): i32 {
     client.track_stream(raw_sid);
     let raw_resp = match client.await_response(&Context.none(), raw_sid, Duration.from_secs(5)) { ok(r) => move r, err(_) => { return 34; } };
     let b_raw = String.from_utf8_lossy(raw_resp.body_bytes());
-    if (raw_resp.status.code != 200 || !sv_eq(b_raw.view(), "v=3")) { return 35; }
+    if (raw_resp.status.code != 200 || b_raw.view() != "v=3") { return 35; }
 
     var big_body = ArrayList<u8>.new();
     var bi: usize = 0;
@@ -422,10 +410,10 @@ fn run_suite(dl_path_in: StringView, big_dl_path_in: StringView): i32 {
     let s_fast = match client.start_request(&r_fast) { ok(s) => s, err(_) => { return 46; } };
     let resp_fast = match client.await_response(&Context.none(), s_fast, Duration.from_secs(5)) { ok(r) => move r, err(_) => { return 47; } };
     let b_fast = String.from_utf8_lossy(resp_fast.body_bytes());
-    if (resp_fast.status.code != 200 || !sv_eq(b_fast.view(), "v=3")) { return 47; }
+    if (resp_fast.status.code != 200 || b_fast.view() != "v=3") { return 47; }
     let resp_slow = match client.await_response(&Context.none(), s_slow, Duration.from_secs(5)) { ok(r) => move r, err(_) => { return 48; } };
     let b_slow = String.from_utf8_lossy(resp_slow.body_bytes());
-    if (resp_slow.status.code != 200 || !sv_eq(b_slow.view(), "slow-ok")) { return 48; }
+    if (resp_slow.status.code != 200 || b_slow.view() != "slow-ok") { return 48; }
 
     client.close();
     shutdown.cancel();

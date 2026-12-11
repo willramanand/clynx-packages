@@ -18,29 +18,12 @@ import std::net::addr as addr;
 import std::net::tcp;
 import std::net::tls;
 import std::path::Path;
+import std::slice;
 import std::string::String;
 import std::string::StringView;
 import std::sync;
 import std::thread;
 import std::time::Duration;
-
-fn eq_sv(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
-fn eq_bytes(a: Slice<u8>, b: Slice<u8>): bool {
-    if (a.len() != b.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < a.len()) {
-        if (a[i] != b[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
 
 fn repeat_slice(pat: Slice<u8>, reps: usize): ArrayList<u8> {
     var out = ArrayList<u8>.new();
@@ -102,7 +85,7 @@ fn u64_to_sv_check(got: StringView, expected: usize): bool {
         }
     }
     let s = String.from_utf8_lossy(out.as_slice());
-    return eq_sv(got, s.view());
+    return got == s.view();
 }
 
 fn check_static_assets(
@@ -126,25 +109,25 @@ fn check_static_assets(
     assets.add("/empty.txt", "".bytes());
 
     // 1) MIME types check.
-    if (!eq_sv(weft::mime_for_path("/a/b.html"), "text/html; charset=utf-8")) {
+    if (weft::mime_for_path("/a/b.html") != "text/html; charset=utf-8") {
         return false;
     }
-    if (!eq_sv(weft::mime_for_path("/a/b.js"), "text/javascript; charset=utf-8")) {
+    if (weft::mime_for_path("/a/b.js") != "text/javascript; charset=utf-8") {
         return false;
     }
-    if (!eq_sv(weft::mime_for_path("/a/b.css"), "text/css; charset=utf-8")) {
+    if (weft::mime_for_path("/a/b.css") != "text/css; charset=utf-8") {
         return false;
     }
-    if (!eq_sv(weft::mime_for_path("/a/b.png"), "image/png")) {
+    if (weft::mime_for_path("/a/b.png") != "image/png") {
         return false;
     }
-    if (!eq_sv(weft::mime_for_path("/a/b.woff2"), "font/woff2")) {
+    if (weft::mime_for_path("/a/b.woff2") != "font/woff2") {
         return false;
     }
-    if (!eq_sv(weft::mime_for_path("/a/b.wasm"), "application/wasm")) {
+    if (weft::mime_for_path("/a/b.wasm") != "application/wasm") {
         return false;
     }
-    if (!eq_sv(weft::mime_for_path("/a/noext"), "application/octet-stream")) {
+    if (weft::mime_for_path("/a/noext") != "application/octet-stream") {
         return false;
     }
 
@@ -156,18 +139,18 @@ fn check_static_assets(
         },
     };
     let resp_root = assets.serve(&req_root);
-    if (resp_root.status.code != 200 || !eq_bytes(resp_root.body_bytes(), index_bytes)) {
+    if (resp_root.status.code != 200 || !slice::eq<u8>(resp_root.body_bytes(), index_bytes)) {
         return false;
     }
     if let ct = resp_root.headers.get("Content-Type") {
-        if (!eq_sv(ct, "text/html; charset=utf-8")) {
+        if (ct != "text/html; charset=utf-8") {
             return false;
         }
     } else {
         return false;
     }
     if let cc = resp_root.headers.get("Cache-Control") {
-        if (!eq_sv(cc, "no-cache")) {
+        if (cc != "no-cache") {
             return false;
         }
     } else {
@@ -211,7 +194,7 @@ fn check_static_assets(
         return false;
     }
     if let cc = resp_js.headers.get("Cache-Control") {
-        if (!eq_sv(cc, "public, max-age=31536000, immutable")) {
+        if (cc != "public, max-age=31536000, immutable") {
             return false;
         }
     } else {
@@ -231,11 +214,11 @@ fn check_static_assets(
         },
     };
     let resp_r1 = assets.serve(&req_r1);
-    if (resp_r1.status.code != 206 || !eq_bytes(resp_r1.body_bytes(), "0123".bytes())) {
+    if (resp_r1.status.code != 206 || !slice::eq<u8>(resp_r1.body_bytes(), "0123".bytes())) {
         return false;
     }
     if let cr = resp_r1.headers.get("Content-Range") {
-        if (!eq_sv(cr, "bytes 0-3/16")) {
+        if (cr != "bytes 0-3/16") {
             return false;
         }
     } else {
@@ -254,11 +237,11 @@ fn check_static_assets(
         },
     };
     let resp_r2 = assets.serve(&req_r2);
-    if (resp_r2.status.code != 206 || !eq_bytes(resp_r2.body_bytes(), "CDEF".bytes())) {
+    if (resp_r2.status.code != 206 || !slice::eq<u8>(resp_r2.body_bytes(), "CDEF".bytes())) {
         return false;
     }
     if let cr = resp_r2.headers.get("Content-Range") {
-        if (!eq_sv(cr, "bytes 12-15/16")) {
+        if (cr != "bytes 12-15/16") {
             return false;
         }
     } else {
@@ -281,7 +264,7 @@ fn check_static_assets(
         return false;
     }
     if let cr = resp_r416.headers.get("Content-Range") {
-        if (!eq_sv(cr, "bytes */16")) {
+        if (cr != "bytes */16") {
             return false;
         }
     } else {
@@ -305,7 +288,7 @@ fn check_static_assets(
         return false;
     }
     if let cr = resp_empty_r.headers.get("Content-Range") {
-        if (!eq_sv(cr, "bytes */0")) {
+        if (cr != "bytes */0") {
             return false;
         }
     } else {
@@ -324,14 +307,14 @@ fn check_static_assets(
         },
     };
     let resp_r_open = assets.serve(&req_r_open);
-    if (resp_r_open.status.code != 206 || !eq_bytes(
+    if (resp_r_open.status.code != 206 || !slice::eq<u8>(
         resp_r_open.body_bytes(),
         "ABCDEF".bytes()
     )) {
         return false;
     }
     if let cr = resp_r_open.headers.get("Content-Range") {
-        if (!eq_sv(cr, "bytes 10-15/16")) {
+        if (cr != "bytes 10-15/16") {
             return false;
         }
     } else {
@@ -350,7 +333,7 @@ fn check_static_assets(
         },
     };
     let resp_r_inv = assets.serve(&req_r_inv);
-    if (resp_r_inv.status.code != 200 || !eq_bytes(
+    if (resp_r_inv.status.code != 200 || !slice::eq<u8>(
         resp_r_inv.body_bytes(),
         "0123456789ABCDEF".bytes()
     )) {
@@ -445,7 +428,7 @@ fn check_static_assets(
         return false;
     }
     if let cl = resp_head_rng.headers.get("Content-Length") {
-        if (!eq_sv(cl, "16")) {
+        if (cl != "16") {
             return false;
         }
     } else {
@@ -460,7 +443,7 @@ fn check_static_assets(
         },
     };
     let resp_auth_only = assets.serve(&req_auth_only);
-    if (resp_auth_only.status.code != 200 || !eq_bytes(
+    if (resp_auth_only.status.code != 200 || !slice::eq<u8>(
         resp_auth_only.body_bytes(),
         index_bytes
     )) {
@@ -474,7 +457,7 @@ fn check_static_assets(
         },
     };
     let resp_spa = assets.serve(&req_spa);
-    if (resp_spa.status.code != 200 || !eq_bytes(resp_spa.body_bytes(), index_bytes)) {
+    if (resp_spa.status.code != 200 || !slice::eq<u8>(resp_spa.body_bytes(), index_bytes)) {
         return false;
     }
     let req_api_exact = match http::Request.new(.get, "/api") {
@@ -493,7 +476,7 @@ fn check_static_assets(
         },
     };
     let resp_api2 = assets.serve(&req_api2);
-    if (resp_api2.status.code != 200 || !eq_bytes(resp_api2.body_bytes(), index_bytes)) {
+    if (resp_api2.status.code != 200 || !slice::eq<u8>(resp_api2.body_bytes(), index_bytes)) {
         return false;
     }
     let req_dot_seg = match http::Request.new(.get, "/accounts/user.name") {
@@ -686,28 +669,28 @@ fn run_client_checks(
         return false;
     }
     if let ce = resp_idx.headers.get("content-encoding") {
-        if (!eq_sv(ce, "zstd")) {
+        if (ce != "zstd") {
             return false;
         }
     } else {
         return false;
     }
     if let vary = resp_idx.headers.get("vary") {
-        if (!eq_sv(vary, "Accept-Encoding")) {
+        if (vary != "Accept-Encoding") {
             return false;
         }
     } else {
         return false;
     }
     if let cc = resp_idx.headers.get("cache-control") {
-        if (!eq_sv(cc, "no-cache")) {
+        if (cc != "no-cache") {
             return false;
         }
     } else {
         return false;
     }
     if let ct = resp_idx.headers.get("content-type") {
-        if (!eq_sv(ct, "text/html; charset=utf-8")) {
+        if (ct != "text/html; charset=utf-8") {
             return false;
         }
     } else {
@@ -729,7 +712,7 @@ fn run_client_checks(
             return false;
         },
     }
-    if (!eq_bytes(dec_z.as_slice(), index_bytes)) {
+    if (!slice::eq<u8>(dec_z.as_slice(), index_bytes)) {
         return false;
     }
 
@@ -772,14 +755,14 @@ fn run_client_checks(
         return false;
     }
     if let ce = resp_js.headers.get("content-encoding") {
-        if (!eq_sv(ce, "gzip")) {
+        if (ce != "gzip") {
             return false;
         }
     } else {
         return false;
     }
     if let cc = resp_js.headers.get("cache-control") {
-        if (!eq_sv(cc, "public, max-age=31536000, immutable")) {
+        if (cc != "public, max-age=31536000, immutable") {
             return false;
         }
     } else {
@@ -791,7 +774,7 @@ fn run_client_checks(
             return false;
         },
     };
-    if (!eq_bytes(dec_js.as_slice(), js_bytes)) {
+    if (!slice::eq<u8>(dec_js.as_slice(), js_bytes)) {
         return false;
     }
 
@@ -817,7 +800,7 @@ fn run_client_checks(
         return false;
     }
     if let ce = resp_css.headers.get("content-encoding") {
-        if (!eq_sv(ce, "deflate")) {
+        if (ce != "deflate") {
             return false;
         }
     } else {
@@ -829,7 +812,7 @@ fn run_client_checks(
             return false;
         },
     };
-    if (!eq_bytes(dec_css.as_slice(), css_bytes)) {
+    if (!slice::eq<u8>(dec_css.as_slice(), css_bytes)) {
         return false;
     }
 
@@ -848,14 +831,14 @@ fn run_client_checks(
             return false;
         },
     };
-    if (resp_png.status.code != 200 || resp_png.headers.get("content-encoding") != null || !eq_bytes(
+    if (resp_png.status.code != 200 || resp_png.headers.get("content-encoding") != null || !slice::eq<u8>(
         resp_png.body.as_slice(),
         png_bytes
     )) {
         return false;
     }
     if let ct = resp_png.headers.get("content-type") {
-        if (!eq_sv(ct, "image/png")) {
+        if (ct != "image/png") {
             return false;
         }
     } else {
@@ -881,7 +864,7 @@ fn run_client_checks(
         return false;
     }
     if let ct = resp_woff.headers.get("content-type") {
-        if (!eq_sv(ct, "font/woff2")) {
+        if (ct != "font/woff2") {
             return false;
         }
     } else {
@@ -906,7 +889,7 @@ fn run_client_checks(
         return false;
     }
     if let ce = resp_wasm.headers.get("content-encoding") {
-        if (!eq_sv(ce, "gzip")) {
+        if (ce != "gzip") {
             return false;
         }
     } else {
@@ -918,7 +901,7 @@ fn run_client_checks(
             return false;
         },
     };
-    if (!eq_bytes(dec_wasm.as_slice(), wasm_bytes)) {
+    if (!slice::eq<u8>(dec_wasm.as_slice(), wasm_bytes)) {
         return false;
     }
 
@@ -931,14 +914,14 @@ fn run_client_checks(
             return false;
         },
     };
-    if (resp_plain.status.code != 200 || resp_plain.headers.get("content-encoding") != null || !eq_bytes(
+    if (resp_plain.status.code != 200 || resp_plain.headers.get("content-encoding") != null || !slice::eq<u8>(
         resp_plain.body.as_slice(),
         index_bytes
     )) {
         return false;
     }
     if let vary = resp_plain.headers.get("vary") {
-        if (!eq_sv(vary, "Accept-Encoding")) {
+        if (vary != "Accept-Encoding") {
             return false;
         }
     } else {
@@ -960,7 +943,7 @@ fn run_client_checks(
             return false;
         },
     };
-    if (resp_rng1.status.code != 206 || !eq_bytes(
+    if (resp_rng1.status.code != 206 || !slice::eq<u8>(
         resp_rng1.body.as_slice(),
         "0123".bytes()
     )) {
@@ -978,7 +961,7 @@ fn run_client_checks(
             return false;
         },
     };
-    if (resp_rng2.status.code != 206 || !eq_bytes(
+    if (resp_rng2.status.code != 206 || !slice::eq<u8>(
         resp_rng2.body.as_slice(),
         "CDEF".bytes()
     )) {
@@ -1009,7 +992,7 @@ fn run_client_checks(
             return false;
         },
     };
-    if (resp_spa.status.code != 200 || !eq_bytes(resp_spa.body.as_slice(), index_bytes)) {
+    if (resp_spa.status.code != 200 || !slice::eq<u8>(resp_spa.body.as_slice(), index_bytes)) {
         return false;
     }
     url = String.from(base_url);
@@ -1080,7 +1063,7 @@ fn check_compress_unit_cases(): bool {
     discard r_vary.headers.set("ETag", "W/\"already-weak\"");
     compress::compress_response(&req_gz, &mut r_vary, &cfg);
     if let ce = r_vary.headers.get("Content-Encoding") {
-        if (!eq_sv(ce, "gzip")) {
+        if (ce != "gzip") {
             return false;
         }
     } else {
@@ -1090,14 +1073,14 @@ fn check_compress_unit_cases(): bool {
         return false;
     }
     if let vary = r_vary.headers.get("Vary") {
-        if (!eq_sv(vary, "Origin, Accept-Encoding")) {
+        if (vary != "Origin, Accept-Encoding") {
             return false;
         }
     } else {
         return false;
     }
     if let et = r_vary.headers.get("ETag") {
-        if (!eq_sv(et, "W/\"already-weak\"")) {
+        if (et != "W/\"already-weak\"") {
             return false;
         }
     } else {
@@ -1121,7 +1104,7 @@ fn check_compress_unit_cases(): bool {
         return false;
     }
     if let v2 = r_nodup.headers.get("Vary") {
-        if (!eq_sv(v2, "Origin, Accept-Encoding")) {
+        if (v2 != "Origin, Accept-Encoding") {
             return false;
         }
     } else {
@@ -1149,7 +1132,7 @@ fn check_compress_unit_cases(): bool {
     var r256 = http::Response.bytes(200, "text/plain", move b256);
     compress::compress_response(&req_gz, &mut r256, &cfg);
     if let ce = r256.headers.get("Content-Encoding") {
-        if (!eq_sv(ce, "gzip")) {
+        if (ce != "gzip") {
             return false;
         }
     } else {
@@ -1174,7 +1157,7 @@ fn check_compress_unit_cases(): bool {
         return false;
     }
     if let et = r_incomp.headers.get("ETag") {
-        if (!eq_sv(et, "\"strong-tag\"")) {
+        if (et != "\"strong-tag\"") {
             return false;
         }
     } else {
@@ -1186,7 +1169,7 @@ fn check_compress_unit_cases(): bool {
     var r_svg = http::Response.bytes(200, "image/svg+xml", move svg_buf);
     compress::compress_response(&req_gz, &mut r_svg, &cfg);
     if let ce = r_svg.headers.get("Content-Encoding") {
-        if (!eq_sv(ce, "gzip")) {
+        if (ce != "gzip") {
             return false;
         }
     } else {
@@ -1238,7 +1221,7 @@ fn check_static_dir_security(sdir: &weft::StaticDir, index_len: usize): bool {
         return false;
     }
     if let cr = resp_empty_r.headers.get("Content-Range") {
-        if (!eq_sv(cr, "bytes */0")) {
+        if (cr != "bytes */0") {
             return false;
         }
     } else {

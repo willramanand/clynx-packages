@@ -89,10 +89,6 @@ fn step_ctx(): Context {
     return Context.timeout(Duration.from_millis((STEP_BOUND_MS * scale_pct() + 99) / 100));
 }
 
-fn sv_eq(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 fn check(cond: bool, label: StringView) {
     if (!cond) {
         fail(label);
@@ -713,7 +709,7 @@ fn ping_round_trip(w: &mut websocket::WebSocket, ctx: &Context, n: i64, text: St
     }
     if let t = read_text(w, ctx) {
         match typed::decode<Ping>(t.view()) {
-            ok(p) => { return p.n == n + 1 && sv_eq(p.text.view(), text); },
+            ok(p) => { return p.n == n + 1 && p.text.view() == text; },
             err(_) => { return false; },
         }
     }
@@ -775,9 +771,9 @@ fn check_room_session(url_base: StringView, client: websocket::WsClientConfig, l
     };
     let hello_ctx = step_ctx();
     let hello = if let h = read_hello(&mut w, &hello_ctx) { move h } else { fail("hello frame"); return -1; };
-    check(sv_eq(hello.room.view(), "r1"), "path param via WsSession");
-    check(sv_eq(hello.topic.view(), "news"), "query param via WsSession");
-    check(sv_eq(hello.sub.view(), "alice"), "principal via WsSession");
+    check(hello.room.view() == "r1", "path param via WsSession");
+    check(hello.topic.view() == "news", "query param via WsSession");
+    check(hello.sub.view() == "alice", "principal via WsSession");
     check(hello.scope_a > 0 && hello.scope_a == hello.scope_b, "one DI scope per session (same scoped instance)");
     let rt1_ctx = step_ctx();
     check(ping_round_trip(&mut w, &rt1_ctx, 41, "h\u{e9}llo \"json\""), "JSON frame round-trip");

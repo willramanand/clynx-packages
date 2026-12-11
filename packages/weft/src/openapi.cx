@@ -90,55 +90,6 @@ import std::validate::TrimmedLength;
 
 // --- String Helpers ---
 
-fn eq_sv(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    if (ab.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < ab.len()) {
-        if (ab[i] != bb[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
-fn starts_with_sv(hay: StringView, prefix: StringView): bool {
-    let hb = hay.bytes();
-    let pb = prefix.bytes();
-    if (pb.len() > hb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < pb.len()) {
-        if (hb[i] != pb[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
-fn ends_with_sv(hay: StringView, suffix: StringView): bool {
-    let hb = hay.bytes();
-    let sb = suffix.bytes();
-    if (sb.len() > hb.len()) {
-        return false;
-    }
-    let off = hb.len() - sb.len();
-    var i: usize = 0;
-    while (i < sb.len()) {
-        if (hb[off + i] != sb[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
 fn slice_sv(s: StringView, start: usize, end: usize): StringView from s {
     let b = s.bytes();
     var a = start;
@@ -155,46 +106,6 @@ fn slice_sv(s: StringView, start: usize, end: usize): StringView from s {
     unsafe {
         return StringView.from_utf8_unchecked(b[a..e]);
     }
-}
-
-fn is_ws(b: u8): bool {
-    return b == b' ' || b == b'\t' || b == b'\r' || b == b'\n';
-}
-
-fn trim_sv(s: StringView): StringView from s {
-    let b = s.bytes();
-    var a: usize = 0;
-    while (a < b.len() && is_ws(b[a])) {
-        a += 1;
-    }
-    var e = b.len();
-    while (e > a && is_ws(b[e - 1])) {
-        e -= 1;
-    }
-    return slice_sv(s, a, e);
-}
-
-fn cmp_sv(a: StringView, b: StringView): i32 {
-    let ab = a.bytes();
-    let bb = b.bytes();
-    let n = if (ab.len() < bb.len()) { ab.len() } else { bb.len() };
-    var i: usize = 0;
-    while (i < n) {
-        if (ab[i] < bb[i]) {
-            return -1;
-        }
-        if (ab[i] > bb[i]) {
-            return 1;
-        }
-        i += 1;
-    }
-    if (ab.len() < bb.len()) {
-        return -1;
-    }
-    if (ab.len() > bb.len()) {
-        return 1;
-    }
-    return 0;
 }
 
 fn method_lower(m: Method): StringView {
@@ -231,13 +142,13 @@ fn push_ascii_byte(out: &mut String, ch: u8) {
 }
 
 fn push_unique_str(dst: &mut ArrayList<String>, val: StringView) {
-    let t = trim_sv(val);
+    let t = val.trim_ascii();
     if (t.is_empty()) {
         return;
     }
     var i: usize = 0;
     while (i < dst.len()) {
-        if (eq_sv(dst[i].view(), t)) {
+        if (dst[i].view() == t) {
             return;
         }
         i += 1;
@@ -251,7 +162,7 @@ fn split_csv_into(raw: StringView, dst: &mut ArrayList<String>) {
     var i: usize = 0;
     while (i <= b.len()) {
         if (i == b.len() || b[i] == b',') {
-            let item = trim_sv(slice_sv(raw, start, i));
+            let item = slice_sv(raw, start, i).trim_ascii();
             if (!item.is_empty()) {
                 push_unique_str(dst, item);
             }
@@ -268,7 +179,7 @@ fn split_pipe_values(raw: StringView): ArrayList<String> {
     var i: usize = 0;
     while (i <= b.len()) {
         if (i == b.len() || b[i] == b'|') {
-            let item = trim_sv(slice_sv(raw, start, i));
+            let item = slice_sv(raw, start, i).trim_ascii();
             if (!item.is_empty()) {
                 out.push(String.from(item));
             }
@@ -344,7 +255,7 @@ fn unwrap_generic_1(full: StringView, wrapper_short: StringView): StringView? fr
         i += 1;
     }
     if let lpos = lt {
-        let head = trim_sv(slice_sv(full, 0, lpos));
+        let head = slice_sv(full, 0, lpos).trim_ascii();
         let hb = head.bytes();
         var last_colon: usize = 0;
         var k: usize = 0;
@@ -356,11 +267,11 @@ fn unwrap_generic_1(full: StringView, wrapper_short: StringView): StringView? fr
             k += 1;
         }
         let head_short = slice_sv(head, last_colon, hb.len());
-        if (!eq_sv(head_short, wrapper_short)) {
+        if (head_short != wrapper_short) {
             return null;
         }
         if (b.len() > lpos + 1 && b[b.len() - 1] == b'>') {
-            return trim_sv(slice_sv(full, lpos + 1, b.len() - 1));
+            return slice_sv(full, lpos + 1, b.len() - 1).trim_ascii();
         }
     }
     return null;
@@ -583,18 +494,18 @@ pub fn SchemaNode.with_nullable(self: Self, nullable: bool): Self {
     if (!nullable) {
         return move self;
     }
-    if (eq_sv(self.kind.view(), "ref")) {
+    if (self.kind.view() == "ref") {
         var list = ArrayList<SchemaNode>.new();
         list.push(move self);
         list.push(SchemaNode.null_type());
         return SchemaNode.one_of(move list);
     }
-    if (eq_sv(self.kind.view(), "oneOf")) {
+    if (self.kind.view() == "oneOf") {
         var next = move self;
         var has_null = false;
         var i: usize = 0;
         while (i < next.items.len()) {
-            if (eq_sv(next.items[i].kind.view(), "null")) {
+            if (next.items[i].kind.view() == "null") {
                 has_null = true;
                 break;
             }
@@ -626,7 +537,7 @@ pub fn SchemaNode.with_property(self: Self, name: StringView, prop: SchemaNode):
     var next = move self;
     var i: usize = 0;
     while (i < next.properties.len()) {
-        if (eq_sv(next.properties[i].name.view(), name)) {
+        if (next.properties[i].name.view() == name) {
             next.properties[i].schema = move prop;
             return move next;
         }
@@ -794,14 +705,14 @@ fn SchemaRegistry.find_name_by_type(self: &Self, tid: TypeId): StringView? from 
 fn SchemaRegistry.has_schema_name(self: &Self, name: StringView): bool {
     var i: usize = 0;
     while (i < self.schemas.len()) {
-        if (eq_sv(self.schemas[i].name.view(), name)) {
+        if (self.schemas[i].name.view() == name) {
             return true;
         }
         i += 1;
     }
     var ti: usize = 0;
     while (ti < self.type_bindings.len()) {
-        if (eq_sv(self.type_bindings[ti].short_name.view(), name)) {
+        if (self.type_bindings[ti].short_name.view() == name) {
             return true;
         }
         ti += 1;
@@ -879,7 +790,7 @@ fn SchemaRegistry.add_alias(self: &mut Self, tid: TypeId, name: StringView, kind
 fn SchemaRegistry.upsert_named_schema(self: &mut Self, name: StringView, schema: SchemaNode) {
     var i: usize = 0;
     while (i < self.schemas.len()) {
-        if (eq_sv(self.schemas[i].name.view(), name)) {
+        if (self.schemas[i].name.view() == name) {
             self.schemas[i].schema = move schema;
             return;
         }
@@ -928,11 +839,11 @@ pub fn SchemaRegistry.resolve_by_type(self: &Self, tid: TypeId, full_name: Strin
         return move r;
     }
     // Name-based match for types referenced by `Result<Json<T>, E>` / wrapper reflection
-    let trimmed = trim_sv(full_name);
+    let trimmed = full_name.trim_ascii();
     var ti: usize = 0;
     while (ti < self.type_bindings.len()) {
         let tb = &self.type_bindings[ti];
-        if (eq_sv(tb.full_name.view(), trimmed) || eq_sv(tb.short_name.view(), trimmed)) {
+        if (tb.full_name.view() == trimmed || tb.short_name.view() == trimmed) {
             return SchemaNode.ref_schema(tb.short_name.view());
         }
         ti += 1;
@@ -941,7 +852,7 @@ pub fn SchemaRegistry.resolve_by_type(self: &Self, tid: TypeId, full_name: Strin
     let sn = short_type_name(trimmed);
     var si: usize = 0;
     while (si < self.schemas.len()) {
-        if (eq_sv(self.schemas[si].name.view(), sn.view()) || eq_sv(self.schemas[si].name.view(), trimmed)) {
+        if (self.schemas[si].name.view() == sn.view() || self.schemas[si].name.view() == trimmed) {
             return SchemaNode.ref_schema(self.schemas[si].name.view());
         }
         si += 1;
@@ -1170,7 +1081,7 @@ fn scalar_or_builtin_schema<ref F>(reg: &SchemaRegistry): (SchemaNode, bool, boo
         return (move s, opt, true);
     }
     if let resolved = reg.resolve_by_type(tid, reflect::type_name<F>()) {
-        let is_opt = eq_sv(resolved.kind.view(), "oneOf") || resolved.nullable;
+        let is_opt = resolved.kind.view() == "oneOf" || resolved.nullable;
         return (move resolved, is_opt, true);
     }
     let fname = reflect::type_name<F>();
@@ -1347,7 +1258,7 @@ pub fn SchemaRegistry.register_record<T: meta::Record>(self: &mut Self): String 
     self.in_progress.push(tid);
     var built_opt: SchemaNode? = null;
     const for (mm in meta::methods<T>()) {
-        if (eq_sv(mm.name(), "build_schema")) {
+        if (mm.name() == "build_schema") {
             if let bf = mm.as_fn<fn(&mut SchemaRegistry): SchemaNode>() {
                 built_opt = bf(self);
             }
@@ -1613,7 +1524,7 @@ pub fn OpenApiOperation.clone(self: &Self): Self {
 pub fn OpenApiOperation.upsert_response(self: &mut Self, entry: OpenApiResponseEntry) {
     var i: usize = 0;
     while (i < self.responses.len()) {
-        if (eq_sv(self.responses[i].status.view(), entry.status.view())) {
+        if (self.responses[i].status.view() == entry.status.view()) {
             self.responses[i] = move entry;
             return;
         }
@@ -1625,7 +1536,7 @@ pub fn OpenApiOperation.upsert_response(self: &mut Self, entry: OpenApiResponseE
 fn OpenApiOperation.has_param(self: &Self, name: StringView, location: StringView): bool {
     var i: usize = 0;
     while (i < self.parameters.len()) {
-        if (eq_sv(self.parameters[i].name.view(), name) && eq_sv(self.parameters[i].location.view(), location)) {
+        if (self.parameters[i].name.view() == name && self.parameters[i].location.view() == location) {
             return true;
         }
         i += 1;
@@ -1636,8 +1547,8 @@ fn OpenApiOperation.has_param(self: &Self, name: StringView, location: StringVie
 fn OpenApiOperation.add_or_update_param(self: &mut Self, p: OpenApiParam) {
     var i: usize = 0;
     while (i < self.parameters.len()) {
-        if (eq_sv(self.parameters[i].name.view(), p.name.view())
-            && eq_sv(self.parameters[i].location.view(), p.location.view())) {
+        if (self.parameters[i].name.view() == p.name.view()
+            && self.parameters[i].location.view() == p.location.view()) {
             self.parameters[i] = move p;
             return;
         }
@@ -1882,13 +1793,13 @@ pub fn OpenApiRegistry.new(config: OpenApiConfig): Self {
 }
 
 pub fn OpenApiRegistry.register_tag(self: &mut Self, name: StringView, description: StringView) {
-    let t = trim_sv(name);
+    let t = name.trim_ascii();
     if (t.is_empty()) {
         return;
     }
     var i: usize = 0;
     while (i < self.tags.len()) {
-        if (eq_sv(self.tags[i].name.view(), t)) {
+        if (self.tags[i].name.view() == t) {
             if (self.tags[i].description.is_empty() && !description.is_empty()) {
                 self.tags[i].description = String.from(description);
             }
@@ -1902,7 +1813,7 @@ pub fn OpenApiRegistry.register_tag(self: &mut Self, name: StringView, descripti
 pub fn OpenApiRegistry.record_operation(self: &mut Self, op: OpenApiOperation) {
     var i: usize = 0;
     while (i < self.operations.len()) {
-        if (self.operations[i].method == op.method && eq_sv(self.operations[i].path.view(), op.path.view())) {
+        if (self.operations[i].method == op.method && self.operations[i].path.view() == op.path.view()) {
             self.operations[i] = move op;
             return;
         }
@@ -2163,7 +2074,7 @@ fn add_problem_response(op: &mut OpenApiOperation, reg: &mut SchemaRegistry, sta
 fn OpenApiOperation.has_response(self: &Self, status: StringView): bool {
     var i: usize = 0;
     while (i < self.responses.len()) {
-        if (eq_sv(self.responses[i].status.view(), status)) {
+        if (self.responses[i].status.view() == status) {
             return true;
         }
         i += 1;
@@ -2248,7 +2159,7 @@ fn sort_responses(op: &mut OpenApiOperation) {
         var at = sorted.len();
         var k: usize = 0;
         while (k < sorted.len()) {
-            if (cmp_sv(e.status.view(), sorted[k].status.view()) < 0) {
+            if (e.status.view().compare(&sorted[k].status.view()).is_lt()) {
                 at = k;
                 break;
             }
@@ -2324,7 +2235,7 @@ pub fn record_controller_action<C: meta::Record, Input: meta::Record>(
         } else {
             let cshort = short_type_name(reflect::type_name<C>());
             var tname = cshort.view();
-            if (ends_with_sv(tname, "Controller") && tname.byte_len() > 10) {
+            if (tname.ends_with("Controller") && tname.byte_len() > 10) {
                 tname = slice_sv(tname, 0, tname.byte_len() - 10);
             }
             push_unique_str(&mut op.tags, tname);
@@ -2450,7 +2361,7 @@ pub fn record_controller_action_with_body<C: meta::Record, Input: meta::Record, 
         var i = oa.operations.len();
         while (i > 0) {
             i -= 1;
-            if (oa.operations[i].method == method && eq_sv(oa.operations[i].path.view(), pattern)) {
+            if (oa.operations[i].method == method && oa.operations[i].path.view() == pattern) {
                 register_body_schema<B>(&mut oa.operations[i], &mut oa.schemas);
                 add_binding_problem_shapes(&mut oa.operations[i]);
                 break;
@@ -2477,23 +2388,23 @@ fn security_key_for_info(info: &AuthSchemeInfo): String {
     let n = info.name.view();
     match info.kind {
         .bearer => {
-            if (eq_sv(n, "Bearer")) { return String.from("bearerAuth"); }
+            if (n == "Bearer") { return String.from("bearerAuth"); }
             return String.from(n);
         },
         .api_key_header => {
-            if (eq_sv(n, "ApiKey")) { return String.from("apiKeyAuth"); }
+            if (n == "ApiKey") { return String.from("apiKeyAuth"); }
             return String.from(n);
         },
         .api_key_query => {
-            if (eq_sv(n, "ApiKey")) { return String.from("apiKeyAuth"); }
+            if (n == "ApiKey") { return String.from("apiKeyAuth"); }
             return String.from(n);
         },
         .cookie => {
-            if (eq_sv(n, "Cookie")) { return String.from("cookieAuth"); }
+            if (n == "Cookie") { return String.from("cookieAuth"); }
             return String.from(n);
         },
         .basic => {
-            if (eq_sv(n, "Basic")) { return String.from("basicAuth"); }
+            if (n == "Basic") { return String.from("basicAuth"); }
             return String.from(n);
         },
     }
@@ -2508,7 +2419,7 @@ fn unique_security_key(schemes: &ArrayList<OpenApiSecurityScheme>, base: String)
         var taken = false;
         var i: usize = 0;
         while (i < schemes.len()) {
-            if (eq_sv(schemes[i].key.view(), candidate.view())) {
+            if (schemes[i].key.view() == candidate.view()) {
                 taken = true;
                 break;
             }
@@ -2533,7 +2444,7 @@ fn unique_security_key(schemes: &ArrayList<OpenApiSecurityScheme>, base: String)
 /// `AuthFilter`'s anonymous test: the `auth.anonymous` tag counts only when its value is `"true"`.
 fn route_is_anonymous(meta: &RouteMeta): bool {
     if let a = meta.get_tag("auth.anonymous") {
-        return eq_sv(a, "true");
+        return a == "true";
     }
     return false;
 }
@@ -2542,7 +2453,7 @@ fn resolve_security_keys(schemes: &ArrayList<OpenApiSecurityScheme>, raw_name: S
     var out = ArrayList<String>.new();
     var i: usize = 0;
     while (i < schemes.len()) {
-        if (eq_sv(schemes[i].scheme_name.view(), raw_name)) {
+        if (schemes[i].scheme_name.view() == raw_name) {
             out.push(String.from(schemes[i].key.view()));
         }
         i += 1;
@@ -2552,7 +2463,7 @@ fn resolve_security_keys(schemes: &ArrayList<OpenApiSecurityScheme>, raw_name: S
     }
     i = 0;
     while (i < schemes.len()) {
-        if (eq_sv(schemes[i].key.view(), raw_name)) {
+        if (schemes[i].key.view() == raw_name) {
             out.push(String.from(schemes[i].key.view()));
             break;
         }
@@ -2567,8 +2478,8 @@ fn sort_operations_deterministic(ops: &mut ArrayList<OpenApiOperation>) {
         var best = i;
         var j = i + 1;
         while (j < ops.len()) {
-            let cmp = cmp_sv(ops[j].path.view(), ops[best].path.view());
-            if (cmp < 0 || (cmp == 0 && method_rank(ops[j].method) < method_rank(ops[best].method))) {
+            let cmp = ops[j].path.view().compare(&ops[best].path.view());
+            if (cmp.is_lt() || (cmp.is_eq() && method_rank(ops[j].method) < method_rank(ops[best].method))) {
                 best = j;
             }
             j += 1;
@@ -2590,7 +2501,7 @@ fn sort_schemas_deterministic(list: &mut ArrayList<NamedSchema>) {
         var best = i;
         var j = i + 1;
         while (j < list.len()) {
-            if (cmp_sv(list[j].name.view(), list[best].name.view()) < 0) {
+            if (list[j].name.view().compare(&list[best].name.view()).is_lt()) {
                 best = j;
             }
             j += 1;
@@ -2612,7 +2523,7 @@ fn sort_tags_deterministic(list: &mut ArrayList<OpenApiTagDef>) {
         var best = i;
         var j = i + 1;
         while (j < list.len()) {
-            if (cmp_sv(list[j].name.view(), list[best].name.view()) < 0) {
+            if (list[j].name.view().compare(&list[best].name.view()).is_lt()) {
                 best = j;
             }
             j += 1;
@@ -2674,17 +2585,17 @@ fn build_openapi_doc_from(app: &App, oa: &OpenApiRegistry): OpenApiDoc? {
                 let ops_ptr = memory::transmute<ArrayList<OpenApiOperation>*>(ops_addr);
             var hide = false;
             if let h = meta.get_tag("openapi.hide") {
-                hide = eq_sv(h, "true");
+                hide = h == "true";
             }
             var is_ws = false;
             if let w = meta.get_tag("openapi.ws") {
-                is_ws = eq_sv(w, "true");
+                is_ws = w == "true";
             }
 
             var found_idx: usize? = null;
             var idx: usize = 0;
             while (idx < (*ops_ptr).len()) {
-                if ((*ops_ptr)[idx].method == method && eq_sv((*ops_ptr)[idx].path.view(), pattern)) {
+                if ((*ops_ptr)[idx].method == method && (*ops_ptr)[idx].path.view() == pattern) {
                     found_idx = idx;
                     break;
                 }
@@ -2895,7 +2806,7 @@ fn build_openapi_doc_from(app: &App, oa: &OpenApiRegistry): OpenApiDoc? {
                         var dup = false;
                         var di: usize = 0;
                         while (di < op.security.len()) {
-                            if (eq_sv(op.security[di].scheme_key.view(), keys[kk].view())) {
+                            if (op.security[di].scheme_key.view() == keys[kk].view()) {
                                 dup = true;
                                 break;
                             }
@@ -2954,7 +2865,7 @@ fn build_openapi_doc_from(app: &App, oa: &OpenApiRegistry): OpenApiDoc? {
             var has_t = false;
             var t_i: usize = 0;
             while (t_i < tags.len()) {
-                if (eq_sv(tags[t_i].name.view(), tn)) {
+                if (tags[t_i].name.view() == tn) {
                     has_t = true;
                     break;
                 }
@@ -2995,13 +2906,13 @@ fn build_openapi_doc_from(app: &App, oa: &OpenApiRegistry): OpenApiDoc? {
 
 fn write_schema_node(w: &mut Writer, s: &SchemaNode) fails WriteError<IoError> {
     try w.begin_object();
-    if (eq_sv(s.kind.view(), "ref")) {
+    if (s.kind.view() == "ref") {
         try w.key_view("$ref");
         try w.string_view(s.ref_target.view());
         try w.end_object();
         return ok();
     }
-    if (eq_sv(s.kind.view(), "oneOf")) {
+    if (s.kind.view() == "oneOf") {
         try w.key_view("oneOf");
         try w.begin_array();
         var i: usize = 0;
@@ -3019,7 +2930,7 @@ fn write_schema_node(w: &mut Writer, s: &SchemaNode) fails WriteError<IoError> {
     }
     if (!s.kind.is_empty()) {
         try w.key_view("type");
-        if (s.nullable && !eq_sv(s.kind.view(), "null")) {
+        if (s.nullable && s.kind.view() != "null") {
             try w.begin_array();
             try w.string_view(s.kind.view());
             try w.string_view("null");
@@ -3040,11 +2951,11 @@ fn write_schema_node(w: &mut Writer, s: &SchemaNode) fails WriteError<IoError> {
         try w.key_view("description");
         try w.string_view(s.description.view());
     }
-    if (eq_sv(s.kind.view(), "array") && !s.items.is_empty()) {
+    if (s.kind.view() == "array" && !s.items.is_empty()) {
         try w.key_view("items");
         try write_schema_node(w, &s.items[0]);
     }
-    if (eq_sv(s.kind.view(), "object") && !s.properties.is_empty()) {
+    if (s.kind.view() == "object" && !s.properties.is_empty()) {
         try w.key_view("properties");
         try w.begin_object();
         var pi: usize = 0;
@@ -3364,7 +3275,7 @@ fn write_openapi_doc(w: &mut Writer, doc: &OpenApiDoc) fails WriteError<IoError>
         let key = openapi_path_key(p);
         try w.key_view(key.view());
         try w.begin_object();
-        while (i < doc.operations.len() && eq_sv(doc.operations[i].path.view(), p)) {
+        while (i < doc.operations.len() && doc.operations[i].path.view() == p) {
             try w.key_view(method_lower(doc.operations[i].method));
             try write_operation_json(w, &doc.operations[i]);
             i += 1;
@@ -3397,7 +3308,7 @@ fn write_openapi_doc(w: &mut Writer, doc: &OpenApiDoc) fails WriteError<IoError>
                 try w.begin_object();
                 try w.key_view("type");
                 try w.string_view(s.kind.view());
-                if (eq_sv(s.kind.view(), "http")) {
+                if (s.kind.view() == "http") {
                     try w.key_view("scheme");
                     try w.string_view(s.scheme.view());
                     if (!s.bearer_format.is_empty()) {
@@ -3448,7 +3359,7 @@ pub fn OpenApiDoc.to_json(self: &Self, pretty: bool): String {
 /// Validates the raw `cdn_url` (no trimming): the HTML and the CSP origin are both built from
 /// this exact value, so any space / control byte anywhere is rejected, not stripped.
 fn validate_cdn_url(url: StringView) fails ConfigError {
-    if (!starts_with_sv(url, "https://") || url.byte_len() <= 8) {
+    if (!url.starts_with("https://") || url.byte_len() <= 8) {
         return err(
             ConfigError.of(
                 .host_lifecycle,
@@ -3546,7 +3457,7 @@ fn is_valid_sri(v: StringView): bool {
     var i: usize = 0;
     while (i < b.len()) {
         let rest = slice_sv(v, i, b.len());
-        if (!(starts_with_sv(rest, "sha256-") || starts_with_sv(rest, "sha384-") || starts_with_sv(rest, "sha512-"))) {
+        if (!(rest.starts_with("sha256-") || rest.starts_with("sha384-") || rest.starts_with("sha512-"))) {
             return false;
         }
         i += 7;
