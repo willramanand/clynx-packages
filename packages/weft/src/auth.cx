@@ -3211,9 +3211,6 @@ pub fn AuthFilter.before(
     if let np = move new_principal {
         set_principal(ctx, move np);
     }
-    if (is_anon) {
-        return null;
-    }
 
     var active_reg2: &AuthRegistry? = null;
     if let sr = ctx.app_extension<AtomicShared<AuthRegistry>>() {
@@ -3223,7 +3220,9 @@ pub fn AuthFilter.before(
     }
     if let reg_ref = active_reg2 {
         if let p = principal(&*ctx) {
-            // CSRF enforcement on unsafe methods authenticated via Cookie session scheme
+            // CSRF enforcement on unsafe methods authenticated via Cookie session scheme. Runs on
+            // @AllowAnonymous routes too: with optional_auth_on_anonymous the handler sees the
+            // cookie principal, so a cross-site form POST would otherwise act as the user.
             let no_csrf = if let nc = fctx.tag("auth.no_csrf") { eq_sv(nc, "true") } else { false };
             if (reg_ref.csrf_enabled && !no_csrf && is_unsafe_csrf_method(ctx.req.method) && is_cookie_scheme(reg_ref, p)) {
                 var csrf_ok = false;
@@ -3239,6 +3238,9 @@ pub fn AuthFilter.before(
                     return AuthError.forbidden(.csrf_mismatch, "Missing or invalid X-CSRF-Token header")
                         .to_response(&*ctx);
                 }
+            }
+            if (is_anon) {
+                return null;
             }
 
             if let roles_all_tag = fctx.tag("auth.roles_all") {
