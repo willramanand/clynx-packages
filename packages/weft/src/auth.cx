@@ -43,6 +43,7 @@ import std::ops::Eq;
 import std::random::os;
 import std::string::String;
 import std::string::StringView;
+import std::string::utf8;
 import std::sync::AtomicShared;
 import std::time::duration::Duration;
 import std::time::system::SystemTime;
@@ -2164,6 +2165,14 @@ pub fn BasicAuth.authenticate(self: &Self, ctx: &RequestContext): AuthResult {
         crypto::cleanse(decoded.as_mut_slice());
         return AuthResult.invalid {
             error: AuthError.unauthorized(.invalid_token, self.challenge.view(), "invalid control character in credentials"),
+        };
+    }
+    // RFC 7617 charset=UTF-8: the username reaches the verifier as a StringView, so the decoded
+    // credentials must be valid UTF-8 before an unchecked view is built over them.
+    if (!utf8::validate(slice)) {
+        crypto::cleanse(decoded.as_mut_slice());
+        return AuthResult.invalid {
+            error: AuthError.unauthorized(.invalid_token, self.challenge.view(), "credentials are not valid UTF-8"),
         };
     }
     var colon: usize? = null;
