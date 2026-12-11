@@ -1661,12 +1661,30 @@ fn notify_stopping_once(sent: &AtomicShared<Atomic<bool>>) {
     }
 }
 
+/// Watchdog ping period: half of `WatchdogSec`, at least 1 ms (a sub-2 µs `WATCHDOG_USEC`
+/// would otherwise halve to zero and the pinger would spin).
+fn watchdog_ping_interval(watchdog: Duration): Duration {
+    let half_us = watchdog.as_micros() / 2;
+    if (half_us < 1000) {
+        return Duration.from_millis(1);
+    }
+    return Duration.from_micros(half_us);
+}
+
+test "watchdog_ping_interval_halves_and_floors_at_1ms" {
+    assert(watchdog_ping_interval(Duration.from_secs(30)).as_millis() == 15000, "half of 30 s");
+    assert(watchdog_ping_interval(Duration.from_micros(1)).as_micros() == 1000, "1 us floors at 1 ms");
+    assert(watchdog_ping_interval(Duration.from_micros(0)).as_micros() == 1000, "0 floors at 1 ms");
+    assert(watchdog_ping_interval(Duration.from_micros(2001)).as_micros() == 1000, "just above floor");
+    assert(watchdog_ping_interval(Duration.from_micros(1999)).as_micros() == 1000, "below floor");
+}
+
 /// Pings the systemd watchdog every half `WatchdogSec` until `stop` is cancelled (none when the
 /// unit has no watchdog for this process).
 fn start_systemd_watchdog(stop: &CancelSource): thread::JoinHandle<i32>? {
     var half = Duration.from_secs(0);
     if let interval = systemd::watchdog_interval() {
-        half = Duration.from_micros(interval.as_micros() / 2);
+        half = watchdog_ping_interval(interval);
     } else {
         return null;
     }
