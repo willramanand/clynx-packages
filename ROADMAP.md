@@ -77,6 +77,21 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 ## G5 — std: async serving (user 2026-12-11: real std fix right after weft M3, no stopgap)
 
 - [ ] G5.0 G0.5 first: std snapshot accepts async units (build-time A/B).
+- [ ] G5.A Async v2 (user 2026-12-11; language still infant → fix model before the server builds on it). Core kept
+      (stackless poll state machines, drop = cancel, borrowing ops). Design doc first: cairn
+      `docs/architecture/async.md` (manual ch26 cites it; missing). Items, each w/ compiler tests + manual:
+      1. Structured concurrency: scoped task groups, join, select; children can't outlive parent → borrow parent
+         data, no `Send` / owned-only bound.
+      2. Ambient cancel: task carries `std::context::Context`, checked at every await; explicit `&Context` stays for
+         sync code. Rename `task::Context` (poll cx) → kill name clash.
+      3. Async cleanup: `async defer` / async drop for linear resources (TLS close_notify, sql cancel, ws close);
+         Context cancel = graceful, drop = abort.
+      4. Lift E0209 (frame borrow across await): op immovable after first poll, compiler-tracked, no `Pin` in API.
+         Measure frequency in weft / async_sql first.
+      5. Fill not-yets: async fn in interfaces, async generators (streams), recursive async (boxed), async
+         closures, `async fn main`.
+      6. Reactor: per-reactor timer heap (drop Windows ~63-handle cap per pending deadline); completion IO later.
+      Supersedes cairn `http-design-review.md` R3 (sync handler pool + opt-in async) → record why there.
 - [ ] G5.1 `std::http` server rework → ONE async-native server (user 2026-12-11: no consumers yet → replace, never two
       impls). Design doc first (cairn `docs/architecture/http-async-server.md`). Every transport (h1 plain + TLS, h2,
       h3, websocket) runs on per-core shards: one `LocalExecutor` per shard over its reactor (futures need no `Send`).
