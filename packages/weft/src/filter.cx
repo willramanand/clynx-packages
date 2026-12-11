@@ -1,0 +1,922 @@
+/// D4 Action, Resource, and Authorization Filters & Interceptors (`weft::filter`).
+///
+/// Executes only after route matching with full `RouteMetadata`, deterministic ordering
+/// `(phase, scope, order, registration_seq)`, clean short-circuiting with outer unwind,
+/// and DI-scoped filter resolution via `AtomicShared<F>`.
+module filter;
+
+import router::App;
+import router::ConfigError;
+import router::ConfigErrorKind;
+import router::HandlerFn;
+import router::RequestContext;
+import router::RouteMeta;
+import std::collection::ArrayList;
+import std::fmt;
+import std::http::message::Response;
+import std::http::types::Method;
+import std::http::types::QueryParam;
+import std::memory::core as memory;
+import std::ops;
+import std::reflect::TypeId;
+import std::string::String;
+import std::string::StringView;
+import std::sync::AtomicShared;
+
+fn eq_sv(a: StringView, b: StringView): bool {
+    let ab = a.bytes();
+    let bb = b.bytes();
+    if (ab.len() != bb.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < ab.len()) {
+        if (ab[i] != bb[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+// --- Declarative Controller/Action Filter & Tag Annotations ---
+
+/// Attaches a single named filter (with optional argument string and order override)
+/// to a controller struct or endpoint method.
+@meta::annotation("struct", "fn")
+pub ref struct UseFilter {
+    pub name: StringView;
+    pub arg: StringView;
+    pub order: i32;
+}
+
+/// Attaches one or more ordered named filters using comma-separated specs:
+/// `"name[:arg][@order],..."` (for example `"auth:writer@1,audit@10"`).
+@meta::annotation("struct", "fn")
+pub ref struct UseFilters {
+    pub specs: StringView;
+}
+
+/// Attaches comma-separated `key=value` route metadata tags to `RouteMeta.tags` and `RouteMetadata.tags`
+/// (for example `"role=admin,audit=write"`).
+@meta::annotation("struct", "fn")
+pub ref struct Tags {
+    pub entries: StringView;
+}
+
+// --- Scope, Phase, and Route Metadata ---
+
+/// Ownership tier determining filter precedence when multiple scopes attach filters.
+pub enum FilterScope: u8 impl ops::Eq {
+    global = 0,
+    group = 1,
+    controller = 2,
+    action = 3,
+}
+
+/// Pipeline execution phase relative to Stage 3 (Binding/Validation) and Stage 4 (Action).
+pub enum FilterPhase: u8 impl ops::Eq {
+    /// Stage 2: Runs before resource filters and before any body read/binding.
+    authorization = 0,
+    /// Stage 2.5..4: Wraps Stage 3 (Binding + Validation) AND Stage 4 (Action Filters + Handler).
+    resource = 1,
+    /// Stage 4: Wraps the Action Handler after input binding succeeds.
+    action = 2,
+}
+
+/// Rich immutable metadata describing the matched route, controller, and action.
+///
+/// SAFETY: All fields are owned value strings/tags or `TypeId?` scalars.
+pub struct RouteMetadata impl unsafe Share, unsafe Transfer {
+    pub method: Method;
+    pub pattern: String;
+    pub controller_name: String;
+    pub controller_id: TypeId?;
+    pub action_name: String;
+    pub tags: ArrayList<QueryParam>;
+}
+
+/// Constructs `RouteMetadata` from an HTTP `method` and `RouteMeta`.
+pub fn RouteMetadata.from_route(method: Method, pattern: StringView, meta: &RouteMeta): Self {
+    var copied_tags = ArrayList<QueryParam>.new();
+    copied_tags.reserve(meta.tags.len());
+    var i: usize = 0;
+    while (i < meta.tags.len()) {
+        copied_tags.push(
+            QueryParam {
+                key: String.from(meta.tags[i].key.view()),
+                value: String.from(meta.tags[i].value.view()),
+            }
+        );
+        i += 1;
+    }
+    return RouteMetadata {
+        method: method,
+        pattern: String.from(pattern),
+        controller_name: String.from(meta.controller_name.view()),
+        controller_id: meta.controller_id,
+        action_name: String.from(meta.action_name.view()),
+        tags: move copied_tags,
+    };
+}
+
+/// Constructs `RouteMetadata` from an active `RequestContext`.
+pub fn RouteMetadata.from_context(ctx: &RequestContext): Self {
+    var copied_tags = ArrayList<QueryParam>.new();
+    copied_tags.reserve(ctx.route_tags.len());
+    var i: usize = 0;
+    while (i < ctx.route_tags.len()) {
+        copied_tags.push(
+            QueryParam {
+                key: String.from(ctx.route_tags[i].key.view()),
+                value: String.from(ctx.route_tags[i].value.view()),
+            }
+        );
+        i += 1;
+    }
+    return RouteMetadata {
+        method: ctx.req.method,
+        pattern: String.from(ctx.route_pattern.view()),
+        controller_name: String.from(ctx.controller_name.view()),
+        controller_id: null,
+        action_name: String.from(ctx.action_name.view()),
+        tags: move copied_tags,
+    };
+}
+
+/// Returns the tag value for `key`, or `null` if absent.
+pub fn RouteMetadata.tag(self: &Self, key: StringView): StringView? from self {
+    var i: usize = 0;
+    while (i < self.tags.len()) {
+        if (eq_sv(self.tags[i].key.view(), key)) {
+            return self.tags[i].value.view();
+        }
+        i += 1;
+    }
+    return null;
+}
+
+/// Returns `true` if route metadata tag `key` is set.
+pub fn RouteMetadata.has_tag(self: &Self, key: StringView): bool {
+    return self.tag(key) != null;
+}
+
+// --- Execution Context & Onion Continuation (`ref struct`) ---
+
+/// Ephemeral filter invocation metadata passed alongside `&mut RequestContext`.
+pub ref struct FilterContext {
+    route_ptr: const RouteMetadata*;
+    pub phase: FilterPhase;
+    pub argument: StringView;
+}
+
+/// Borrows the matched `RouteMetadata`.
+pub fn FilterContext.route(self: &Self): &RouteMetadata from self {
+    unsafe {
+        return &*self.route_ptr;
+    }
+}
+
+/// Looks up route tag `key` on `self.route()`.
+pub fn FilterContext.tag(self: &Self, key: StringView): StringView? from self {
+    return self.route().tag(key);
+}
+
+/// Type-erased around callback stored in `FilterEntry`.
+pub type FilterAroundFn = own Fn(&mut RequestContext, &FilterContext, &mut FilterNext): Response;
+/// Zero-allocation stack target thunk used by `FilterNext`.
+pub type TargetThunkFn = fn(u8*, &mut RequestContext): Response;
+
+/// Concrete, cheaply cloneable filter entry bound to a scope, phase, and order.
+///
+/// SAFETY: `around` wraps a `Share + Transfer` closure inside `AtomicShared`.
+pub struct FilterEntry impl unsafe Share, unsafe Transfer {
+    pub name: String;
+    pub scope: FilterScope;
+    pub phase: FilterPhase;
+    pub order: i32;
+    pub seq: usize;
+    pub argument: String;
+    around: AtomicShared<FilterAroundFn>;
+}
+
+/// Clones this filter entry by bumping the `AtomicShared` refcount.
+pub fn FilterEntry.clone(self: &Self): Self {
+    return FilterEntry {
+        name: String.from(self.name.view()),
+        scope: self.scope,
+        phase: self.phase,
+        order: self.order,
+        seq: self.seq,
+        argument: String.from(self.argument.view()),
+        around: self.around.clone(),
+    };
+}
+
+/// Clones `self` with an explicit scope, argument override, order override, and sequence number.
+pub fn FilterEntry.instantiated(
+    self: &Self,
+    scope: FilterScope,
+    argument: StringView,
+    order_override: i32?,
+    seq: usize
+): Self {
+    let eff_order = if let o = order_override { o } else { self.order };
+    let eff_arg = if (argument.byte_len() > 0) {
+        String.from(argument)
+    } else {
+        String.from(self.argument.view())
+    };
+    return FilterEntry {
+        name: String.from(self.name.view()),
+        scope: scope,
+        phase: self.phase,
+        order: eff_order,
+        seq: seq,
+        argument: move eff_arg,
+        around: self.around.clone(),
+    };
+}
+
+/// Onion continuation cursor iterating sorted `FilterEntry` items and invoking `target` at the end.
+pub ref struct FilterNext {
+    entries: Slice<FilterEntry>;
+    idx: usize;
+    target_data: u8*;
+    target_call: TargetThunkFn;
+}
+
+/// Invokes the next filter in the active phase or the terminal target closure.
+pub fn FilterNext.run(self: &mut Self, ctx: &mut RequestContext, fctx: &FilterContext): Response {
+    if (self.idx < self.entries.len()) {
+        let idx = self.idx;
+        self.idx += 1;
+        let entry = self.entries[idx].clone();
+        let child_ctx = FilterContext {
+            route_ptr: fctx.route_ptr,
+            phase: entry.phase,
+            argument: entry.argument.view(),
+        };
+        let cb = entry.around.get();
+        return cb(ctx, &child_ctx, self);
+    }
+    let call_fn = self.target_call;
+    return call_fn(self.target_data, ctx);
+}
+
+// --- ActionFilter Interface ---
+
+/// Route-aware and controller/action-aware filter contract.
+///
+/// Default method implementations pass through cleanly so implementations only override
+/// `before`, `around`, or `after` as needed.
+pub interface ActionFilter {
+    fn phase(self: &Self): FilterPhase {
+        return .action;
+    }
+
+    fn order(self: &Self): i32 {
+        return 0;
+    }
+
+    /// Runs prior to downstream filters/target. Returning a `Response` short-circuits
+    /// downstream execution (`ctx.cancelled = true`); outer `after` hooks still run.
+    fn before(self: &Self, ctx: &mut RequestContext, fctx: &FilterContext): Response? {
+        discard &*ctx;
+        discard fctx;
+        return null;
+    }
+
+    /// Onion interceptor wrapping downstream execution. Default runs `before`, `next.run`, `after`.
+    fn around(
+        self: &Self,
+        ctx: &mut RequestContext,
+        fctx: &FilterContext,
+        next: &mut FilterNext
+    ): Response {
+        if let early = self.before(ctx, fctx) {
+            ctx.cancelled = true;
+            return move early;
+        }
+        var resp = next.run(ctx, fctx);
+        self.after(&*ctx, fctx, &mut resp);
+        return move resp;
+    }
+
+    /// Runs on produced `Response` (including D5 error responses) while unwinding.
+    fn after(self: &Self, ctx: &RequestContext, fctx: &FilterContext, resp: &mut Response) {
+        discard ctx;
+        discard fctx;
+        discard &*resp;
+    }
+}
+
+/// Wraps a singleton `F: ActionFilter + Share + Transfer` into a `FilterEntry`.
+pub fn make_filter_entry<F: ActionFilter + Share + Transfer>(
+    name: StringView,
+    scope: FilterScope,
+    seq: usize,
+    filter: F
+): FilterEntry {
+    let phase = filter.phase();
+    let order = filter.order();
+    let shared_f = AtomicShared.new(move filter);
+    let boxed: FilterAroundFn = new fn [move shared_f](
+        ctx: &mut RequestContext,
+        fctx: &FilterContext,
+        next: &mut FilterNext
+    ): Response {
+        return shared_f.get().around(ctx, fctx, next);
+    };
+    return FilterEntry {
+        name: String.from(name),
+        scope: scope,
+        phase: phase,
+        order: order,
+        seq: seq,
+        argument: String.new(),
+        around: AtomicShared.new(move boxed),
+    };
+}
+
+/// Wraps a DI-scoped `F: ActionFilter` into a `FilterEntry` resolved via `ctx.shared_service<F>()`.
+pub fn make_scoped_filter_entry<F: ActionFilter>(
+    name: StringView,
+    scope: FilterScope,
+    phase: FilterPhase,
+    order: i32,
+    seq: usize
+): FilterEntry {
+    let _cap: u8 = 0;
+    let boxed: FilterAroundFn = new fn [move _cap](
+        ctx: &mut RequestContext,
+        fctx: &FilterContext,
+        next: &mut FilterNext
+    ): Response {
+        discard _cap;
+        let shared = match ctx.shared_service<F>() {
+            ok(s) => move s,
+            err(_) => {
+                return Response.problem(500, "Internal Server Error", "filter service resolution failed");
+            },
+        };
+        return shared.get().around(ctx, fctx, next);
+    };
+    return FilterEntry {
+        name: String.from(name),
+        scope: scope,
+        phase: phase,
+        order: order,
+        seq: seq,
+        argument: String.new(),
+        around: AtomicShared.new(move boxed),
+    };
+}
+
+/// Wraps a lightweight `before`-only closure into a `FilterEntry`.
+pub fn make_before_filter_entry<F: Fn(&mut RequestContext, &FilterContext): Response? + Share + Transfer>(
+    name: StringView,
+    scope: FilterScope,
+    phase: FilterPhase,
+    order: i32,
+    seq: usize,
+    cb: F
+): FilterEntry {
+    let shared_cb = AtomicShared.new(move cb);
+    let boxed: FilterAroundFn = new fn [move shared_cb](
+        ctx: &mut RequestContext,
+        fctx: &FilterContext,
+        next: &mut FilterNext
+    ): Response {
+        if let early = (*shared_cb.get())(ctx, fctx) {
+            ctx.cancelled = true;
+            return move early;
+        }
+        return next.run(ctx, fctx);
+    };
+    return FilterEntry {
+        name: String.from(name),
+        scope: scope,
+        phase: phase,
+        order: order,
+        seq: seq,
+        argument: String.new(),
+        around: AtomicShared.new(move boxed),
+    };
+}
+
+// --- Annotation Parsing (@UseFilters & @Tags) ---
+
+/// Single filter entry parsed from `@UseFilter` or `@UseFilters`.
+pub struct ParsedFilterSpec {
+    pub name: String;
+    pub arg: String;
+    pub order_override: i32?;
+}
+
+fn parse_i32_sv(raw: StringView): i32? {
+    let b = raw.bytes();
+    if (b.len() == 0) {
+        return null;
+    }
+    var i: usize = 0;
+    var neg = false;
+    if (b[0] == 45) {
+        neg = true;
+        i = 1;
+    } else if (b[0] == 43) {
+        i = 1;
+    }
+    if (i >= b.len()) {
+        return null;
+    }
+    var acc: i64 = 0;
+    while (i < b.len()) {
+        let ch = b[i];
+        if (ch < 48 || ch > 57) {
+            return null;
+        }
+        acc = acc * 10 + ((ch - 48) as i64);
+        if (acc > 2147483648) {
+            return null;
+        }
+        i += 1;
+    }
+    if (neg) {
+        return (-acc) as i32;
+    }
+    if (acc > 2147483647) {
+        return null;
+    }
+    return acc as i32;
+}
+
+/// Parses `@UseFilters { specs: "name[:arg][@order],..." }`.
+pub fn parse_filter_specs(specs: StringView): ArrayList<ParsedFilterSpec> fails ConfigError {
+    var out = ArrayList<ParsedFilterSpec>.new();
+    let trimmed = specs.trim();
+    if (trimmed.byte_len() == 0) {
+        return ok(move out);
+    }
+    let b = trimmed.bytes();
+    var start: usize = 0;
+    var i: usize = 0;
+    while (i <= b.len()) {
+        if (i == b.len() || b[i] == 44) {
+            let item = trimmed.slice(start, i).trim();
+            if (item.byte_len() == 0) {
+                return err(ConfigError.of(.invalid_filter, specs, "empty entry in @UseFilters"));
+            }
+            let ib = item.bytes();
+            var at_pos: usize? = null;
+            var k = ib.len();
+            while (k > 0) {
+                k -= 1;
+                if (ib[k] == 64) {
+                    at_pos = k;
+                    break;
+                }
+            }
+            var main_part = item;
+            var order_ov: i32? = null;
+            if let ap = at_pos {
+                main_part = item.slice(0, ap).trim();
+                let ord_sv = item.slice(ap + 1, ib.len()).trim();
+                if let parsed_o = parse_i32_sv(ord_sv) {
+                    order_ov = parsed_o;
+                } else {
+                    return err(
+                        ConfigError.of(.invalid_filter, specs, "invalid @order integer in @UseFilters")
+                    );
+                }
+            }
+            let mb = main_part.bytes();
+            var colon_pos: usize? = null;
+            var c: usize = 0;
+            while (c < mb.len()) {
+                if (mb[c] == 58) {
+                    colon_pos = c;
+                    break;
+                }
+                c += 1;
+            }
+            var name_sv = main_part;
+            var arg_sv = "";
+            if let cp = colon_pos {
+                name_sv = main_part.slice(0, cp).trim();
+                arg_sv = main_part.slice(cp + 1, mb.len()).trim();
+            }
+            if (name_sv.byte_len() == 0) {
+                return err(ConfigError.of(.invalid_filter, specs, "missing filter name in @UseFilters"));
+            }
+            out.push(
+                ParsedFilterSpec {
+                    name: String.from(name_sv),
+                    arg: String.from(arg_sv),
+                    order_override: order_ov,
+                }
+            );
+            start = i + 1;
+        }
+        i += 1;
+    }
+    return ok(move out);
+}
+
+/// Parses `@Tags { entries: "k1=v1,k2=v2" }` into `QueryParam` entries.
+pub fn parse_tag_entries(entries: StringView): ArrayList<QueryParam> fails ConfigError {
+    var out = ArrayList<QueryParam>.new();
+    let trimmed = entries.trim();
+    if (trimmed.byte_len() == 0) {
+        return ok(move out);
+    }
+    let b = trimmed.bytes();
+    var start: usize = 0;
+    var i: usize = 0;
+    while (i <= b.len()) {
+        if (i == b.len() || b[i] == 44) {
+            let item = trimmed.slice(start, i).trim();
+            if (item.byte_len() == 0) {
+                return err(ConfigError.of(.invalid_route, entries, "empty entry in @Tags"));
+            }
+            let ib = item.bytes();
+            var eq_pos: usize? = null;
+            var c: usize = 0;
+            while (c < ib.len()) {
+                if (ib[c] == 61) {
+                    eq_pos = c;
+                    break;
+                }
+                c += 1;
+            }
+            if let ep = eq_pos {
+                let k = item.slice(0, ep).trim();
+                let v = item.slice(ep + 1, ib.len()).trim();
+                if (k.byte_len() == 0) {
+                    return err(ConfigError.of(.invalid_route, entries, "empty key in @Tags"));
+                }
+                out.push(QueryParam { key: String.from(k), value: String.from(v) });
+            } else {
+                return err(ConfigError.of(.invalid_route, entries, "malformed @Tags entry (expected key=value)"));
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    return ok(move out);
+}
+
+// --- FilterRegistry & Sorting ---
+
+/// Application-wide registry storing global filters and named filter factories (`@UseFilter`).
+///
+/// SAFETY: All entries wrap `Share + Transfer` closures inside `AtomicShared`; mutated only during setup.
+pub struct FilterRegistry impl unsafe Share, unsafe Transfer {
+    pub global_filters: ArrayList<FilterEntry>;
+    pub named_filters: ArrayList<FilterEntry>;
+    next_seq: usize;
+}
+
+/// Creates an empty `FilterRegistry`.
+pub fn FilterRegistry.new(): Self {
+    return FilterRegistry {
+        global_filters: ArrayList<FilterEntry>.new(),
+        named_filters: ArrayList<FilterEntry>.new(),
+        next_seq: 1,
+    };
+}
+
+/// Allocates a monotonic tie-breaker sequence number.
+pub fn FilterRegistry.alloc_seq(self: &mut Self): usize {
+    let s = self.next_seq;
+    self.next_seq += 1;
+    return s;
+}
+
+/// Adds a global `ActionFilter` instance executed on every matched route.
+pub fn FilterRegistry.add_global<F: ActionFilter + Share + Transfer>(self: &mut Self, filter: F) {
+    let seq = self.alloc_seq();
+    self.global_filters.push(make_filter_entry<F>("", .global, seq, move filter));
+}
+
+/// Adds a global DI-scoped `ActionFilter` resolved per request via `fctx.shared_service<F>()`.
+pub fn FilterRegistry.add_global_scoped<F: ActionFilter>(
+    self: &mut Self,
+    phase: FilterPhase,
+    order: i32
+) {
+    let seq = self.alloc_seq();
+    self.global_filters.push(make_scoped_filter_entry<F>("", .global, phase, order, seq));
+}
+
+/// Registers a named singleton `ActionFilter` referenced by `@UseFilter { name, ... }`.
+pub fn FilterRegistry.register_named<F: ActionFilter + Share + Transfer>(
+    self: &mut Self,
+    name: StringView,
+    filter: F
+) {
+    let seq = self.alloc_seq();
+    let entry = make_filter_entry<F>(name, .action, seq, move filter);
+    var i: usize = 0;
+    while (i < self.named_filters.len()) {
+        if (eq_sv(self.named_filters[i].name.view(), name)) {
+            self.named_filters[i] = move entry;
+            return;
+        }
+        i += 1;
+    }
+    self.named_filters.push(move entry);
+}
+
+/// Registers a named DI-scoped `ActionFilter` resolved per request via `fctx.shared_service<F>()`.
+pub fn FilterRegistry.register_named_scoped<F: ActionFilter>(
+    self: &mut Self,
+    name: StringView,
+    phase: FilterPhase,
+    order: i32
+) {
+    let seq = self.alloc_seq();
+    let entry = make_scoped_filter_entry<F>(name, .action, phase, order, seq);
+    var i: usize = 0;
+    while (i < self.named_filters.len()) {
+        if (eq_sv(self.named_filters[i].name.view(), name)) {
+            self.named_filters[i] = move entry;
+            return;
+        }
+        i += 1;
+    }
+    self.named_filters.push(move entry);
+}
+
+/// Registers a named closure filter.
+pub fn FilterRegistry.register_named_before<F: Fn(&mut RequestContext, &FilterContext): Response? + Share + Transfer>(
+    self: &mut Self,
+    name: StringView,
+    phase: FilterPhase,
+    order: i32,
+    cb: F
+) {
+    let seq = self.alloc_seq();
+    let entry = make_before_filter_entry<F>(name, .action, phase, order, seq, move cb);
+    var i: usize = 0;
+    while (i < self.named_filters.len()) {
+        if (eq_sv(self.named_filters[i].name.view(), name)) {
+            self.named_filters[i] = move entry;
+            return;
+        }
+        i += 1;
+    }
+    self.named_filters.push(move entry);
+}
+
+/// Instantiates a registered named filter into `scope`, failing with `ConfigError` if missing.
+pub fn FilterRegistry.resolve_named(
+    self: &Self,
+    spec: &ParsedFilterSpec,
+    scope: FilterScope,
+    seq: usize
+): FilterEntry fails ConfigError {
+    var i: usize = 0;
+    while (i < self.named_filters.len()) {
+        if (eq_sv(self.named_filters[i].name.view(), spec.name.view())) {
+            return ok(
+                self.named_filters[i].instantiated(
+                    scope,
+                    spec.arg.view(),
+                    spec.order_override,
+                    seq
+                )
+            );
+        }
+        i += 1;
+    }
+    return err(
+        ConfigError.of(
+            .invalid_filter,
+            spec.name.view(),
+            "referenced @UseFilter / @UseFilters name is not registered on App or HostBuilder"
+        )
+    );
+}
+
+// --- Deterministic Sorting & Multi-Phase Pipeline Execution ---
+
+fn filter_less_than(a: &FilterEntry, b: &FilterEntry): bool {
+    let pa = a.phase.raw();
+    let pb = b.phase.raw();
+    if (pa != pb) {
+        return pa < pb;
+    }
+    let sa = a.scope.raw();
+    let sb = b.scope.raw();
+    if (sa != sb) {
+        return sa < sb;
+    }
+    if (a.order != b.order) {
+        return a.order < b.order;
+    }
+    return a.seq < b.seq;
+}
+
+/// Sorts `entries` deterministically by `(phase, scope, order, seq)`.
+pub fn sort_filter_entries(entries: &mut ArrayList<FilterEntry>) {
+    var i: usize = 1;
+    while (i < entries.len()) {
+        var j = i;
+        while (j > 0 && filter_less_than(&entries[j], &entries[j - 1])) {
+            let a = entries[j].clone();
+            let b = entries[j - 1].clone();
+            entries[j] = move b;
+            entries[j - 1] = move a;
+            j -= 1;
+        }
+        i += 1;
+    }
+}
+
+/// Splits sorted `all` filters into `(authorization, resource, action)` slices preserving order.
+pub struct PhaseFilterPlan impl unsafe Share, unsafe Transfer {
+    pub authorization: ArrayList<FilterEntry>;
+    pub resource: ArrayList<FilterEntry>;
+    pub action: ArrayList<FilterEntry>;
+}
+
+/// Partitions and sorts `entries` into deterministic per-phase arrays.
+pub fn build_phase_plan(entries: &ArrayList<FilterEntry>): PhaseFilterPlan {
+    var sorted = ArrayList<FilterEntry>.new();
+    sorted.reserve(entries.len());
+    var i: usize = 0;
+    while (i < entries.len()) {
+        sorted.push(entries[i].clone());
+        i += 1;
+    }
+    sort_filter_entries(&mut sorted);
+
+    var plan = PhaseFilterPlan {
+        authorization: ArrayList<FilterEntry>.new(),
+        resource: ArrayList<FilterEntry>.new(),
+        action: ArrayList<FilterEntry>.new(),
+    };
+    var k: usize = 0;
+    while (k < sorted.len()) {
+        match sorted[k].phase {
+            .authorization => { plan.authorization.push(sorted[k].clone()); },
+            .resource => { plan.resource.push(sorted[k].clone()); },
+            .action => { plan.action.push(sorted[k].clone()); },
+        }
+        k += 1;
+    }
+    return move plan;
+}
+
+fn run_phase(
+    ctx: &mut RequestContext,
+    route: &RouteMetadata,
+    phase: FilterPhase,
+    entries: Slice<FilterEntry>,
+    target_data: u8*,
+    target_call: TargetThunkFn
+): Response {
+    if (entries.is_empty()) {
+        return target_call(target_data, ctx);
+    }
+    let fctx = FilterContext {
+        route_ptr: &raw *route,
+        phase: phase,
+        argument: "",
+    };
+    var next = FilterNext {
+        entries: entries,
+        idx: 0,
+        target_data: target_data,
+        target_call: target_call,
+    };
+    return next.run(ctx, &fctx);
+}
+
+struct PipelineEnv<ref B, ref H> {
+    route_ptr: const RouteMetadata*;
+    plan_ptr: const PhaseFilterPlan*;
+    bind_ptr: const B*;
+    handler_ptr: const H*;
+}
+
+fn invoke_handler_ref<ref H: Fn(&mut RequestContext): Response>(h: &H, ctx: &mut RequestContext): Response {
+    return h(ctx);
+}
+
+fn invoke_bind_ref<ref B: Fn(&mut RequestContext): Result<void, Response>>(
+    b: &B,
+    ctx: &mut RequestContext
+): Result<void, Response> {
+    return b(ctx);
+}
+
+fn call_action_phase<ref B, ref H: Fn(&mut RequestContext): Response>(
+    data: u8*,
+    ctx: &mut RequestContext
+): Response {
+    unsafe {
+        let env_ptr = memory::transmute<const PipelineEnv<B, H>*>(data);
+        return invoke_handler_ref(&*(*env_ptr).handler_ptr, ctx);
+    }
+}
+
+fn call_resource_phase<ref B: Fn(&mut RequestContext): Result<void, Response>, ref H: Fn(&mut RequestContext): Response>(
+    data: u8*,
+    ctx: &mut RequestContext
+): Response {
+    unsafe {
+        let env_ptr = memory::transmute<const PipelineEnv<B, H>*>(data);
+        match invoke_bind_ref(&*(*env_ptr).bind_ptr, ctx) {
+            ok() => {},
+            err(bind_err_resp) => {
+                return move bind_err_resp;
+            },
+        }
+        let thunk: TargetThunkFn = call_action_phase<B, H>;
+        return run_phase(
+            ctx,
+            &*(*env_ptr).route_ptr,
+            .action,
+            (*(*env_ptr).plan_ptr).action.as_slice(),
+            data,
+            thunk
+        );
+    }
+}
+
+fn call_auth_phase<ref B: Fn(&mut RequestContext): Result<void, Response>, ref H: Fn(&mut RequestContext): Response>(
+    data: u8*,
+    ctx: &mut RequestContext
+): Response {
+    unsafe {
+        let env_ptr = memory::transmute<const PipelineEnv<B, H>*>(data);
+        let thunk: TargetThunkFn = call_resource_phase<B, H>;
+        return run_phase(
+            ctx,
+            &*(*env_ptr).route_ptr,
+            .resource,
+            (*(*env_ptr).plan_ptr).resource.as_slice(),
+            data,
+            thunk
+        );
+    }
+}
+
+/// Executes the full D4 filter onion around Stage 3 (`bind_fn`) and Stage 4 (`handler_fn`):
+/// `FilterPhase.authorization` -> `FilterPhase.resource` wrapping (`bind_fn` + `FilterPhase.action` wrapping `handler_fn`).
+pub fn execute_filtered_pipeline<
+    ref B: Fn(&mut RequestContext): Result<void, Response>,
+    ref H: Fn(&mut RequestContext): Response
+>(
+    ctx: &mut RequestContext,
+    route: &RouteMetadata,
+    plan: &PhaseFilterPlan,
+    bind_fn: B,
+    handler_fn: H
+): Response {
+    let env = PipelineEnv<B, H> {
+        route_ptr: &raw *route,
+        plan_ptr: &raw *plan,
+        bind_ptr: &raw bind_fn,
+        handler_ptr: &raw handler_fn,
+    };
+    unsafe {
+        let data = memory::transmute<u8*>(&raw env);
+        let thunk: TargetThunkFn = call_auth_phase<B, H>;
+        return run_phase(ctx, route, .authorization, plan.authorization.as_slice(), data, thunk);
+    }
+}
+
+/// Installs global filter execution onto `app` for plain closure routes (`app.get`, etc.)
+/// and stores `reg` as an `App` extension for controller registration and runtime inspection.
+pub fn install_filter_registry(app: &mut App, reg: FilterRegistry) {
+    app.set_extension<FilterRegistry>(move reg);
+    let _cap: u8 = 0;
+    app.set_global_filter_runner(
+        fn [move _cap](ctx: &mut RequestContext, meta: &RouteMeta, handler: &HandlerFn): Response {
+            discard _cap;
+            if let reg_ref = ctx.app_extension<FilterRegistry>() {
+                if (reg_ref.global_filters.is_empty()) {
+                    return (*handler)(ctx);
+                }
+                let plan = build_phase_plan(&reg_ref.global_filters);
+                let rmeta = RouteMetadata.from_route(ctx.req.method, ctx.route_pattern.view(), meta);
+                let h_ptr: const HandlerFn* = &raw *handler;
+                return execute_filtered_pipeline(
+                    ctx,
+                    &rmeta,
+                    &plan,
+                    fn(_c: &mut RequestContext): Result<void, Response> { return ok(); },
+                    fn [move h_ptr](c: &mut RequestContext): Response {
+                        unsafe {
+                            return (*h_ptr)(c);
+                        }
+                    }
+                );
+            }
+            return (*handler)(ctx);
+        }
+    );
+}

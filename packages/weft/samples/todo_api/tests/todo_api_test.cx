@@ -1,0 +1,186 @@
+module test_todo_api;
+
+import std::string::String;
+import std::string::StringView;
+import todo_api::AttachmentInfo;
+import todo_api::AuditTrail;
+import todo_api::Clock;
+import todo_api::CreateTodoDto;
+import todo_api::SessionLoginDto;
+import todo_api::Todo;
+import todo_api::UpdateTodoDto;
+import todo_api::configure_host;
+import weft::testkit::TestServer;
+
+fn sv_eq(a: StringView, b: StringView): bool {
+    return a.byte_len() == b.byte_len() && a.starts_with(b);
+}
+
+fn test_todo_api_in_memory() {
+    var srv = match TestServer.configure(configure_host)
+        .override_toml("[todo]\ndefault_page_size = 10\npage_limit = 50\n")
+        .replace_singleton_instance(Clock.fixed(1_700_000_000))
+        .start() {
+        ok(s) => move s,
+        err(_) => { assert(false, "failed to start TestServer"); return; },
+    };
+    var client = srv.client();
+
+    // Unauthenticated rejected by D4 AuthFilter BEFORE D6 binding
+    let unauth = client.post("/api/v1/todos")
+        .json(&CreateTodoDto { title: String.from("Milk"), priority: String.from("low"), slug: null })
+        .send();
+    discard unauth.assert_problem(401, "Unauthorized");
+
+    // Reader token is rejected with 403 Forbidden on writer-only endpoint
+    let forbid = client.post("/api/v1/todos")
+        .bearer("reader-token")
+        .json(&CreateTodoDto { title: String.from("Milk"), priority: String.from("low"), slug: null })
+        .send();
+    discard forbid.assert_problem(403, "Forbidden");
+
+    // Validation error accumulates all invalid fields as RFC 9457 ProblemDetails (D5 + D6)
+    discard client.with_bearer("writer-token");
+    let bad = client.post("/api/v1/todos")
+        .json(&CreateTodoDto {
+            title: String.from("   "),
+            priority: String.from("urgent"),
+            slug: String.from("Bad Slug!"),
+        })
+        .send();
+    discard bad.assert_problem(422, "Validation failed")
+        .assert_validation_error("title")
+        .assert_validation_error("priority")
+        .assert_validation_error("slug");
+
+    // Create + verify DI Clock override & Location
+    let created_resp = client.post("/api/v1/todos")
+        .json(&CreateTodoDto {
+            title: String.from("Ship weft M2"),
+            priority: String.from("high"),
+            slug: String.from("ship-weft-m2"),
+        })
+        .send();
+    discard created_resp.assert_created()
+        .assert_header("Location", "/api/v1/todos/2")
+        .assert_header_contains("X-Api-Route", "/api/v1/todos");
+    let created = created_resp.assert_json<Todo>();
+    assert(created.id == 2);
+    assert(created.created_at == 1_700_000_000);
+    assert(sv_eq(created.title.view(), "Ship weft M2"));
+
+    // Duplicate slug -> 409 Conflict via TodoError advice
+    let dup_resp = client.post("/api/v1/todos")
+        .json(&CreateTodoDto {
+            title: String.from("Dup"),
+            priority: String.from("low"),
+            slug: String.from("ship-weft-m2"),
+        })
+        .send();
+    discard dup_resp.assert_problem(409, "Conflict");
+
+    // Missing resource -> 404 Not Found via TodoError advice
+    let missing_resp = client.get("/api/v1/todos/999").send();
+    discard missing_resp.assert_problem(404, "Not Found");
+
+    // Content negotiation (D8): text/plain vs application/json vs 406
+    let plain_resp = client.get("/api/v1/todos")
+        .accept("text/plain;q=0.9, application/json;q=0.5")
+        .send();
+    discard plain_resp.assert_ok()
+        .assert_header_contains("Vary", "Accept")
+        .assert_content_type("text/plain")
+        .assert_text_contains("Ship weft M2");
+
+    let json_resp = client.get("/api/v1/todos")
+        .accept("application/json")
+        .send();
+    discard json_resp.assert_ok()
+        .assert_header_contains("Vary", "Accept")
+        .assert_content_type("application/json")
+        .assert_text_contains("ship-weft-m2");
+
+    let not_acc = client.get("/api/v1/todos")
+        .accept("application/xml")
+        .send();
+    discard not_acc.assert_problem(406, "Not Acceptable");
+
+    // Update & Delete
+    let upd_resp = client.put("/api/v1/todos/2")
+        .json(&UpdateTodoDto {
+            title: String.from("Shipped weft M2"),
+            priority: String.from("high"),
+            completed: true,
+        })
+        .send();
+    discard upd_resp.assert_ok();
+    let updated = upd_resp.assert_json<Todo>();
+    assert(updated.completed);
+    assert(sv_eq(updated.title.view(), "Shipped weft M2"));
+
+    // Multipart upload (D6 bounded MultipartForm + filename sanitization)
+    let mp_body = "--b123\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nrelease notes\r\n--b123\r\nContent-Disposition: form-data; name=\"file\"; filename=\"../../spec/plan.txt\"\r\nContent-Type: text/plain\r\n\r\nhello multipart\r\n--b123--\r\n";
+    let up_resp = client.post("/api/v1/todos/2/attachment")
+        .multipart_bytes("b123", mp_body.bytes())
+        .send();
+    discard up_resp.assert_ok();
+    let att = up_resp.assert_json<AttachmentInfo>();
+    assert(att.todo_id == 2);
+    assert(att.size == 15);
+    assert(sv_eq(att.filename.view(), "plan.txt"));
+
+    // CookieJar session login without Authorization header
+    var cookie_client = srv.client();
+    let login_resp = cookie_client.post("/api/v1/todos/session")
+        .json(&SessionLoginDto { role: String.from("writer") })
+        .send();
+    discard login_resp.assert_ok();
+    assert(cookie_client.cookie("todo_role") != null);
+
+    let via_cookie = cookie_client.get("/api/v1/todos/2").send();
+    discard via_cookie.assert_ok();
+
+    let del_resp = cookie_client.delete("/api/v1/todos/2").send();
+    discard del_resp.assert_no_content();
+
+    // Scoped AuditFilter recorded entries
+    match srv.services().try_resolve<AuditTrail>() {
+        ok(audit) => { assert(audit.count() >= 5); },
+        err(_) => { assert(false, "missing AuditTrail"); },
+    }
+}
+
+fn test_todo_api_live_http() {
+    var srv = match TestServer.configure(configure_host)
+        .with_mode(.live_http)
+        .replace_singleton_instance(Clock.fixed(1_700_000_123))
+        .start() {
+        ok(s) => move s,
+        err(_) => { assert(false, "failed to start live_http TestServer"); return; },
+    };
+    var client = srv.client();
+    discard client.with_bearer("writer-token");
+
+    let created = client.post("/api/v1/todos")
+        .json(&CreateTodoDto {
+            title: String.from("Live HTTP item"),
+            priority: String.from("medium"),
+            slug: String.from("live-http-item"),
+        })
+        .send();
+    discard created.assert_created();
+
+    let fetched = client.get("/api/v1/todos/2").send();
+    discard fetched.assert_ok();
+    let item = fetched.assert_json<Todo>();
+    assert(item.created_at == 1_700_000_123);
+    assert(sv_eq(item.title.view(), "Live HTTP item"));
+
+    srv.shutdown();
+}
+
+fn main(): i32 {
+    test_todo_api_in_memory();
+    test_todo_api_live_http();
+    return 0;
+}

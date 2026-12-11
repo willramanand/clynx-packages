@@ -1,0 +1,1238 @@
+/// Bounded RFC 9110 content negotiation (`weft::negotiate`):
+/// `Accept` & `Content-Type` parsing with DoS limits (`MAX_ACCEPT_BYTES`, `MAX_ACCEPT_RANGES`),
+/// `Negotiable`, `Negotiated<T>`, `NegotiatedJson<T>`, extensible `CodecRegistry` (`TypeMap`),
+/// `Vary: Accept` header merging, and `406` / `415` / `400` RFC 9457 problem conversion.
+module negotiate;
+
+import advice::IntoActionResult;
+import advice::ProblemDetails;
+import advice::respond_problem;
+import router::App;
+import router::RequestContext;
+import std::collection::ArrayList;
+import std::fmt;
+import std::http::message::Request;
+import std::http::message::Response;
+import std::http::types::Headers;
+import std::json::typed::Encode;
+import std::json::typed::try_encode;
+import std::json::writer::Format;
+import std::memory::core as memory;
+import std::ops;
+import std::reflect;
+import std::reflect::TypeId;
+import std::reflect::TypeMap;
+import std::string;
+import std::string::String;
+import std::string::StringView;
+
+pub const MAX_ACCEPT_BYTES: usize = 2048;
+pub const MAX_ACCEPT_RANGES: usize = 32;
+
+// --- ASCII / String Helpers ---
+
+fn is_ascii_ws(b: u8): bool {
+    return b == b' ' || b == b'\t' || b == b'\r' || b == b'\n';
+}
+
+fn to_lower_ascii(b: u8): u8 {
+    if (b >= b'A' && b <= b'Z') {
+        return b + 32;
+    }
+    return b;
+}
+
+/// Slices `s` at valid UTF-8 byte boundaries (`start <= end <= s.byte_len()`).
+fn slice_ascii(s: StringView, start: usize, end: usize): StringView from s {
+    let b = s.bytes();
+    unsafe {
+        return StringView.from_utf8_unchecked(b[start..end]);
+    }
+}
+
+fn trim_sv(s: StringView): StringView from s {
+    let b = s.bytes();
+    var start: usize = 0;
+    while (start < b.len() && is_ascii_ws(b[start])) {
+        start += 1;
+    }
+    var end = b.len();
+    while (end > start && is_ascii_ws(b[end - 1])) {
+        end -= 1;
+    }
+    unsafe {
+        return StringView.from_utf8_unchecked(b[start..end]);
+    }
+}
+
+fn push_ascii_byte(out: &mut String, ch: u8) {
+    var b: u8[1] = [ch];
+    out.push_utf8_lossy(b[0..1]);
+}
+
+fn cat3(a: StringView, b: StringView, c: StringView): String {
+    var s = String.with_capacity(a.byte_len() + b.byte_len() + c.byte_len());
+    s.push_str(a);
+    s.push_str(b);
+    s.push_str(c);
+    return move s;
+}
+
+fn lower_ascii_string(s: StringView): String {
+    let b = s.bytes();
+    var out = String.new();
+    out.reserve(b.len());
+    var i: usize = 0;
+    while (i < b.len()) {
+        let ch = to_lower_ascii(b[i]);
+        if (ch < 128) {
+            push_ascii_byte(&mut out, ch);
+        } else {
+            out.push('?');
+        }
+        i += 1;
+    }
+    return move out;
+}
+
+fn eq_ascii_ci(a: StringView, b: StringView): bool {
+    let ab = a.bytes();
+    let bb = b.bytes();
+    if (ab.len() != bb.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < ab.len()) {
+        if (to_lower_ascii(ab[i]) != to_lower_ascii(bb[i])) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn eq_sv(a: StringView, b: StringView): bool {
+    let ab = a.bytes();
+    let bb = b.bytes();
+    if (ab.len() != bb.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < ab.len()) {
+        if (ab[i] != bb[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn ends_with_sv(hay: StringView, suffix: StringView): bool {
+    let hb = hay.bytes();
+    let sb = suffix.bytes();
+    if (sb.len() > hb.len()) {
+        return false;
+    }
+    let off = hb.len() - sb.len();
+    var i: usize = 0;
+    while (i < sb.len()) {
+        if (hb[off + i] != sb[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn is_tchar(b: u8): bool {
+    if ((b >= b'0' && b <= b'9')
+        || (b >= b'a' && b <= b'z')
+        || (b >= b'A' && b <= b'Z')) {
+        return true;
+    }
+    return b == b'!' || b == b'#' || b == b'$' || b == b'%' || b == b'&'
+        || b == b'\'' || b == b'*' || b == b'+' || b == b'-' || b == b'.'
+        || b == b'^' || b == b'_' || b == b'`' || b == b'|' || b == b'~';
+}
+
+fn is_valid_token(s: StringView): bool {
+    let b = s.bytes();
+    if (b.len() == 0) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < b.len()) {
+        if (!is_tchar(b[i])) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn find_char_unquoted(b: Slice<u8>, target: u8, start: usize): usize? {
+    var in_quotes = false;
+    var escaped = false;
+    var i = start;
+    while (i < b.len()) {
+        let ch = b[i];
+        if (escaped) {
+            escaped = false;
+        } else if (in_quotes) {
+            if (ch == b'\\') {
+                escaped = true;
+            } else if (ch == b'"') {
+                in_quotes = false;
+            }
+        } else {
+            if (ch == b'"') {
+                in_quotes = true;
+            } else if (ch == target) {
+                return i;
+            }
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn split_unquoted_owned(s: StringView, delim: u8): ArrayList<String> {
+    var parts = ArrayList<String>.new();
+    let b = s.bytes();
+    var start: usize = 0;
+    while (start <= b.len()) {
+        if let pos = find_char_unquoted(b, delim, start) {
+            parts.push(String.from(slice_ascii(s, start, pos)));
+            start = pos + 1;
+        } else {
+            parts.push(String.from(slice_ascii(s, start, b.len())));
+            break;
+        }
+    }
+    return move parts;
+}
+
+fn unquote_param_value(raw: StringView): String? {
+    let t = trim_sv(raw);
+    let b = t.bytes();
+    if (b.len() == 0) {
+        return null;
+    }
+    if (b[0] != b'"') {
+        if (!is_valid_token(t)) {
+            return null;
+        }
+        return String.from(t);
+    }
+    if (b.len() < 2 || b[b.len() - 1] != b'"') {
+        return null;
+    }
+    var raw_out = ArrayList<u8>.new();
+    var i: usize = 1;
+    let end = b.len() - 1;
+    while (i < end) {
+        let ch = b[i];
+        if (ch == b'\\') {
+            if (i + 1 >= end) {
+                return null;
+            }
+            i += 1;
+            raw_out.push(b[i]);
+        } else if (ch == b'\r' || ch == b'\n' || ch == 0) {
+            return null;
+        } else {
+            raw_out.push(ch);
+        }
+        i += 1;
+    }
+    match String.from_utf8(move raw_out) {
+        ok(s) => {
+            return move s;
+        },
+        err(_) => {
+            return null;
+        },
+    }
+}
+
+/// Strictly validates RFC 9110 quality value (`q`):
+/// `"0"`, `"1"`, `"0."` + 1..=3 ASCII digits, or `"1."` + 1..=3 `'0'` chars.
+fn parse_qvalue_milli(raw: StringView): u16? {
+    let t = trim_sv(raw);
+    let b = t.bytes();
+    if (b.len() == 0 || b.len() > 5) {
+        return null;
+    }
+    if (b.len() == 1) {
+        if (b[0] == b'0') {
+            return 0 as u16;
+        }
+        if (b[0] == b'1') {
+            return 1000 as u16;
+        }
+        return null;
+    }
+    if (b[1] != b'.' || b.len() < 3) {
+        return null;
+    }
+    if (b[0] == b'1') {
+        var i: usize = 2;
+        while (i < b.len()) {
+            if (b[i] != b'0') {
+                return null;
+            }
+            i += 1;
+        }
+        return 1000 as u16;
+    }
+    if (b[0] != b'0') {
+        return null;
+    }
+    var val: u16 = 0;
+    var mul: u16 = 100;
+    var i: usize = 2;
+    while (i < b.len()) {
+        let ch = b[i];
+        if (ch < b'0' || ch > b'9') {
+            return null;
+        }
+        val = val + ((ch - b'0') as u16) * mul;
+        mul = mul / 10;
+        i += 1;
+    }
+    return val;
+}
+
+// --- Media Types & Negotiation Errors ---
+
+/// Error classification for D8 content negotiation (`400`, `406`, `415`, `500`).
+pub enum NegotiationErrorKind impl ops::Eq, fmt::Describe {
+    invalid_accept,
+    invalid_content_type,
+    not_acceptable,
+    unsupported_media_type,
+    encode_failed,
+}
+
+pub fn NegotiationErrorKind.eq(self: &Self, other: &Self): bool {
+    return match (*self, *other) {
+        (.invalid_accept, .invalid_accept) => true,
+        (.invalid_content_type, .invalid_content_type) => true,
+        (.not_acceptable, .not_acceptable) => true,
+        (.unsupported_media_type, .unsupported_media_type) => true,
+        (.encode_failed, .encode_failed) => true,
+        _ => false,
+    };
+}
+
+pub fn NegotiationErrorKind.description(self: &Self): StringView {
+    return match self {
+        .invalid_accept => "invalid_accept",
+        .invalid_content_type => "invalid_content_type",
+        .not_acceptable => "not_acceptable",
+        .unsupported_media_type => "unsupported_media_type",
+        .encode_failed => "encode_failed",
+    };
+}
+
+/// Typed content-negotiation error mapped to RFC 9457 `ProblemDetails` with `supported` formats.
+///
+/// SAFETY: All fields are owned value strings and vectors.
+pub struct NegotiationError impl fmt::Describe, unsafe Share, unsafe Transfer {
+    pub kind: NegotiationErrorKind;
+    pub status: u16;
+    pub message: String;
+    pub supported: ArrayList<String>;
+}
+
+pub fn NegotiationError.description(self: &Self): StringView {
+    return self.message.view();
+}
+
+pub fn NegotiationError.invalid_accept(msg: StringView): Self {
+    return NegotiationError {
+        kind: .invalid_accept,
+        status: 400,
+        message: String.from(msg),
+        supported: ArrayList<String>.new(),
+    };
+}
+
+pub fn NegotiationError.invalid_content_type(msg: StringView): Self {
+    return NegotiationError {
+        kind: .invalid_content_type,
+        status: 400,
+        message: String.from(msg),
+        supported: ArrayList<String>.new(),
+    };
+}
+
+pub fn NegotiationError.not_acceptable(supported: ArrayList<String>): Self {
+    return NegotiationError {
+        kind: .not_acceptable,
+        status: 406,
+        message: String.from("No acceptable representation matches the Accept header"),
+        supported: move supported,
+    };
+}
+
+pub fn NegotiationError.unsupported_media_type(got: StringView, supported: ArrayList<String>): Self {
+    let msg = if (got.byte_len() == 0) {
+        String.from("Missing Content-Type header")
+    } else {
+        cat3("Unsupported Content-Type '", got, "'")
+    };
+    return NegotiationError {
+        kind: .unsupported_media_type,
+        status: 415,
+        message: move msg,
+        supported: move supported,
+    };
+}
+
+pub fn NegotiationError.encode_failed(msg: StringView): Self {
+    return NegotiationError {
+        kind: .encode_failed,
+        status: 500,
+        message: String.from(msg),
+        supported: ArrayList<String>.new(),
+    };
+}
+
+fn push_json_escaped(out: &mut String, s: StringView) {
+    let b = s.bytes();
+    out.push('"');
+    var i: usize = 0;
+    while (i < b.len()) {
+        let ch = b[i];
+        if (ch == b'"') {
+            out.push_str("\\\"");
+        } else if (ch == b'\\') {
+            out.push_str("\\\\");
+        } else if (ch == b'\n') {
+            out.push_str("\\n");
+        } else if (ch == b'\r') {
+            out.push_str("\\r");
+        } else if (ch == b'\t') {
+            out.push_str("\\t");
+        } else if (ch >= 32 && ch < 127) {
+            push_ascii_byte(&mut *out, ch);
+        } else {
+            out.push('?');
+        }
+        i += 1;
+    }
+    out.push('"');
+}
+
+/// Converts `self` into an RFC 9457 `ProblemDetails` including `"supported"` media types when relevant.
+pub fn NegotiationError.to_problem(self: &Self): ProblemDetails {
+    let title = match self.kind {
+        .invalid_accept => "Invalid Accept Header",
+        .invalid_content_type => "Invalid Content-Type Header",
+        .not_acceptable => "Not Acceptable",
+        .unsupported_media_type => "Unsupported Media Type",
+        .encode_failed => "Response Serialization Failed",
+    };
+    var pd = ProblemDetails.new(self.status, title).with_detail(self.message.view());
+    if (!self.supported.is_empty()) {
+        var arr = String.from("[");
+        var i: usize = 0;
+        while (i < self.supported.len()) {
+            if (i > 0) {
+                arr.push(',');
+            }
+            push_json_escaped(&mut arr, self.supported[i].view());
+            i += 1;
+        }
+        arr.push(']');
+        return (move pd).with_ext_raw_json("supported", arr.view());
+    }
+    return move pd;
+}
+
+/// Normalized concrete media type (`type/subtype` + optional `charset`).
+///
+/// SAFETY: All fields are owned strings.
+pub struct MediaType impl unsafe Share, unsafe Transfer {
+    pub type_part: String;
+    pub subtype_part: String;
+    pub essence: String;
+    pub charset: String?;
+}
+
+pub fn MediaType.clone(self: &Self): Self {
+    var cs: String? = null;
+    if let c = &self.charset {
+        cs = String.from(c.view());
+    }
+    return MediaType {
+        type_part: String.from(self.type_part.view()),
+        subtype_part: String.from(self.subtype_part.view()),
+        essence: String.from(self.essence.view()),
+        charset: move cs,
+    };
+}
+
+/// Formats `"<essence>; charset=<charset>"` when `charset` is present, or `"<essence>"`.
+pub fn MediaType.header_value(self: &Self): String {
+    if let cs = &self.charset {
+        return cat3(self.essence.view(), "; charset=", cs.view());
+    }
+    return String.from(self.essence.view());
+}
+
+/// One parsed RFC 9110 `Accept` media range with validated `q_milli` (`0..=1000`).
+pub struct MediaRange {
+    pub type_part: String;
+    pub subtype_part: String;
+    pub q_milli: u16;
+    pub param_count: usize;
+    pub raw_idx: usize;
+}
+
+/// Parses a concrete `Content-Type` or codec media-type string (for example `"application/json; charset=utf-8"`).
+///
+/// @fails Returns `NegotiationError` (`.invalid_content_type`) when malformed or containing wildcards.
+pub fn parse_media_type(header: StringView): MediaType fails NegotiationError {
+    if (header.byte_len() > MAX_ACCEPT_BYTES) {
+        return err(NegotiationError.invalid_content_type("Content-Type header exceeds maximum length"));
+    }
+    let parts = split_unquoted_owned(header, b';');
+    if (parts.is_empty()) {
+        return err(NegotiationError.invalid_content_type("empty Content-Type"));
+    }
+    let main = trim_sv(parts[0].view());
+    var slash: usize = 0;
+    if let p = find_char_unquoted(main.bytes(), b'/', 0) {
+        slash = p;
+    } else {
+        return err(NegotiationError.invalid_content_type("missing '/' in Content-Type"));
+    }
+    let raw_type = trim_sv(slice_ascii(main, 0, slash));
+    let raw_sub = trim_sv(slice_ascii(main, slash + 1, main.byte_len()));
+    if (!is_valid_token(raw_type) || !is_valid_token(raw_sub) || eq_sv(raw_type, "*") || eq_sv(raw_sub, "*")) {
+        return err(NegotiationError.invalid_content_type("invalid media type token or wildcard"));
+    }
+    let tp = lower_ascii_string(raw_type);
+    let sp = lower_ascii_string(raw_sub);
+    let essence = cat3(tp.view(), "/", sp.view());
+
+    var charset: String? = null;
+    var pi: usize = 1;
+    while (pi < parts.len()) {
+        let param = trim_sv(parts[pi].view());
+        if (param.byte_len() > 0) {
+            var eq: usize = 0;
+            if let p = find_char_unquoted(param.bytes(), b'=', 0) {
+                eq = p;
+            } else {
+                return err(NegotiationError.invalid_content_type("malformed media-type parameter"));
+            }
+            let pkey = trim_sv(slice_ascii(param, 0, eq));
+            let pval_raw = slice_ascii(param, eq + 1, param.byte_len());
+            if (!is_valid_token(pkey)) {
+                return err(NegotiationError.invalid_content_type("invalid media-type parameter name"));
+            }
+            var pval = String.new();
+            if let v = unquote_param_value(pval_raw) {
+                pval = move v;
+            } else {
+                return err(NegotiationError.invalid_content_type("invalid media-type parameter value"));
+            }
+            if (eq_ascii_ci(pkey, "charset")) {
+                charset = lower_ascii_string(pval.view());
+            }
+        }
+        pi += 1;
+    }
+
+    return ok(
+        MediaType {
+            type_part: move tp,
+            subtype_part: move sp,
+            essence: move essence,
+            charset: move charset,
+        }
+    );
+}
+
+/// Parses an RFC 9110 `Accept` header value with strict bounds (`MAX_ACCEPT_BYTES = 2048`,
+/// `MAX_ACCEPT_RANGES = 32`) and strict `q=` validation (`0..=1000`, <= 3 fractional digits).
+///
+/// An absent or whitespace-only `Accept` header returns an empty list, which callers treat as `*/*;q=1.0`.
+pub fn parse_accept(header: StringView): ArrayList<MediaRange> fails NegotiationError {
+    if (header.byte_len() > MAX_ACCEPT_BYTES) {
+        return err(NegotiationError.invalid_accept("Accept header exceeds 2048 byte limit"));
+    }
+    var ranges = ArrayList<MediaRange>.new();
+    let trimmed_all = trim_sv(header);
+    if (trimmed_all.byte_len() == 0) {
+        return ok(move ranges);
+    }
+
+    let items = split_unquoted_owned(trimmed_all, b',');
+    if (items.len() > MAX_ACCEPT_RANGES) {
+        return err(NegotiationError.invalid_accept("Accept header exceeds 32 media ranges"));
+    }
+
+    var ri: usize = 0;
+    while (ri < items.len()) {
+        let item = trim_sv(items[ri].view());
+        if (item.byte_len() == 0) {
+            return err(NegotiationError.invalid_accept("empty media range in Accept header"));
+        }
+        let params = split_unquoted_owned(item, b';');
+        let main = trim_sv(params[0].view());
+        var slash: usize = 0;
+        if let p = find_char_unquoted(main.bytes(), b'/', 0) {
+            slash = p;
+        } else {
+            return err(NegotiationError.invalid_accept("media range missing '/'"));
+        }
+        let raw_type = trim_sv(slice_ascii(main, 0, slash));
+        let raw_sub = trim_sv(slice_ascii(main, slash + 1, main.byte_len()));
+        if (!is_valid_token(raw_type) || !is_valid_token(raw_sub)) {
+            return err(NegotiationError.invalid_accept("invalid media range token"));
+        }
+        if (eq_sv(raw_type, "*") && !eq_sv(raw_sub, "*")) {
+            return err(NegotiationError.invalid_accept("invalid wildcard range '*/subtype'"));
+        }
+
+        var q_milli: u16 = 1000;
+        var seen_q = false;
+        var param_count: usize = 0;
+        var pi: usize = 1;
+        while (pi < params.len()) {
+            let p = trim_sv(params[pi].view());
+            if (p.byte_len() == 0) {
+                return err(NegotiationError.invalid_accept("empty media range parameter"));
+            }
+            var eq: usize = 0;
+            if let pos = find_char_unquoted(p.bytes(), b'=', 0) {
+                eq = pos;
+            } else {
+                return err(NegotiationError.invalid_accept("media range parameter missing '='"));
+            }
+            let k = trim_sv(slice_ascii(p, 0, eq));
+            let v_raw = trim_sv(slice_ascii(p, eq + 1, p.byte_len()));
+            if (!is_valid_token(k)) {
+                return err(NegotiationError.invalid_accept("invalid media range parameter name"));
+            }
+            if (eq_ascii_ci(k, "q")) {
+                if (seen_q) {
+                    return err(NegotiationError.invalid_accept("duplicate q parameter"));
+                }
+                seen_q = true;
+                if let qv = parse_qvalue_milli(v_raw) {
+                    q_milli = qv;
+                } else {
+                    return err(NegotiationError.invalid_accept("invalid q quality value"));
+                }
+            } else {
+                if (unquote_param_value(v_raw) == null) {
+                    return err(NegotiationError.invalid_accept("invalid media range parameter value"));
+                }
+                if (!seen_q) {
+                    param_count += 1;
+                }
+            }
+            pi += 1;
+        }
+
+        ranges.push(
+            MediaRange {
+                type_part: lower_ascii_string(raw_type),
+                subtype_part: lower_ascii_string(raw_sub),
+                q_milli: q_milli,
+                param_count: param_count,
+                raw_idx: ri,
+            }
+        );
+        ri += 1;
+    }
+
+    return ok(move ranges);
+}
+
+// --- Vary Header Utility ---
+
+/// Appends `token` (e.g. `"Accept"`) to the `Vary` header on `headers` without clobbering existing tokens
+/// such as `Origin`, and skips duplicates case-insensitively (or when `Vary: *` is already set).
+pub fn append_vary(headers: &mut Headers, token: StringView) {
+    let tok = trim_sv(token);
+    if (tok.byte_len() == 0) {
+        return;
+    }
+    if let existing = headers.get("Vary") {
+        let ex_trim = trim_sv(existing);
+        if (eq_sv(ex_trim, "*")) {
+            return;
+        }
+        let parts = split_unquoted_owned(ex_trim, b',');
+        var pi: usize = 0;
+        while (pi < parts.len()) {
+            let p = trim_sv(parts[pi].view());
+            if (eq_sv(p, "*") || eq_ascii_ci(p, tok)) {
+                return;
+            }
+            pi += 1;
+        }
+        let combined = if (ex_trim.byte_len() == 0) {
+            String.from(tok)
+        } else {
+            cat3(ex_trim, ", ", tok)
+        };
+        discard headers.set("Vary", combined.view());
+        return;
+    }
+    discard headers.set("Vary", tok);
+}
+
+// --- Negotiable Trait & Helpers ---
+
+/// Escapes `<pre>...</pre>` HTML text safely against XSS when using `Negotiable`'s default HTML renderer.
+pub fn default_html_escape_pre(text: StringView): String {
+    let b = text.bytes();
+    var out = String.from("<pre>");
+    out.reserve(b.len() + 16);
+    var last: usize = 0;
+    var i: usize = 0;
+    while (i < b.len()) {
+        let ch = b[i];
+        if (ch == b'&' || ch == b'<' || ch == b'>' || ch == b'"' || ch == b'\'') {
+            if (i > last) {
+                out.push_utf8_lossy(b[last..i]);
+            }
+            if (ch == b'&') {
+                out.push_str("&amp;");
+            } else if (ch == b'<') {
+                out.push_str("&lt;");
+            } else if (ch == b'>') {
+                out.push_str("&gt;");
+            } else if (ch == b'"') {
+                out.push_str("&quot;");
+            } else {
+                out.push_str("&#39;");
+            }
+            last = i + 1;
+        }
+        i += 1;
+    }
+    if (last < b.len()) {
+        out.push_utf8_lossy(b[last..b.len()]);
+    }
+    out.push_str("</pre>");
+    return move out;
+}
+
+/// Domain/view payload capable of multi-format content negotiation (`JSON`, `text/plain`, `text/html`).
+pub interface Negotiable {
+    fn encode_json_bytes(self: &Self): ArrayList<u8> fails String;
+    fn render_plain_text(self: &Self): String;
+    fn render_html_fragment(self: &Self): String {
+        return default_html_escape_pre(self.render_plain_text().view());
+    }
+}
+
+/// Adapter allowing any `Encode + Describe` struct to be returned inside `Negotiated<NegotiatedJson<T>>`
+/// without manually implementing `Negotiable`.
+pub struct NegotiatedJson<T: Encode + fmt::Describe> impl Negotiable {
+    pub value: T;
+}
+
+pub fn NegotiatedJson.new(value: T): Self {
+    return NegotiatedJson<T> { value: move value };
+}
+
+pub fn NegotiatedJson.encode_json_bytes(self: &Self): ArrayList<u8> fails String {
+    match try_encode(&self.value, Format.compact()) {
+        ok(s) => {
+            return ok(string_into_bytes(move s));
+        },
+        err(_) => {
+            return err(String.from("json encoding failed"));
+        },
+    }
+}
+
+pub fn NegotiatedJson.render_plain_text(self: &Self): String {
+    return String.from(self.value.description());
+}
+
+// --- CodecRegistry & Representation Selection ---
+
+pub type CustomEncodeFn = own Fn(const u8*): Result<ArrayList<u8>, String>;
+
+struct TypeCodec {
+    media: MediaType;
+    encode_fn: CustomEncodeFn;
+}
+
+/// Candidate representation output produced by `CodecRegistry`.
+pub struct RenderedRepresentation {
+    pub media: MediaType;
+    pub body: ArrayList<u8>;
+}
+
+/// Registry of built-in (`application/json`, `text/plain`, `text/html`) and custom per-`TypeId`
+/// media codecs attached to `App` / `RequestContext`.
+///
+/// SAFETY: Registered encoders require `Share + Transfer` and `CodecRegistry` is frozen before dispatch.
+pub struct CodecRegistry impl unsafe Share, unsafe Transfer {
+    builtin_media: ArrayList<MediaType>;
+    custom_codecs: TypeMap<ArrayList<TypeCodec>>;
+    pub allow_wildcard_json_suffix: bool;
+}
+
+fn make_builtin_media(): ArrayList<MediaType> {
+    var list = ArrayList<MediaType>.new();
+    list.push(
+        MediaType {
+            type_part: String.from("application"),
+            subtype_part: String.from("json"),
+            essence: String.from("application/json"),
+            charset: null,
+        }
+    );
+    list.push(
+        MediaType {
+            type_part: String.from("text"),
+            subtype_part: String.from("plain"),
+            essence: String.from("text/plain"),
+            charset: String.from("utf-8"),
+        }
+    );
+    list.push(
+        MediaType {
+            type_part: String.from("text"),
+            subtype_part: String.from("html"),
+            essence: String.from("text/html"),
+            charset: String.from("utf-8"),
+        }
+    );
+    return move list;
+}
+
+/// Creates a `CodecRegistry` pre-populated with `application/json`, `text/plain; charset=utf-8`,
+/// and `text/html; charset=utf-8` (in that preference order), matching `application/*+json` by default.
+pub fn CodecRegistry.new(): Self {
+    return CodecRegistry {
+        builtin_media: make_builtin_media(),
+        custom_codecs: TypeMap<ArrayList<TypeCodec>>.new(),
+        allow_wildcard_json_suffix: true,
+    };
+}
+
+/// Registers a custom `Share + Transfer` encoder for concrete payload type `T` and media type `media_type`.
+///
+/// When `media_type` matches an existing built-in essence (`application/json`, `text/plain`, `text/html`),
+/// the custom encoder overrides the built-in renderer for `T`; otherwise it extends the negotiated formats for `T`.
+pub fn CodecRegistry.register_for<T, F: Fn(&T): Result<ArrayList<u8>, String> + Share + Transfer>(
+    self: &mut Self,
+    media_type: StringView,
+    encoder: F
+): bool {
+    let mt = match parse_media_type(media_type) {
+        ok(m) => move m,
+        err(_) => {
+            return false;
+        },
+    };
+    let boxed: CustomEncodeFn = new fn [move encoder](raw: const u8*): Result<ArrayList<u8>, String> {
+        unsafe {
+            let ptr = memory::transmute<const T*>(raw);
+            return encoder(&*ptr);
+        }
+    };
+    let tid = reflect::type_id<T>();
+    if let existing = self.custom_codecs.get_mut(tid) {
+        var i: usize = 0;
+        while (i < existing.len()) {
+            if (eq_sv(existing[i].media.essence.view(), mt.essence.view())) {
+                existing[i] = TypeCodec { media: move mt, encode_fn: move boxed };
+                return true;
+            }
+            i += 1;
+        }
+        existing.push(TypeCodec { media: move mt, encode_fn: move boxed });
+        return true;
+    }
+    var list = ArrayList<TypeCodec>.new();
+    list.push(TypeCodec { media: move mt, encode_fn: move boxed });
+    discard self.custom_codecs.insert(tid, move list);
+    return true;
+}
+
+fn match_specificity(
+    range: &MediaRange,
+    cand: &MediaType,
+    allow_json_suffix: bool
+): (u8, usize)? {
+    if (eq_sv(range.type_part.view(), "*") && eq_sv(range.subtype_part.view(), "*")) {
+        return (1 as u8, range.param_count);
+    }
+    if (!eq_sv(range.type_part.view(), cand.type_part.view())) {
+        return null;
+    }
+    if (eq_sv(range.subtype_part.view(), "*")) {
+        return (2 as u8, range.param_count);
+    }
+    if (eq_sv(range.subtype_part.view(), cand.subtype_part.view())) {
+        return (4 as u8, range.param_count);
+    }
+    if (allow_json_suffix
+        && eq_sv(cand.essence.view(), "application/json")
+        && ends_with_sv(range.subtype_part.view(), "+json")) {
+        return (3 as u8, range.param_count);
+    }
+    return null;
+}
+
+/// Evaluates effective `(q_milli, spec, param_count)` for `cand` against parsed `ranges`,
+/// picking the highest-specificity match (RFC 9110 §12.5.1).
+fn evaluate_candidate_score(
+    cand: &MediaType,
+    ranges: Slice<MediaRange>,
+    allow_json_suffix: bool
+): (u16, u8, usize)? {
+    if (ranges.is_empty()) {
+        return (1000 as u16, 1 as u8, 0 as usize);
+    }
+    var found = false;
+    var best_q: u16 = 0;
+    var best_spec: u8 = 0;
+    var best_params: usize = 0;
+    var ri: usize = 0;
+    while (ri < ranges.len()) {
+        if let m = match_specificity(&ranges[ri], cand, allow_json_suffix) {
+            let (spec, params) = m;
+            let q = ranges[ri].q_milli;
+            var better = !found || (spec > best_spec) || (spec == best_spec && params > best_params);
+            if (!better && spec == best_spec && params == best_params && q > best_q) {
+                better = true;
+            }
+            if (better) {
+                found = true;
+                best_q = q;
+                best_spec = spec;
+                best_params = params;
+            }
+        }
+        ri += 1;
+    }
+    if (!found || best_q == 0) {
+        return null;
+    }
+    return (best_q, best_spec, best_params);
+}
+
+fn select_from_candidates(
+    candidates: Slice<MediaType>,
+    accept_header: StringView?,
+    allow_json_suffix: bool
+): usize fails NegotiationError {
+    var parsed_ranges = ArrayList<MediaRange>.new();
+    if let hdr = accept_header {
+        parsed_ranges = try parse_accept(hdr);
+    }
+
+    var found = false;
+    var best_idx: usize = 0;
+    var best_q: u16 = 0;
+    var best_spec: u8 = 0;
+    var best_params: usize = 0;
+
+    var ci: usize = 0;
+    while (ci < candidates.len()) {
+        if let score = evaluate_candidate_score(&candidates[ci], parsed_ranges.as_slice(), allow_json_suffix) {
+            let (q, spec, params) = score;
+            let wins = if (!found) {
+                true
+            } else if (q != best_q) {
+                q > best_q
+            } else if (spec != best_spec) {
+                spec > best_spec
+            } else if (params != best_params) {
+                params > best_params
+            } else {
+                false
+            };
+            if (wins) {
+                found = true;
+                best_idx = ci;
+                best_q = q;
+                best_spec = spec;
+                best_params = params;
+            }
+        }
+        ci += 1;
+    }
+
+    if (!found) {
+        var supported = ArrayList<String>.new();
+        supported.reserve(candidates.len());
+        var si: usize = 0;
+        while (si < candidates.len()) {
+            supported.push(String.from(candidates[si].essence.view()));
+            si += 1;
+        }
+        return err(NegotiationError.not_acceptable(move supported));
+    }
+
+    return ok(best_idx);
+}
+
+fn string_into_bytes(s: String): ArrayList<u8> {
+    let b = s.as_bytes();
+    var out = ArrayList<u8>.new();
+    out.reserve(b.len());
+    var i: usize = 0;
+    while (i < b.len()) {
+        out.push(b[i]);
+        i += 1;
+    }
+    return move out;
+}
+
+/// Selects the winning `MediaType` among built-in codecs (plus `extra_supported`) for `accept_header`.
+///
+/// @fails Returns `NegotiationError` (`.invalid_accept` on malformed/oversized `Accept`, or `.not_acceptable` 406).
+pub fn CodecRegistry.select_media(
+    self: &Self,
+    accept_header: StringView?,
+    extra_supported: Slice<MediaType>
+): MediaType fails NegotiationError {
+    var candidates = ArrayList<MediaType>.new();
+    var ei: usize = 0;
+    while (ei < extra_supported.len()) {
+        candidates.push(extra_supported[ei].clone());
+        ei += 1;
+    }
+    var bi: usize = 0;
+    while (bi < self.builtin_media.len()) {
+        let bm = &self.builtin_media[bi];
+        var already = false;
+        var ci: usize = 0;
+        while (ci < candidates.len()) {
+            if (eq_sv(candidates[ci].essence.view(), bm.essence.view())) {
+                already = true;
+                break;
+            }
+            ci += 1;
+        }
+        if (!already) {
+            candidates.push(bm.clone());
+        }
+        bi += 1;
+    }
+    let win_idx = try select_from_candidates(
+        candidates.as_slice(),
+        accept_header,
+        self.allow_wildcard_json_suffix
+    );
+    return ok(candidates[win_idx].clone());
+}
+
+/// Validates that `req`'s `Content-Type` header matches `expected_essence` (e.g. `"application/json"`),
+/// returning `.unsupported_media_type` (`415`) on missing/mismatched types.
+pub fn CodecRegistry.require_content_type(
+    self: &Self,
+    req: &Request,
+    expected_essence: StringView
+): MediaType fails NegotiationError {
+    discard self;
+    var supported = ArrayList<String>.new();
+    supported.push(String.from(expected_essence));
+    var raw_ct: StringView = "";
+    if let v = req.content_type() {
+        raw_ct = v;
+    } else {
+        return err(NegotiationError.unsupported_media_type("", move supported));
+    }
+    let parsed = match parse_media_type(raw_ct) {
+        ok(m) => move m,
+        err(_) => {
+            return err(NegotiationError.unsupported_media_type(raw_ct, move supported));
+        },
+    };
+    let expected_lower = lower_ascii_string(expected_essence);
+    if (!eq_sv(parsed.essence.view(), expected_lower.view())) {
+        return err(NegotiationError.unsupported_media_type(raw_ct, move supported));
+    }
+    return ok(move parsed);
+}
+
+fn invoke_custom_codec(
+    customs: &ArrayList<TypeCodec>,
+    idx: usize,
+    raw: const u8*
+): ArrayList<u8> fails String {
+    let ef = &customs[idx].encode_fn;
+    return (*ef)(raw);
+}
+
+/// Selects and renders the best representation of `value` (`T: Negotiable`) for `accept_header`.
+pub fn CodecRegistry.render_negotiated<T: Negotiable>(
+    self: &Self,
+    accept_header: StringView?,
+    value: &T
+): RenderedRepresentation fails NegotiationError {
+    let tid = reflect::type_id<T>();
+    var candidates = ArrayList<MediaType>.new();
+    var custom_indices = ArrayList<usize?>.new();
+
+    if let customs = self.custom_codecs.get(tid) {
+        var ci: usize = 0;
+        while (ci < customs.len()) {
+            candidates.push(customs[ci].media.clone());
+            custom_indices.push(ci);
+            ci += 1;
+        }
+    }
+
+    var bi: usize = 0;
+    while (bi < self.builtin_media.len()) {
+        let bm = &self.builtin_media[bi];
+        var overridden = false;
+        var k: usize = 0;
+        while (k < candidates.len()) {
+            if (eq_sv(candidates[k].essence.view(), bm.essence.view())) {
+                overridden = true;
+                break;
+            }
+            k += 1;
+        }
+        if (!overridden) {
+            candidates.push(bm.clone());
+            custom_indices.push(null);
+        }
+        bi += 1;
+    }
+
+    let win_idx = try select_from_candidates(
+        candidates.as_slice(),
+        accept_header,
+        self.allow_wildcard_json_suffix
+    );
+    let win_media = candidates[win_idx].clone();
+
+    if let custom_i = custom_indices[win_idx] {
+        if let customs = self.custom_codecs.get(tid) {
+            unsafe {
+                let raw = memory::transmute<const u8*>(&raw *value);
+                match invoke_custom_codec(customs, custom_i, raw) {
+                    ok(bytes) => {
+                        return ok(RenderedRepresentation { media: move win_media, body: move bytes });
+                    },
+                    err(msg) => {
+                        return err(NegotiationError.encode_failed(msg.view()));
+                    },
+                }
+            }
+        }
+    }
+
+    if (eq_sv(win_media.essence.view(), "application/json")) {
+        let bytes = match value.encode_json_bytes() {
+            ok(b) => move b,
+            err(msg) => {
+                return err(NegotiationError.encode_failed(msg.view()));
+            },
+        };
+        return ok(RenderedRepresentation { media: move win_media, body: move bytes });
+    }
+    if (eq_sv(win_media.essence.view(), "text/plain")) {
+        let txt = value.render_plain_text();
+        return ok(
+            RenderedRepresentation {
+                media: move win_media,
+                body: string_into_bytes(move txt),
+            }
+        );
+    }
+    if (eq_sv(win_media.essence.view(), "text/html")) {
+        let html = value.render_html_fragment();
+        return ok(
+            RenderedRepresentation {
+                media: move win_media,
+                body: string_into_bytes(move html),
+            }
+        );
+    }
+    return err(NegotiationError.encode_failed("no encoder available for negotiated media type"));
+}
+
+// --- Negotiated<T> Action Result ---
+
+/// Action return wrapper (`impl IntoActionResult`) selecting response representation from the
+/// request's `Accept` header using the active `CodecRegistry` (falling back to defaults if unregistered)
+/// and appending `Vary: Accept`.
+pub struct Negotiated<T: Negotiable> impl IntoActionResult {
+    pub status: u16;
+    pub value: T;
+    pub location: String?;
+}
+
+pub fn Negotiated.ok(value: T): Self {
+    return Negotiated<T> {
+        status: 200,
+        value: move value,
+        location: null,
+    };
+}
+
+pub fn Negotiated.with_status(status: u16, value: T): Self {
+    return Negotiated<T> {
+        status: status,
+        value: move value,
+        location: null,
+    };
+}
+
+pub fn Negotiated.created(location: StringView, value: T): Self {
+    return Negotiated<T> {
+        status: 201,
+        value: move value,
+        location: String.from(location),
+    };
+}
+
+fn render_with_ctx<T: Negotiable>(
+    ctx: &RequestContext,
+    accept_hdr: StringView?,
+    value: &T
+): RenderedRepresentation fails NegotiationError {
+    if let reg = ctx.app_extension<CodecRegistry>() {
+        return reg.render_negotiated<T>(accept_hdr, value);
+    }
+    let default_reg = CodecRegistry.new();
+    return default_reg.render_negotiated<T>(accept_hdr, value);
+}
+
+pub fn Negotiated.into_action_result(
+    self: Self,
+    ctx: &mut RequestContext
+): Response {
+    let accept_hdr = ctx.req.header("Accept");
+    let rendered = match render_with_ctx<T>(&*ctx, accept_hdr, &self.value) {
+        ok(r) => move r,
+        err(neg_err) => {
+            var err_resp = respond_problem(&*ctx, neg_err.to_problem());
+            append_vary(&mut err_resp.headers, "Accept");
+            return move err_resp;
+        },
+    };
+    let ct = rendered.media.header_value();
+    var resp = Response.bytes(self.status, ct.view(), move rendered.body);
+    append_vary(&mut resp.headers, "Accept");
+    if let loc = &self.location {
+        discard resp.headers.set("Location", loc.view());
+    }
+    return move resp;
+}
+
+/// Installs `reg` as an `App` extension for `Negotiated<T>` rendering.
+pub fn install_codec_registry(app: &mut App, reg: CodecRegistry) {
+    app.set_extension<CodecRegistry>(move reg);
+}

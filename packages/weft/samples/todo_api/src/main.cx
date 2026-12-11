@@ -1,0 +1,41 @@
+module main;
+
+pub import app::configure_host;
+pub import config::TodoSettings;
+pub import controller::TodoController;
+pub import domain::AttachmentInfo;
+pub import domain::CreateTodoDto;
+pub import domain::SessionInfo;
+pub import domain::SessionLoginDto;
+pub import domain::Todo;
+pub import domain::TodoError;
+pub import domain::TodoListView;
+pub import domain::UpdateTodoDto;
+pub import repo::AuditTrail;
+pub import repo::Clock;
+pub import repo::TodoRepoState;
+import std::io;
+import std::io::stream::Write;
+import weft::host::Host;
+
+fn main(): i32 {
+    var hb = Host.builder();
+    configure_host(&mut hb);
+    discard hb.bind_http("127.0.0.1:8080");
+    var host = match hb.build() {
+        ok(h) => move h,
+        err(e) => {
+            discard io::stderr().write_str(e.description());
+            discard io::stderr().write_str("\n");
+            return 1;
+        },
+    };
+    match (move host).run_until_signal() {
+        ok() => { return 0; },
+        err(e) => {
+            discard io::stderr().write_str(e.description());
+            discard io::stderr().write_str("\n");
+            return 1;
+        },
+    }
+}

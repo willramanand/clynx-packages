@@ -1,0 +1,145 @@
+module domain;
+
+import std::collection::ArrayList;
+import std::fmt;
+import std::io::stream::Write;
+import std::json::typed::Decode;
+import std::json::typed::Encode;
+import std::json::typed::encode;
+import std::json::writer::Format;
+import std::string::String;
+import std::string::StringView;
+import std::validate;
+import weft::binding;
+import weft::negotiate;
+
+pub enum TodoError impl fmt::Describe {
+    not_found { pub id: i64 },
+    conflict { pub slug: String },
+    unauthorized { pub detail: String },
+    validation { pub detail: String },
+}
+
+pub fn TodoError.description(self: &Self): StringView {
+    return match self {
+        .not_found { id: _ } => "todo item not found",
+        .conflict { slug: _ } => "todo slug already exists",
+        .unauthorized { detail } => detail.view(),
+        .validation { detail } => detail.view(),
+    };
+}
+
+pub struct Todo impl Encode, Decode {
+    pub id: i64;
+    pub title: String;
+    pub priority: String;
+    pub slug: String?;
+    pub completed: bool;
+    pub created_at: i64;
+    pub attachment_name: String?;
+    pub attachment_size: usize;
+    pub location: String;
+}
+
+pub fn Todo.clone(self: &Self): Self {
+    let slug_c: String? = if let s = &self.slug { String.from((*s).view()) } else { null };
+    let att_c: String? = if let a = &self.attachment_name { String.from((*a).view()) } else { null };
+    return Todo {
+        id: self.id,
+        title: String.from(self.title.view()),
+        priority: String.from(self.priority.view()),
+        slug: move slug_c,
+        completed: self.completed,
+        created_at: self.created_at,
+        attachment_name: move att_c,
+        attachment_size: self.attachment_size,
+        location: String.from(self.location.view()),
+    };
+}
+
+pub struct TodoListView impl Encode, negotiate::Negotiable {
+    pub page: i32;
+    pub limit: i32;
+    pub total: usize;
+    pub items: ArrayList<Todo>;
+}
+
+pub fn TodoListView.encode_json_bytes(self: &Self): ArrayList<u8> fails String {
+    let s = encode<TodoListView>(self, Format.compact());
+    let b = s.as_bytes();
+    var out = ArrayList<u8>.new();
+    out.reserve(b.len());
+    var i: usize = 0;
+    while (i < b.len()) {
+        out.push(b[i]);
+        i += 1;
+    }
+    return ok(move out);
+}
+
+pub fn TodoListView.render_plain_text(self: &Self): String {
+    var storage: u8[256] = [0; 256];
+    var buf = fmt::Buffer.over(&mut storage);
+    discard buf.try_write($"Todos (page {self.page}, total {self.total}):\n");
+    var out = String.from_utf8_lossy(buf.as_bytes());
+    var i: usize = 0;
+    while (i < self.items.len()) {
+        let item = &self.items[i];
+        var line_buf_arr: u8[256] = [0; 256];
+        var lbuf = fmt::Buffer.over(&mut line_buf_arr);
+        let mark = if (item.completed) { "[x]" } else { "[ ]" };
+        discard lbuf.try_write($"- {mark} #{item.id} ({item.priority.view()}): {item.title.view()}\n");
+        out.push_str(String.from_utf8_lossy(lbuf.as_bytes()).view());
+        i += 1;
+    }
+    return move out;
+}
+
+pub struct CreateTodoDto impl Decode, Encode, validate::Validate {
+    @validate::TrimmedLength { min: 1, max: 120 }
+    pub title: String;
+    @validate::OneOf { values: "low|medium|high" }
+    pub priority: String;
+    @binding::Pattern { regex: "^[a-z0-9-]+$", message: "slug must be kebab-case" }
+    pub slug: String?;
+}
+
+pub fn CreateTodoDto.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
+    discard self;
+    discard &*out;
+}
+
+pub struct UpdateTodoDto impl Decode, Encode, validate::Validate {
+    @validate::TrimmedLength { min: 1, max: 120 }
+    pub title: String;
+    @validate::OneOf { values: "low|medium|high" }
+    pub priority: String;
+    pub completed: bool;
+}
+
+pub fn UpdateTodoDto.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
+    discard self;
+    discard &*out;
+}
+
+pub struct AttachmentInfo impl Encode, Decode {
+    pub todo_id: i64;
+    pub filename: String;
+    pub size: usize;
+    pub note: String?;
+}
+
+pub struct SessionLoginDto impl Decode, Encode, validate::Validate {
+    @validate::NonBlank
+    pub role: String;
+}
+
+pub fn SessionLoginDto.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
+    discard self;
+    discard &*out;
+}
+
+pub struct SessionInfo impl Encode, Decode {
+    pub role: String;
+    pub status: String;
+}

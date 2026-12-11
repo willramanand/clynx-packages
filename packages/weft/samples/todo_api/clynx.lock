@@ -1,0 +1,23 @@
+format_version = 3
+root = 'p_cb2deb70dbf0e9b356351cda807d46bc'
+
+[[packages]]
+declaration = '678aabcc304bee333d1c6035ab804aee'
+id = 'p_95cdfe449241c579a899b4f45e2bbda6'
+name = 'weft'
+path = '../..'
+source = 'path'
+version = '0.1.0'
+
+    [packages.dependencies]
+
+[[packages]]
+declaration = '2248f7286bd25c14b7dfa0081b3666f1'
+id = 'p_cb2deb70dbf0e9b356351cda807d46bc'
+name = 'todo_api'
+path = '.'
+source = 'path'
+version = '0.1.0'
+
+    [packages.dependencies]
+    weft = 'p_95cdfe449241c579a899b4f45e2bbda6'

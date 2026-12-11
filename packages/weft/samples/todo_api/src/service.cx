@@ -1,0 +1,76 @@
+module service;
+
+import config::TodoSettings;
+import domain::AttachmentInfo;
+import domain::CreateTodoDto;
+import domain::Todo;
+import domain::TodoError;
+import domain::TodoListView;
+import domain::UpdateTodoDto;
+import repo::Clock;
+import repo::TodoRepoState;
+import std::string::String;
+import std::sync::AtomicShared;
+import weft::di;
+
+pub struct TodoService impl di::InjectField {
+    @di::Inject
+    pub repo: AtomicShared<TodoRepoState>;
+    @di::Inject
+    pub clock: AtomicShared<Clock>;
+    @di::Inject
+    pub settings: di::Options<TodoSettings>;
+}
+
+pub fn TodoService.list(self: &Self, page: i32, requested_limit: i32): TodoListView fails TodoError {
+    let cfg = self.settings.get();
+    var eff_limit = if (requested_limit > 0) { requested_limit } else { cfg.default_page_size };
+    if (eff_limit > cfg.page_limit) {
+        eff_limit = cfg.page_limit;
+    }
+    let (total, items) = self.repo.get().list(page, eff_limit);
+    return ok(
+        TodoListView {
+            page: page,
+            limit: eff_limit,
+            total: total,
+            items: move items,
+        }
+    );
+}
+
+pub fn TodoService.get(self: &Self, id: i64): Todo fails TodoError {
+    return self.repo.get().get(id);
+}
+
+pub fn TodoService.create(self: &Self, dto: CreateTodoDto): Todo fails TodoError {
+    let now = self.clock.get().now_unix();
+    return self.repo.get().create(move dto.title, move dto.priority, move dto.slug, now);
+}
+
+pub fn TodoService.update(self: &Self, id: i64, dto: UpdateTodoDto): Todo fails TodoError {
+    return self.repo.get().update(id, move dto.title, move dto.priority, dto.completed);
+}
+
+pub fn TodoService.delete(self: &Self, id: i64): void fails TodoError {
+    return self.repo.get().delete(id);
+}
+
+pub fn TodoService.attach(
+    self: &Self,
+    id: i64,
+    filename: String,
+    size: usize,
+    note: String?
+): AttachmentInfo fails TodoError {
+    let fname = String.from(filename.view());
+    discard try self.repo.get().attach(id, move filename, size);
+    return ok(
+        AttachmentInfo {
+            todo_id: id,
+            filename: move fname,
+            size: size,
+            note: move note,
+        }
+    );
+}

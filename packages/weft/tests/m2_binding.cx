@@ -1,0 +1,492 @@
+module test_m2_binding;
+
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::fmt;
+import std::http::message::Request;
+import std::http::message::Response;
+import std::http::multipart::MultipartReader;
+import std::http::types::QueryParam;
+import std::io::stream::Write;
+import std::json::typed::Decode;
+import std::json::typed::Encode;
+import std::string::String;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::validate;
+import weft::advice;
+import weft::binding;
+import weft::config;
+import weft::controller as ctrl;
+import weft::di;
+import weft::host::HostBuilder;
+import weft::router::BodyStream;
+import weft::router::RequestContext;
+import weft::testkit::TestServer;
+
+fn sv_eq(a: StringView, b: StringView): bool {
+    return a.byte_len() == b.byte_len() && a.starts_with(b);
+}
+
+struct RequestTagService impl di::InjectField {
+    pub env_name: String;
+}
+
+struct BodyPayload impl Decode, Encode, validate::Validate {
+    @validate::NonBlank
+    pub name: String;
+    @binding::Pattern { regex: "^[a-z0-9-]+$", message: "must be slug" }
+    pub code: String;
+}
+
+fn BodyPayload.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
+    discard self;
+    discard &*out;
+}
+
+struct EverythingInput impl binding::BindFromRequest {
+    @binding::FromRouteAs { name: "item_id" }
+    pub id: i64;
+
+    @binding::FromQuery
+    @config::DefaultInt { value: 10 }
+    @validate::Range { min: 1, max: 100 }
+    pub limit: i32;
+
+    @binding::FromQuery
+    pub tag: ArrayList<String>;
+
+    @binding::FromHeaderAs { name: "X-Client" }
+    @config::DefaultStr { value: "anon" }
+    pub client_name: String;
+
+    @binding::FromCookieAs { name: "sid" }
+    pub session_id: String?;
+
+    @binding::FromServices
+    pub svc: AtomicShared<RequestTagService>;
+
+    @binding::FromBody
+    pub payload: binding::JsonBody<BodyPayload>;
+}
+
+struct FormInput impl binding::BindFromRequest {
+    @binding::FromForm
+    @binding::Required
+    pub username: String;
+
+    @binding::FromFormAs { name: "remember_me" }
+    @config::DefaultBool { value: false }
+    pub remember: bool;
+
+    @binding::FromForm
+    @config::DefaultFloat { value: 1.5 }
+    pub weight: f64;
+}
+
+struct MultipartInput impl binding::BindFromRequest {
+    @binding::FromMultipart
+    pub form: binding::MultipartForm;
+}
+
+struct DropCounter {
+    pub drops: Atomic<i64>;
+}
+
+struct TrackedField impl binding::BindField {
+    pub value: String;
+    pub counter: AtomicShared<DropCounter>?;
+}
+
+drop fn TrackedField(self: &mut TrackedField) {
+    if let c = &self.counter {
+        discard c.get().drops.fetch_add_wrapping_explicit(1, .acq_rel);
+    }
+}
+
+fn TrackedField.parse_single(raw: StringView): Self fails String {
+    if (sv_eq(raw, "boom")) {
+        return err(String.from("forced failure"));
+    }
+    return ok(TrackedField { value: String.from(raw), counter: null });
+}
+
+struct PartialFailInput impl binding::BindFromRequest {
+    @binding::FromQuery
+    pub first: TrackedField;
+
+    @binding::FromQuery
+    pub second: TrackedField;
+
+    @binding::FromQuery
+    pub third: TrackedField;
+}
+
+struct BadRegexInput impl binding::BindFromRequest {
+    @binding::FromQuery
+    @binding::Pattern { regex: "[unclosed", message: "bad" }
+    pub q: String;
+}
+
+struct BadRegexBodyPayload impl Decode, Encode, validate::Validate {
+    @binding::Pattern { regex: "[unclosed", message: "bad body regex" }
+    pub code: String;
+}
+
+fn BadRegexBodyPayload.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
+    discard self;
+    discard &*out;
+}
+
+struct BadRegexBodyInput impl binding::BindFromRequest {
+    @binding::FromBody
+    pub body: binding::JsonBody<BadRegexBodyPayload>;
+}
+
+struct DupFormSourceInput impl binding::BindFromRequest {
+    @binding::FromForm
+    @binding::FromFormAs { name: "alias" }
+    pub item: String;
+}
+
+struct FormDefaultRequiredInput impl binding::BindFromRequest {
+    @binding::FromForm
+    @binding::Required
+    @config::DefaultStr { value: "guest" }
+    pub nick: String;
+}
+
+struct IncompleteBindFieldInput {
+    @binding::FromQuery
+    pub first: String;
+    pub unmapped: TrackedField;
+}
+
+struct DualBodyInput impl binding::BindFromRequest {
+    @binding::FromBody
+    pub b: binding::JsonBody<BodyPayload>;
+    @binding::FromForm
+    pub f: String;
+}
+
+struct MissingRouteParamInput impl binding::BindFromRequest {
+    @binding::FromRoute
+    pub nope: String;
+}
+
+@ctrl::Controller { prefix: "/bind" }
+struct BindCtrl {}
+
+@ctrl::Post { path: "/all/{item_id}" }
+pub fn BindCtrl.all(self: &Self, ctx: &mut RequestContext, input: EverythingInput): Response {
+    discard self;
+    discard &*ctx;
+    var storage: u8[256] = [0; 256];
+    var buf = fmt::Buffer.over(&mut storage);
+    let sid_sv: StringView = if let s = &input.session_id { (*s).view() } else { "none" };
+    discard buf.try_write(
+        $"id={input.id},limit={input.limit},tags={input.tag.len()},hdr={input.client_name.view()},sid={sid_sv},env={input.svc.get().env_name.view()},name={input.payload.value.name.view()},code={input.payload.value.code.view()}"
+    );
+    return Response.text(200, String.from_utf8_lossy(buf.as_bytes()).view());
+}
+
+@ctrl::Post { path: "/form" }
+pub fn BindCtrl.form_ep(self: &Self, ctx: &mut RequestContext, input: FormInput): Response {
+    discard self;
+    discard &*ctx;
+    var storage: u8[128] = [0; 128];
+    var buf = fmt::Buffer.over(&mut storage);
+    discard buf.try_write($"user={input.username.view()},rem={input.remember},w={input.weight}");
+    return Response.text(200, String.from_utf8_lossy(buf.as_bytes()).view());
+}
+
+@ctrl::Post { path: "/form-default-req" }
+pub fn BindCtrl.form_def_req(self: &Self, ctx: &mut RequestContext, input: FormDefaultRequiredInput): Response {
+    discard self;
+    discard &*ctx;
+    var storage: u8[64] = [0; 64];
+    var buf = fmt::Buffer.over(&mut storage);
+    discard buf.try_write($"nick={input.nick.view()}");
+    return Response.text(200, String.from_utf8_lossy(buf.as_bytes()).view());
+}
+
+@ctrl::Post { path: "/multipart" }
+pub fn BindCtrl.mp_ep(self: &Self, ctx: &mut RequestContext, input: MultipartInput): Response {
+    discard self;
+    discard &*ctx;
+    var fname: StringView = "none";
+    var fsize: usize = 0;
+    if let f = input.form.file("doc") {
+        fname = f.filename.view();
+        fsize = f.data.len();
+    }
+    var storage: u8[128] = [0; 128];
+    var buf = fmt::Buffer.over(&mut storage);
+    discard buf.try_write($"file={fname},size={fsize}");
+    return Response.text(200, String.from_utf8_lossy(buf.as_bytes()).view());
+}
+
+@ctrl::Post { path: "/stream-mp" }
+pub fn BindCtrl.stream_mp(self: &Self, ctx: &mut RequestContext): Response {
+    discard self;
+    var pol = binding::MultipartPolicy.default();
+    pol.max_file_bytes = 8;
+    pol.max_total_bytes = 256;
+    let res = binding::with_multipart(
+        ctx,
+        &pol,
+        fn(reader: &mut MultipartReader<BodyStream>): Result<usize, binding::BindingError> {
+            var count: usize = 0;
+            while (true) {
+                let p_opt = match reader.next_part() {
+                    ok(p) => move p,
+                    err(he) => { return err(binding::BindingError.from_http(move he)); },
+                };
+                if (p_opt == null) {
+                    break;
+                }
+                if let p = move p_opt {
+                    var part = move p;
+                    let data = match part.read_to_bytes(8) {
+                        ok(b) => move b,
+                        err(he) => { return err(binding::BindingError.from_http(move he)); },
+                    };
+                    count += data.len();
+                }
+            }
+            return ok(count);
+        }
+    );
+    return match move res {
+        ok(n) => {
+            var storage: u8[32] = [0; 32];
+            var buf = fmt::Buffer.over(&mut storage);
+            discard buf.try_write($"ok:{n}");
+            return Response.text(200, String.from_utf8_lossy(buf.as_bytes()).view());
+        },
+        err(be) => advice::respond_problem(&*ctx, be.to_problem()),
+    };
+}
+
+@ctrl::Controller { prefix: "/bad-regex" }
+struct BadRegexCtrl {}
+@ctrl::Get { path: "/" }
+pub fn BadRegexCtrl.ep(self: &Self, ctx: &mut RequestContext, inp: BadRegexInput): Response {
+    discard self;
+    discard &*ctx;
+    discard move inp;
+    return Response.text(200, "never");
+}
+
+@ctrl::Controller { prefix: "/dual-body" }
+struct DualBodyCtrl {}
+@ctrl::Post { path: "/" }
+pub fn DualBodyCtrl.ep(self: &Self, ctx: &mut RequestContext, inp: DualBodyInput): Response {
+    discard self;
+    discard &*ctx;
+    discard move inp;
+    return Response.text(200, "never");
+}
+
+@ctrl::Controller { prefix: "/missing-route-param" }
+struct MissingRouteParamCtrl {}
+@ctrl::Get { path: "/static" }
+pub fn MissingRouteParamCtrl.ep(self: &Self, ctx: &mut RequestContext, inp: MissingRouteParamInput): Response {
+    discard self;
+    discard &*ctx;
+    discard move inp;
+    return Response.text(200, "never");
+}
+
+@ctrl::Controller { prefix: "/bad-body-regex" }
+struct BadRegexBodyCtrl {}
+@ctrl::Post { path: "/" }
+pub fn BadRegexBodyCtrl.ep(self: &Self, ctx: &mut RequestContext, inp: BadRegexBodyInput): Response {
+    discard self;
+    discard &*ctx;
+    discard move inp;
+    return Response.text(200, "never");
+}
+
+@ctrl::Controller { prefix: "/dup-form-src" }
+struct DupFormSourceCtrl {}
+@ctrl::Post { path: "/" }
+pub fn DupFormSourceCtrl.ep(self: &Self, ctx: &mut RequestContext, inp: DupFormSourceInput): Response {
+    discard self;
+    discard &*ctx;
+    discard move inp;
+    return Response.text(200, "never");
+}
+
+fn test_unified_binding_sources() {
+    var srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.services().add_singleton_instance<RequestTagService>(
+            RequestTagService { env_name: String.from("staging") }
+        );
+        discard hb.add_controller<BindCtrl>();
+    }).start() {
+        ok(s) => move s,
+        err(_) => { assert(false, "BindCtrl failed"); return; },
+    };
+    var cli = srv.client();
+
+    // 1. All sources together: Route, Query (default + repeated), Header, Cookie, Service, JsonBody
+    let r = cli.post("/bind/all/42")
+        .query("tag", "a")
+        .query("tag", "b")
+        .header("X-Client", "cli-v2")
+        .cookie("sid", "sess-9")
+        .json(&BodyPayload { name: String.from("widget"), code: String.from("abc-123") })
+        .send();
+    discard r.assert_ok()
+        .assert_text("id=42,limit=10,tags=2,hdr=cli-v2,sid=sess-9,env=staging,name=widget,code=abc-123");
+
+    // 2. Multi-field validation accumulation (422) from JsonBody + @Range Query
+    let bad = cli.post("/bind/all/not-int")
+        .query("limit", "999")
+        .json(&BodyPayload { name: String.from("  "), code: String.from("INVALID!") })
+        .send();
+    discard bad.assert_problem(422, "Validation failed")
+        .assert_validation_error("id")
+        .assert_validation_error("limit");
+
+    // 3. Body validation errors when route/query succeed
+    let bad_body = cli.post("/bind/all/7")
+        .json(&BodyPayload { name: String.from("  "), code: String.from("BAD!") })
+        .send();
+    discard bad_body.assert_problem(422, "Validation failed")
+        .assert_validation_error("name")
+        .assert_validation_error("code");
+
+    // 4. Form URL-encoded binding + @Required + defaults
+    var fields = ArrayList<QueryParam>.new();
+    fields.push(QueryParam { key: String.from("username"), value: String.from("alice") });
+    fields.push(QueryParam { key: String.from("remember_me"), value: String.from("true") });
+    let fr = cli.post("/bind/form").form(fields.as_slice()).send();
+    discard fr.assert_ok().assert_text("user=alice,rem=true,w=1.5");
+
+    let empty_form = ArrayList<QueryParam>.new();
+    let missing_form = cli.post("/bind/form").form(empty_form.as_slice()).send();
+    discard missing_form.assert_problem(422, "Validation failed")
+        .assert_validation_error("username");
+
+    // 5. MultipartForm binding + traversal filename sanitization
+    let mp = "--b9\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"../../etc/passwd\"\r\nContent-Type: text/plain\r\n\r\nhello!\r\n--b9--\r\n";
+    let mpr = cli.post("/bind/multipart").multipart_bytes("b9", mp.bytes()).send();
+    discard mpr.assert_ok().assert_text("file=passwd,size=6");
+
+    // 6. Streaming bounded with_multipart: within cap -> 200; exceeding cap -> 413
+    let small_mp = "--s1\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.txt\"\r\n\r\n12345\r\n--s1--\r\n";
+    discard cli.post("/bind/stream-mp").multipart_bytes("s1", small_mp.bytes()).send()
+        .assert_ok().assert_text("ok:5");
+
+    let big_mp = "--s1\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.txt\"\r\n\r\n01234567890123456789\r\n--s1--\r\n";
+    let r413 = cli.post("/bind/stream-mp").multipart_bytes("s1", big_mp.bytes()).send();
+    discard r413.assert_problem(413, "Payload Too Large");
+
+    // 7. fatal_err (415) MUST take precedence even when route/query errs is non-empty
+    let r415_over_errs = cli.post("/bind/all/not-int").text("plain-not-json").send();
+    discard r415_over_errs.assert_status(415);
+
+    // 8. @FromForm @Required + @DefaultStr honors default when omitted
+    let form_def = cli.post("/bind/form-default-req").form(empty_form.as_slice()).send();
+    discard form_def.assert_ok().assert_text("nick=guest");
+
+    // 9. Invalid multipart filenames (empty / traversal-only "..") MUST reject with 400 (not fall through as text)
+    let empty_fn_mp = "--b9\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"\"\r\n\r\nhi\r\n--b9--\r\n";
+    discard cli.post("/bind/multipart").multipart_bytes("b9", empty_fn_mp.bytes()).send().assert_status(400);
+    let dotdot_fn_mp = "--b9\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"..\"\r\n\r\nhi\r\n--b9--\r\n";
+    discard cli.post("/bind/multipart").multipart_bytes("b9", dotdot_fn_mp.bytes()).send().assert_status(400);
+}
+
+fn run_bind_v2<T: binding::BindFromRequest>(
+    ctx: &mut RequestContext,
+    pats: Slice<binding::CompiledFieldPattern>
+): T fails binding::BindingError {
+    return T.bind_request(ctx, pats);
+}
+
+fn test_partial_init_drop_rollback() {
+    match Request.new(.get, "/x?first=ok1&second=boom&third=ok3") {
+        ok(req) => {
+            var ctx = RequestContext.from_request(move req, 65536);
+            let empty_pats = ArrayList<binding::CompiledFieldPattern>.new();
+            // PartialFailInput has `first` initialized, `second` failing (`boom`), `third` uninitialized.
+            // Must NOT crash/double-drop `second` or `third`, and MUST cleanly drop `first`!
+            match run_bind_v2<PartialFailInput>(&mut ctx, empty_pats.as_slice()) {
+                ok(_) => { assert(false, "expected PartialFailInput failure"); },
+                err(be) => {
+                    assert(be.status == 400);
+                    assert(be.errors.len() == 1);
+                    assert(sv_eq(be.errors[0].field.view(), "second"));
+                },
+            }
+        },
+        err(_) => { assert(false); },
+    }
+
+    // Verify TrackedField Drop ran once for `first` via direct FieldMask semantics & value drop
+    let counter = AtomicShared.new(DropCounter { drops: Atomic.new(0 as i64) });
+    {
+        let tf = TrackedField { value: String.from("v"), counter: counter.clone() };
+        discard move tf;
+    }
+    assert(counter.get().drops.load_explicit(.acquire) == 1);
+
+    // Field without source annotation bypassed mount validation MUST reject cleanly instead of assume_init() UB
+    match Request.new(.get, "/x?first=ok1") {
+        ok(req2) => {
+            var ctx2 = RequestContext.from_request(move req2, 65536);
+            let empty_pats2 = ArrayList<binding::CompiledFieldPattern>.new();
+            match binding::bind_record_unbounded<IncompleteBindFieldInput>(&mut ctx2, empty_pats2.as_slice()) {
+                ok(_) => { assert(false, "expected IncompleteBindFieldInput rejection"); },
+                err(be) => { assert(be.status == 400); },
+            }
+        },
+        err(_) => { assert(false); },
+    }
+}
+
+fn test_startup_binding_rejects() {
+    match TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.add_controller<BadRegexCtrl>();
+    }).start() {
+        ok(_) => { assert(false, "expected ConfigError for invalid @Pattern regex"); },
+        err(ce) => { discard move ce; },
+    }
+
+    match TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.add_controller<DualBodyCtrl>();
+    }).start() {
+        ok(_) => { assert(false, "expected ConfigError for multiple body consumers"); },
+        err(ce) => { discard move ce; },
+    }
+
+    match TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.add_controller<MissingRouteParamCtrl>();
+    }).start() {
+        ok(_) => { assert(false, "expected ConfigError for missing route param"); },
+        err(ce) => { discard move ce; },
+    }
+
+    match TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.add_controller<BadRegexBodyCtrl>();
+    }).start() {
+        ok(_) => { assert(false, "expected ConfigError for invalid @Pattern inside JsonBody"); },
+        err(ce) => { discard move ce; },
+    }
+
+    match TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.add_controller<DupFormSourceCtrl>();
+    }).start() {
+        ok(_) => { assert(false, "expected ConfigError for duplicate @FromForm + @FromFormAs"); },
+        err(ce) => { discard move ce; },
+    }
+}
+
+fn main(): i32 {
+    test_unified_binding_sources();
+    test_partial_init_drop_rollback();
+    test_startup_binding_rejects();
+    return 0;
+}

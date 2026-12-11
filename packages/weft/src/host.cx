@@ -2,18 +2,34 @@
 /// DI middleware wiring, and multi-listener graceful serving (`weft::host`).
 module host;
 
+import advice::ErrorAdviceRegistry;
+import advice::ProblemConfig;
+import advice::ProblemDetails;
+import advice::install_error_advice;
+import binding::BindingError;
 import config::ConfigBind;
 import config::ConfigBuilder;
 import config::ConfigSnapshot;
 import config::register_configured;
 import controller::ControllerGroup;
-import controller::register;
-import controller::register_scoped;
+import controller::register_unified;
+import controller::register_unified_scoped;
+import controller::register_v2;
+import controller::register_v2_scoped;
 import di::ServiceCollection;
 import di::ServiceProvider;
+import filter::ActionFilter;
+import filter::FilterPhase;
+import filter::FilterRegistry;
+import filter::install_filter_registry;
+import filter::make_filter_entry;
 import h3 as weft_h3;
+import negotiate::CodecRegistry;
+import negotiate::NegotiationError;
+import negotiate::install_codec_registry;
 import router::App;
 import router::ConfigError;
+import router::ConfigErrorKind;
 import router::Next;
 import router::ReloadableTls;
 import router::RequestContext;
@@ -32,6 +48,7 @@ import std::net::quic;
 import std::net::tcp::TcpListener;
 import std::net::tls::ServerContext;
 import std::os::signal;
+import std::reflect::TypeId;
 import std::string::String;
 import std::string::StringView;
 import std::sync::AtomicShared;
@@ -95,11 +112,15 @@ enum BoundListener {
     h3 { endpoint: quic::Endpoint },
 }
 
-/// Fluent application host builder unifying config, DI, routes/controllers, listeners, and lifecycle hooks.
+/// Fluent application host builder unifying config, DI, routes/controllers, filters, error advice,
+/// content negotiation codecs, listeners, and lifecycle hooks.
 pub struct HostBuilder {
     cfg: ConfigBuilder;
     svcs: ServiceCollection;
     app_inner: App;
+    advice_reg: ErrorAdviceRegistry;
+    filter_reg: FilterRegistry;
+    codec_reg: CodecRegistry;
     limits_override: ServerLimits?;
     drain: Duration;
     hooks: ArrayList<LifecycleHook>;
@@ -122,15 +143,20 @@ pub struct Host {
     listeners: ArrayList<BoundListener?>;
     has_listeners: bool;
     listeners_consumed: bool;
+    hooks_started: bool;
+    hooks_stopped: bool;
     running: Atomic<bool>;
 }
 
-/// Creates a new `HostBuilder` with default `10s` drain timeout.
+/// Creates a new `HostBuilder` with default `10s` drain timeout and default error advice / filter / codec registries.
 pub fn Host.builder(): HostBuilder {
     return HostBuilder {
         cfg: ConfigBuilder.new(),
         svcs: ServiceCollection.new(),
         app_inner: App.new(),
+        advice_reg: ErrorAdviceRegistry.with_defaults(ProblemConfig.default()),
+        filter_reg: FilterRegistry.new(),
+        codec_reg: CodecRegistry.new(),
         limits_override: null,
         drain: Duration.from_secs(10),
         hooks: ArrayList<LifecycleHook>.new(),
@@ -261,6 +287,131 @@ pub fn HostBuilder.with_limits(self: &mut Self, limits: ServerLimits): &mut Self
     return move self;
 }
 
+/// Configures RFC 9457 `ProblemDetails` serialization (`include_trace_id`, `trace_header`,
+/// `expose_internal_details`, `validation_status`, etc.).
+pub fn HostBuilder.with_problem_config(self: &mut Self, cfg: ProblemConfig): &mut Self from self {
+    self.advice_reg.config = move cfg;
+    return move self;
+}
+
+/// Registers a D5 error advice function mapping `&E` to `ProblemDetails`.
+pub fn HostBuilder.on_error<E>(
+    self: &mut Self,
+    handler: fn(&E, &RequestContext): ProblemDetails
+): &mut Self from self {
+    self.advice_reg.handle<E>(handler);
+    return move self;
+}
+
+/// Registers a D5 error advice closure mapping `&E` to `ProblemDetails`.
+pub fn HostBuilder.on_error_fn<E, F: Fn(&E, &RequestContext): ProblemDetails + Share + Transfer>(
+    self: &mut Self,
+    handler: F
+): &mut Self from self {
+    self.advice_reg.handle_fn<E, F>(move handler);
+    return move self;
+}
+
+/// Registers a D5 error advice closure producing a full custom `Response`.
+pub fn HostBuilder.on_error_response<E, F: Fn(&E, &RequestContext): Response + Share + Transfer>(
+    self: &mut Self,
+    handler: F
+): &mut Self from self {
+    self.advice_reg.handle_response_fn<E, F>(move handler);
+    return move self;
+}
+
+/// Registers a catch-all D5 error advice fallback for unregistered error types.
+pub fn HostBuilder.set_error_fallback<F: Fn(TypeId, StringView, &RequestContext): ProblemDetails + Share + Transfer>(
+    self: &mut Self,
+    handler: F
+): &mut Self from self {
+    self.advice_reg.set_fallback<F>(move handler);
+    return move self;
+}
+
+/// Borrows the underlying `ErrorAdviceRegistry` for advanced customization.
+pub fn HostBuilder.advice(self: &mut Self): &mut ErrorAdviceRegistry from self {
+    return &mut self.advice_reg;
+}
+
+/// Registers a global D4 `ActionFilter` executed on every matched route.
+pub fn HostBuilder.add_filter<F: ActionFilter + Share + Transfer>(
+    self: &mut Self,
+    filter: F
+): &mut Self from self {
+    self.filter_reg.add_global<F>(move filter);
+    return move self;
+}
+
+/// Registers a global D4 `ActionFilter` with an explicit `order` override.
+pub fn HostBuilder.add_filter_at<F: ActionFilter + Share + Transfer>(
+    self: &mut Self,
+    order: i32,
+    filter: F
+): &mut Self from self {
+    let seq = self.filter_reg.alloc_seq();
+    var entry = make_filter_entry<F>("", .global, seq, move filter);
+    entry.order = order;
+    self.filter_reg.global_filters.push(move entry);
+    return move self;
+}
+
+/// Registers a global DI-scoped `ActionFilter` resolved per request via `ctx.shared_service<F>()`.
+pub fn HostBuilder.add_scoped_filter<F: ActionFilter>(
+    self: &mut Self,
+    phase: FilterPhase,
+    order: i32
+): &mut Self from self {
+    self.filter_reg.add_global_scoped<F>(phase, order);
+    return move self;
+}
+
+/// Registers a named singleton `ActionFilter` referenced by `@UseFilter` / `@UseFilters`.
+pub fn HostBuilder.add_named_filter<F: ActionFilter + Share + Transfer>(
+    self: &mut Self,
+    name: StringView,
+    filter: F
+): &mut Self from self {
+    self.filter_reg.register_named<F>(name, move filter);
+    return move self;
+}
+
+/// Registers a named DI-scoped `ActionFilter` referenced by `@UseFilter` / `@UseFilters`.
+pub fn HostBuilder.add_named_scoped_filter<F: ActionFilter>(
+    self: &mut Self,
+    name: StringView,
+    phase: FilterPhase,
+    order: i32
+): &mut Self from self {
+    self.filter_reg.register_named_scoped<F>(name, phase, order);
+    return move self;
+}
+
+/// Borrows the underlying D4 `FilterRegistry`.
+pub fn HostBuilder.filters(self: &mut Self): &mut FilterRegistry from self {
+    return &mut self.filter_reg;
+}
+
+/// Registers a custom D8 representation encoder for payload type `T` and media type `media_type`.
+pub fn HostBuilder.add_codec<T, F: Fn(&T): Result<ArrayList<u8>, String> + Share + Transfer>(
+    self: &mut Self,
+    media_type: StringView,
+    encoder: F
+): &mut Self from self {
+    if (!self.codec_reg.register_for<T, F>(media_type, move encoder)) {
+        self.deferred_errors.push(
+            ConfigError.of(.invalid_route, media_type, "invalid media type in HostBuilder.add_codec")
+        );
+    }
+    return move self;
+}
+
+/// Borrows the underlying D8 `CodecRegistry`.
+pub fn HostBuilder.codecs(self: &mut Self): &mut CodecRegistry from self {
+    return &mut self.codec_reg;
+}
+
 /// Registers singleton controller `C` (auto-wiring via `@weft::Inject` if not manually registered)
 /// and queues controller endpoint discovery for `build()`.
 pub fn HostBuilder.add_controller<C: meta::Record + Share + Transfer>(
@@ -272,7 +423,7 @@ pub fn HostBuilder.add_controller<C: meta::Record + Share + Transfer>(
         new fn [move _cap](app: &mut App, sp: &ServiceProvider): void fails ConfigError {
             discard _cap;
             let shared = try sp.shared<C>();
-            return register<C>(app, &shared);
+            return register_unified<C>(app, &shared);
         }
     );
     return move self;
@@ -289,7 +440,7 @@ pub fn HostBuilder.add_scoped_controller<C: meta::Record + Share + Transfer>(
         new fn [move _cap](app: &mut App, sp: &ServiceProvider): void fails ConfigError {
             discard _cap;
             discard sp;
-            return register_scoped<C>(app);
+            return register_unified_scoped<C>(app);
         }
     );
     return move self;
@@ -305,7 +456,7 @@ pub fn HostBuilder.add_controller_in<C: meta::Record + Share + Transfer>(
     self.controller_mounters.push(
         new fn [move grp](app: &mut App, sp: &ServiceProvider): void fails ConfigError {
             let shared = try sp.shared<C>();
-            return grp.register<C>(app, &shared);
+            return grp.register_unified<C>(app, &shared);
         }
     );
     return move self;
@@ -321,7 +472,71 @@ pub fn HostBuilder.add_scoped_controller_in<C: meta::Record + Share + Transfer>(
     self.controller_mounters.push(
         new fn [move grp](app: &mut App, sp: &ServiceProvider): void fails ConfigError {
             discard sp;
-            return grp.register_scoped<C>(app);
+            return grp.register_unified_scoped<C>(app);
+        }
+    );
+    return move self;
+}
+
+/// Registers singleton controller `C` requiring explicit M2 `BindFromRequest` inputs (`JsonBody<T>`, etc.).
+pub fn HostBuilder.add_controller_v2<C: meta::Record + Share + Transfer>(
+    self: &mut Self
+): &mut Self from self {
+    self.svcs.try_add_singleton_auto<C>();
+    let _cap: u8 = 0;
+    self.controller_mounters.push(
+        new fn [move _cap](app: &mut App, sp: &ServiceProvider): void fails ConfigError {
+            discard _cap;
+            let shared = try sp.shared<C>();
+            return register_v2<C>(app, &shared);
+        }
+    );
+    return move self;
+}
+
+/// Registers scoped controller `C` requiring explicit M2 `BindFromRequest` inputs (`JsonBody<T>`, etc.).
+pub fn HostBuilder.add_scoped_controller_v2<C: meta::Record + Share + Transfer>(
+    self: &mut Self
+): &mut Self from self {
+    self.svcs.try_add_scoped_auto<C>();
+    let _cap: u8 = 0;
+    self.controller_mounters.push(
+        new fn [move _cap](app: &mut App, sp: &ServiceProvider): void fails ConfigError {
+            discard _cap;
+            discard sp;
+            return register_v2_scoped<C>(app);
+        }
+    );
+    return move self;
+}
+
+/// Registers singleton controller `C` (`BindFromRequest`) under `group`.
+pub fn HostBuilder.add_controller_v2_in<C: meta::Record + Share + Transfer>(
+    self: &mut Self,
+    group: &ControllerGroup
+): &mut Self from self {
+    self.svcs.try_add_singleton_auto<C>();
+    let grp = group.clone();
+    self.controller_mounters.push(
+        new fn [move grp](app: &mut App, sp: &ServiceProvider): void fails ConfigError {
+            let shared = try sp.shared<C>();
+            return grp.register_v2<C>(app, &shared);
+        }
+    );
+    return move self;
+}
+
+/// Registers scoped controller `C` (`BindFromRequest`) under `group`.
+pub fn HostBuilder.add_scoped_controller_v2_in<C: meta::Record + Share + Transfer>(
+    self: &mut Self,
+    group: &ControllerGroup
+): &mut Self from self {
+    self.svcs.try_add_scoped_auto<C>();
+    let grp = group.clone();
+    self.controller_mounters.push(
+        new fn [move grp](app: &mut App, sp: &ServiceProvider): void fails ConfigError {
+            discard sp;
+            return grp.register_v2_scoped<C>(app);
         }
     );
     return move self;
@@ -376,6 +591,11 @@ pub fn HostBuilder.bind_h3(
 ): &mut Self from self {
     self.listener_specs.push(ListenerSpec.h3 { addr: addr, identity: move identity });
     return move self;
+}
+
+/// Returns `true` if at least one HTTP/HTTPS/H3 listener has been configured on `self`.
+pub fn HostBuilder.has_listeners(self: &Self): bool {
+    return !self.listener_specs.is_empty();
 }
 
 /// Sets the graceful shutdown drain timeout (default `10s`).
@@ -458,6 +678,35 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
             ctx.attach_di_scope((move scope).into_handle());
             return next.run(ctx);
         }
+    );
+
+    // 5.5. Register default BindingError & NegotiationError advice if not overridden and install
+    // D5 ErrorAdviceRegistry, D4 FilterRegistry, and D8 CodecRegistry BEFORE controller mounting.
+    if (!self.advice_reg.has<BindingError>()) {
+        self.advice_reg.handle<BindingError>(
+            fn(e: &BindingError, _ctx: &RequestContext): ProblemDetails {
+                return e.to_problem();
+            }
+        );
+    }
+    if (!self.advice_reg.has<NegotiationError>()) {
+        self.advice_reg.handle<NegotiationError>(
+            fn(e: &NegotiationError, _ctx: &RequestContext): ProblemDetails {
+                return e.to_problem();
+            }
+        );
+    }
+    install_error_advice(
+        &mut self.app_inner,
+        memory::replace(&mut self.advice_reg, ErrorAdviceRegistry.new(ProblemConfig.default()))
+    );
+    install_filter_registry(
+        &mut self.app_inner,
+        memory::replace(&mut self.filter_reg, FilterRegistry.new())
+    );
+    install_codec_registry(
+        &mut self.app_inner,
+        memory::replace(&mut self.codec_reg, CodecRegistry.new())
     );
 
     // 6. Mount all registered singleton and scoped controllers.
@@ -582,9 +831,21 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
             listeners: move bound_listeners,
             has_listeners: has_any,
             listeners_consumed: false,
+            hooks_started: false,
+            hooks_stopped: false,
             running: Atomic<bool>.new(false),
         }
     );
+}
+
+/// Clones the underlying root `ServiceProvider` (`Arc` bump).
+pub fn Host.service_provider_clone(self: &Self): ServiceProvider {
+    return self.sp.clone();
+}
+
+/// Clones the shared `AtomicShared<App>` handle.
+pub fn Host.app_shared_clone(self: &Self): AtomicShared<App> {
+    return self.app_shared.clone();
 }
 
 /// Borrows the validated root `ServiceProvider`.
@@ -651,29 +912,13 @@ fn serve_bound_listener(
     }
 }
 
-/// Runs forward `on_start` hooks (rolling back `(k-1)..=0` `on_stop` on failure at hook `k`),
-/// serves all bound listeners until `ctx` cancellation/deadline or listener error, cancels
-/// siblings via child `CancelSource`, and runs all `on_stop` hooks in reverse order with a
-/// bounded teardown context.
-///
-/// @fails Returns `ConfigError` on concurrent/re-entrant `run`, exhausted listeners, hook startup
-/// failure, or fatal listener error.
-pub fn Host.run(self: &mut Self, ctx: &Context) fails ConfigError {
-    if (self.running.swap_explicit(true, .acq_rel)) {
-        return err(ConfigError.of(.host_lifecycle, "run", "Host.run is already running"));
-    }
-    if (self.has_listeners && self.listeners_consumed) {
-        self.running.store_explicit(false, .release);
-        return err(
-            ConfigError.of(.host_lifecycle, "run", "Host listeners were already consumed by an earlier run")
-        );
-    }
-    if (ctx.is_done()) {
-        self.running.store_explicit(false, .release);
+/// Executes forward `on_start` hooks (rolling back `(k-1)..=0` `on_stop` on failure at hook `k`).
+/// Intended for split lifecycle hosts (`TestServer`) or custom supervision loops.
+pub fn Host.run_start_hooks(self: &mut Self, ctx: &Context) fails ConfigError {
+    if (self.hooks_started) {
         return ok();
     }
-
-    // 1. Run forward start hooks, rolling back completed hooks in reverse on failure.
+    self.hooks_started = true;
     var hi: usize = 0;
     while (hi < self.hooks.len()) {
         if let st = &self.hooks[hi].start {
@@ -688,15 +933,17 @@ pub fn Host.run(self: &mut Self, ctx: &Context) fails ConfigError {
                             stop_fn(&self.sp, &rb_ctx);
                         }
                     }
-                    self.running.store_explicit(false, .release);
+                    self.hooks_stopped = true;
                     return err(move e);
                 },
             }
         }
         hi += 1;
     }
+    return ok();
+}
 
-    // 2. Serve bound listeners.
+fn Host.run_listeners_core(self: &mut Self, ctx: &Context) fails ConfigError {
     var taken = ArrayList<BoundListener>.new();
     var li: usize = 0;
     while (li < self.listeners.len()) {
@@ -792,7 +1039,35 @@ pub fn Host.run(self: &mut Self, ctx: &Context) fails ConfigError {
         }
     }
 
-    // 3. Run ALL stop hooks in reverse order under a bounded teardown deadline.
+    if let err_out = move run_err {
+        return err(move err_out);
+    }
+    return ok();
+}
+
+/// Serves all bound listeners until `ctx` cancellation or error (without running start/stop hooks).
+pub fn Host.run_listeners_only(self: &mut Self, ctx: &Context) fails ConfigError {
+    if (self.running.swap_explicit(true, .acq_rel)) {
+        return err(ConfigError.of(.host_lifecycle, "run_listeners_only", "Host is already running"));
+    }
+    if (self.has_listeners && self.listeners_consumed) {
+        self.running.store_explicit(false, .release);
+        return err(
+            ConfigError.of(.host_lifecycle, "run_listeners_only", "Host listeners were already consumed")
+        );
+    }
+    let res = self.run_listeners_core(ctx);
+    self.running.store_explicit(false, .release);
+    return move res;
+}
+
+/// Executes all `on_stop` hooks in reverse registration order under a bounded teardown deadline
+/// (`idempotent` if already stopped or rolled back).
+pub fn Host.run_stop_hooks(self: &mut Self) {
+    if (!self.hooks_started || self.hooks_stopped) {
+        return;
+    }
+    self.hooks_stopped = true;
     let stop_ctx = Context.timeout(self.drain);
     var si = self.hooks.len();
     while (si > 0) {
@@ -801,12 +1076,42 @@ pub fn Host.run(self: &mut Self, ctx: &Context) fails ConfigError {
             stop_fn(&self.sp, &stop_ctx);
         }
     }
+}
 
-    self.running.store_explicit(false, .release);
-    if let err_out = move run_err {
-        return err(move err_out);
+/// Runs forward `on_start` hooks (rolling back `(k-1)..=0` `on_stop` on failure at hook `k`),
+/// serves all bound listeners until `ctx` cancellation/deadline or listener error, cancels
+/// siblings via child `CancelSource`, and runs all `on_stop` hooks in reverse order with a
+/// bounded teardown context.
+///
+/// @fails Returns `ConfigError` on concurrent/re-entrant `run`, exhausted listeners, hook startup
+/// failure, or fatal listener error.
+pub fn Host.run(self: &mut Self, ctx: &Context) fails ConfigError {
+    if (self.running.swap_explicit(true, .acq_rel)) {
+        return err(ConfigError.of(.host_lifecycle, "run", "Host.run is already running"));
     }
-    return ok();
+    if (self.has_listeners && self.listeners_consumed) {
+        self.running.store_explicit(false, .release);
+        return err(
+            ConfigError.of(.host_lifecycle, "run", "Host listeners were already consumed by an earlier run")
+        );
+    }
+    if (ctx.is_done()) {
+        self.running.store_explicit(false, .release);
+        return ok();
+    }
+
+    match self.run_start_hooks(ctx) {
+        ok() => {},
+        err(e) => {
+            self.running.store_explicit(false, .release);
+            return err(move e);
+        },
+    }
+
+    let listener_res = self.run_listeners_core(ctx);
+    self.run_stop_hooks();
+    self.running.store_explicit(false, .release);
+    return move listener_res;
 }
 
 /// Runs `self.run(&sig_ctx)` wired to `SIGINT` and `SIGTERM` (`std::os::signal::cancel_on`),

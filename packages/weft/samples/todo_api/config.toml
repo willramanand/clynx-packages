@@ -1,0 +1,4 @@
+[todo]
+default_page_size = 20
+page_limit = 50
+api_key = "dev-local-key"

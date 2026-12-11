@@ -26,12 +26,12 @@ Design: `docs/architecture/weft.md`. Steps gate on build + touched tests; networ
 - [x] D3 Typed layered config
 
 ## M2 — MVC ergonomics
-- [ ] D4 Filters / interceptors
-- [ ] D5 Error advice
-- [ ] D6 Binding v2
-- [ ] D8 Content negotiation
-- [ ] D9 Test kit
-- [ ] Sample `samples/todo_api` (D1–D9)
+- [x] D4 Filters / interceptors
+- [x] D5 Error advice
+- [x] D6 Binding v2
+- [x] D8 Content negotiation
+- [x] D9 Test kit
+- [x] Sample `samples/todo_api` (D1–D9)
 
 ## M3 — Platform
 - [ ] D10 OpenAPI

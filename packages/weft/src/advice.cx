@@ -1,0 +1,1049 @@
+/// Typed Error Advice (`ErrorAdviceRegistry` keyed by `std::reflect::TypeId`),
+/// RFC 9457 `ProblemDetails` builder & serializer, `IntoActionResult` dispatch,
+/// dev/prod 5xx detail redaction, and request trace ID propagation (`weft::advice`).
+module advice;
+
+import router::App;
+import router::ConfigError;
+import router::ConfigErrorKind;
+import router::RequestContext;
+import std::collection::ArrayList;
+import std::fmt;
+import std::http::message;
+import std::http::message::Response;
+import std::http::types::HttpError;
+import std::http::types::HttpErrorKind;
+import std::io::buffered::ByteWriter;
+import std::io::error::Error as IoError;
+import std::json::document::parse as parse_json;
+import std::json::error::Error as JsonError;
+import std::json::writer::Format;
+import std::json::writer::WriteError;
+import std::json::writer::Writer;
+import std::memory::core as memory;
+import std::ops;
+import std::reflect;
+import std::reflect::TypeId;
+import std::reflect::TypeMap;
+import std::string;
+import std::string::String;
+import std::string::StringView;
+import std::string::view;
+import std::validate;
+import std::validate::ValidationErrors;
+
+fn eq_sv(a: StringView, b: StringView): bool {
+    let ab = a.bytes();
+    let bb = b.bytes();
+    if (ab.len() != bb.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < ab.len()) {
+        if (ab[i] != bb[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn is_reserved_problem_key(key: StringView): bool {
+    return eq_sv(key, "type")
+        || eq_sv(key, "title")
+        || eq_sv(key, "status")
+        || eq_sv(key, "detail")
+        || eq_sv(key, "instance")
+        || eq_sv(key, "traceId")
+        || eq_sv(key, "errors")
+        || eq_sv(key, "errorDetails");
+}
+
+/// Validates an incoming trace/request ID token (1..=128 printable ASCII chars, no CR/LF/NUL/whitespace).
+pub fn sanitize_trace_id(raw: StringView): String? {
+    let b = raw.bytes();
+    if (b.len() == 0 || b.len() > 128) {
+        return null;
+    }
+    var i: usize = 0;
+    while (i < b.len()) {
+        let ch = b[i];
+        if (ch < 33 || ch > 126) {
+            return null;
+        }
+        i += 1;
+    }
+    return String.from(raw);
+}
+
+/// Extracts and validates the active request trace ID from `ctx.trace_id` or `trace_header`.
+pub fn resolve_trace_id(ctx: &RequestContext, trace_header: StringView): String? {
+    if (!ctx.trace_id.is_empty()) {
+        if let clean = sanitize_trace_id(ctx.trace_id.view()) {
+            return move clean;
+        }
+    }
+    if (!trace_header.is_empty()) {
+        if let hdr = ctx.req.header(trace_header) {
+            if let clean = sanitize_trace_id(hdr) {
+                return move clean;
+            }
+        }
+    }
+    return null;
+}
+
+// --- RFC 9457 ProblemDetails ---
+
+/// Field-level structured validation or binding failure included in `ProblemDetails`.
+pub struct ProblemFieldError impl unsafe Share, unsafe Transfer {
+    /// Field or source path (for example `"title"`, `"query.limit"`, `"body.slug"`).
+    pub field: String;
+    /// Machine-readable error code (for example `"required"`, `"length"`, `"range"`, `"pattern"`).
+    pub code: String;
+    /// Human-readable error message.
+    pub message: String;
+}
+
+/// Extension value allowed inside RFC 9457 `ProblemDetails.extensions`.
+pub enum ProblemExtValue impl unsafe Share, unsafe Transfer {
+    str { val: String },
+    int { val: i64 },
+    float { val: f64 },
+    bool { val: bool },
+    raw_json { val: String },
+}
+
+/// Top-level RFC 9457 extension member `(key, value)`.
+pub struct ProblemExtension impl unsafe Share, unsafe Transfer {
+    /// Extension member name (reserved RFC 9457 member names are ignored when serialized).
+    pub key: String;
+    /// Typed extension member value.
+    pub value: ProblemExtValue;
+}
+
+/// Typed RFC 9457 Problem Details payload (`Content-Type: application/problem+json`).
+///
+/// SAFETY: All contained strings, vectors, and extension enums are owned value types.
+pub struct ProblemDetails impl fmt::Describe, IntoActionResult, unsafe Share, unsafe Transfer {
+    pub status: u16;
+    pub type_uri: String;
+    pub title: String;
+    pub detail: String;
+    pub instance: String;
+    pub trace_id: String?;
+    pub errors: ArrayList<ProblemFieldError>;
+    pub extensions: ArrayList<ProblemExtension>;
+}
+
+/// Creates a `ProblemDetails` with `(status, title)` and `"about:blank"` type URI.
+pub fn ProblemDetails.new(status: u16, title: StringView): Self {
+    return ProblemDetails {
+        status: status,
+        type_uri: String.from("about:blank"),
+        title: String.from(title),
+        detail: String.new(),
+        instance: String.new(),
+        trace_id: null,
+        errors: ArrayList<ProblemFieldError>.new(),
+        extensions: ArrayList<ProblemExtension>.new(),
+    };
+}
+
+/// Creates a `ProblemDetails` with explicit `(status, type_uri, title, detail)`.
+pub fn ProblemDetails.of(
+    status: u16,
+    type_uri: StringView,
+    title: StringView,
+    detail: StringView
+): Self {
+    let t = if (type_uri.byte_len() == 0) { "about:blank" } else { type_uri };
+    return ProblemDetails {
+        status: status,
+        type_uri: String.from(t),
+        title: String.from(title),
+        detail: String.from(detail),
+        instance: String.new(),
+        trace_id: null,
+        errors: ArrayList<ProblemFieldError>.new(),
+        extensions: ArrayList<ProblemExtension>.new(),
+    };
+}
+
+/// Creates a generic redacted `500 Internal Server Error` problem.
+pub fn ProblemDetails.internal_redacted(): Self {
+    return ProblemDetails.new(500, "Internal Server Error")
+        .with_detail("An unexpected internal error occurred");
+}
+
+pub fn ProblemDetails.with_detail(self: Self, detail: StringView): Self {
+    var next = move self;
+    next.detail = String.from(detail);
+    return move next;
+}
+
+pub fn ProblemDetails.with_type(self: Self, type_uri: StringView): Self {
+    var next = move self;
+    next.type_uri = if (type_uri.byte_len() == 0) {
+        String.from("about:blank")
+    } else {
+        String.from(type_uri)
+    };
+    return move next;
+}
+
+pub fn ProblemDetails.with_instance(self: Self, instance: StringView): Self {
+    var next = move self;
+    next.instance = String.from(instance);
+    return move next;
+}
+
+pub fn ProblemDetails.with_trace_id(self: Self, trace_id: StringView): Self {
+    var next = move self;
+    if let clean = sanitize_trace_id(trace_id) {
+        next.trace_id = move clean;
+    }
+    return move next;
+}
+
+pub fn ProblemDetails.add_field_error(
+    self: &mut Self,
+    field: StringView,
+    code: StringView,
+    message: StringView
+) {
+    self.errors.push(
+        ProblemFieldError {
+            field: String.from(field),
+            code: String.from(code),
+            message: String.from(message),
+        }
+    );
+}
+
+pub fn ProblemDetails.with_field_error(
+    self: Self,
+    field: StringView,
+    code: StringView,
+    message: StringView
+): Self {
+    var next = move self;
+    next.errors.push(
+        ProblemFieldError {
+            field: String.from(field),
+            code: String.from(code),
+            message: String.from(message),
+        }
+    );
+    return move next;
+}
+
+pub fn ProblemDetails.with_validation_errors(self: Self, errs: &ValidationErrors): Self {
+    var next = move self;
+    var i: usize = 0;
+    while (i < errs.items.len()) {
+        next.errors.push(
+            ProblemFieldError {
+                field: String.from(errs.items[i].field.view()),
+                code: String.from("validation"),
+                message: String.from(errs.items[i].message.view()),
+            }
+        );
+        i += 1;
+    }
+    return move next;
+}
+
+pub fn ProblemDetails.with_ext_str(self: Self, key: StringView, val: StringView): Self {
+    if (is_reserved_problem_key(key) || key.byte_len() == 0) {
+        return move self;
+    }
+    var next = move self;
+    next.extensions.push(
+        ProblemExtension {
+            key: String.from(key),
+            value: ProblemExtValue.str { val: String.from(val) },
+        }
+    );
+    return move next;
+}
+
+pub fn ProblemDetails.with_ext_int(self: Self, key: StringView, val: i64): Self {
+    if (is_reserved_problem_key(key) || key.byte_len() == 0) {
+        return move self;
+    }
+    var next = move self;
+    next.extensions.push(
+        ProblemExtension {
+            key: String.from(key),
+            value: ProblemExtValue.int { val: val },
+        }
+    );
+    return move next;
+}
+
+pub fn ProblemDetails.with_ext_float(self: Self, key: StringView, val: f64): Self {
+    if (is_reserved_problem_key(key) || key.byte_len() == 0) {
+        return move self;
+    }
+    var next = move self;
+    next.extensions.push(
+        ProblemExtension {
+            key: String.from(key),
+            value: ProblemExtValue.float { val: val },
+        }
+    );
+    return move next;
+}
+
+pub fn ProblemDetails.with_ext_bool(self: Self, key: StringView, val: bool): Self {
+    if (is_reserved_problem_key(key) || key.byte_len() == 0) {
+        return move self;
+    }
+    var next = move self;
+    next.extensions.push(
+        ProblemExtension {
+            key: String.from(key),
+            value: ProblemExtValue.bool { val: val },
+        }
+    );
+    return move next;
+}
+
+pub fn ProblemDetails.with_ext_raw_json(self: Self, key: StringView, raw_json: StringView): Self {
+    if (is_reserved_problem_key(key) || key.byte_len() == 0) {
+        return move self;
+    }
+    var next = move self;
+    next.extensions.push(
+        ProblemExtension {
+            key: String.from(key),
+            value: ProblemExtValue.raw_json { val: String.from(raw_json) },
+        }
+    );
+    return move next;
+}
+
+pub fn ProblemDetails.description(self: &Self): StringView {
+    if (!self.detail.is_empty()) {
+        return self.detail.view();
+    }
+    return self.title.view();
+}
+
+fn write_problem_details_json(w: &mut Writer, p: &ProblemDetails) fails WriteError<IoError> {
+    try w.begin_object();
+    try w.key_view("type");
+    let t = if (p.type_uri.is_empty()) { "about:blank" } else { p.type_uri.view() };
+    try w.string_view(t);
+
+    try w.key_view("title");
+    try w.string_view(p.title.view());
+
+    try w.key_view("status");
+    try w.int(p.status as i64);
+
+    if (!p.detail.is_empty()) {
+        try w.key_view("detail");
+        try w.string_view(p.detail.view());
+    }
+    if (!p.instance.is_empty()) {
+        try w.key_view("instance");
+        try w.string_view(p.instance.view());
+    }
+    if let tid = &p.trace_id {
+        try w.key_view("traceId");
+        try w.string_view((*tid).view());
+    }
+
+    if (!p.errors.is_empty()) {
+        // Grouped `"errors": { "<field>": ["<message>", ...] }` compatible with std::validate
+        try w.key_view("errors");
+        try w.begin_object();
+        var i: usize = 0;
+        while (i < p.errors.len()) {
+            let f = p.errors[i].field.view();
+            var seen = false;
+            var k: usize = 0;
+            while (k < i) {
+                if (eq_sv(p.errors[k].field.view(), f)) {
+                    seen = true;
+                    break;
+                }
+                k += 1;
+            }
+            if (!seen) {
+                try w.key_view(f);
+                try w.begin_array();
+                var j = i;
+                while (j < p.errors.len()) {
+                    if (eq_sv(p.errors[j].field.view(), f)) {
+                        try w.string_view(p.errors[j].message.view());
+                    }
+                    j += 1;
+                }
+                try w.end_array();
+            }
+            i += 1;
+        }
+        try w.end_object();
+
+        // Detailed `"errorDetails": [{ "field", "code", "message" }, ...]`
+        try w.key_view("errorDetails");
+        try w.begin_array();
+        var di: usize = 0;
+        while (di < p.errors.len()) {
+            try w.begin_object();
+            try w.key_view("field");
+            try w.string_view(p.errors[di].field.view());
+            try w.key_view("code");
+            try w.string_view(p.errors[di].code.view());
+            try w.key_view("message");
+            try w.string_view(p.errors[di].message.view());
+            try w.end_object();
+            di += 1;
+        }
+        try w.end_array();
+    }
+
+    var ei: usize = 0;
+    while (ei < p.extensions.len()) {
+        let ext = &p.extensions[ei];
+        if (!is_reserved_problem_key(ext.key.view()) && !ext.key.is_empty()) {
+            match &ext.value {
+                .str { val } => {
+                    try w.key_view(ext.key.view());
+                    try w.string_view((*val).view());
+                },
+                .int { val } => {
+                    try w.key_view(ext.key.view());
+                    try w.int(*val);
+                },
+                .float { val } => {
+                    try w.key_view(ext.key.view());
+                    try w.float(*val);
+                },
+                .bool { val } => {
+                    try w.key_view(ext.key.view());
+                    try w.boolean(*val);
+                },
+                .raw_json { val } => {
+                    match parse_json((*val).view()) {
+                        ok(doc) => {
+                            try w.key_view(ext.key.view());
+                            try w.value(doc.root());
+                        },
+                        err(_) => {},
+                    }
+                },
+            }
+        }
+        ei += 1;
+    }
+
+    try w.end_object();
+    return w.finish();
+}
+
+/// Serializes `self` as RFC 9457 JSON.
+pub fn ProblemDetails.to_json_string(self: &Self): String {
+    var sink = ByteWriter.new();
+    var write_ok = true;
+    {
+        var w = Writer.new(&mut sink, Format.compact());
+        let res: Result<void, WriteError<IoError>> = write_problem_details_json(&mut w, self);
+        match res {
+            ok() => {},
+            err(_) => {
+                write_ok = false;
+            },
+        }
+    }
+    if (!write_ok) {
+        return String.from(
+            "{\"type\":\"about:blank\",\"title\":\"Internal Server Error\",\"status\":500}"
+        );
+    }
+    match String.from_utf8((move sink).into_bytes()) {
+        ok(s) => {
+            return move s;
+        },
+        err(_) => {
+            return String.from(
+                "{\"type\":\"about:blank\",\"title\":\"Internal Server Error\",\"status\":500}"
+            );
+        },
+    }
+}
+
+/// Converts `self` to an `application/problem+json` HTTP `Response`.
+pub fn ProblemDetails.into_response(self: Self): Response {
+    let payload = self.to_json_string();
+    var resp = Response.problem_json(self.status, move payload);
+    if let tid = &self.trace_id {
+        if let clean = sanitize_trace_id((*tid).view()) {
+            discard resp.headers.set("X-Request-Id", clean.view());
+        }
+    }
+    return move resp;
+}
+
+// --- Problem Configuration & Normalization ---
+
+/// Global environment policy controlling RFC 9457 serialization, redaction, and trace headers.
+///
+/// SAFETY: Holds only scalar flags and an owned `String` configuration label.
+pub struct ProblemConfig impl unsafe Share, unsafe Transfer {
+    /// When `false` (production default), 5xx internal error details are redacted.
+    pub expose_internal_details: bool;
+    /// When `true` (default), includes sanitized `traceId` in JSON body and trace header.
+    pub include_trace_id: bool;
+    /// HTTP header inspected and echoed for request correlation (default `"X-Request-Id"`).
+    pub trace_header: String;
+    /// Default problem type base URI (default `"about:blank"`).
+    pub default_type_base: String;
+    /// Default HTTP status for validation failures (`422` default).
+    pub validation_status: u16;
+}
+
+/// Production-safe default `ProblemConfig` (redacts 5xx details, enables trace correlation, 422 validation).
+pub fn ProblemConfig.default(): Self {
+    return ProblemConfig {
+        expose_internal_details: false,
+        include_trace_id: true,
+        trace_header: String.from("X-Request-Id"),
+        default_type_base: String.from("about:blank"),
+        validation_status: 422,
+    };
+}
+
+/// Development/test `ProblemConfig` exposing full 5xx details.
+pub fn ProblemConfig.development(): Self {
+    return ProblemConfig {
+        expose_internal_details: true,
+        include_trace_id: true,
+        trace_header: String.from("X-Request-Id"),
+        default_type_base: String.from("about:blank"),
+        validation_status: 422,
+    };
+}
+
+/// Clones `self`.
+pub fn ProblemConfig.clone(self: &Self): Self {
+    return ProblemConfig {
+        expose_internal_details: self.expose_internal_details,
+        include_trace_id: self.include_trace_id,
+        trace_header: String.from(self.trace_header.view()),
+        default_type_base: String.from(self.default_type_base.view()),
+        validation_status: self.validation_status,
+    };
+}
+
+/// Applies `cfg` policy onto `problem` (`instance`, `trace_id`, 5xx redaction) and renders a `Response`.
+pub fn normalize_and_respond(
+    problem: ProblemDetails,
+    cfg: &ProblemConfig,
+    ctx: &RequestContext
+): Response {
+    var p = move problem;
+    if (p.instance.is_empty() && !ctx.req.uri.path.is_empty()) {
+        p.instance = String.from(ctx.req.uri.path.view());
+    }
+    if (cfg.include_trace_id && p.trace_id == null) {
+        if let tid = resolve_trace_id(ctx, cfg.trace_header.view()) {
+            p.trace_id = move tid;
+        }
+    }
+    if (p.status >= 500 && !cfg.expose_internal_details) {
+        p.detail = String.from("An unexpected internal error occurred");
+        p.errors.clear();
+        p.extensions.clear();
+    }
+    let trace_copy = if let tid = &p.trace_id { String.from((*tid).view()) } else { String.new() };
+    let payload = p.to_json_string();
+    var resp = Response.problem_json(p.status, move payload);
+    if (cfg.include_trace_id && !trace_copy.is_empty() && !cfg.trace_header.is_empty()) {
+        discard resp.headers.set(cfg.trace_header.view(), trace_copy.view());
+    }
+    return move resp;
+}
+
+// --- Typed ErrorAdviceRegistry keyed by std::reflect::TypeId ---
+
+/// Type-erased error handler returning RFC 9457 `ProblemDetails`.
+pub type AdviceHandlerFn = own Fn(const u8*, &RequestContext): ProblemDetails;
+/// Type-erased error handler returning an arbitrary `Response`.
+pub type AdviceResponseFn = own Fn(const u8*, &RequestContext): Response;
+/// Catch-all fallback handler invoked when no concrete `TypeId` matches.
+pub type AdviceFallbackFn = own Fn(TypeId, StringView, &RequestContext): ProblemDetails;
+
+enum AdviceEntry {
+    problem { cb: AdviceHandlerFn },
+    response { cb: AdviceResponseFn },
+}
+
+/// Registry of typed exception/error advice handlers keyed by `std::reflect::TypeId`.
+///
+/// SAFETY: All registered closures require `Share + Transfer` at registration time and the registry
+/// is read-only across worker threads during request dispatch. Pointer casts are strictly gated
+/// by `reflect::type_id<E>()` equality.
+pub struct ErrorAdviceRegistry impl unsafe Share, unsafe Transfer {
+    handlers: TypeMap<AdviceEntry>;
+    fallback: AdviceFallbackFn?;
+    pub config: ProblemConfig;
+}
+
+/// Creates an empty `ErrorAdviceRegistry` with `cfg`.
+pub fn ErrorAdviceRegistry.new(cfg: ProblemConfig): Self {
+    return ErrorAdviceRegistry {
+        handlers: TypeMap<AdviceEntry>.new(),
+        fallback: null,
+        config: move cfg,
+    };
+}
+
+fn map_http_error(e: &HttpError, _ctx: &RequestContext): ProblemDetails {
+    let status: u16 = match e.kind {
+        .body_too_large => 413,
+        .unsupported_media_type => 415,
+        .timeout => 408,
+        .cancelled => 499,
+        .invalid_request => 400,
+        _ => 400,
+    };
+    let title = match e.kind {
+        .body_too_large => "Payload Too Large",
+        .unsupported_media_type => "Unsupported Media Type",
+        .timeout => "Request Timeout",
+        .cancelled => "Client Closed Request",
+        _ => "Bad Request",
+    };
+    return ProblemDetails.new(status, title).with_detail(e.description());
+}
+
+/// Creates an `ErrorAdviceRegistry` pre-populated with standard framework error mappers:
+/// `ValidationErrors`, `std::json::error::Error`, `HttpError`, `ConfigError`, `ProblemDetails`.
+pub fn ErrorAdviceRegistry.with_defaults(cfg: ProblemConfig): Self {
+    var reg = ErrorAdviceRegistry.new(cfg.clone());
+    reg.handle<ValidationErrors>(fn(e: &ValidationErrors, ctx: &RequestContext): ProblemDetails {
+        var val_status: u16 = 422;
+        if let active = ctx.app_extension<ErrorAdviceRegistry>() {
+            let cs = active.config.validation_status;
+            if (cs >= 400 && cs < 600) {
+                val_status = cs;
+            }
+        }
+        return ProblemDetails.new(val_status, "Validation failed")
+            .with_detail("One or more input fields failed validation")
+            .with_validation_errors(e);
+    });
+    reg.handle<JsonError>(fn(e: &JsonError, _ctx: &RequestContext): ProblemDetails {
+        return ProblemDetails.new(400, "Malformed JSON body")
+            .with_detail(e.description());
+    });
+    reg.handle<HttpError>(fn(e: &HttpError, ctx: &RequestContext): ProblemDetails {
+        return map_http_error(e, ctx);
+    });
+    reg.handle<ConfigError>(fn(e: &ConfigError, _ctx: &RequestContext): ProblemDetails {
+        return ProblemDetails.new(500, "Internal Server Error")
+            .with_detail(e.description());
+    });
+    reg.handle<ProblemDetails>(fn(e: &ProblemDetails, _ctx: &RequestContext): ProblemDetails {
+        var cloned = ProblemDetails.new(e.status, e.title.view())
+            .with_type(e.type_uri.view())
+            .with_detail(e.detail.view())
+            .with_instance(e.instance.view());
+        if let tid = &e.trace_id {
+            cloned.trace_id = String.from((*tid).view());
+        }
+        var i: usize = 0;
+        while (i < e.errors.len()) {
+            cloned.errors.push(
+                ProblemFieldError {
+                    field: String.from(e.errors[i].field.view()),
+                    code: String.from(e.errors[i].code.view()),
+                    message: String.from(e.errors[i].message.view()),
+                }
+            );
+            i += 1;
+        }
+        var ei: usize = 0;
+        while (ei < e.extensions.len()) {
+            let ext = &e.extensions[ei];
+            match &ext.value {
+                .str { val } => {
+                    cloned.extensions.push(
+                        ProblemExtension {
+                            key: String.from(ext.key.view()),
+                            value: ProblemExtValue.str { val: String.from((*val).view()) },
+                        }
+                    );
+                },
+                .int { val } => {
+                    cloned.extensions.push(
+                        ProblemExtension {
+                            key: String.from(ext.key.view()),
+                            value: ProblemExtValue.int { val: *val },
+                        }
+                    );
+                },
+                .float { val } => {
+                    cloned.extensions.push(
+                        ProblemExtension {
+                            key: String.from(ext.key.view()),
+                            value: ProblemExtValue.float { val: *val },
+                        }
+                    );
+                },
+                .bool { val } => {
+                    cloned.extensions.push(
+                        ProblemExtension {
+                            key: String.from(ext.key.view()),
+                            value: ProblemExtValue.bool { val: *val },
+                        }
+                    );
+                },
+                .raw_json { val } => {
+                    cloned.extensions.push(
+                        ProblemExtension {
+                            key: String.from(ext.key.view()),
+                            value: ProblemExtValue.raw_json { val: String.from((*val).view()) },
+                        }
+                    );
+                },
+            }
+            ei += 1;
+        }
+        return move cloned;
+    });
+    reg.handle_response<HttpProblem>(fn(e: &HttpProblem, ctx: &RequestContext): Response {
+        var cloned = HttpProblem {
+            status: e.status,
+            title: String.from(e.title.view()),
+            detail: String.from(e.detail.view()),
+            raw_problem_json: null,
+        };
+        if let raw = &e.raw_problem_json {
+            cloned.raw_problem_json = String.from((*raw).view());
+        }
+        return respond_http_problem_normalized(ctx, move cloned);
+    });
+    return move reg;
+}
+
+/// Structured RFC 7807 HTTP problem error value returned from domain or service layers.
+pub struct HttpProblem impl fmt::Describe, IntoHttpError {
+    /// HTTP error status code (for example `404`, `409`, `422`, `500`).
+    pub status: u16;
+    /// Short human-readable summary.
+    pub title: String;
+    /// Contextual explanation (redacted for `5xx` via `internal_redacted`).
+    pub detail: String;
+    raw_problem_json: String?;
+}
+
+/// Constructs an `HttpProblem` with `(status, title)` and empty detail.
+pub fn HttpProblem.of(status: u16, title: StringView): Self {
+    return HttpProblem {
+        status: status,
+        title: String.from(title),
+        detail: String.new(),
+        raw_problem_json: null,
+    };
+}
+
+/// Constructs an `HttpProblem` with `(status, title, detail)`.
+pub fn HttpProblem.with_detail(status: u16, title: StringView, detail: StringView): Self {
+    return HttpProblem {
+        status: status,
+        title: String.from(title),
+        detail: String.from(detail),
+        raw_problem_json: null,
+    };
+}
+
+/// Constructs a redacted `500 Internal Server Error` problem avoiding internal detail leakage.
+pub fn HttpProblem.internal_redacted(): Self {
+    return HttpProblem.with_detail(
+        500,
+        "Internal Server Error",
+        "An unexpected internal error occurred"
+    );
+}
+
+/// Converts `self` into an `application/problem+json` HTTP response.
+pub fn HttpProblem.to_response(self: &Self): Response {
+    if let raw = &self.raw_problem_json {
+        return Response.problem_json(self.status, String.from((*raw).view()));
+    }
+    return Response.problem(self.status, self.title.view(), self.detail.view());
+}
+
+/// Human-readable description for `fmt::Describe`.
+pub fn HttpProblem.description(self: &Self): StringView {
+    if (!self.detail.is_empty()) {
+        return self.detail.view();
+    }
+    return self.title.view();
+}
+
+/// Identity conversion for `IntoHttpError`.
+pub fn HttpProblem.into_http_problem(self: Self): HttpProblem {
+    return move self;
+}
+
+/// Trait implemented by domain/application error types convertible into RFC 7807 `HttpProblem`.
+pub interface IntoHttpError {
+    /// Converts `self` into an `HttpProblem` for HTTP serialization.
+    fn into_http_problem(self: Self): HttpProblem;
+}
+
+validate::ValidationErrors impl IntoHttpError;
+
+/// Converts standalone `ValidationErrors` into an RFC 7807 `400 Bad Request` problem response.
+pub fn validate::ValidationErrors.into_http_problem(self: Self): HttpProblem {
+    let payload = self.to_problem_json();
+    return HttpProblem {
+        status: 400,
+        title: String.from("Validation failed"),
+        detail: String.from("One or more input fields failed validation"),
+        raw_problem_json: move payload,
+    };
+}
+
+/// Registers a typed function handler returning `ProblemDetails` for error type `E`.
+pub fn ErrorAdviceRegistry.handle<E>(
+    self: &mut Self,
+    handler: fn(&E, &RequestContext): ProblemDetails
+) {
+    let tid = reflect::type_id<E>();
+    let boxed: AdviceHandlerFn = new fn [move handler](raw: const u8*, ctx: &RequestContext): ProblemDetails {
+        unsafe {
+            let ptr = memory::transmute<const E*>(raw);
+            return handler(&*ptr, ctx);
+        }
+    };
+    discard self.handlers.insert(tid, AdviceEntry.problem { cb: move boxed });
+}
+
+/// Registers a typed handler returning `ProblemDetails` using any `Share + Transfer` closure `F`.
+pub fn ErrorAdviceRegistry.handle_fn<E, F: Fn(&E, &RequestContext): ProblemDetails + Share + Transfer>(
+    self: &mut Self,
+    handler: F
+) {
+    let tid = reflect::type_id<E>();
+    let boxed: AdviceHandlerFn = new fn [move handler](raw: const u8*, ctx: &RequestContext): ProblemDetails {
+        unsafe {
+            let ptr = memory::transmute<const E*>(raw);
+            return handler(&*ptr, ctx);
+        }
+    };
+    discard self.handlers.insert(tid, AdviceEntry.problem { cb: move boxed });
+}
+
+/// Registers a typed function handler returning a full custom `Response` for error type `E`.
+pub fn ErrorAdviceRegistry.handle_response<E>(
+    self: &mut Self,
+    handler: fn(&E, &RequestContext): Response
+) {
+    let tid = reflect::type_id<E>();
+    let boxed: AdviceResponseFn = new fn [move handler](raw: const u8*, ctx: &RequestContext): Response {
+        unsafe {
+            let ptr = memory::transmute<const E*>(raw);
+            return handler(&*ptr, ctx);
+        }
+    };
+    discard self.handlers.insert(tid, AdviceEntry.response { cb: move boxed });
+}
+
+/// Registers a typed handler returning a full custom `Response` using any `Share + Transfer` closure `F`.
+pub fn ErrorAdviceRegistry.handle_response_fn<E, F: Fn(&E, &RequestContext): Response + Share + Transfer>(
+    self: &mut Self,
+    handler: F
+) {
+    let tid = reflect::type_id<E>();
+    let boxed: AdviceResponseFn = new fn [move handler](raw: const u8*, ctx: &RequestContext): Response {
+        unsafe {
+            let ptr = memory::transmute<const E*>(raw);
+            return handler(&*ptr, ctx);
+        }
+    };
+    discard self.handlers.insert(tid, AdviceEntry.response { cb: move boxed });
+}
+
+/// Registers a catch-all fallback handler invoked for unregistered error types.
+pub fn ErrorAdviceRegistry.set_fallback<F: Fn(TypeId, StringView, &RequestContext): ProblemDetails + Share + Transfer>(
+    self: &mut Self,
+    handler: F
+) {
+    self.fallback = new fn [move handler](
+        tid: TypeId,
+        type_name: StringView,
+        ctx: &RequestContext
+    ): ProblemDetails {
+        return handler(tid, type_name, ctx);
+    };
+}
+
+/// Returns `true` if `self` has a registered handler for `E`.
+pub fn ErrorAdviceRegistry.has<E>(self: &Self): bool {
+    return self.handlers.contains(reflect::type_id<E>());
+}
+
+fn ErrorAdviceRegistry.dispatch_raw(
+    self: &Self,
+    tid: TypeId,
+    type_name: StringView,
+    raw: const u8*,
+    ctx: &RequestContext
+): Response {
+    if let entry = self.handlers.get(tid) {
+        match entry {
+            .problem { cb } => {
+                let pd = cb(raw, ctx);
+                return normalize_and_respond(move pd, &self.config, ctx);
+            },
+            .response { cb } => {
+                var resp = cb(raw, ctx);
+                if (self.config.include_trace_id && !self.config.trace_header.is_empty()) {
+                    if let trace = resolve_trace_id(ctx, self.config.trace_header.view()) {
+                        discard resp.headers.set(self.config.trace_header.view(), trace.view());
+                    }
+                }
+                return move resp;
+            },
+        }
+    }
+    if let fb = &self.fallback {
+        let pd = fb(tid, type_name, ctx);
+        return normalize_and_respond(move pd, &self.config, ctx);
+    }
+    var internal = ProblemDetails.internal_redacted();
+    if (self.config.expose_internal_details) {
+        internal = ProblemDetails.new(500, "Internal Server Error").with_detail(type_name);
+    }
+    return normalize_and_respond(move internal, &self.config, ctx);
+}
+
+/// Dispatches `&E` against registered handlers (falling back to custom fallback or redacted 500).
+pub fn ErrorAdviceRegistry.dispatch<E>(self: &Self, err: &E, ctx: &RequestContext): Response {
+    let tid = reflect::type_id<E>();
+    unsafe {
+        let raw = memory::transmute<const u8*>(&raw *err);
+        return self.dispatch_raw(tid, reflect::type_name<E>(), raw, ctx);
+    }
+}
+
+// --- RequestContext / App Dispatch Helpers ---
+
+/// Looks up the active `ErrorAdviceRegistry` from `ctx` (`App` or request extension) and dispatches `&E`.
+/// If no `ErrorAdviceRegistry` is installed on `App`, constructs a safe default fallback `Response`.
+pub fn dispatch_error<E>(ctx: &RequestContext, err: &E): Response {
+    if let reg = ctx.app_extension<ErrorAdviceRegistry>() {
+        return reg.dispatch<E>(err, ctx);
+    }
+    let fallback_reg = ErrorAdviceRegistry.with_defaults(ProblemConfig.default());
+    return fallback_reg.dispatch<E>(err, ctx);
+}
+
+/// Builds a normalized RFC 9457 `Response` from `problem` using the active `App`'s `ProblemConfig`.
+pub fn respond_problem(ctx: &RequestContext, problem: ProblemDetails): Response {
+    if let reg = ctx.app_extension<ErrorAdviceRegistry>() {
+        return normalize_and_respond(move problem, &reg.config, ctx);
+    }
+    let default_cfg = ProblemConfig.default();
+    return normalize_and_respond(move problem, &default_cfg, ctx);
+}
+
+/// Installs `reg` onto `app` and configures unmatched (`404`/`405`) handling to emit normalized RFC 9457 ProblemDetails.
+pub fn install_error_advice(app: &mut App, reg: ErrorAdviceRegistry) {
+    let default_cfg = reg.config.clone();
+    app.set_extension<ErrorAdviceRegistry>(move reg);
+    app.set_unmatched_responder(
+        fn [move default_cfg](ctx: &mut RequestContext, path_matched: bool, allow: StringView): Response {
+            discard allow;
+            var pd = ProblemDetails.new(404, "Not Found")
+                .with_detail("No matching route");
+            if (path_matched) {
+                pd = ProblemDetails.new(405, "Method Not Allowed")
+                    .with_detail("HTTP method is not allowed for this route");
+            }
+            if let active_reg = ctx.app_extension<ErrorAdviceRegistry>() {
+                return normalize_and_respond(move pd, &active_reg.config, &*ctx);
+            }
+            return normalize_and_respond(move pd, &default_cfg, &*ctx);
+        }
+    );
+}
+
+// --- Action Result Conversion Interface (D5 + D8 hook) ---
+
+/// Context-aware action result interface complementing M0 `controller::IntoResponse`.
+///
+/// Controller action signatures returning `Result<T, E>` (where `E` does NOT implement M0
+/// `IntoHttpError`) or `Negotiated<T>` dispatch through `IntoActionResult`, routing `err(e)`
+/// directly into `advice::dispatch_error<E>(ctx, &e)`.
+pub interface IntoActionResult {
+    fn into_action_result(self: Self, ctx: &mut RequestContext): Response;
+}
+
+message::Response impl IntoActionResult;
+pub fn message::Response.into_action_result(self: Self, ctx: &mut RequestContext): Response {
+    discard &*ctx;
+    return move self;
+}
+
+std::string::String impl IntoActionResult;
+pub fn std::string::String.into_action_result(self: Self, ctx: &mut RequestContext): Response {
+    discard &*ctx;
+    return Response.text(200, self.view());
+}
+
+view::StringView impl IntoActionResult;
+pub fn view::StringView.into_action_result(self: Self, ctx: &mut RequestContext): Response {
+    discard &*ctx;
+    return Response.text(200, self);
+}
+
+pub fn ProblemDetails.into_action_result(self: Self, ctx: &mut RequestContext): Response {
+    return respond_problem(&*ctx, move self);
+}
+
+Result<T: IntoActionResult, E> impl IntoActionResult;
+pub fn Result<T: IntoActionResult, E>.into_action_result(
+    self: Self,
+    ctx: &mut RequestContext
+): Response {
+    return match move self {
+        ok(v) => (move v).into_action_result(ctx),
+        err(e) => dispatch_error<E>(&*ctx, &e),
+    };
+}
+
+fn respond_http_problem_normalized(ctx: &RequestContext, prob: HttpProblem): Response {
+    if (prob.raw_problem_json != null) {
+        var is_redacted_5xx = false;
+        if (prob.status >= 500) {
+            if let reg = ctx.app_extension<ErrorAdviceRegistry>() {
+                if (!reg.config.expose_internal_details) {
+                    is_redacted_5xx = true;
+                }
+            } else {
+                is_redacted_5xx = true;
+            }
+        }
+        if (!is_redacted_5xx) {
+            var resp = prob.to_response();
+            if let reg = ctx.app_extension<ErrorAdviceRegistry>() {
+                if (reg.config.include_trace_id && !reg.config.trace_header.is_empty()) {
+                    if let trace = resolve_trace_id(ctx, reg.config.trace_header.view()) {
+                        discard resp.headers.set(reg.config.trace_header.view(), trace.view());
+                    }
+                }
+            }
+            return move resp;
+        }
+    }
+    let pd = ProblemDetails.new(prob.status, prob.title.view()).with_detail(prob.detail.view());
+    return respond_problem(ctx, move pd);
+}

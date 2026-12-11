@@ -1,0 +1,3126 @@
+/// Binding v2 & validation (`weft::binding`):
+/// `@FromRoute`, `@FromQuery`, `@FromHeader`, `@FromCookie`, `@FromForm`, `@FromBody`,
+/// `@FromServices`, `@FromMultipart`, `@Required`, `@Default*`, `@Pattern`,
+/// `BindField`, `BindFromRequest` (`memory::Uninit` + `FieldMask` rollback),
+/// startup binding validation & `Regex` caching, form parser, and bounded multipart (`with_multipart` / `MultipartForm`).
+module binding;
+
+import advice::ProblemDetails;
+import config;
+pub import config::DefaultBool;
+pub import config::DefaultFloat;
+pub import config::DefaultInt;
+pub import config::DefaultStr;
+pub import config::Required;
+import di::InjectField;
+import negotiate::parse_media_type;
+import router::App;
+import router::BodyStream;
+import router::ConfigError;
+import router::ConfigErrorKind;
+import router::RequestContext;
+import router::RouteTemplate;
+import std::collection::ArrayList;
+import std::collection::array_list;
+import std::fmt;
+import std::http::message::Request;
+import std::http::multipart::MultipartLimits;
+import std::http::multipart::MultipartPart;
+import std::http::multipart::MultipartReader;
+import std::http::multipart::parse_multipart_boundary;
+import std::http::types::HttpError;
+import std::http::types::HttpErrorKind;
+import std::http::types::QueryParam;
+import std::json::error::Options as JsonOptions;
+import std::json::typed::Decode;
+import std::json::typed::decode_bytes;
+import std::memory::core as memory;
+import std::meta;
+import std::ops;
+import std::regex::Regex;
+import std::string;
+import std::string::String;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::sync::arc;
+import std::validate::Email;
+import std::validate::FloatRange;
+import std::validate::Length;
+import std::validate::NonBlank;
+import std::validate::OneOf;
+import std::validate::Positive;
+import std::validate::Range;
+import std::validate::TrimmedLength;
+import std::validate::Validate;
+import std::validate::ValidationErrors;
+import std::validate::ValidationIssue;
+import std::validate::validate_fields;
+
+type BytePtr = u8*;
+type FieldPtr<ref T> = T*;
+type OptBindingErr = BindingError?;
+
+fn is_fatal_empty(e: &OptBindingErr): bool {
+    if let x = e {
+        discard x;
+        return false;
+    }
+    return true;
+}
+
+fn cat3(a: StringView, b: StringView, c: StringView): String {
+    var s = String.with_capacity(a.byte_len() + b.byte_len() + c.byte_len());
+    s.push_str(a);
+    s.push_str(b);
+    s.push_str(c);
+    return move s;
+}
+
+fn eq_sv(a: StringView, b: StringView): bool {
+    let ab = a.bytes();
+    let bb = b.bytes();
+    if (ab.len() != bb.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < ab.len()) {
+        if (ab[i] != bb[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn to_lower_ascii(b: u8): u8 {
+    if (b >= b'A' && b <= b'Z') {
+        return b + 32;
+    }
+    return b;
+}
+
+fn eq_ascii_icase(a: StringView, b: StringView): bool {
+    let ab = a.bytes();
+    let bb = b.bytes();
+    if (ab.len() != bb.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < ab.len()) {
+        if (to_lower_ascii(ab[i]) != to_lower_ascii(bb[i])) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn ends_with_sv(hay: StringView, suffix: StringView): bool {
+    let hb = hay.bytes();
+    let sb = suffix.bytes();
+    if (sb.len() > hb.len()) {
+        return false;
+    }
+    let off = hb.len() - sb.len();
+    var i: usize = 0;
+    while (i < sb.len()) {
+        if (hb[off + i] != sb[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+// --- Field Binding Annotations ---
+
+/// Binds a field from the URL route parameter matching the field's name.
+@meta::annotation("field")
+pub struct FromRoute {}
+
+/// Binds a field from an explicitly named URL route parameter `{name}`.
+@meta::annotation("field")
+pub ref struct FromRouteAs {
+    pub name: StringView;
+}
+
+/// Binds a field from a URL query string parameter matching the field's name.
+@meta::annotation("field")
+pub struct FromQuery {}
+
+/// Binds a field from an explicitly named URL query string parameter `name`.
+@meta::annotation("field")
+pub ref struct FromQueryAs {
+    pub name: StringView;
+}
+
+/// Binds a field from an HTTP request header matching the field's name.
+@meta::annotation("field")
+pub struct FromHeader {}
+
+/// Binds a field from an explicitly named HTTP request header `name` (case-insensitive).
+@meta::annotation("field")
+pub ref struct FromHeaderAs {
+    pub name: StringView;
+}
+
+/// Binds a field from an HTTP `Cookie` matching the field's name.
+@meta::annotation("field")
+pub struct FromCookie {}
+
+/// Binds a field from an explicitly named HTTP `Cookie` `name`.
+@meta::annotation("field")
+pub ref struct FromCookieAs {
+    pub name: StringView;
+}
+
+/// Binds a field from an `application/x-www-form-urlencoded` body field matching the field's name.
+@meta::annotation("field")
+pub struct FromForm {}
+
+/// Binds a field from an explicitly named `application/x-www-form-urlencoded` body field `name`.
+@meta::annotation("field")
+pub ref struct FromFormAs {
+    pub name: StringView;
+}
+
+/// Binds a field (`T: Decode`) from the JSON request body. At most one body source is permitted per struct.
+@meta::annotation("field")
+pub struct FromBody {}
+
+/// Resolves a field (`AtomicShared<T>` or `AtomicShared<T>?`) from the request's DI `ServiceScope`.
+@meta::annotation("field")
+pub struct FromServices {}
+
+/// Binds a `MultipartForm` field from a bounded `multipart/form-data` request body.
+@meta::annotation("field")
+pub struct FromMultipart {}
+
+/// Enforces linear-time regular expression match (`std::regex::Regex`) on a `String` or `String?` field.
+@meta::annotation("field")
+pub ref struct Pattern {
+    pub regex: StringView;
+    pub message: StringView;
+}
+
+// --- Binding Errors & RFC 9457 Mapping ---
+
+/// Classification of request binding & validation failures (`400`, `413`, `415`, `422`, `500`).
+pub enum BindingErrorKind impl ops::Eq, fmt::Describe {
+    missing_field,
+    invalid_field,
+    validation_failed,
+    unsupported_media_type,
+    body_too_large,
+    malformed_body,
+    invalid_service,
+}
+
+pub fn BindingErrorKind.eq(self: &Self, other: &Self): bool {
+    return match (*self, *other) {
+        (.missing_field, .missing_field) => true,
+        (.invalid_field, .invalid_field) => true,
+        (.validation_failed, .validation_failed) => true,
+        (.unsupported_media_type, .unsupported_media_type) => true,
+        (.body_too_large, .body_too_large) => true,
+        (.malformed_body, .malformed_body) => true,
+        (.invalid_service, .invalid_service) => true,
+        _ => false,
+    };
+}
+
+pub fn BindingErrorKind.description(self: &Self): StringView {
+    return match self {
+        .missing_field => "missing_field",
+        .invalid_field => "invalid_field",
+        .validation_failed => "validation_failed",
+        .unsupported_media_type => "unsupported_media_type",
+        .body_too_large => "body_too_large",
+        .malformed_body => "malformed_body",
+        .invalid_service => "invalid_service",
+    };
+}
+
+/// One accumulated field-level binding or validation failure.
+///
+/// SAFETY: All fields are owned `String` values.
+pub struct BindingFieldError impl unsafe Share, unsafe Transfer {
+    pub field: String;
+    pub code: String;
+    pub message: String;
+}
+
+/// Accumulated request binding / validation error mapped cleanly to RFC 9457 `ProblemDetails`.
+///
+/// SAFETY: All fields are owned values.
+pub struct BindingError impl fmt::Describe, unsafe Share, unsafe Transfer {
+    pub kind: BindingErrorKind;
+    pub status: u16;
+    pub title: String;
+    pub detail: String;
+    pub errors: ArrayList<BindingFieldError>;
+}
+
+pub fn BindingError.description(self: &Self): StringView {
+    if (!self.detail.is_empty()) {
+        return self.detail.view();
+    }
+    return self.title.view();
+}
+
+pub fn BindingError.bad_request(field: StringView, detail: StringView): Self {
+    var list = ArrayList<BindingFieldError>.new();
+    if (!field.is_empty()) {
+        list.push(
+            BindingFieldError {
+                field: String.from(field),
+                code: String.from("invalid"),
+                message: String.from(detail),
+            }
+        );
+    }
+    return BindingError {
+        kind: .invalid_field,
+        status: 400,
+        title: String.from("Invalid request parameters"),
+        detail: String.from(detail),
+        errors: move list,
+    };
+}
+
+pub fn BindingError.malformed_body(detail: StringView): Self {
+    return BindingError {
+        kind: .malformed_body,
+        status: 400,
+        title: String.from("Malformed request body"),
+        detail: String.from(detail),
+        errors: ArrayList<BindingFieldError>.new(),
+    };
+}
+
+pub fn BindingError.unsupported_media(expected: StringView): Self {
+    let msg = cat3("Expected Content-Type '", expected, "'");
+    return BindingError {
+        kind: .unsupported_media_type,
+        status: 415,
+        title: String.from("Unsupported Media Type"),
+        detail: move msg,
+        errors: ArrayList<BindingFieldError>.new(),
+    };
+}
+
+pub fn BindingError.body_too_large(detail: StringView): Self {
+    return BindingError {
+        kind: .body_too_large,
+        status: 413,
+        title: String.from("Payload Too Large"),
+        detail: String.from(detail),
+        errors: ArrayList<BindingFieldError>.new(),
+    };
+}
+
+pub fn BindingError.invalid_service(field: StringView, detail: StringView): Self {
+    var list = ArrayList<BindingFieldError>.new();
+    list.push(
+        BindingFieldError {
+            field: String.from(field),
+            code: String.from("service"),
+            message: String.from(detail),
+        }
+    );
+    return BindingError {
+        kind: .invalid_service,
+        status: 500,
+        title: String.from("Service Resolution Failed"),
+        detail: String.from(detail),
+        errors: move list,
+    };
+}
+
+pub fn BindingError.validation(errors: ArrayList<BindingFieldError>): Self {
+    return BindingError {
+        kind: .validation_failed,
+        status: 422,
+        title: String.from("Validation failed"),
+        detail: String.from("One or more fields failed validation"),
+        errors: move errors,
+    };
+}
+
+pub fn BindingError.from_http(e: HttpError): Self {
+    return match e.kind {
+        .body_too_large => BindingError.body_too_large("Request body exceeds configured byte limit"),
+        .unsupported_media_type => BindingError.unsupported_media("multipart/form-data"),
+        _ => BindingError.malformed_body(e.description()),
+    };
+}
+
+pub fn BindingError.from_fields(list: ArrayList<BindingFieldError>, has_parse_or_missing: bool, has_validation: bool): Self {
+    if (has_validation && !has_parse_or_missing) {
+        return BindingError.validation(move list);
+    }
+    if (has_parse_or_missing && !has_validation) {
+        return BindingError {
+            kind: .invalid_field,
+            status: 400,
+            title: String.from("Invalid request parameters"),
+            detail: String.from("One or more request parameters failed binding"),
+            errors: move list,
+        };
+    }
+    return BindingError {
+        kind: .validation_failed,
+        status: 422,
+        title: String.from("Validation failed"),
+        detail: String.from("One or more request fields failed binding or validation"),
+        errors: move list,
+    };
+}
+
+/// Converts `self` into an RFC 9457 `ProblemDetails` containing all accumulated field errors.
+pub fn BindingError.to_problem(self: &Self): ProblemDetails {
+    var pd = ProblemDetails.new(self.status, self.title.view())
+        .with_detail(self.detail.view());
+    var i: usize = 0;
+    while (i < self.errors.len()) {
+        let fe = &self.errors[i];
+        pd.add_field_error(fe.field.view(), fe.code.view(), fe.message.view());
+        i += 1;
+    }
+    return move pd;
+}
+
+// --- Startup Pattern Compilation & Validation ---
+
+/// Pre-compiled `@Pattern` entry cached per route at mount time.
+///
+/// SAFETY: `Regex` holds only immutable compiled NFA tables (`ArrayList<Inst>`, `ArrayList<CharRange>`).
+pub struct CompiledFieldPattern impl unsafe Share, unsafe Transfer {
+    pub owner_field_index: usize?;
+    pub field_index: usize;
+    pub field_name: String;
+    pub regex: Regex;
+    pub message: String;
+}
+
+fn format_binding_cfg_err(field: StringView, msg: StringView): ConfigError {
+    return ConfigError.of(.invalid_binding, field, msg);
+}
+
+fn prepare_patterns_into<T: meta::Record>(
+    owner_field_index: usize?,
+    out: &mut ArrayList<CompiledFieldPattern>
+) fails ConfigError {
+    var err_opt: ConfigError? = null;
+    const for <ref F>(f in meta::fields<T>()) {
+        if (err_opt == null) {
+            if let pat = f.annotation<Pattern>() {
+                match Regex.compile(pat.regex) {
+                    ok(re) => {
+                        let msg = if (pat.message.is_empty()) {
+                            String.from("does not match required pattern")
+                        } else {
+                            String.from(pat.message)
+                        };
+                        out.push(
+                            CompiledFieldPattern {
+                                owner_field_index: owner_field_index,
+                                field_index: f.index(),
+                                field_name: String.from(f.name()),
+                                regex: move re,
+                                message: move msg,
+                            }
+                        );
+                    },
+                    err(re_err) => {
+                        let detail = cat3("invalid @Pattern regex on '", f.name(), "'");
+                        discard re_err;
+                        err_opt = format_binding_cfg_err(f.name(), detail.view());
+                    },
+                }
+            }
+        }
+    }
+    if let ce = move err_opt {
+        return err(move ce);
+    }
+    return ok();
+}
+
+/// Pre-compiles every `@binding::Pattern` on `T`'s fields at controller mount time (zero per-request regex compile).
+pub fn prepare_patterns_for<T: meta::Record>(): ArrayList<CompiledFieldPattern> fails ConfigError {
+    var out = ArrayList<CompiledFieldPattern>.new();
+    try prepare_patterns_into<T>(null, &mut out);
+    return ok(move out);
+}
+
+/// Validates field sources on `T` and pre-compiles all `@Pattern` regexes at mount time.
+pub fn prepare_binding_plan_with_params<T: meta::Record>(
+    route_param_names: Slice<String>,
+    check_params: bool
+): ArrayList<CompiledFieldPattern> fails ConfigError {
+    static_assert(
+        !meta::has_hidden<T>(),
+        "BindFromRequest requires every field pub or @meta::fields(\"all\")"
+    );
+
+    var err_opt: ConfigError? = null;
+    var body_consumers: usize = 0;
+    var has_form = false;
+
+    const for <ref F>(f in meta::fields<T>()) {
+        if (err_opt == null) {
+            var src_count: usize = 0;
+            var route_wire: StringView? = null;
+
+            if (f.has<FromRoute>()) {
+                src_count += 1;
+                route_wire = f.name();
+            }
+            if let ra = f.annotation<FromRouteAs>() {
+                src_count += 1;
+                route_wire = ra.name;
+            }
+            if (f.has<FromQuery>()) {
+                src_count += 1;
+            }
+            if (f.has<FromQueryAs>()) {
+                src_count += 1;
+            }
+            if (f.has<FromHeader>()) {
+                src_count += 1;
+            }
+            if (f.has<FromHeaderAs>()) {
+                src_count += 1;
+            }
+            if (f.has<FromCookie>()) {
+                src_count += 1;
+            }
+            if (f.has<FromCookieAs>()) {
+                src_count += 1;
+            }
+            if (f.has<FromForm>()) {
+                src_count += 1;
+                has_form = true;
+            }
+            if (f.has<FromFormAs>()) {
+                src_count += 1;
+                has_form = true;
+            }
+            if (f.has<FromBody>()) {
+                src_count += 1;
+                body_consumers += 1;
+            }
+            if (f.has<FromServices>()) {
+                src_count += 1;
+            }
+            if (f.has<FromMultipart>()) {
+                src_count += 1;
+                body_consumers += 1;
+            }
+
+            if (src_count > 1) {
+                err_opt = format_binding_cfg_err(
+                    f.name(),
+                    "field cannot have more than one @From* binding annotation"
+                );
+            } else if (src_count == 0) {
+                err_opt = format_binding_cfg_err(
+                    f.name(),
+                    "BindFromRequest field requires a @FromRoute/@FromQuery/@FromHeader/@FromCookie/@FromForm/@FromBody/@FromServices/@FromMultipart annotation"
+                );
+            } else if let rw = route_wire {
+                if (check_params) {
+                    var found = false;
+                    var i: usize = 0;
+                    while (i < route_param_names.len()) {
+                        if (eq_sv(route_param_names[i].view(), rw)) {
+                            found = true;
+                            break;
+                        }
+                        i += 1;
+                    }
+                    if (!found) {
+                        err_opt = format_binding_cfg_err(
+                            rw,
+                            "@FromRoute parameter missing from route path template"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    if (err_opt == null) {
+        let total_body_modes = body_consumers + (if (has_form) { 1 as usize } else { 0 as usize });
+        if (total_body_modes > 1) {
+            err_opt = format_binding_cfg_err(
+                "",
+                "input struct cannot combine multiple body consumers (@FromBody, @FromForm, @FromMultipart)"
+            );
+        }
+    }
+
+    if let ce = move err_opt {
+        return err(move ce);
+    }
+    var out = try prepare_patterns_for<T>();
+    var body_pat_err: ConfigError? = null;
+    const for <F: BindField>(f in meta::fields<T>()) {
+        if (body_pat_err == null && f.has<FromBody>()) {
+            match F.collect_body_patterns(f.index(), &mut out) {
+                ok() => {},
+                err(ce) => {
+                    body_pat_err = move ce;
+                },
+            }
+        }
+    }
+    if let ce = move body_pat_err {
+        return err(move ce);
+    }
+    return ok(move out);
+}
+
+/// Validates field sources on `T` (at most 1 source per field, at most 1 body consumer per struct)
+/// without route-param name check and pre-compiles `@Pattern` regexes at mount time.
+pub fn prepare_binding_plan_opt<T: meta::Record>(
+    template: &RouteTemplate?
+): ArrayList<CompiledFieldPattern> fails ConfigError {
+    if let tpl = template {
+        return prepare_binding_plan_with_params<T>(tpl.param_names(), true);
+    }
+    let empty_list = ArrayList<String>.new();
+    return prepare_binding_plan_with_params<T>(empty_list.as_slice(), false);
+}
+
+/// Validates field sources on `T` against `template` and pre-compiles `@Pattern` regexes at mount time.
+pub fn prepare_binding_plan<T: meta::Record>(
+    template: &RouteTemplate
+): ArrayList<CompiledFieldPattern> fails ConfigError {
+    return prepare_binding_plan_with_params<T>(template.param_names(), true);
+}
+
+fn check_pattern_text_for_owner(
+    patterns: Slice<CompiledFieldPattern>,
+    owner_field_index: usize?,
+    field_idx: usize,
+    sv: StringView,
+    out: &mut ValidationErrors
+) {
+    var pi: usize = 0;
+    while (pi < patterns.len()) {
+        var owner_match = false;
+        if let want_owner = owner_field_index {
+            if let got_owner = patterns[pi].owner_field_index {
+                owner_match = want_owner == got_owner;
+            }
+        } else if (patterns[pi].owner_field_index == null) {
+            owner_match = true;
+        }
+        if (owner_match && patterns[pi].field_index == field_idx) {
+            if (!patterns[pi].regex.is_match(sv)) {
+                out.push(patterns[pi].field_name.view(), patterns[pi].message.view());
+            }
+        }
+        pi += 1;
+    }
+}
+
+fn check_pattern_text(
+    patterns: Slice<CompiledFieldPattern>,
+    field_idx: usize,
+    sv: StringView,
+    out: &mut ValidationErrors
+) {
+    check_pattern_text_for_owner(patterns, null, field_idx, sv, out);
+}
+
+fn validate_record_patterns_for_owner<T: meta::Record>(
+    v: &T,
+    owner_field_index: usize?,
+    patterns: Slice<CompiledFieldPattern>,
+    out: &mut ValidationErrors
+) {
+    if (patterns.is_empty()) {
+        return;
+    }
+    const for <ref F>(f in meta::fields<T>()) {
+        if (f.has<Pattern>()) {
+            var sv_opt: StringView? = null;
+            if let s = f.get_if<String>(v) {
+                sv_opt = s.view();
+            } else if let sv = f.get_if<StringView>(v) {
+                sv_opt = sv.view();
+            } else if let so = f.get_if<String?>(v) {
+                if let s = so {
+                    sv_opt = s.view();
+                }
+            } else if let svo = f.get_if<StringView?>(v) {
+                if let sv = svo {
+                    sv_opt = sv.view();
+                }
+            }
+            if let txt = sv_opt {
+                check_pattern_text_for_owner(patterns, owner_field_index, f.index(), txt, out);
+            }
+        }
+    }
+}
+
+/// Evaluates pre-compiled `@Pattern` rules against all matching `String`/`String?`/`StringView`/`StringView?` fields on `v`.
+pub fn validate_record_patterns<T: meta::Record>(
+    v: &T,
+    patterns: Slice<CompiledFieldPattern>,
+    out: &mut ValidationErrors
+) {
+    validate_record_patterns_for_owner<T>(v, null, patterns, out);
+}
+
+/// Validates `@validate::*` fields, `Validate.validate_struct` (for `T: Validate`), and cached `@Pattern`s.
+pub fn validate_dto_with_patterns<T: meta::Record + Validate>(
+    v: &T,
+    patterns: Slice<CompiledFieldPattern>
+): ValidationErrors {
+    var errs = validate_fields<T>(v);
+    v.validate_struct(&mut errs);
+    validate_record_patterns<T>(v, patterns, &mut errs);
+    return move errs;
+}
+
+/// Validates `@validate::*` fields and cached `@Pattern`s on any `meta::Record` (even without `Validate`).
+pub fn validate_fields_with_patterns<T: meta::Record>(
+    v: &T,
+    patterns: Slice<CompiledFieldPattern>
+): ValidationErrors {
+    var errs = validate_fields<T>(v);
+    validate_record_patterns<T>(v, patterns, &mut errs);
+    return move errs;
+}
+
+// --- Form Urlencoded Parser & Cache ---
+
+fn hex_digit(b: u8): u8? {
+    if (b >= b'0' && b <= b'9') {
+        return b - b'0';
+    }
+    if (b >= b'a' && b <= b'f') {
+        return b - b'a' + 10;
+    }
+    if (b >= b'A' && b <= b'F') {
+        return b - b'A' + 10;
+    }
+    return null;
+}
+
+fn decode_form_component(raw: Slice<u8>): String fails BindingError {
+    var out = ArrayList<u8>.new();
+    out.reserve(raw.len());
+    var i: usize = 0;
+    while (i < raw.len()) {
+        let ch = raw[i];
+        if (ch == b'+') {
+            out.push(b' ');
+            i += 1;
+        } else if (ch == b'%') {
+            if (i + 2 >= raw.len()) {
+                return err(BindingError.malformed_body("truncated percent-escape in form body"));
+            }
+            var hi: u8 = 0;
+            var lo: u8 = 0;
+            if let h = hex_digit(raw[i + 1]) {
+                hi = h;
+            } else {
+                return err(BindingError.malformed_body("invalid hex escape in form body"));
+            }
+            if let l = hex_digit(raw[i + 2]) {
+                lo = l;
+            } else {
+                return err(BindingError.malformed_body("invalid hex escape in form body"));
+            }
+            let decoded = (hi << 4) | lo;
+            if (decoded == 0) {
+                return err(BindingError.malformed_body("NUL byte in form body"));
+            }
+            out.push(decoded);
+            i += 3;
+        } else {
+            out.push(ch);
+            i += 1;
+        }
+    }
+    match String.from_utf8(move out) {
+        ok(s) => {
+            return ok(move s);
+        },
+        err(_) => {
+            return err(BindingError.malformed_body("non-UTF-8 form field"));
+        },
+    }
+}
+
+/// Parsed `application/x-www-form-urlencoded` key/value pairs cached per request.
+pub struct ParsedForm {
+    pub params: ArrayList<QueryParam>;
+}
+
+pub fn ParsedForm.first(self: &Self, key: StringView): StringView? from self {
+    var i: usize = 0;
+    while (i < self.params.len()) {
+        if (eq_sv(self.params[i].key.view(), key)) {
+            return self.params[i].value.view();
+        }
+        i += 1;
+    }
+    return null;
+}
+
+pub fn ParsedForm.all(self: &Self, key: StringView): ArrayList<String> {
+    var out = ArrayList<String>.new();
+    var i: usize = 0;
+    while (i < self.params.len()) {
+        if (eq_sv(self.params[i].key.view(), key)) {
+            out.push(String.from(self.params[i].value.view()));
+        }
+        i += 1;
+    }
+    return move out;
+}
+
+pub fn parse_urlencoded_form(bytes: Slice<u8>): ParsedForm fails BindingError {
+    var params = ArrayList<QueryParam>.new();
+    if (bytes.len() == 0) {
+        return ok(ParsedForm { params: move params });
+    }
+    var start: usize = 0;
+    var i: usize = 0;
+    while (i <= bytes.len()) {
+        if (i == bytes.len() || bytes[i] == b'&') {
+            if (i > start) {
+                let seg = bytes[start..i];
+                var eq_idx: usize? = null;
+                var k: usize = 0;
+                while (k < seg.len()) {
+                    if (seg[k] == b'=') {
+                        eq_idx = k;
+                        break;
+                    }
+                    k += 1;
+                }
+                if let eq = eq_idx {
+                    let key_s = try decode_form_component(seg[0..eq]);
+                    let val_s = try decode_form_component(seg[(eq + 1)..seg.len()]);
+                    params.push(QueryParam { key: move key_s, value: move val_s });
+                } else {
+                    let key_s = try decode_form_component(seg);
+                    params.push(QueryParam { key: move key_s, value: String.new() });
+                }
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    return ok(ParsedForm { params: move params });
+}
+
+fn require_or_load_form(ctx: &mut RequestContext): &ParsedForm fails BindingError from ctx {
+    if (ctx.get<ParsedForm>() == null) {
+        var ct_raw: StringView = "";
+        if let ct = ctx.req.content_type() {
+            ct_raw = ct;
+        } else {
+            return err(BindingError.unsupported_media("application/x-www-form-urlencoded"));
+        }
+        match parse_media_type(ct_raw) {
+            ok(mt) => {
+                if (!eq_sv(mt.essence.view(), "application/x-www-form-urlencoded")) {
+                    return err(BindingError.unsupported_media("application/x-www-form-urlencoded"));
+                }
+            },
+            err(_) => {
+                return err(BindingError.unsupported_media("application/x-www-form-urlencoded"));
+            },
+        }
+        let body_bytes = match ctx.read_body() {
+            ok(b) => b,
+            err(he) => {
+                return err(BindingError.from_http(move he));
+            },
+        };
+        let parsed = try parse_urlencoded_form(body_bytes);
+        ctx.set<ParsedForm>(move parsed);
+    }
+    if let p = ctx.get<ParsedForm>() {
+        return ok(p);
+    }
+    return err(BindingError.malformed_body("failed to cache parsed form"));
+}
+
+// --- Bounded Multipart Helpers (`with_multipart` + `MultipartForm`) ---
+
+/// Byte, field, file, and part limits enforced by `with_multipart` and `MultipartForm`.
+///
+/// SAFETY: Contains only `usize` limits.
+pub struct MultipartPolicy impl unsafe Share, unsafe Transfer {
+    pub max_parts: usize;
+    pub max_part_header_bytes: usize;
+    pub max_field_bytes: usize;
+    pub max_file_bytes: usize;
+    pub max_total_bytes: usize;
+}
+
+pub fn MultipartPolicy.default(): Self {
+    return MultipartPolicy {
+        max_parts: 64,
+        max_part_header_bytes: 16384,
+        max_field_bytes: 1048576,
+        max_file_bytes: 10485760,
+        max_total_bytes: 16777216,
+    };
+}
+
+pub fn MultipartPolicy.to_limits(self: &Self): MultipartLimits {
+    return MultipartLimits {
+        max_parts: self.max_parts,
+        max_part_header_bytes: self.max_part_header_bytes,
+        max_field_bytes: if (self.max_file_bytes > self.max_field_bytes) {
+            self.max_file_bytes
+        } else {
+            self.max_field_bytes
+        },
+        max_total_bytes: self.max_total_bytes,
+    };
+}
+
+/// Callback-scoped bounded streaming multipart helper avoiding dangling `BodyStream` borrows.
+pub fn with_multipart<R, ref F: Fn(&mut MultipartReader<BodyStream>): Result<R, BindingError>>(
+    ctx: &mut RequestContext,
+    policy: &MultipartPolicy,
+    reader_fn: F
+): R fails BindingError {
+    var ct: StringView = "";
+    if let v = ctx.req.content_type() {
+        ct = v;
+    } else {
+        return err(BindingError.unsupported_media("multipart/form-data"));
+    }
+    let boundary = match parse_multipart_boundary(ct) {
+        ok(b) => move b,
+        err(he) => {
+            return err(BindingError.from_http(move he));
+        },
+    };
+    var stream = match ctx.body_stream_with_limit(policy.max_total_bytes) {
+        ok(s) => move s,
+        err(he) => {
+            return err(BindingError.from_http(move he));
+        },
+    };
+    var reader = MultipartReader.new(&mut stream, boundary.view(), policy.to_limits());
+    return reader_fn(&mut reader);
+}
+
+/// A non-file form field collected by `MultipartForm`.
+pub struct MultipartField {
+    pub name: String;
+    pub value: String;
+}
+
+/// A sanitized uploaded file collected by `MultipartForm`.
+pub struct UploadedFile {
+    pub field_name: String;
+    pub filename: String;
+    pub raw_filename: String;
+    pub content_type: String?;
+    pub data: ArrayList<u8>;
+}
+
+/// Buffered bounded `multipart/form-data` form (fields + sanitized uploaded files).
+pub struct MultipartForm impl BindField {
+    pub fields: ArrayList<MultipartField>;
+    pub files: ArrayList<UploadedFile>;
+}
+
+pub fn MultipartForm.new(): Self {
+    return MultipartForm {
+        fields: ArrayList<MultipartField>.new(),
+        files: ArrayList<UploadedFile>.new(),
+    };
+}
+
+pub fn MultipartForm.field(self: &Self, name: StringView): StringView? from self {
+    var i: usize = 0;
+    while (i < self.fields.len()) {
+        if (eq_sv(self.fields[i].name.view(), name)) {
+            return self.fields[i].value.view();
+        }
+        i += 1;
+    }
+    return null;
+}
+
+pub fn MultipartForm.file(self: &Self, name: StringView): &UploadedFile? from self {
+    var i: usize = 0;
+    while (i < self.files.len()) {
+        if (eq_sv(self.files[i].field_name.view(), name)) {
+            return &self.files[i];
+        }
+        i += 1;
+    }
+    return null;
+}
+
+/// Streams and validates all multipart parts from `ctx` under `policy`, enforcing
+/// `max_parts`, `max_part_header_bytes`, `max_field_bytes`, `max_file_bytes`, and `max_total_bytes`,
+/// and sanitizing every uploaded filename via `std::http::multipart::sanitize_filename`.
+pub fn MultipartForm.from_request(
+    ctx: &mut RequestContext,
+    policy: &MultipartPolicy
+): Self fails BindingError {
+    let pol_copy = *policy;
+    return with_multipart(
+        ctx,
+        policy,
+        fn [move pol_copy](reader: &mut MultipartReader<BodyStream>): Result<MultipartForm, BindingError> {
+            var form = MultipartForm.new();
+            var running_total: usize = 0;
+            while (true) {
+                let part_opt = match reader.next_part() {
+                    ok(p) => move p,
+                    err(he) => {
+                        return err(BindingError.from_http(move he));
+                    },
+                };
+                if (part_opt == null) {
+                    break;
+                }
+                if let part = move part_opt {
+                    let pname = String.from(part.name());
+                    var pfile_raw: String? = null;
+                    if let rf = part.filename() {
+                        pfile_raw = String.from(rf);
+                    }
+                    var pfile_san: String? = null;
+                    if let sf = part.sanitized_filename() {
+                        pfile_san = String.from(sf);
+                    }
+                    var pct: String? = null;
+                    if let ct = part.content_type() {
+                        pct = String.from(ct);
+                    }
+                    var p = move part;
+                    if let rf = move pfile_raw {
+                        var valid_fn = !rf.is_empty() && !eq_sv(rf.view(), ".") && !eq_sv(rf.view(), "..");
+                        if (valid_fn) {
+                            let rfb = rf.view().bytes();
+                            var rfi: usize = 0;
+                            while (rfi < rfb.len()) {
+                                if (rfb[rfi] < 32 || rfb[rfi] == 127) {
+                                    valid_fn = false;
+                                    break;
+                                }
+                                rfi += 1;
+                            }
+                        }
+                        var san_opt: String? = null;
+                        if (valid_fn) {
+                            if let sf = move pfile_san {
+                                if (!sf.is_empty()) {
+                                    san_opt = move sf;
+                                }
+                            }
+                        }
+                        if let san = move san_opt {
+                            let bytes = match p.read_to_bytes(pol_copy.max_file_bytes) {
+                                ok(b) => move b,
+                                err(he) => {
+                                    return err(BindingError.from_http(move he));
+                                },
+                            };
+                            if (bytes.len() > pol_copy.max_file_bytes) {
+                                return err(BindingError.body_too_large("uploaded file exceeds max_file_bytes"));
+                            }
+                            if (bytes.len() > pol_copy.max_total_bytes || running_total > pol_copy.max_total_bytes - bytes.len()) {
+                                return err(BindingError.body_too_large("multipart payload exceeds max_total_bytes"));
+                            }
+                            running_total += bytes.len();
+                            form.files.push(
+                                UploadedFile {
+                                    field_name: move pname,
+                                    filename: move san,
+                                    raw_filename: move rf,
+                                    content_type: move pct,
+                                    data: move bytes,
+                                }
+                            );
+                        } else {
+                            return err(BindingError.bad_request(pname.view(), "invalid multipart filename"));
+                        }
+                    } else {
+                        let txt = match p.read_to_string(pol_copy.max_field_bytes) {
+                            ok(s) => move s,
+                            err(he) => {
+                                return err(BindingError.from_http(move he));
+                            },
+                        };
+                        let blen = txt.len();
+                        if (blen > pol_copy.max_total_bytes || running_total > pol_copy.max_total_bytes - blen) {
+                            return err(BindingError.body_too_large("multipart payload exceeds max_total_bytes"));
+                        }
+                        running_total += blen;
+                        form.fields.push(MultipartField { name: move pname, value: move txt });
+                    }
+                }
+            }
+            return ok(move form);
+        }
+    );
+}
+
+// --- Field-Level Binder (`BindField`) ---
+
+fn parse_bool_str(sv: StringView): bool? {
+    if (eq_ascii_icase(sv, "true") || eq_sv(sv, "1")) {
+        return true;
+    }
+    if (eq_ascii_icase(sv, "false") || eq_sv(sv, "0")) {
+        return false;
+    }
+    return null;
+}
+
+/// Field-level binder for `BindFromRequest` structs (`String`, integers, floats, `bool`,
+/// `Option<T>`, `ArrayList<T>`, `AtomicShared<T>`, `MultipartForm`).
+pub interface BindField {
+    fn is_optional_field(): bool {
+        return false;
+    }
+    fn is_repeated_field(): bool {
+        return false;
+    }
+    fn is_service_field(): bool {
+        return false;
+    }
+    fn is_multipart_field(): bool {
+        return false;
+    }
+    fn is_body_field(): bool {
+        return false;
+    }
+
+    fn parse_single(raw: StringView): Self fails String;
+
+    fn parse_many(values: Slice<String>): Self fails String {
+        if (values.is_empty()) {
+            return Self.absent_value();
+        }
+        return Self.parse_single(values[values.len() - 1].view());
+    }
+
+    fn absent_value(): Self fails String {
+        return err(String.from("missing required field"));
+    }
+
+    fn default_from_int(v: i64): Self fails String {
+        discard v;
+        return err(String.from("@DefaultInt is not supported for this field type"));
+    }
+
+    fn default_from_float(v: f64): Self fails String {
+        discard v;
+        return err(String.from("@DefaultFloat is not supported for this field type"));
+    }
+
+    fn default_from_bool(v: bool): Self fails String {
+        discard v;
+        return err(String.from("@DefaultBool is not supported for this field type"));
+    }
+
+    fn resolve_from_ctx(ctx: &RequestContext): Self fails String {
+        discard ctx;
+        return err(String.from("@FromServices requires AtomicShared<T> or AtomicShared<T>?"));
+    }
+
+    fn bind_multipart_from_ctx(ctx: &mut RequestContext, policy: &MultipartPolicy): Self fails BindingError {
+        discard &*ctx;
+        discard &*policy;
+        return err(BindingError.bad_request("multipart", "@FromMultipart requires MultipartForm field"));
+    }
+
+    fn bind_body_from_ctx(ctx: &mut RequestContext): Self fails BindingError {
+        discard &*ctx;
+        return err(BindingError.bad_request("body", "@FromBody requires JsonBody<T> field"));
+    }
+
+    fn collect_body_patterns(owner_field_index: usize, out: &mut ArrayList<CompiledFieldPattern>) fails ConfigError {
+        discard owner_field_index;
+        discard &*out;
+        return ok();
+    }
+
+    fn validate_body_field(
+        self: &Self,
+        owner_field_index: usize,
+        patterns: Slice<CompiledFieldPattern>,
+        out: &mut ValidationErrors
+    ) {
+        discard &*self;
+        discard owner_field_index;
+        discard patterns;
+        discard &*out;
+    }
+
+    fn is_empty_required(self: &Self): bool {
+        discard &*self;
+        return false;
+    }
+}
+
+std::string::String impl BindField;
+pub fn std::string::String.parse_single(raw: StringView): Self fails String {
+    return ok(String.from(raw));
+}
+pub fn std::string::String.is_empty_required(self: &Self): bool {
+    return self.is_empty();
+}
+
+bool impl BindField;
+pub fn bool.parse_single(raw: StringView): Self fails String {
+    if let b = parse_bool_str(raw) {
+        return ok(b);
+    }
+    return err(String.from("must be a boolean"));
+}
+pub fn bool.default_from_bool(v: bool): Self fails String {
+    return ok(v);
+}
+
+i8 impl BindField;
+pub fn i8.parse_single(raw: StringView): Self fails String {
+    match raw.parse<i8>() {
+        ok(v) => { return ok(v); },
+        err(_) => { return err(String.from("must be a signed 8-bit integer")); },
+    }
+}
+pub fn i8.default_from_int(v: i64): Self fails String {
+    if (v < -128 || v > 127) {
+        return err(String.from("@DefaultInt out of i8 range"));
+    }
+    return ok(v as i8);
+}
+
+i16 impl BindField;
+pub fn i16.parse_single(raw: StringView): Self fails String {
+    match raw.parse<i16>() {
+        ok(v) => { return ok(v); },
+        err(_) => { return err(String.from("must be a signed 16-bit integer")); },
+    }
+}
+pub fn i16.default_from_int(v: i64): Self fails String {
+    if (v < -32768 || v > 32767) {
+        return err(String.from("@DefaultInt out of i16 range"));
+    }
+    return ok(v as i16);
+}
+
+i32 impl BindField;
+pub fn i32.parse_single(raw: StringView): Self fails String {
+    match raw.parse<i32>() {
+        ok(v) => { return ok(v); },
+        err(_) => { return err(String.from("must be a signed 32-bit integer")); },
+    }
+}
+pub fn i32.default_from_int(v: i64): Self fails String {
+    if (v < -2147483648 || v > 2147483647) {
+        return err(String.from("@DefaultInt out of i32 range"));
+    }
+    return ok(v as i32);
+}
+
+i64 impl BindField;
+pub fn i64.parse_single(raw: StringView): Self fails String {
+    match raw.parse<i64>() {
+        ok(v) => { return ok(v); },
+        err(_) => { return err(String.from("must be a signed 64-bit integer")); },
+    }
+}
+pub fn i64.default_from_int(v: i64): Self fails String {
+    return ok(v);
+}
+
+isize impl BindField;
+pub fn isize.parse_single(raw: StringView): Self fails String {
+    match raw.parse<isize>() {
+        ok(v) => { return ok(v); },
+        err(_) => { return err(String.from("must be a signed integer")); },
+    }
+}
+pub fn isize.default_from_int(v: i64): Self fails String {
+    return ok(v as isize);
+}
+
+u8 impl BindField;
+pub fn u8.parse_single(raw: StringView): Self fails String {
+    match raw.parse<u8>() {
+        ok(v) => { return ok(v); },
+        err(_) => { return err(String.from("must be an unsigned 8-bit integer")); },
+    }
+}
+pub fn u8.default_from_int(v: i64): Self fails String {
+    if (v < 0 || v > 255) {
+        return err(String.from("@DefaultInt out of u8 range"));
+    }
+    return ok(v as u8);
+}
+
+u16 impl BindField;
+pub fn u16.parse_single(raw: StringView): Self fails String {
+    match raw.parse<u16>() {
+        ok(v) => { return ok(v); },
+        err(_) => { return err(String.from("must be an unsigned 16-bit integer")); },
+    }
+}
+pub fn u16.default_from_int(v: i64): Self fails String {
+    if (v < 0 || v > 65535) {
+        return err(String.from("@DefaultInt out of u16 range"));
+    }
+    return ok(v as u16);
+}
+
+u32 impl BindField;
+pub fn u32.parse_single(raw: StringView): Self fails String {
+    match raw.parse<u32>() {
+        ok(v) => { return ok(v); },
+        err(_) => { return err(String.from("must be an unsigned 32-bit integer")); },
+    }
+}
+pub fn u32.default_from_int(v: i64): Self fails String {
+    if (v < 0 || v > 4294967295) {
+        return err(String.from("@DefaultInt out of u32 range"));
+    }
+    return ok(v as u32);
+}
+
+u64 impl BindField;
+pub fn u64.parse_single(raw: StringView): Self fails String {
+    match raw.parse<u64>() {
+        ok(v) => { return ok(v); },
+        err(_) => { return err(String.from("must be an unsigned 64-bit integer")); },
+    }
+}
+pub fn u64.default_from_int(v: i64): Self fails String {
+    if (v < 0) {
+        return err(String.from("@DefaultInt out of u64 range"));
+    }
+    return ok(v as u64);
+}
+
+usize impl BindField;
+pub fn usize.parse_single(raw: StringView): Self fails String {
+    match raw.parse<usize>() {
+        ok(v) => { return ok(v); },
+        err(_) => { return err(String.from("must be an unsigned integer")); },
+    }
+}
+pub fn usize.default_from_int(v: i64): Self fails String {
+    if (v < 0) {
+        return err(String.from("@DefaultInt out of usize range"));
+    }
+    return ok(v as usize);
+}
+
+f32 impl BindField;
+pub fn f32.parse_single(raw: StringView): Self fails String {
+    match raw.parse<f32>() {
+        ok(v) => { return ok(v); },
+        err(_) => { return err(String.from("must be a valid 32-bit float")); },
+    }
+}
+pub fn f32.default_from_float(v: f64): Self fails String {
+    return ok(v as f32);
+}
+pub fn f32.default_from_int(v: i64): Self fails String {
+    return ok(v as f32);
+}
+
+f64 impl BindField;
+pub fn f64.parse_single(raw: StringView): Self fails String {
+    match raw.parse<f64>() {
+        ok(v) => { return ok(v); },
+        err(_) => { return err(String.from("must be a valid 64-bit float")); },
+    }
+}
+pub fn f64.default_from_float(v: f64): Self fails String {
+    return ok(v);
+}
+pub fn f64.default_from_int(v: i64): Self fails String {
+    return ok(v as f64);
+}
+
+Option<T: BindField> impl BindField;
+pub fn Option<T: BindField>.is_optional_field(): bool {
+    return true;
+}
+pub fn Option<T: BindField>.is_service_field(): bool {
+    return T.is_service_field();
+}
+pub fn Option<T: BindField>.parse_single(raw: StringView): Self fails String {
+    let inner = try T.parse_single(raw);
+    return ok(move inner);
+}
+pub fn Option<T: BindField>.absent_value(): Self fails String {
+    return ok(null);
+}
+pub fn Option<T: BindField>.default_from_int(v: i64): Self fails String {
+    let inner = try T.default_from_int(v);
+    return ok(move inner);
+}
+pub fn Option<T: BindField>.default_from_float(v: f64): Self fails String {
+    let inner = try T.default_from_float(v);
+    return ok(move inner);
+}
+pub fn Option<T: BindField>.default_from_bool(v: bool): Self fails String {
+    let inner = try T.default_from_bool(v);
+    return ok(move inner);
+}
+pub fn Option<T: BindField>.resolve_from_ctx(ctx: &RequestContext): Self fails String {
+    match T.resolve_from_ctx(ctx) {
+        ok(v) => { return ok(move v); },
+        err(_) => { return ok(null); },
+    }
+}
+pub fn Option<T: BindField>.is_empty_required(self: &Self): bool {
+    if let inner = self {
+        return inner.is_empty_required();
+    }
+    return true;
+}
+
+array_list::ArrayList<T: BindField> impl BindField;
+pub fn array_list::ArrayList<T: BindField>.is_repeated_field(): bool {
+    return true;
+}
+pub fn array_list::ArrayList<T: BindField>.parse_single(raw: StringView): Self fails String {
+    let item = try T.parse_single(raw);
+    var out = ArrayList<T>.new();
+    out.push(move item);
+    return ok(move out);
+}
+pub fn array_list::ArrayList<T: BindField>.parse_many(values: Slice<String>): Self fails String {
+    var out = ArrayList<T>.new();
+    out.reserve(values.len());
+    var i: usize = 0;
+    while (i < values.len()) {
+        let item = try T.parse_single(values[i].view());
+        out.push(move item);
+        i += 1;
+    }
+    return ok(move out);
+}
+pub fn array_list::ArrayList<T: BindField>.absent_value(): Self fails String {
+    return ok(ArrayList<T>.new());
+}
+pub fn array_list::ArrayList<T: BindField>.is_empty_required(self: &Self): bool {
+    return self.is_empty();
+}
+
+arc::AtomicShared<T: InjectField> impl BindField;
+pub fn arc::AtomicShared<T: InjectField>.is_service_field(): bool {
+    return true;
+}
+pub fn arc::AtomicShared<T: InjectField>.parse_single(raw: StringView): Self fails String {
+    discard raw;
+    return err(String.from("@FromServices field cannot be parsed from string"));
+}
+pub fn arc::AtomicShared<T: InjectField>.resolve_from_ctx(ctx: &RequestContext): Self fails String {
+    match ctx.shared_service<T>() {
+        ok(s) => { return ok(move s); },
+        err(ce) => { return err(String.from(ce.description())); },
+    }
+}
+
+/// Owned DI wrapper for resolving any registered singleton or scoped `T` via `@FromServices`
+/// even when `T` does not declare `weft::InjectField`.
+pub struct ServiceRef<T> impl BindField {
+    pub inner: AtomicShared<T>;
+}
+pub fn ServiceRef.get(self: &Self): &T from self {
+    return self.inner.get();
+}
+pub fn ServiceRef.is_service_field(): bool {
+    return true;
+}
+pub fn ServiceRef.parse_single(raw: StringView): Self fails String {
+    discard raw;
+    return err(String.from("@FromServices field cannot be parsed from string"));
+}
+pub fn ServiceRef.resolve_from_ctx(ctx: &RequestContext): Self fails String {
+    match ctx.shared_service<T>() {
+        ok(s) => { return ok(ServiceRef<T> { inner: move s }); },
+        err(ce) => { return err(String.from(ce.description())); },
+    }
+}
+
+pub fn MultipartForm.is_multipart_field(): bool {
+    return true;
+}
+pub fn MultipartForm.parse_single(raw: StringView): Self fails String {
+    discard raw;
+    return err(String.from("@FromMultipart field cannot be parsed from string"));
+}
+pub fn MultipartForm.bind_multipart_from_ctx(ctx: &mut RequestContext, policy: &MultipartPolicy): Self fails BindingError {
+    return MultipartForm.from_request(ctx, policy);
+}
+
+/// Owned wrapper allowing `@FromBody` JSON DTO fields inside any `BindFromRequest` record
+/// without conflicting trait bounds during `const for` field expansion.
+pub struct JsonBody<T: Decode + meta::Record> impl BindField {
+    pub value: T;
+}
+
+pub fn JsonBody.is_body_field(): bool {
+    return true;
+}
+
+pub fn JsonBody.parse_single(raw: StringView): Self fails String {
+    discard raw;
+    return err(String.from("@FromBody field cannot be parsed from string"));
+}
+
+pub fn JsonBody.bind_body_from_ctx(ctx: &mut RequestContext): Self fails BindingError {
+    let val = try bind_json_body<T>(ctx);
+    return ok(JsonBody<T> { value: move val });
+}
+
+pub fn JsonBody.collect_body_patterns(
+    owner_field_index: usize,
+    out: &mut ArrayList<CompiledFieldPattern>
+) fails ConfigError {
+    return prepare_patterns_into<T>(owner_field_index, out);
+}
+
+pub fn JsonBody.validate_body_field(
+    self: &Self,
+    owner_field_index: usize,
+    patterns: Slice<CompiledFieldPattern>,
+    out: &mut ValidationErrors
+) {
+    let f_errs = validate_fields<T>(&self.value);
+    var i: usize = 0;
+    while (i < f_errs.items.len()) {
+        out.items.push(
+            ValidationIssue {
+                field: String.from(f_errs.items[i].field.view()),
+                message: String.from(f_errs.items[i].message.view()),
+            }
+        );
+        i += 1;
+    }
+    const for (vm in meta::methods<T>()) {
+        if (eq_sv(vm.name(), "validate_struct")) {
+            if let vf = vm.as_fn<fn(&T, &mut ValidationErrors)>() {
+                vf(&self.value, out);
+            }
+        }
+    }
+    validate_record_patterns_for_owner<T>(&self.value, owner_field_index, patterns, out);
+}
+
+// --- JSON Body Binding Helper (shared by @FromBody & 3-arg controller actions) ---
+
+fn check_json_content_type(req: &Request): Result<void, BindingError> {
+    if let raw_ct = req.content_type() {
+        match parse_media_type(raw_ct) {
+            ok(mt) => {
+                if (eq_sv(mt.essence.view(), "application/json")
+                    || (eq_sv(mt.type_part.view(), "application") && ends_with_sv(mt.subtype_part.view(), "+json"))) {
+                    return ok();
+                }
+                return err(BindingError.unsupported_media("application/json"));
+            },
+            err(_) => {
+                return err(BindingError.unsupported_media("application/json"));
+            },
+        }
+    }
+    return err(BindingError.unsupported_media("application/json"));
+}
+
+/// Decodes a JSON request body into `B: Decode`, enforcing `Content-Type: application/json`,
+/// single body consumption, `max_body_bytes`, and strict JSON error reporting.
+pub fn bind_json_body<B: Decode>(ctx: &mut RequestContext): B fails BindingError {
+    if (ctx.body_was_read()) {
+        return err(BindingError.malformed_body("request body has already been consumed"));
+    }
+    try check_json_content_type(&ctx.req);
+    let body_bytes = match ctx.read_body() {
+        ok(b) => b,
+        err(he) => {
+            return err(BindingError.from_http(move he));
+        },
+    };
+    let opts = JsonOptions.new();
+    match decode_bytes<B>(body_bytes, &opts) {
+        ok(val) => {
+            return ok(move val);
+        },
+        err(je) => {
+            return err(BindingError.malformed_body(je.description()));
+        },
+    }
+}
+
+// --- FieldMask Rollback & Request Binding (`BindFromRequest`) ---
+
+struct FieldMask {
+    low: u64;
+    high: u64;
+    overflow: ArrayList<u64>;
+}
+
+fn FieldMask.new(): Self {
+    return FieldMask { low: 0, high: 0, overflow: ArrayList<u64>.new() };
+}
+
+fn FieldMask.get(self: &Self, idx: usize): bool {
+    if (idx < 64) {
+        return ((self.low >> (idx as u64)) & 1) != 0;
+    }
+    if (idx < 128) {
+        return ((self.high >> ((idx - 64) as u64)) & 1) != 0;
+    }
+    let word = (idx - 128) / 64;
+    if (word >= self.overflow.len()) {
+        return false;
+    }
+    let bit = (idx - 128) % 64;
+    return ((self.overflow[word] >> (bit as u64)) & 1) != 0;
+}
+
+fn FieldMask.set(self: &mut Self, idx: usize) {
+    if (idx < 64) {
+        self.low = self.low | ((1 as u64) << (idx as u64));
+        return;
+    }
+    if (idx < 128) {
+        self.high = self.high | ((1 as u64) << ((idx - 64) as u64));
+        return;
+    }
+    let word = (idx - 128) / 64;
+    while (self.overflow.len() <= word) {
+        self.overflow.push(0);
+    }
+    let bit = (idx - 128) % 64;
+    self.overflow[word] = self.overflow[word] | ((1 as u64) << (bit as u64));
+}
+
+fn header_all_values(req: &Request, name: StringView): ArrayList<String> {
+    var out = ArrayList<String>.new();
+    let hdrs = req.headers.as_slice();
+    var i: usize = 0;
+    while (i < hdrs.len()) {
+        if (eq_ascii_icase(hdrs[i].name.view(), name)) {
+            out.push(String.from(hdrs[i].value.view()));
+        }
+        i += 1;
+    }
+    return move out;
+}
+
+fn header_single_value(req: &Request, name: StringView): StringView? from req {
+    return req.header(name);
+}
+
+fn default_field_value<F: BindField>(
+    has_ds: bool,
+    ds_val: StringView,
+    has_di: bool,
+    di_val: i64,
+    has_df: bool,
+    df_val: f64,
+    has_db: bool,
+    db_val: bool
+): F fails String {
+    if (has_ds) {
+        return F.parse_single(ds_val);
+    }
+    if (has_di) {
+        return F.default_from_int(di_val);
+    }
+    if (has_df) {
+        return F.default_from_float(df_val);
+    }
+    if (has_db) {
+        return F.default_from_bool(db_val);
+    }
+    return F.absent_value();
+}
+
+fn bind_nonbody_field_typed<X: BindField>(
+    slot_base: usize,
+    f_idx: usize,
+    f_offset: usize,
+    fname: StringView,
+    is_required: bool,
+    has_ds: bool,
+    ds_val: StringView,
+    has_di: bool,
+    di_val: i64,
+    has_df: bool,
+    df_val: f64,
+    has_db: bool,
+    db_val: bool,
+    is_form: bool,
+    is_route: bool,
+    is_query: bool,
+    is_header: bool,
+    is_cookie: bool,
+    wire: StringView,
+    ctx: &mut RequestContext,
+    seen: &mut FieldMask,
+    errs: &mut ArrayList<BindingFieldError>,
+    fatal_err: &mut OptBindingErr,
+    has_parse_or_missing: &mut bool,
+    has_validation: &mut bool
+) {
+    if (is_form) {
+        match require_or_load_form(ctx) {
+            ok(form) => {
+                if (X.is_repeated_field()) {
+                    let all = form.all(wire);
+                    if (all.is_empty()) {
+                        if (is_required && !has_ds && !has_di && !has_df && !has_db) {
+                            *has_validation = true;
+                            errs.push(
+                                BindingFieldError {
+                                    field: String.from(fname),
+                                    code: String.from("required"),
+                                    message: String.from("is required"),
+                                }
+                            );
+                        } else {
+                            match default_field_value<X>(has_ds, ds_val, has_di, di_val, has_df, df_val, has_db, db_val) {
+                                ok(val) => {
+                                    unsafe {
+                                        let sb = memory::transmute<BytePtr>(slot_base);
+                                        let fp = memory::transmute<FieldPtr<X>>(sb.add(f_offset));
+                                        fp.write(move val);
+                                    }
+                                    seen.set(f_idx);
+                                },
+                                err(msg) => {
+                                    *has_parse_or_missing = true;
+                                    errs.push(
+                                        BindingFieldError {
+                                            field: String.from(fname),
+                                            code: String.from("missing"),
+                                            message: move msg,
+                                        }
+                                    );
+                                },
+                            }
+                        }
+                    } else {
+                        match X.parse_many(all.as_slice()) {
+                            ok(val) => {
+                                unsafe {
+                                    let sb = memory::transmute<BytePtr>(slot_base);
+                                    let fp = memory::transmute<FieldPtr<X>>(sb.add(f_offset));
+                                    fp.write(move val);
+                                }
+                                seen.set(f_idx);
+                            },
+                            err(msg) => {
+                                *has_parse_or_missing = true;
+                                errs.push(
+                                    BindingFieldError {
+                                        field: String.from(fname),
+                                        code: String.from("parse"),
+                                        message: move msg,
+                                    }
+                                );
+                            },
+                        }
+                    }
+                } else if let raw = form.first(wire) {
+                    match X.parse_single(raw) {
+                        ok(val) => {
+                            if (is_required && val.is_empty_required()) {
+                                *has_validation = true;
+                                errs.push(
+                                    BindingFieldError {
+                                        field: String.from(fname),
+                                        code: String.from("required"),
+                                        message: String.from("is required"),
+                                    }
+                                );
+                            }
+                            unsafe {
+                                let sb = memory::transmute<BytePtr>(slot_base);
+                                let fp = memory::transmute<FieldPtr<X>>(sb.add(f_offset));
+                                fp.write(move val);
+                            }
+                            seen.set(f_idx);
+                        },
+                        err(msg) => {
+                            *has_parse_or_missing = true;
+                            errs.push(
+                                BindingFieldError {
+                                    field: String.from(fname),
+                                    code: String.from("parse"),
+                                    message: move msg,
+                                }
+                            );
+                        },
+                    }
+                } else {
+                    if (is_required && !has_ds && !has_di && !has_df && !has_db) {
+                        *has_validation = true;
+                        errs.push(
+                            BindingFieldError {
+                                field: String.from(fname),
+                                code: String.from("required"),
+                                message: String.from("is required"),
+                            }
+                        );
+                    } else {
+                        match default_field_value<X>(has_ds, ds_val, has_di, di_val, has_df, df_val, has_db, db_val) {
+                            ok(val) => {
+                                if (is_required && val.is_empty_required()) {
+                                    *has_validation = true;
+                                    errs.push(
+                                        BindingFieldError {
+                                            field: String.from(fname),
+                                            code: String.from("required"),
+                                            message: String.from("is required"),
+                                        }
+                                    );
+                                }
+                                unsafe {
+                                    let sb = memory::transmute<BytePtr>(slot_base);
+                                    let fp = memory::transmute<FieldPtr<X>>(sb.add(f_offset));
+                                    fp.write(move val);
+                                }
+                                seen.set(f_idx);
+                            },
+                            err(msg) => {
+                                *has_parse_or_missing = true;
+                                errs.push(
+                                    BindingFieldError {
+                                        field: String.from(fname),
+                                        code: String.from("missing"),
+                                        message: move msg,
+                                    }
+                                );
+                            },
+                        }
+                    }
+                }
+            },
+            err(be) => {
+                if (is_fatal_empty(&*fatal_err)) {
+                    *fatal_err = move be;
+                }
+            },
+        }
+        return;
+    }
+
+    if ((is_query || is_header) && X.is_repeated_field()) {
+        let all = if (is_query) {
+            ctx.req.query_params_all(wire)
+        } else {
+            header_all_values(&ctx.req, wire)
+        };
+        if (all.is_empty() && is_required) {
+            *has_validation = true;
+            errs.push(
+                BindingFieldError {
+                    field: String.from(fname),
+                    code: String.from("required"),
+                    message: String.from("is required"),
+                }
+            );
+        } else {
+            match X.parse_many(all.as_slice()) {
+                ok(val) => {
+                    unsafe {
+                        let sb = memory::transmute<BytePtr>(slot_base);
+                        let fp = memory::transmute<FieldPtr<X>>(sb.add(f_offset));
+                        fp.write(move val);
+                    }
+                    seen.set(f_idx);
+                },
+                err(msg) => {
+                    *has_parse_or_missing = true;
+                    errs.push(
+                        BindingFieldError {
+                            field: String.from(fname),
+                            code: String.from("parse"),
+                            message: move msg,
+                        }
+                    );
+                },
+            }
+        }
+        return;
+    }
+
+    var raw_opt: String? = null;
+    if (is_route) {
+        if let rv = ctx.req.path_param(wire) {
+            raw_opt = String.from(rv);
+        }
+    } else if (is_query) {
+        if let qv = ctx.req.query_param(wire) {
+            raw_opt = String.from(qv);
+        }
+    } else if (is_header) {
+        if let hv = header_single_value(&ctx.req, wire) {
+            raw_opt = String.from(hv);
+        }
+    } else if (is_cookie) {
+        if let cv = ctx.req.cookie(wire) {
+            raw_opt = String.from(cv);
+        }
+    }
+
+    if let raw_s = &raw_opt {
+        match X.parse_single(raw_s.view()) {
+            ok(val) => {
+                if (is_required && val.is_empty_required()) {
+                    *has_validation = true;
+                    errs.push(
+                        BindingFieldError {
+                            field: String.from(fname),
+                            code: String.from("required"),
+                            message: String.from("is required"),
+                        }
+                    );
+                }
+                unsafe {
+                    let sb = memory::transmute<BytePtr>(slot_base);
+                    let fp = memory::transmute<FieldPtr<X>>(sb.add(f_offset));
+                    fp.write(move val);
+                }
+                seen.set(f_idx);
+            },
+            err(msg) => {
+                *has_parse_or_missing = true;
+                errs.push(
+                    BindingFieldError {
+                        field: String.from(fname),
+                        code: String.from("parse"),
+                        message: move msg,
+                    }
+                );
+            },
+        }
+    } else if (is_route) {
+        *has_parse_or_missing = true;
+        errs.push(
+            BindingFieldError {
+                field: String.from(fname),
+                code: String.from("missing"),
+                message: String.from("missing route parameter"),
+            }
+        );
+    } else if (is_required && !has_ds && !has_di && !has_df && !has_db) {
+        *has_validation = true;
+        errs.push(
+            BindingFieldError {
+                field: String.from(fname),
+                code: String.from("required"),
+                message: String.from("is required"),
+            }
+        );
+    } else {
+        match default_field_value<X>(has_ds, ds_val, has_di, di_val, has_df, df_val, has_db, db_val) {
+            ok(val) => {
+                if (is_required && val.is_empty_required()) {
+                    *has_validation = true;
+                    errs.push(
+                        BindingFieldError {
+                            field: String.from(fname),
+                            code: String.from("required"),
+                            message: String.from("is required"),
+                        }
+                    );
+                }
+                unsafe {
+                    let sb = memory::transmute<BytePtr>(slot_base);
+                    let fp = memory::transmute<FieldPtr<X>>(sb.add(f_offset));
+                    fp.write(move val);
+                }
+                seen.set(f_idx);
+            },
+            err(msg) => {
+                *has_parse_or_missing = true;
+                errs.push(
+                    BindingFieldError {
+                        field: String.from(fname),
+                        code: String.from("missing"),
+                        message: move msg,
+                    }
+                );
+            },
+        }
+    }
+}
+
+fn has_byte_sv(sv: StringView, ch: u8): bool {
+    let raw = sv.bytes();
+    var i: usize = 0;
+    while (i < raw.len()) {
+        if (raw[i] == ch) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+type BindReqFn<T> = fn(&mut RequestContext, Slice<CompiledFieldPattern>): Result<T, BindingError>;
+
+fn validate_partial_sv_rules(
+    fname: StringView,
+    sv: StringView,
+    has_len: bool,
+    len_min: usize,
+    len_max: usize,
+    has_tl: bool,
+    tl_min: usize,
+    tl_max: usize,
+    has_nb: bool,
+    has_oo: bool,
+    oo_vals: StringView,
+    has_email: bool,
+    out: &mut ValidationErrors
+) {
+    if (has_len) {
+        let raw = sv.bytes();
+        var n: usize = 0;
+        var i: usize = 0;
+        while (i < raw.len()) {
+            if ((raw[i] & 0xC0) != 0x80) {
+                n += 1;
+            }
+            i += 1;
+        }
+        if (n < len_min || n > len_max) {
+            out.push(fname, "length out of range");
+        }
+    }
+    if (has_tl) {
+        let raw = sv.trim().bytes();
+        var n: usize = 0;
+        var i: usize = 0;
+        while (i < raw.len()) {
+            if ((raw[i] & 0xC0) != 0x80) {
+                n += 1;
+            }
+            i += 1;
+        }
+        if (n < tl_min || n > tl_max) {
+            out.push(fname, "trimmed length out of range");
+        }
+    }
+    if (has_nb) {
+        let raw = sv.bytes();
+        var blank = true;
+        var i: usize = 0;
+        while (i < raw.len()) {
+            let b = raw[i];
+            if (!(b == 32 || b == 9 || b == 10 || b == 11 || b == 12 || b == 13)) {
+                blank = false;
+                break;
+            }
+            i += 1;
+        }
+        if (blank) {
+            out.push(fname, "must not be blank");
+        }
+    }
+    if (has_oo) {
+        let pat = oo_vals.bytes();
+        let target = sv.bytes();
+        var matched = false;
+        if (pat.len() > 0) {
+            var start: usize = 0;
+            var i: usize = 0;
+            while (i <= pat.len()) {
+                if (i == pat.len() || pat[i] == 124) {
+                    let seg_len = i - start;
+                    if (seg_len == target.len()) {
+                        var eq = true;
+                        var k: usize = 0;
+                        while (k < seg_len) {
+                            if (pat[start + k] != target[k]) {
+                                eq = false;
+                                break;
+                            }
+                            k += 1;
+                        }
+                        if (eq) {
+                            matched = true;
+                            break;
+                        }
+                    }
+                    start = i + 1;
+                }
+                i += 1;
+            }
+        }
+        if (!matched) {
+            out.push(fname, "value not in allowed set");
+        }
+    }
+    if (has_email) {
+        if (!has_byte_sv(sv, b'@') || !has_byte_sv(sv, b'.')) {
+            out.push(fname, "invalid email address");
+        }
+    }
+}
+
+fn validate_partial_signed_rules(
+    fname: StringView,
+    val: i64,
+    has_range: bool,
+    rmin: i64,
+    rmax: i64,
+    has_pos: bool,
+    out: &mut ValidationErrors
+) {
+    if (has_range && (val < rmin || val > rmax)) {
+        out.push(fname, "value out of range");
+    }
+    if (has_pos && val <= 0) {
+        out.push(fname, "must be positive");
+    }
+}
+
+fn validate_partial_unsigned_rules(
+    fname: StringView,
+    val: u64,
+    has_range: bool,
+    rmin: i64,
+    rmax: i64,
+    has_pos: bool,
+    out: &mut ValidationErrors
+) {
+    if (has_range) {
+        if (rmax < 0 || (rmin >= 0 && val < (rmin as u64)) || val > (rmax as u64)) {
+            out.push(fname, "value out of range");
+        }
+    }
+    if (has_pos && val == 0) {
+        out.push(fname, "must be positive");
+    }
+}
+
+fn validate_partial_float_rules(
+    fname: StringView,
+    val: f64,
+    has_frange: bool,
+    fmin: f64,
+    fmax: f64,
+    has_pos: bool,
+    out: &mut ValidationErrors
+) {
+    if (has_frange && !(val >= fmin && val <= fmax)) {
+        out.push(fname, "value out of range");
+    }
+    if (has_pos && !(val > 0.0 && val.is_finite())) {
+        out.push(fname, "must be positive");
+    }
+}
+
+fn validate_partial_seen_fields<T: meta::Record>(
+    slot_base: usize,
+    seen: &FieldMask,
+    patterns: Slice<CompiledFieldPattern>,
+    errs: &mut ArrayList<BindingFieldError>,
+    has_validation: &mut bool
+) {
+    var val_errs = ValidationErrors.new();
+    const for <F: BindField>(f in meta::fields<T>()) {
+        if (seen.get(f.index())) {
+            let fname = f.name();
+            if (f.has<FromBody>()) {
+                unsafe {
+                    let sb = memory::transmute<BytePtr>(slot_base);
+                    let fp = memory::transmute<FieldPtr<F>>(sb.add(f.offset()));
+                    F.validate_body_field(&*fp, f.index(), patterns, &mut val_errs);
+                }
+            }
+            if (f.has<Length>() || f.has<TrimmedLength>() || f.has<NonBlank>() || f.has<OneOf>() || f.has<Email>() || f.has<Pattern>()) {
+                var has_len = false;
+                var len_min: usize = 0;
+                var len_max: usize = 0;
+                if let lr = f.annotation<Length>() {
+                    has_len = true;
+                    len_min = lr.min;
+                    len_max = lr.max;
+                }
+                var has_tl = false;
+                var tl_min: usize = 0;
+                var tl_max: usize = 0;
+                if let tr = f.annotation<TrimmedLength>() {
+                    has_tl = true;
+                    tl_min = tr.min;
+                    tl_max = tr.max;
+                }
+                var has_oo = false;
+                var oo_vals: StringView = "";
+                if let oor = f.annotation<OneOf>() {
+                    has_oo = true;
+                    oo_vals = oor.values;
+                }
+                let has_pat = f.has<Pattern>();
+                let has_nb = f.has<NonBlank>();
+                let has_em = f.has<Email>();
+                let fidx = f.index();
+                if (f.is<String>()) {
+                    unsafe {
+                        let sb = memory::transmute<BytePtr>(slot_base);
+                        let fp = memory::transmute<FieldPtr<String>>(sb.add(f.offset()));
+                        let sv = (*fp).view();
+                        if (has_pat) {
+                            check_pattern_text(patterns, fidx, sv, &mut val_errs);
+                        }
+                        validate_partial_sv_rules(fname, sv, has_len, len_min, len_max, has_tl, tl_min, tl_max, has_nb, has_oo, oo_vals, has_em, &mut val_errs);
+                    }
+                } else if (f.is<String?>()) {
+                    unsafe {
+                        let sb = memory::transmute<BytePtr>(slot_base);
+                        let fp = memory::transmute<FieldPtr<String?>>(sb.add(f.offset()));
+                        if let s = &*fp {
+                            let sv = s.view();
+                            if (has_pat) {
+                                check_pattern_text(patterns, fidx, sv, &mut val_errs);
+                            }
+                            validate_partial_sv_rules(fname, sv, has_len, len_min, len_max, has_tl, tl_min, tl_max, has_nb, has_oo, oo_vals, has_em, &mut val_errs);
+                        }
+                    }
+                }
+            }
+            if (f.has<Range>() || f.has<Positive>()) {
+                var signed_opt: i64? = null;
+                var unsigned_opt: u64? = null;
+                if (f.is<i8>()) {
+                    unsafe {
+                        signed_opt = *memory::transmute<FieldPtr<i8>>(memory::transmute<BytePtr>(slot_base).add(f.offset()));
+                    }
+                } else if (f.is<i16>()) {
+                    unsafe {
+                        signed_opt = *memory::transmute<FieldPtr<i16>>(memory::transmute<BytePtr>(slot_base).add(f.offset()));
+                    }
+                } else if (f.is<i32>()) {
+                    unsafe {
+                        signed_opt = *memory::transmute<FieldPtr<i32>>(memory::transmute<BytePtr>(slot_base).add(f.offset()));
+                    }
+                } else if (f.is<i64>()) {
+                    unsafe {
+                        signed_opt = *memory::transmute<FieldPtr<i64>>(memory::transmute<BytePtr>(slot_base).add(f.offset()));
+                    }
+                } else if (f.is<isize>()) {
+                    unsafe {
+                        signed_opt = (*memory::transmute<FieldPtr<isize>>(memory::transmute<BytePtr>(slot_base).add(f.offset()))) as i64;
+                    }
+                } else if (f.is<i32?>()) {
+                    unsafe {
+                        if let v = *memory::transmute<FieldPtr<i32?>>(memory::transmute<BytePtr>(slot_base).add(f.offset())) {
+                            signed_opt = v;
+                        }
+                    }
+                } else if (f.is<i64?>()) {
+                    unsafe {
+                        if let v = *memory::transmute<FieldPtr<i64?>>(memory::transmute<BytePtr>(slot_base).add(f.offset())) {
+                            signed_opt = v;
+                        }
+                    }
+                } else if (f.is<u8>()) {
+                    unsafe {
+                        unsigned_opt = *memory::transmute<FieldPtr<u8>>(memory::transmute<BytePtr>(slot_base).add(f.offset()));
+                    }
+                } else if (f.is<u16>()) {
+                    unsafe {
+                        unsigned_opt = *memory::transmute<FieldPtr<u16>>(memory::transmute<BytePtr>(slot_base).add(f.offset()));
+                    }
+                } else if (f.is<u32>()) {
+                    unsafe {
+                        unsigned_opt = *memory::transmute<FieldPtr<u32>>(memory::transmute<BytePtr>(slot_base).add(f.offset()));
+                    }
+                } else if (f.is<u64>()) {
+                    unsafe {
+                        unsigned_opt = *memory::transmute<FieldPtr<u64>>(memory::transmute<BytePtr>(slot_base).add(f.offset()));
+                    }
+                } else if (f.is<usize>()) {
+                    unsafe {
+                        unsigned_opt = (*memory::transmute<FieldPtr<usize>>(memory::transmute<BytePtr>(slot_base).add(f.offset()))) as u64;
+                    }
+                } else if (f.is<u32?>()) {
+                    unsafe {
+                        if let v = *memory::transmute<FieldPtr<u32?>>(memory::transmute<BytePtr>(slot_base).add(f.offset())) {
+                            unsigned_opt = v;
+                        }
+                    }
+                } else if (f.is<u64?>()) {
+                    unsafe {
+                        if let v = *memory::transmute<FieldPtr<u64?>>(memory::transmute<BytePtr>(slot_base).add(f.offset())) {
+                            unsigned_opt = v;
+                        }
+                    }
+                }
+                var has_rng = false;
+                var rmin: i64 = 0;
+                var rmax: i64 = 0;
+                if let rr = f.annotation<Range>() {
+                    has_rng = true;
+                    rmin = rr.min;
+                    rmax = rr.max;
+                }
+                if let sv = signed_opt {
+                    validate_partial_signed_rules(fname, sv, has_rng, rmin, rmax, f.has<Positive>(), &mut val_errs);
+                }
+                if let uv = unsigned_opt {
+                    validate_partial_unsigned_rules(fname, uv, has_rng, rmin, rmax, f.has<Positive>(), &mut val_errs);
+                }
+            }
+            if (f.has<FloatRange>() || f.has<Positive>()) {
+                var flt_opt: f64? = null;
+                if (f.is<f32>()) {
+                    unsafe {
+                        flt_opt = (*memory::transmute<FieldPtr<f32>>(memory::transmute<BytePtr>(slot_base).add(f.offset()))) as f64;
+                    }
+                } else if (f.is<f64>()) {
+                    unsafe {
+                        flt_opt = *memory::transmute<FieldPtr<f64>>(memory::transmute<BytePtr>(slot_base).add(f.offset()));
+                    }
+                } else if (f.is<f32?>()) {
+                    unsafe {
+                        if let fv = *memory::transmute<FieldPtr<f32?>>(memory::transmute<BytePtr>(slot_base).add(f.offset())) {
+                            flt_opt = fv as f64;
+                        }
+                    }
+                } else if (f.is<f64?>()) {
+                    unsafe {
+                        if let dv = *memory::transmute<FieldPtr<f64?>>(memory::transmute<BytePtr>(slot_base).add(f.offset())) {
+                            flt_opt = dv;
+                        }
+                    }
+                }
+                var has_fr = false;
+                var fmin: f64 = 0.0;
+                var fmax: f64 = 0.0;
+                if let fr = f.annotation<FloatRange>() {
+                    has_fr = true;
+                    fmin = fr.min;
+                    fmax = fr.max;
+                }
+                if let fv = flt_opt {
+                    validate_partial_float_rules(fname, fv, has_fr, fmin, fmax, f.has<Positive>(), &mut val_errs);
+                }
+            }
+        }
+    }
+    if (!val_errs.is_empty()) {
+        *has_validation = true;
+        var vi: usize = 0;
+        while (vi < val_errs.items.len()) {
+            errs.push(
+                BindingFieldError {
+                    field: String.from(val_errs.items[vi].field.view()),
+                    code: String.from("validation"),
+                    message: String.from(val_errs.items[vi].message.view()),
+                }
+            );
+            vi += 1;
+        }
+    }
+}
+
+/// Binds any M2 `meta::Record` input struct without requiring `BindFromRequest` / `BindField` trait
+/// bounds on `T`, supporting all standard scalars, `Option<T>`, `ArrayList<T>`, `MultipartForm`,
+/// `@FromServices` (via `ctx.create_service<F>()`), `@Required`, `@Default*`, `@Pattern`,
+/// `@validate::*`, and `Validate`.
+pub fn bind_record_unbounded<T: meta::Record>(
+    ctx: &mut RequestContext,
+    compiled_patterns: Slice<CompiledFieldPattern>
+): T fails BindingError {
+    static_assert(
+        !meta::has_hidden<T>(),
+        "bind_record_unbounded requires every field pub or @meta::fields(\"all\")"
+    );
+
+    const for (bm in meta::methods<T>()) {
+        if (eq_sv(bm.name(), "bind_request")) {
+            if let bf = bm.as_fn<BindReqFn<T>>() {
+                return bf(ctx, compiled_patterns);
+            }
+        }
+    }
+
+    var slot = memory::Uninit<T>.new();
+    var seen = FieldMask.new();
+    var errs = ArrayList<BindingFieldError>.new();
+    var fatal_err: BindingError? = null;
+    var has_parse_or_missing = false;
+    var has_validation = false;
+
+    const for <F: BindField>(f in meta::fields<T>()) {
+        let fname = f.name();
+        let f_idx = f.index();
+        let f_offset = f.offset();
+        var slot_base: usize = 0;
+        unsafe {
+            slot_base = memory::transmute<usize>(slot.as_mut_ptr());
+        }
+
+        if (f.has<FromBody>()) {
+            match F.bind_body_from_ctx(ctx) {
+                ok(val) => {
+                    unsafe {
+                        let sb = memory::transmute<BytePtr>(slot_base);
+                        let fp = memory::transmute<FieldPtr<F>>(sb.add(f_offset));
+                        fp.write(move val);
+                    }
+                    seen.set(f_idx);
+                },
+                err(be) => {
+                    if (be.kind == .unsupported_media_type || be.kind == .body_too_large || be.kind == .malformed_body) {
+                        if (is_fatal_empty(&fatal_err)) {
+                            fatal_err = move be;
+                        }
+                    } else {
+                        has_parse_or_missing = true;
+                        errs.push(
+                            BindingFieldError {
+                                field: String.from(fname),
+                                code: String.from("body"),
+                                message: String.from(be.detail.view()),
+                            }
+                        );
+                    }
+                },
+            }
+        } else {
+            let is_required = f.has<Required>();
+            var has_ds = false;
+            var ds_val: StringView = "";
+            if let ds = f.annotation<DefaultStr>() {
+                has_ds = true;
+                ds_val = ds.value;
+            }
+            var has_di = false;
+            var di_val: i64 = 0;
+            if let di = f.annotation<DefaultInt>() {
+                has_di = true;
+                di_val = di.value;
+            }
+            var has_df = false;
+            var df_val: f64 = 0.0;
+            if let df = f.annotation<DefaultFloat>() {
+                has_df = true;
+                df_val = df.value;
+            }
+            var has_db = false;
+            var db_val = false;
+            if let db = f.annotation<DefaultBool>() {
+                has_db = true;
+                db_val = db.value;
+            }
+
+            if (f.has<FromServices>()) {
+                match F.resolve_from_ctx(&*ctx) {
+                    ok(val) => {
+                        if (is_required && val.is_empty_required()) {
+                            has_validation = true;
+                            errs.push(
+                                BindingFieldError {
+                                    field: String.from(fname),
+                                    code: String.from("required"),
+                                    message: String.from("required service missing"),
+                                }
+                            );
+                        }
+                        unsafe {
+                            let sb = memory::transmute<BytePtr>(slot_base);
+                            let fp = memory::transmute<FieldPtr<F>>(sb.add(f_offset));
+                            fp.write(move val);
+                        }
+                        seen.set(f_idx);
+                    },
+                    err(msg) => {
+                        if (is_fatal_empty(&fatal_err)) {
+                            fatal_err = BindingError.invalid_service(fname, msg.view());
+                        }
+                    },
+                }
+            } else if (f.has<FromMultipart>()) {
+                var policy = MultipartPolicy.default();
+                if let ext_pol = ctx.app_extension<MultipartPolicy>() {
+                    policy = *ext_pol;
+                }
+                match F.bind_multipart_from_ctx(ctx, &policy) {
+                    ok(val) => {
+                        unsafe {
+                            let sb = memory::transmute<BytePtr>(slot_base);
+                            let fp = memory::transmute<FieldPtr<F>>(sb.add(f_offset));
+                            fp.write(move val);
+                        }
+                        seen.set(f_idx);
+                    },
+                    err(be) => {
+                        if (is_fatal_empty(&fatal_err)) {
+                            fatal_err = move be;
+                        }
+                    },
+                }
+            } else {
+                var is_form = false;
+                var is_route = false;
+                var is_query = false;
+                var is_header = false;
+                var is_cookie = false;
+                var wire = fname;
+                if (f.has<FromForm>()) {
+                    is_form = true;
+                } else if let fa = f.annotation<FromFormAs>() {
+                    is_form = true;
+                    wire = fa.name;
+                } else if (f.has<FromRoute>()) {
+                    is_route = true;
+                } else if let ra = f.annotation<FromRouteAs>() {
+                    is_route = true;
+                    wire = ra.name;
+                } else if (f.has<FromQuery>()) {
+                    is_query = true;
+                } else if let qa = f.annotation<FromQueryAs>() {
+                    is_query = true;
+                    wire = qa.name;
+                } else if (f.has<FromHeader>()) {
+                    is_header = true;
+                } else if let ha = f.annotation<FromHeaderAs>() {
+                    is_header = true;
+                    wire = ha.name;
+                } else if (f.has<FromCookie>()) {
+                    is_cookie = true;
+                } else if let ca = f.annotation<FromCookieAs>() {
+                    is_cookie = true;
+                    wire = ca.name;
+                }
+                bind_nonbody_field_typed<F>(slot_base, f_idx, f_offset, fname, is_required, has_ds, ds_val, has_di, di_val, has_df, df_val, has_db, db_val, is_form, is_route, is_query, is_header, is_cookie, wire, ctx, &mut seen, &mut errs, &mut fatal_err, &mut has_parse_or_missing, &mut has_validation);
+            }
+        }
+    }
+
+    if (fatal_err != null || !errs.is_empty()) {
+        if (fatal_err == null && !errs.is_empty()) {
+            var sbase: usize = 0;
+            unsafe {
+                sbase = memory::transmute<usize>(slot.as_mut_ptr());
+            }
+            validate_partial_seen_fields<T>(sbase, &seen, compiled_patterns, &mut errs, &mut has_validation);
+        }
+        const for <F>(f in meta::fields<T>()) {
+            if (seen.get(f.index())) {
+                unsafe {
+                    let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                    let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                    let _drop = fp.read();
+                }
+            }
+        }
+        if let fe = move fatal_err {
+            return err(move fe);
+        }
+        return err(BindingError.from_fields(move errs, has_parse_or_missing, has_validation));
+    }
+
+    var all_seen = true;
+    const for <ref F>(f in meta::fields<T>()) {
+        if (!seen.get(f.index())) {
+            all_seen = false;
+        }
+    }
+    if (!all_seen) {
+        const for <F: BindField>(f in meta::fields<T>()) {
+            if (seen.get(f.index())) {
+                unsafe {
+                    let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                    let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                    let _drop = fp.read();
+                }
+            }
+        }
+        return err(BindingError.bad_request("", "incomplete record initialization during binding"));
+    }
+
+    var bound_opt: T? = null;
+    unsafe {
+        bound_opt = slot.assume_init();
+    }
+    if let bound = move bound_opt {
+        var val_errs = validate_fields<T>(&bound);
+        validate_record_patterns<T>(&bound, compiled_patterns, &mut val_errs);
+        const for (vm in meta::methods<T>()) {
+            if (eq_sv(vm.name(), "validate_struct")) {
+                if let vf = vm.as_fn<fn(&T, &mut ValidationErrors)>() {
+                    vf(&bound, &mut val_errs);
+                }
+            }
+        }
+        const for <F: BindField>(f in meta::fields<T>()) {
+            if (f.has<FromBody>()) {
+                F.validate_body_field(f.get(&bound), f.index(), compiled_patterns, &mut val_errs);
+            }
+        }
+        if (!val_errs.is_empty()) {
+            var vi: usize = 0;
+            while (vi < val_errs.items.len()) {
+                errs.push(
+                    BindingFieldError {
+                        field: String.from(val_errs.items[vi].field.view()),
+                        code: String.from("validation"),
+                        message: String.from(val_errs.items[vi].message.view()),
+                    }
+                );
+                vi += 1;
+            }
+            return err(BindingError.validation(move errs));
+        }
+        return ok(move bound);
+    }
+    assert(false, "unreachable: initialized T option is non-null");
+    while (true) {}
+}
+
+/// Request-record extractor derived automatically via `const for` (`MyInput impl BindFromRequest;`).
+///
+/// Accumulates all field binding, `@Required`, `@Default*`, `@validate::*`, and cached `@Pattern`
+/// failures, and safely drops only already-initialized fields via `FieldMask` rollback on error.
+pub interface BindFromRequest {
+    fn bind_request(
+        ctx: &mut RequestContext,
+        compiled_patterns: Slice<CompiledFieldPattern>
+    ): Self fails BindingError {
+        static_assert(
+            !meta::has_hidden<Self>(),
+            "BindFromRequest requires every field pub or @meta::fields(\"all\")"
+        );
+
+        var slot = memory::Uninit<Self>.new();
+        var seen = FieldMask.new();
+        var errs = ArrayList<BindingFieldError>.new();
+        var fatal_err: BindingError? = null;
+        var has_parse_or_missing = false;
+        var has_validation = false;
+
+        // Bind all `BindField` fields (`@FromBody` via `JsonBody<T>`, `@FromRoute`, `@FromQuery`,
+        // `@FromHeader`, `@FromCookie`, `@FromForm`, `@FromServices`, `@FromMultipart`)
+        // accumulating all field failures cleanly.
+        const for <F: BindField>(f in meta::fields<Self>()) {
+            if (f.has<FromBody>()) {
+                match F.bind_body_from_ctx(ctx) {
+                    ok(val) => {
+                        unsafe {
+                            let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                            let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                            fp.write(move val);
+                        }
+                        seen.set(f.index());
+                    },
+                    err(be) => {
+                        if (be.kind == .unsupported_media_type || be.kind == .body_too_large || be.kind == .malformed_body) {
+                            if (fatal_err == null) {
+                                fatal_err = move be;
+                            }
+                        } else {
+                            has_parse_or_missing = true;
+                            errs.push(
+                                BindingFieldError {
+                                    field: String.from(f.name()),
+                                    code: String.from("body"),
+                                    message: String.from(be.detail.view()),
+                                }
+                            );
+                        }
+                    },
+                }
+            } else {
+                let fname = f.name();
+                let is_required = f.has<Required>();
+                var has_ds = false;
+                var ds_val: StringView = "";
+                if let ds = f.annotation<DefaultStr>() {
+                    has_ds = true;
+                    ds_val = ds.value;
+                }
+                var has_di = false;
+                var di_val: i64 = 0;
+                if let di = f.annotation<DefaultInt>() {
+                    has_di = true;
+                    di_val = di.value;
+                }
+                var has_df = false;
+                var df_val: f64 = 0.0;
+                if let df = f.annotation<DefaultFloat>() {
+                    has_df = true;
+                    df_val = df.value;
+                }
+                var has_db = false;
+                var db_val = false;
+                if let db = f.annotation<DefaultBool>() {
+                    has_db = true;
+                    db_val = db.value;
+                }
+
+                if (f.has<FromServices>()) {
+                    match F.resolve_from_ctx(&*ctx) {
+                        ok(val) => {
+                            if (is_required && val.is_empty_required()) {
+                                has_validation = true;
+                                errs.push(
+                                    BindingFieldError {
+                                        field: String.from(fname),
+                                        code: String.from("required"),
+                                        message: String.from("required service missing"),
+                                    }
+                                );
+                            }
+                            unsafe {
+                                let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                                let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                fp.write(move val);
+                            }
+                            seen.set(f.index());
+                        },
+                        err(msg) => {
+                            if (fatal_err == null) {
+                                fatal_err = BindingError.invalid_service(fname, msg.view());
+                            }
+                        },
+                    }
+                } else if (f.has<FromMultipart>()) {
+                    var policy = MultipartPolicy.default();
+                    if let ext_pol = ctx.app_extension<MultipartPolicy>() {
+                        policy = *ext_pol;
+                    }
+                    match F.bind_multipart_from_ctx(ctx, &policy) {
+                        ok(val) => {
+                            unsafe {
+                                let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                                let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                fp.write(move val);
+                            }
+                            seen.set(f.index());
+                        },
+                        err(be) => {
+                            if (fatal_err == null) {
+                                fatal_err = move be;
+                            }
+                        },
+                    }
+                } else if (f.has<FromForm>() || f.has<FromFormAs>()) {
+                    var wire = fname;
+                    if let fa = f.annotation<FromFormAs>() {
+                        wire = fa.name;
+                    }
+                    match require_or_load_form(ctx) {
+                        ok(form) => {
+                            if (F.is_repeated_field()) {
+                                let all = form.all(wire);
+                                if (all.is_empty()) {
+                                    if (is_required && !has_ds && !has_di && !has_df && !has_db) {
+                                        has_validation = true;
+                                        errs.push(
+                                            BindingFieldError {
+                                                field: String.from(fname),
+                                                code: String.from("required"),
+                                                message: String.from("is required"),
+                                            }
+                                        );
+                                    } else {
+                                        match default_field_value<F>(has_ds, ds_val, has_di, di_val, has_df, df_val, has_db, db_val) {
+                                            ok(val) => {
+                                                unsafe {
+                                                    let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                                                    let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                                    fp.write(move val);
+                                                }
+                                                seen.set(f.index());
+                                            },
+                                            err(msg) => {
+                                                has_parse_or_missing = true;
+                                                errs.push(
+                                                    BindingFieldError {
+                                                        field: String.from(fname),
+                                                        code: String.from("missing"),
+                                                        message: move msg,
+                                                    }
+                                                );
+                                            },
+                                        }
+                                    }
+                                } else {
+                                    match F.parse_many(all.as_slice()) {
+                                        ok(val) => {
+                                            unsafe {
+                                                let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                                                let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                                fp.write(move val);
+                                            }
+                                            seen.set(f.index());
+                                        },
+                                        err(msg) => {
+                                            has_parse_or_missing = true;
+                                            errs.push(
+                                                BindingFieldError {
+                                                    field: String.from(fname),
+                                                    code: String.from("parse"),
+                                                    message: move msg,
+                                                }
+                                            );
+                                        },
+                                    }
+                                }
+                            } else if let raw = form.first(wire) {
+                                match F.parse_single(raw) {
+                                    ok(val) => {
+                                        if (is_required && val.is_empty_required()) {
+                                            has_validation = true;
+                                            errs.push(
+                                                BindingFieldError {
+                                                    field: String.from(fname),
+                                                    code: String.from("required"),
+                                                    message: String.from("is required"),
+                                                }
+                                            );
+                                        }
+                                        unsafe {
+                                            let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                                            let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                            fp.write(move val);
+                                        }
+                                        seen.set(f.index());
+                                    },
+                                    err(msg) => {
+                                        has_parse_or_missing = true;
+                                        errs.push(
+                                            BindingFieldError {
+                                                field: String.from(fname),
+                                                code: String.from("parse"),
+                                                message: move msg,
+                                            }
+                                        );
+                                    },
+                                }
+                            } else {
+                                if (is_required && !has_ds && !has_di && !has_df && !has_db) {
+                                    has_validation = true;
+                                    errs.push(
+                                        BindingFieldError {
+                                            field: String.from(fname),
+                                            code: String.from("required"),
+                                            message: String.from("is required"),
+                                        }
+                                    );
+                                } else {
+                                    match default_field_value<F>(has_ds, ds_val, has_di, di_val, has_df, df_val, has_db, db_val) {
+                                        ok(val) => {
+                                            if (is_required && val.is_empty_required()) {
+                                                has_validation = true;
+                                                errs.push(
+                                                    BindingFieldError {
+                                                        field: String.from(fname),
+                                                        code: String.from("required"),
+                                                        message: String.from("is required"),
+                                                    }
+                                                );
+                                            }
+                                            unsafe {
+                                                let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                                                let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                                fp.write(move val);
+                                            }
+                                            seen.set(f.index());
+                                        },
+                                        err(msg) => {
+                                            has_parse_or_missing = true;
+                                            errs.push(
+                                                BindingFieldError {
+                                                    field: String.from(fname),
+                                                    code: String.from("missing"),
+                                                    message: move msg,
+                                                }
+                                            );
+                                        },
+                                    }
+                                }
+                            }
+                        },
+                        err(be) => {
+                            if (fatal_err == null) {
+                                fatal_err = move be;
+                            }
+                        },
+                    }
+                } else {
+                    // Route, Query, Header, or Cookie
+                    var is_route = false;
+                    var is_query = false;
+                    var is_header = false;
+                    var is_cookie = false;
+                    var wire = fname;
+
+                    if (f.has<FromRoute>()) {
+                        is_route = true;
+                    } else if let ra = f.annotation<FromRouteAs>() {
+                        is_route = true;
+                        wire = ra.name;
+                    } else if (f.has<FromQuery>()) {
+                        is_query = true;
+                    } else if let qa = f.annotation<FromQueryAs>() {
+                        is_query = true;
+                        wire = qa.name;
+                    } else if (f.has<FromHeader>()) {
+                        is_header = true;
+                    } else if let ha = f.annotation<FromHeaderAs>() {
+                        is_header = true;
+                        wire = ha.name;
+                    } else if (f.has<FromCookie>()) {
+                        is_cookie = true;
+                    } else if let ca = f.annotation<FromCookieAs>() {
+                        is_cookie = true;
+                        wire = ca.name;
+                    }
+
+                    if ((is_query || is_header) && F.is_repeated_field()) {
+                        let all = if (is_query) {
+                            ctx.req.query_params_all(wire)
+                        } else {
+                            header_all_values(&ctx.req, wire)
+                        };
+                        if (all.is_empty() && is_required) {
+                            has_validation = true;
+                            errs.push(
+                                BindingFieldError {
+                                    field: String.from(fname),
+                                    code: String.from("required"),
+                                    message: String.from("is required"),
+                                }
+                            );
+                        } else {
+                            match F.parse_many(all.as_slice()) {
+                                ok(val) => {
+                                    unsafe {
+                                        let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                                        let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                        fp.write(move val);
+                                    }
+                                    seen.set(f.index());
+                                },
+                                err(msg) => {
+                                    has_parse_or_missing = true;
+                                    errs.push(
+                                        BindingFieldError {
+                                            field: String.from(fname),
+                                            code: String.from("parse"),
+                                            message: move msg,
+                                        }
+                                    );
+                                },
+                            }
+                        }
+                    } else {
+                        var raw_opt: String? = null;
+                        if (is_route) {
+                            if let rv = ctx.req.path_param(wire) {
+                                raw_opt = String.from(rv);
+                            }
+                        } else if (is_query) {
+                            if let qv = ctx.req.query_param(wire) {
+                                raw_opt = String.from(qv);
+                            }
+                        } else if (is_header) {
+                            if let hv = header_single_value(&ctx.req, wire) {
+                                raw_opt = String.from(hv);
+                            }
+                        } else if (is_cookie) {
+                            if let cv = ctx.req.cookie(wire) {
+                                raw_opt = String.from(cv);
+                            }
+                        }
+
+                        if let raw_s = &raw_opt {
+                            match F.parse_single(raw_s.view()) {
+                                ok(val) => {
+                                    if (is_required && val.is_empty_required()) {
+                                        has_validation = true;
+                                        errs.push(
+                                            BindingFieldError {
+                                                field: String.from(fname),
+                                                code: String.from("required"),
+                                                message: String.from("is required"),
+                                            }
+                                        );
+                                    }
+                                    unsafe {
+                                        let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                                        let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                        fp.write(move val);
+                                    }
+                                    seen.set(f.index());
+                                },
+                                err(msg) => {
+                                    has_parse_or_missing = true;
+                                    errs.push(
+                                        BindingFieldError {
+                                            field: String.from(fname),
+                                            code: String.from("parse"),
+                                            message: move msg,
+                                        }
+                                    );
+                                },
+                            }
+                        } else if (is_route) {
+                            has_parse_or_missing = true;
+                            errs.push(
+                                BindingFieldError {
+                                    field: String.from(fname),
+                                    code: String.from("missing"),
+                                    message: String.from("missing route parameter"),
+                                }
+                            );
+                        } else if (is_required && !has_ds && !has_di && !has_df && !has_db) {
+                            has_validation = true;
+                            errs.push(
+                                BindingFieldError {
+                                    field: String.from(fname),
+                                    code: String.from("required"),
+                                    message: String.from("is required"),
+                                }
+                            );
+                        } else {
+                            match default_field_value<F>(has_ds, ds_val, has_di, di_val, has_df, df_val, has_db, db_val) {
+                                ok(val) => {
+                                    if (is_required && val.is_empty_required()) {
+                                        has_validation = true;
+                                        errs.push(
+                                            BindingFieldError {
+                                                field: String.from(fname),
+                                                code: String.from("required"),
+                                                message: String.from("is required"),
+                                            }
+                                        );
+                                    }
+                                    unsafe {
+                                        let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                                        let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                        fp.write(move val);
+                                    }
+                                    seen.set(f.index());
+                                },
+                                err(msg) => {
+                                    has_parse_or_missing = true;
+                                    errs.push(
+                                        BindingFieldError {
+                                            field: String.from(fname),
+                                            code: String.from("missing"),
+                                            message: move msg,
+                                        }
+                                    );
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // If any fatal error or field extraction error occurred, validate initialized fields then drop safely!
+        if (fatal_err != null || !errs.is_empty()) {
+            if (fatal_err == null && !errs.is_empty()) {
+                var sbase: usize = 0;
+                unsafe {
+                    sbase = memory::transmute<usize>(slot.as_mut_ptr());
+                }
+                validate_partial_seen_fields<Self>(sbase, &seen, compiled_patterns, &mut errs, &mut has_validation);
+            }
+            const for <F: BindField>(f in meta::fields<Self>()) {
+                if (seen.get(f.index())) {
+                    unsafe {
+                        let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                        let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                        let _drop = fp.read();
+                    }
+                }
+            }
+            if let fe = move fatal_err {
+                return err(move fe);
+            }
+            return err(BindingError.from_fields(move errs, has_parse_or_missing, has_validation));
+        }
+
+        var all_seen = true;
+        const for <ref F>(f in meta::fields<Self>()) {
+            if (!seen.get(f.index())) {
+                all_seen = false;
+            }
+        }
+        if (!all_seen) {
+            const for <F: BindField>(f in meta::fields<Self>()) {
+                if (seen.get(f.index())) {
+                    unsafe {
+                        let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                        let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                        let _drop = fp.read();
+                    }
+                }
+            }
+            return err(BindingError.bad_request("", "incomplete record initialization during binding"));
+        }
+
+        // All fields are initialized! Materialize `Self`, then run `@validate::*` + `Validate` + cached `@Pattern`.
+        var bound_opt: Self? = null;
+        unsafe {
+            bound_opt = slot.assume_init();
+        }
+        if let bound = move bound_opt {
+            var val_errs = validate_fields<Self>(&bound);
+            validate_record_patterns<Self>(&bound, compiled_patterns, &mut val_errs);
+            const for (vm in meta::methods<Self>()) {
+                if (eq_sv(vm.name(), "validate_struct")) {
+                    if let vf = vm.as_fn<fn(&Self, &mut ValidationErrors)>() {
+                        vf(&bound, &mut val_errs);
+                    }
+                }
+            }
+            const for <F: BindField>(f in meta::fields<Self>()) {
+                if (f.has<FromBody>()) {
+                    F.validate_body_field(f.get(&bound), f.index(), compiled_patterns, &mut val_errs);
+                }
+            }
+
+            if (!val_errs.is_empty()) {
+                var vi: usize = 0;
+                while (vi < val_errs.items.len()) {
+                    errs.push(
+                        BindingFieldError {
+                            field: String.from(val_errs.items[vi].field.view()),
+                            code: String.from("validation"),
+                            message: String.from(val_errs.items[vi].message.view()),
+                        }
+                    );
+                    vi += 1;
+                }
+                return err(BindingError.validation(move errs));
+            }
+
+            return ok(move bound);
+        }
+        assert(false, "unreachable: initialized Self option is non-null");
+        while (true) {}
+    }
+}

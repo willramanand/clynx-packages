@@ -1,0 +1,41 @@
+module app;
+
+import advice::map_todo_error;
+import config::TodoSettings;
+import controller::TodoController;
+import domain::TodoError;
+import filters::AuditFilter;
+import filters::AuthFilter;
+import filters::RequestIdFilter;
+import repo::AuditTrail;
+import repo::Clock;
+import repo::TodoRepoState;
+import service::TodoService;
+import std::context::Context;
+import weft::di::ServiceCollection;
+import weft::di::ServiceProvider;
+import weft::host::HostBuilder;
+import weft::router::ConfigError;
+
+pub fn configure_host(hb: &mut HostBuilder) {
+    discard hb.add_toml_file("config.toml", false)
+        .add_env("TODO_")
+        .configure_validated<TodoSettings>();
+
+    discard hb.services().add_singleton_instance<TodoRepoState>(TodoRepoState.new());
+    discard hb.services().add_singleton_instance<Clock>(Clock.system());
+    discard hb.services().add_singleton_instance<AuditTrail>(AuditTrail.new());
+    discard hb.services().add_scoped_auto<AuditFilter>();
+    discard hb.services().add_scoped_auto<TodoService>();
+
+    discard hb.add_filter(RequestIdFilter {})
+        .add_named_filter("auth", AuthFilter.new())
+        .add_named_scoped_filter<AuditFilter>("audit", .action, 10)
+        .on_error<TodoError>(map_todo_error)
+        .on_start("seed-demo", fn(sp: &ServiceProvider, _ctx: &Context): void fails ConfigError {
+            let repo = try sp.try_resolve<TodoRepoState>();
+            repo.seed_defaults();
+            return ok();
+        })
+        .add_scoped_controller<TodoController>();
+}

@@ -1,0 +1,287 @@
+module test_m2_filter;
+
+import std::collection::ArrayList;
+import std::http::message::Response;
+import std::json::typed::Decode;
+import std::json::typed::Encode;
+import std::string::String;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::validate;
+import weft::controller as ctrl;
+import weft::di;
+import weft::filter;
+import weft::host::HostBuilder;
+import weft::router::ConfigError;
+import weft::router::RequestContext;
+import weft::testkit::TestServer;
+
+fn sv_eq(a: StringView, b: StringView): bool {
+    return a.byte_len() == b.byte_len() && a.starts_with(b);
+}
+
+struct TraceLog impl di::InjectField {
+    events: Mutex<ArrayList<String>>;
+}
+
+fn TraceLog.new(): Self {
+    return TraceLog { events: Mutex.new(ArrayList<String>.new()) };
+}
+
+fn TraceLog.push(self: &Self, item: StringView) {
+    var g = self.events.lock();
+    g.get_mut().push(String.from(item));
+}
+
+fn TraceLog.joined(self: &Self): String {
+    var g = self.events.lock();
+    let list = g.get();
+    var out = String.new();
+    var i: usize = 0;
+    while (i < list.len()) {
+        if (i > 0) {
+            out.push_str(",");
+        }
+        out.push_str(list[i].view());
+        i += 1;
+    }
+    return move out;
+}
+
+fn TraceLog.clear(self: &Self) {
+    var g = self.events.lock();
+    g.get_mut().clear();
+}
+
+struct ScopedMarker impl di::InjectField {
+    pub id: i32;
+}
+
+struct FilterBodyDto impl Decode, Encode, validate::Validate {
+    pub name: String;
+}
+fn FilterBodyDto.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
+    discard self;
+    discard &*out;
+}
+
+@ctrl::Controller { prefix: "/badf" }
+struct BadFilterCtrl {}
+
+@ctrl::Get { path: "/unknown" }
+@filter::UseFilter { name: "does_not_exist", arg: "", order: 0 }
+pub fn BadFilterCtrl.unknown(self: &Self, ctx: &mut RequestContext): Response {
+    discard self;
+    discard &*ctx;
+    return Response.text(200, "never");
+}
+
+@ctrl::Controller { prefix: "/badtags" }
+struct BadTagsCtrl {}
+
+@ctrl::Get { path: "/t" }
+@filter::Tags { entries: "missing_equals" }
+pub fn BadTagsCtrl.t(self: &Self, ctx: &mut RequestContext): Response {
+    discard self;
+    discard &*ctx;
+    return Response.text(200, "never");
+}
+
+struct LogHolder impl di::InjectField {
+    pub shared: AtomicShared<TraceLog>;
+}
+
+struct LogTraceFilter impl filter::ActionFilter {
+    pub label: String;
+    pub ph: filter::FilterPhase;
+    pub ord: i32;
+    pub log: AtomicShared<TraceLog>;
+    pub block_if_header: String;
+}
+fn LogTraceFilter.phase(self: &Self): filter::FilterPhase { return self.ph; }
+fn LogTraceFilter.order(self: &Self): i32 { return self.ord; }
+fn LogTraceFilter.before(self: &Self, ctx: &mut RequestContext, fctx: &filter::FilterContext): Response? {
+    var entry = String.from(self.label.view());
+    entry.push_str(":before");
+    if (!fctx.argument.is_empty()) {
+        entry.push_str("(");
+        entry.push_str(fctx.argument);
+        entry.push_str(")");
+    }
+    if let role_tag = fctx.tag("role") {
+        entry.push_str("[");
+        entry.push_str(role_tag);
+        entry.push_str("]");
+    }
+    self.log.get().push(entry.view());
+    if (!self.block_if_header.is_empty() && ctx.req.header(self.block_if_header.view()) != null) {
+        return Response.text(403, "blocked");
+    }
+    return null;
+}
+fn LogTraceFilter.after(self: &Self, ctx: &RequestContext, fctx: &filter::FilterContext, resp: &mut Response) {
+    discard ctx;
+    discard fctx;
+    discard &*resp;
+    var entry = String.from(self.label.view());
+    entry.push_str(":after");
+    self.log.get().push(entry.view());
+}
+
+struct ScopedHolderAudit impl di::InjectField, filter::ActionFilter {
+    @di::Inject pub marker: AtomicShared<ScopedMarker>;
+    @di::Inject pub holder: AtomicShared<LogHolder>;
+}
+fn ScopedHolderAudit.phase(self: &Self): filter::FilterPhase { discard self; return .action; }
+fn ScopedHolderAudit.order(self: &Self): i32 { discard self; return 50; }
+fn ScopedHolderAudit.after(self: &Self, ctx: &RequestContext, fctx: &filter::FilterContext, resp: &mut Response) {
+    discard ctx;
+    discard fctx;
+    discard &*resp;
+    if (self.marker.get().id == 77) {
+        self.holder.get().shared.get().push("scoped:after");
+    }
+}
+
+@ctrl::Controller { prefix: "/f2" }
+@filter::UseFilter { name: "ctrl_f", arg: "c_arg", order: 5 }
+@filter::Tags { entries: "area=core" }
+struct FilterCtrl2 impl di::InjectField {
+    @di::Inject pub holder: AtomicShared<LogHolder>;
+}
+
+@ctrl::Post { path: "/run" }
+@filter::UseFilters { specs: "act_b@20,act_a:custom@10,scoped_f@50" }
+@filter::Tags { entries: "role=admin" }
+pub fn FilterCtrl2.run(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput, body: FilterBodyDto): Response {
+    discard &*ctx;
+    discard _q;
+    self.holder.get().shared.get().push("handler");
+    return Response.text(200, body.name.view());
+}
+
+fn test_full_filter_pipeline() {
+    let log = AtomicShared.new(TraceLog.new());
+    let l_gauth = log.clone();
+    let l_gres = log.clone();
+    let l_ctrl = log.clone();
+    let l_a1 = log.clone();
+    let l_a2 = log.clone();
+    let l_hold = log.clone();
+
+    var srv = match TestServer.configure(fn [move l_gauth, move l_gres, move l_ctrl, move l_a1, move l_a2, move l_hold](hb: &mut HostBuilder) {
+        discard hb.services().add_singleton_instance<LogHolder>(LogHolder { shared: move l_hold });
+        discard hb.services().add_scoped<ScopedMarker, fn(&weft::di::ServiceScope): ScopedMarker>(
+            fn(_sc: &weft::di::ServiceScope): ScopedMarker {
+                return ScopedMarker { id: 77 };
+            }
+        );
+        discard hb.services().add_scoped_auto<ScopedHolderAudit>();
+
+        discard hb.add_filter(LogTraceFilter {
+            label: String.from("g_auth"),
+            ph: .authorization,
+            ord: 0,
+            log: move l_gauth,
+            block_if_header: String.new(),
+        });
+        discard hb.add_filter(LogTraceFilter {
+            label: String.from("g_res"),
+            ph: .resource,
+            ord: 0,
+            log: move l_gres,
+            block_if_header: String.from("X-Block-Res"),
+        });
+        discard hb.add_named_filter("ctrl_f", LogTraceFilter {
+            label: String.from("c_auth"),
+            ph: .authorization,
+            ord: 0,
+            log: move l_ctrl,
+            block_if_header: String.from("X-Block-Ctrl"),
+        });
+        discard hb.add_named_filter("act_a", LogTraceFilter {
+            label: String.from("a1"),
+            ph: .action,
+            ord: 0,
+            log: move l_a1,
+            block_if_header: String.new(),
+        });
+        discard hb.add_named_filter("act_b", LogTraceFilter {
+            label: String.from("a2"),
+            ph: .action,
+            ord: 0,
+            log: move l_a2,
+            block_if_header: String.new(),
+        });
+        discard hb.add_named_scoped_filter<ScopedHolderAudit>("scoped_f", .action, 50);
+        discard hb.add_controller<FilterCtrl2>();
+    }).start() {
+        ok(s) => move s,
+        err(_) => { assert(false, "FilterCtrl2 failed"); return; },
+    };
+
+    var cli = srv.client();
+
+    // 1. Happy path verifies deterministic order:
+    // phase: authorization (g_auth -> c_auth) -> resource (g_res) -> bind -> action (a1@10 -> a2@20 -> scoped@50) -> handler
+    let ok_r = cli.post("/f2/run")
+        .json(&FilterBodyDto { name: String.from("alice") })
+        .send();
+    discard ok_r.assert_ok().assert_text("alice");
+    let seq1 = log.get().joined();
+    assert(
+        sv_eq(
+            seq1.view(),
+            "g_auth:before[admin],c_auth:before(c_arg)[admin],g_res:before[admin],a1:before(custom)[admin],a2:before[admin],handler,scoped:after,a2:after,a1:after,g_res:after,c_auth:after,g_auth:after"
+        )
+    );
+
+    // 2. Short-circuit in c_auth: skips g_res, JSON body read/bind, action filters, handler, and c_auth:after,
+    // while outer g_auth:after unwinds cleanly!
+    log.get().clear();
+    let sc_r = cli.post("/f2/run")
+        .header("X-Block-Ctrl", "1")
+        .bytes("application/json", "NOT_VALID_JSON".bytes())
+        .send();
+    discard sc_r.assert_status(403).assert_text("blocked");
+    let seq2 = log.get().joined();
+    assert(sv_eq(seq2.view(), "g_auth:before[admin],c_auth:before(c_arg)[admin],g_auth:after"));
+
+    // 3. Short-circuit in resource filter (g_res): skips bind (malformed JSON not parsed!), action, handler; outer auth unwinds
+    log.get().clear();
+    let res_r = cli.post("/f2/run")
+        .header("X-Block-Res", "1")
+        .bytes("application/json", "NOT_VALID_JSON".bytes())
+        .send();
+    discard res_r.assert_status(403).assert_text("blocked");
+    let seq3 = log.get().joined();
+    assert(
+        sv_eq(
+            seq3.view(),
+            "g_auth:before[admin],c_auth:before(c_arg)[admin],g_res:before[admin],c_auth:after,g_auth:after"
+        )
+    );
+}
+
+fn test_startup_filter_validation_errors() {
+    match TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.add_controller<BadFilterCtrl>();
+    }).start() {
+        ok(_) => { assert(false, "expected ConfigError for unknown @UseFilter name"); },
+        err(ce) => { discard move ce; },
+    }
+
+    match TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.add_controller<BadTagsCtrl>();
+    }).start() {
+        ok(_) => { assert(false, "expected ConfigError for malformed @Tags"); },
+        err(ce) => { discard move ce; },
+    }
+}
+
+fn main(): i32 {
+    test_full_filter_pipeline();
+    test_startup_filter_validation_errors();
+    return 0;
+}

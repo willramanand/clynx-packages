@@ -1,0 +1,219 @@
+module test_m2_testkit;
+
+import std::collection::ArrayList;
+import std::http::message::Response;
+import std::json::typed::Decode;
+import std::json::typed::Encode;
+import std::string::String;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::validate;
+import weft::binding;
+import weft::config;
+import weft::controller as ctrl;
+import weft::di;
+import weft::host::HostBuilder;
+import weft::router::RequestContext;
+import weft::testkit::TestServer;
+
+fn sv_eq(a: StringView, b: StringView): bool {
+    return a.byte_len() == b.byte_len() && a.starts_with(b);
+}
+
+fn find_sv(hay: StringView, needle: StringView): usize? {
+    let hb = hay.bytes();
+    let nb = needle.bytes();
+    if (nb.len() == 0) {
+        return 0;
+    }
+    if (nb.len() > hb.len()) {
+        return null;
+    }
+    var i: usize = 0;
+    let limit = hb.len() - nb.len();
+    while (i <= limit) {
+        var matched = true;
+        var j: usize = 0;
+        while (j < nb.len()) {
+            if (hb[i + j] != nb[j]) {
+                matched = false;
+                break;
+            }
+            j += 1;
+        }
+        if (matched) {
+            return i;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+@config::Section { name: "tk" }
+struct TkSettings impl config::ConfigBind {
+    @config::DefaultStr { value: "default-banner" }
+    pub banner: String;
+
+    @config::DefaultInt { value: 10 }
+    pub max_items: i32;
+}
+
+struct GreetService impl di::InjectField {
+    pub label: String;
+}
+
+struct PingResult impl Encode, Decode {
+    pub banner: String;
+    pub max_items: i32;
+    pub label: String;
+}
+
+struct CookieView impl binding::BindFromRequest {
+    @binding::FromCookieAs { name: "session" }
+    pub session: String?;
+    @binding::FromCookieAs { name: "pref" }
+    pub pref: String?;
+}
+
+@ctrl::Controller { prefix: "/tk" }
+struct TkCtrl impl di::InjectField {
+    @di::Inject
+    pub cfg: di::Options<TkSettings>;
+    @di::Inject
+    pub svc: AtomicShared<GreetService>;
+}
+
+@ctrl::Get { path: "/ping" }
+pub fn TkCtrl.ping(self: &Self, ctx: &mut RequestContext): ctrl::Json<PingResult> {
+    discard &*ctx;
+    return ctrl::Json.ok(
+        PingResult {
+            banner: String.from(self.cfg.get().banner.view()),
+            max_items: self.cfg.get().max_items,
+            label: String.from(self.svc.get().label.view()),
+        }
+    );
+}
+
+@ctrl::Post { path: "/cookies/set" }
+pub fn TkCtrl.set_cookies(self: &Self, ctx: &mut RequestContext): Response {
+    discard self;
+    discard &*ctx;
+    var resp = Response.text(200, "ok");
+    // Root path cookie, deeper /tk path cookie, foreign domain (must be rejected), and Secure cookie
+    discard resp.headers.append("Set-Cookie", "pref=root; Path=/");
+    discard resp.headers.append("Set-Cookie", "pref=sub; Path=/tk");
+    discard resp.headers.append("Set-Cookie", "session=s1; Path=/tk; HttpOnly");
+    discard resp.headers.append("Set-Cookie", "evil=1; Domain=evil.com; Path=/");
+    discard resp.headers.append("Set-Cookie", "sec=1; Path=/; Secure");
+    discard resp.headers.append("Set-Cookie", "huge=alive; Path=/; Max-Age=9223372036854775807");
+    return move resp;
+}
+
+@ctrl::Post { path: "/cookies/clear" }
+pub fn TkCtrl.clear_cookies(self: &Self, ctx: &mut RequestContext): Response {
+    discard self;
+    discard &*ctx;
+    var resp = Response.text(200, "cleared");
+    discard resp.headers.append("Set-Cookie", "session=gone; Path=/tk; Max-Age=0");
+    return move resp;
+}
+
+@ctrl::Get { path: "/cookies/echo" }
+pub fn TkCtrl.echo_cookies(self: &Self, ctx: &mut RequestContext, inp: CookieView): Response {
+    discard self;
+    discard &*ctx;
+    discard move inp;
+    let raw: StringView = if let h = ctx.req.header("Cookie") { h } else { "NONE" };
+    return Response.text(200, raw);
+}
+
+fn configure_tk(hb: &mut HostBuilder) {
+    discard hb.add_toml_str("[tk]\nbanner = \"base\"\nmax_items = 5\n", "base.toml")
+        .configure<TkSettings>();
+    discard hb.services().add_singleton_instance<GreetService>(
+        GreetService { label: String.from("prod") }
+    );
+    discard hb.add_controller<TkCtrl>();
+}
+
+fn test_overrides_and_rfc6265_cookie_jar() {
+    var env_pairs = ArrayList<(String, String)>.new();
+    env_pairs.push((String.from("TEST__TK__MAX_ITEMS"), String.from("99")));
+
+    var srv = match TestServer.configure(configure_tk)
+        .override_toml("[tk]\nbanner = \"overridden\"\n")
+        .override_env("TEST__", env_pairs.as_slice())
+        .replace_singleton_instance<GreetService>(GreetService { label: String.from("mocked") })
+        .start() {
+        ok(s) => move s,
+        err(_) => { assert(false, "Tk TestServer failed"); return; },
+    };
+
+    var cli = srv.client();
+
+    let pr = cli.get("/tk/ping").send();
+    discard pr.assert_ok();
+    let p = pr.assert_json<PingResult>();
+    assert(sv_eq(p.banner.view(), "overridden"));
+    assert(p.max_items == 99);
+    assert(sv_eq(p.label.view(), "mocked"));
+
+    // RFC 6265 CookieJar checks:
+    // 1. Ingest Set-Cookie headers
+    discard cli.post("/tk/cookies/set").send().assert_ok();
+    assert(cli.cookie("evil") == null); // Foreign Domain=evil.com rejected
+    assert(cli.cookie("session") != null);
+    if let hv = cli.cookie("huge") {
+        assert(sv_eq(hv, "alive"));
+    } else {
+        assert(false, "huge Max-Age overflowed or dropped cookie");
+    }
+
+    // 2. Plain HTTP must NOT send `Secure` cookie (`sec`), and MUST send longest-path (`/tk`) before `/`!
+    let echo = cli.get("/tk/cookies/echo").send();
+    discard echo.assert_ok();
+    let hdr = echo.text();
+    assert(find_sv(hdr, "sec=") == null);
+    assert(find_sv(hdr, "evil=") == null);
+    assert(find_sv(hdr, "pref=sub") != null);
+    if let pos_sub = find_sv(hdr, "pref=sub") {
+        if let pos_root = find_sv(hdr, "pref=root") {
+            assert(pos_sub < pos_root);
+        } else {
+            assert(false);
+        }
+    } else {
+        assert(false);
+    }
+
+    // 3. Max-Age=0 evicts matching cookie
+    discard cli.post("/tk/cookies/clear").send().assert_ok();
+    assert(cli.cookie("session") == null);
+    let echo2 = cli.get("/tk/cookies/echo").send();
+    assert(find_sv(echo2.text(), "session=") == null);
+}
+
+fn test_live_http_mode_and_clean_drop() {
+    var srv = match TestServer.configure(configure_tk)
+        .with_mode(.live_http)
+        .replace_singleton_instance<GreetService>(GreetService { label: String.from("live") })
+        .start() {
+        ok(s) => move s,
+        err(_) => { assert(false, "live_http start failed"); return; },
+    };
+
+    assert(srv.base_url().starts_with("http://127.0.0.1:"));
+    var cli = srv.client();
+    let pr = cli.get("/tk/ping").send();
+    discard pr.assert_ok();
+    let p = pr.assert_json<PingResult>();
+    assert(sv_eq(p.label.view(), "live"));
+    // Implicit drop runs shutdown() cleanly without double-shutdown or hang
+}
+
+fn main(): i32 {
+    test_overrides_and_rfc6265_cookie_jar();
+    test_live_http_mode_and_clean_drop();
+    return 0;
+}

@@ -1,0 +1,172 @@
+module controller;
+
+import domain::AttachmentInfo;
+import domain::CreateTodoDto;
+import domain::SessionInfo;
+import domain::SessionLoginDto;
+import domain::Todo;
+import domain::TodoError;
+import domain::TodoListView;
+import domain::UpdateTodoDto;
+import service::TodoService;
+import std::collection::ArrayList;
+import std::http::message::Response;
+import std::string::String;
+import std::sync::AtomicShared;
+import std::validate;
+import weft::binding;
+import weft::config as wcfg;
+import weft::controller as ctrl;
+import weft::di;
+import weft::filter;
+import weft::negotiate::Negotiated;
+import weft::router::RequestContext;
+
+pub struct ListQuery impl binding::BindFromRequest {
+    @binding::FromQuery
+    @wcfg::DefaultInt { value: 1 }
+    @validate::Range { min: 1, max: 1000 }
+    pub page: i32;
+
+    @binding::FromQuery
+    @wcfg::DefaultInt { value: 0 }
+    @validate::Range { min: 0, max: 100 }
+    pub limit: i32;
+
+    @binding::FromQuery
+    pub tag: ArrayList<String>;
+}
+
+pub struct GetTodoInput impl binding::BindFromRequest {
+    @binding::FromRoute
+    pub id: i64;
+}
+
+pub struct UploadInput impl binding::BindFromRequest {
+    @binding::FromRoute
+    pub id: i64;
+
+    @binding::FromMultipart
+    pub form: binding::MultipartForm;
+}
+
+@ctrl::Controller { prefix: "/api/v1/todos" }
+@filter::UseFilters { specs: "auth,audit@10" }
+@filter::Tags { entries: "area=todos" }
+pub struct TodoController impl di::InjectField {
+    @di::Inject
+    pub svc: AtomicShared<TodoService>;
+}
+
+@ctrl::Post { path: "/session" }
+@filter::Tags { entries: "auth=public" }
+pub fn TodoController.login(
+    self: &Self,
+    ctx: &mut RequestContext,
+    _q: ctrl::EmptyInput,
+    body: SessionLoginDto
+): Response {
+    discard self;
+    discard _q;
+    discard &*ctx;
+    var cookie_val = String.from("todo_role=");
+    cookie_val.push_str(body.role.view());
+    cookie_val.push_str("; Path=/api/v1/todos; HttpOnly");
+    var resp = Response.json<SessionInfo>(
+        200,
+        &SessionInfo {
+            role: move body.role,
+            status: String.from("authenticated"),
+        }
+    );
+    discard resp.headers.append("Set-Cookie", cookie_val.view());
+    return move resp;
+}
+
+@ctrl::Get { path: "/" }
+pub fn TodoController.list(
+    self: &Self,
+    ctx: &mut RequestContext,
+    q: ListQuery
+): Negotiated<TodoListView> fails TodoError {
+    discard &*ctx;
+    discard &q.tag;
+    let view = try self.svc.get().list(q.page, q.limit);
+    return ok(Negotiated.ok(move view));
+}
+
+@ctrl::Get { path: "/{id}" }
+pub fn TodoController.get_one(
+    self: &Self,
+    ctx: &mut RequestContext,
+    input: GetTodoInput
+): ctrl::Json<Todo> fails TodoError {
+    discard &*ctx;
+    let item = try self.svc.get().get(input.id);
+    return ok(ctrl::Json.ok(move item));
+}
+
+@ctrl::Post { path: "/" }
+@filter::UseFilter { name: "auth", arg: "writer", order: 1 }
+pub fn TodoController.create(
+    self: &Self,
+    ctx: &mut RequestContext,
+    _q: ctrl::EmptyInput,
+    body: CreateTodoDto
+): ctrl::Created<Todo> fails TodoError {
+    discard &*ctx;
+    discard _q;
+    let todo = try self.svc.get().create(move body);
+    let loc = String.from(todo.location.view());
+    return ok(ctrl::Created.new(loc.view(), move todo));
+}
+
+@ctrl::Put { path: "/{id}" }
+@filter::UseFilter { name: "auth", arg: "writer", order: 1 }
+pub fn TodoController.update(
+    self: &Self,
+    ctx: &mut RequestContext,
+    input: GetTodoInput,
+    body: UpdateTodoDto
+): ctrl::Json<Todo> fails TodoError {
+    discard &*ctx;
+    let updated = try self.svc.get().update(input.id, move body);
+    return ok(ctrl::Json.ok(move updated));
+}
+
+@ctrl::Delete { path: "/{id}" }
+@filter::UseFilter { name: "auth", arg: "writer", order: 1 }
+pub fn TodoController.remove(
+    self: &Self,
+    ctx: &mut RequestContext,
+    input: GetTodoInput
+): ctrl::NoContent fails TodoError {
+    discard &*ctx;
+    try self.svc.get().delete(input.id);
+    return ok(ctrl::NoContent {});
+}
+
+@ctrl::Post { path: "/{id}/attachment" }
+@filter::UseFilter { name: "auth", arg: "writer", order: 1 }
+pub fn TodoController.upload_attachment(
+    self: &Self,
+    ctx: &mut RequestContext,
+    input: UploadInput
+): ctrl::Json<AttachmentInfo> fails TodoError {
+    discard &*ctx;
+    if let file = input.form.file("file") {
+        let note: String? = if let n = input.form.field("note") {
+            String.from(n)
+        } else {
+            null
+        };
+        let info = try self.svc.get().attach(
+            input.id,
+            String.from(file.filename.view()),
+            file.data.len(),
+            move note
+        );
+        return ok(ctrl::Json.ok(move info));
+    }
+    return err(TodoError.validation { detail: String.from("missing multipart file part 'file'") });
+}

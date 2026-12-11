@@ -198,6 +198,27 @@ def main() -> int:
             failed += 0 if ok else 1
             print(f"[test]   {'ok  ' if ok else 'FAIL'} {cli_path.stem} test")
 
+    sample_dir = weft_root / "samples" / "todo_api"
+    if sample_dir.is_dir():
+        for extra in ([], ["--test"]):
+            p = subprocess.run([clynx, "check", "--color=never", *extra], cwd=sample_dir,
+                               capture_output=True, text=True)
+            ok = p.returncode == 0
+            failed += 0 if ok else 1
+            print(f"[sample] {'ok  ' if ok else 'FAIL'} todo_api check {' '.join(extra)}")
+            if not ok:
+                print(p.stdout + p.stderr)
+        if not args.no_test:
+            env = dict(os.environ)
+            env.setdefault("CRUX_TEST_SCALE_PCT", "200")
+            p = subprocess.run([clynx, "test", "--color=never"], cwd=sample_dir, env=env,
+                               capture_output=True, text=True)
+            ok = p.returncode == 0
+            failed += 0 if ok else 1
+            print(f"[sample] {'ok  ' if ok else 'FAIL'} todo_api test")
+            if not ok:
+                print(p.stdout + p.stderr)
+
     print(f"[weft] {'PASS' if failed == 0 else f'FAIL ({failed})'}")
     return 0 if failed == 0 else 1
 

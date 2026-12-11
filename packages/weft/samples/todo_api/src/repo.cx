@@ -1,0 +1,225 @@
+module repo;
+
+import domain::Todo;
+import domain::TodoError;
+import std::collection::ArrayList;
+import std::fmt;
+import std::io::stream::Write;
+import std::string::String;
+import std::string::StringView;
+import std::sync::Mutex;
+import std::time::system::SystemTime;
+import weft::di;
+
+fn eq_sv(a: StringView, b: StringView): bool {
+    return a.byte_len() == b.byte_len() && a.starts_with(b);
+}
+
+fn format_location(id: i64): String {
+    var storage: u8[64] = [0; 64];
+    var buf = fmt::Buffer.over(&mut storage);
+    discard buf.try_write($"/api/v1/todos/{id}");
+    return String.from_utf8_lossy(buf.as_bytes());
+}
+
+pub struct Clock impl di::InjectField {
+    fixed_ts: i64?;
+}
+
+pub fn Clock.system(): Self {
+    return Clock { fixed_ts: null };
+}
+
+pub fn Clock.fixed(unix_secs: i64): Self {
+    return Clock { fixed_ts: unix_secs };
+}
+
+pub fn Clock.now_unix(self: &Self): i64 {
+    if let ts = self.fixed_ts {
+        return ts;
+    }
+    return SystemTime.now().unix_secs();
+}
+
+pub struct AuditRecord {
+    pub route: String;
+    pub status: u16;
+}
+
+pub struct AuditTrail impl di::InjectField {
+    entries: Mutex<ArrayList<AuditRecord>>;
+}
+
+pub fn AuditTrail.new(): Self {
+    return AuditTrail { entries: Mutex.new(ArrayList<AuditRecord>.new()) };
+}
+
+pub fn AuditTrail.record(self: &Self, route: StringView, status: u16) {
+    var g = self.entries.lock();
+    g.get_mut().push(AuditRecord { route: String.from(route), status: status });
+}
+
+pub fn AuditTrail.count(self: &Self): usize {
+    var g = self.entries.lock();
+    return g.get().len();
+}
+
+struct RepoInner {
+    next_id: i64;
+    items: ArrayList<Todo>;
+}
+
+pub struct TodoRepoState impl di::InjectField {
+    inner: Mutex<RepoInner>;
+}
+
+pub fn TodoRepoState.new(): Self {
+    return TodoRepoState {
+        inner: Mutex.new(RepoInner { next_id: 1, items: ArrayList<Todo>.new() }),
+    };
+}
+
+pub fn TodoRepoState.seed_defaults(self: &Self) {
+    var g = self.inner.lock();
+    let st = g.get_mut();
+    if (!st.items.is_empty()) {
+        return;
+    }
+    let id = st.next_id;
+    st.next_id += 1;
+    st.items.push(
+        Todo {
+            id: id,
+            title: String.from("Seed default task"),
+            priority: String.from("low"),
+            slug: String.from("seed-default"),
+            completed: false,
+            created_at: 1_700_000_000,
+            attachment_name: null,
+            attachment_size: 0,
+            location: format_location(id),
+        }
+    );
+}
+
+pub fn TodoRepoState.list(self: &Self, page: i32, limit: i32): (usize, ArrayList<Todo>) {
+    var g = self.inner.lock();
+    let st = g.get();
+    let total = st.items.len();
+    var out = ArrayList<Todo>.new();
+    let start_i = if (page > 1) { ((page - 1) as usize) * (limit as usize) } else { 0 as usize };
+    var idx = start_i;
+    let max_items = limit as usize;
+    while (idx < st.items.len() && out.len() < max_items) {
+        out.push(st.items[idx].clone());
+        idx += 1;
+    }
+    return (total, move out);
+}
+
+pub fn TodoRepoState.get(self: &Self, id: i64): Todo fails TodoError {
+    var g = self.inner.lock();
+    let st = g.get();
+    var i: usize = 0;
+    while (i < st.items.len()) {
+        if (st.items[i].id == id) {
+            return ok(st.items[i].clone());
+        }
+        i += 1;
+    }
+    return err(TodoError.not_found { id: id });
+}
+
+pub fn TodoRepoState.create(
+    self: &Self,
+    title: String,
+    priority: String,
+    slug: String?,
+    now_unix: i64
+): Todo fails TodoError {
+    var g = self.inner.lock();
+    let st = g.get_mut();
+    if let s = &slug {
+        var i: usize = 0;
+        while (i < st.items.len()) {
+            if let existing_s = &st.items[i].slug {
+                if (eq_sv((*existing_s).view(), (*s).view())) {
+                    return err(TodoError.conflict { slug: String.from((*s).view()) });
+                }
+            }
+            i += 1;
+        }
+    }
+    let id = st.next_id;
+    st.next_id += 1;
+    let todo = Todo {
+        id: id,
+        title: move title,
+        priority: move priority,
+        slug: move slug,
+        completed: false,
+        created_at: now_unix,
+        attachment_name: null,
+        attachment_size: 0,
+        location: format_location(id),
+    };
+    let copy = todo.clone();
+    st.items.push(move todo);
+    return ok(move copy);
+}
+
+pub fn TodoRepoState.update(
+    self: &Self,
+    id: i64,
+    title: String,
+    priority: String,
+    completed: bool
+): Todo fails TodoError {
+    var g = self.inner.lock();
+    let st = g.get_mut();
+    var i: usize = 0;
+    while (i < st.items.len()) {
+        if (st.items[i].id == id) {
+            st.items[i].title = move title;
+            st.items[i].priority = move priority;
+            st.items[i].completed = completed;
+            return ok(st.items[i].clone());
+        }
+        i += 1;
+    }
+    return err(TodoError.not_found { id: id });
+}
+
+pub fn TodoRepoState.delete(self: &Self, id: i64): void fails TodoError {
+    var g = self.inner.lock();
+    let st = g.get_mut();
+    var i: usize = 0;
+    while (i < st.items.len()) {
+        if (st.items[i].id == id) {
+            discard st.items.remove(i);
+            return ok();
+        }
+        i += 1;
+    }
+    return err(TodoError.not_found { id: id });
+}
+
+pub fn TodoRepoState.attach(
+    self: &Self,
+    id: i64,
+    filename: String,
+    size: usize
+): Todo fails TodoError {
+    var g = self.inner.lock();
+    let st = g.get_mut();
+    var i: usize = 0;
+    while (i < st.items.len()) {
+        if (st.items[i].id == id) {
+            st.items[i].attachment_name = move filename;
+            st.items[i].attachment_size = size;
+            return ok(st.items[i].clone());
+        }
+        i += 1;
+    }
+    return err(TodoError.not_found { id: id });
+}

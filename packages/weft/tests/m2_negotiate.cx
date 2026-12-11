@@ -1,0 +1,211 @@
+module test_m2_negotiate;
+
+import std::collection::ArrayList;
+import std::http::message::Response;
+import std::http::types::Headers;
+import std::string::String;
+import std::string::StringView;
+import weft::controller as ctrl;
+import weft::host::HostBuilder;
+import weft::negotiate;
+import weft::router::RequestContext;
+import weft::testkit::TestServer;
+
+fn sv_eq(a: StringView, b: StringView): bool {
+    return a.byte_len() == b.byte_len() && a.starts_with(b);
+}
+
+struct ReportView impl negotiate::Negotiable {
+    pub title: String;
+    pub count: i32;
+}
+
+fn ReportView.encode_json_bytes(self: &Self): ArrayList<u8> fails String {
+    var out = String.from("{\"title\":\"");
+    out.push_str(self.title.view());
+    out.push_str("\",\"count\":1}");
+    let b = out.as_bytes();
+    var bytes = ArrayList<u8>.new();
+    bytes.extend_from_slice(b);
+    return ok(move bytes);
+}
+
+fn ReportView.render_plain_text(self: &Self): String {
+    return String.from(self.title.view());
+}
+
+@ctrl::Controller { prefix: "/neg" }
+struct NegCtrl {}
+
+@ctrl::Get { path: "/report" }
+pub fn NegCtrl.report(self: &Self, ctx: &mut RequestContext): negotiate::Negotiated<ReportView> {
+    discard self;
+    discard &*ctx;
+    return negotiate::Negotiated.ok(
+        ReportView { title: String.from("<Report & Co>"), count: 1 }
+    );
+}
+
+@ctrl::Get { path: "/utf8" }
+pub fn NegCtrl.utf8_ep(self: &Self, ctx: &mut RequestContext): negotiate::Negotiated<ReportView> {
+    discard self;
+    discard &*ctx;
+    return negotiate::Negotiated.ok(
+        ReportView { title: String.from("café 日本語 & <tag>"), count: 1 }
+    );
+}
+
+@ctrl::Get { path: "/with-origin" }
+pub fn NegCtrl.with_origin(self: &Self, ctx: &mut RequestContext): Response {
+    discard self;
+    var r = negotiate::Negotiated.ok(
+        ReportView { title: String.from("Item"), count: 2 }
+    ).into_action_result(ctx);
+    negotiate::append_vary(&mut r.headers, "Origin");
+    return move r;
+}
+
+fn test_accept_parsing_bounds_and_vary() {
+    // Oversized Accept header (> MAX_ACCEPT_BYTES) -> 400
+    var huge = String.new();
+    var i: usize = 0;
+    while (i < 2100) {
+        huge.push_str("a");
+        i += 1;
+    }
+    match negotiate::parse_accept(huge.view()) {
+        ok(_) => { assert(false, "expected oversized Accept rejection"); },
+        err(e) => { assert(e.status == 400); },
+    }
+
+    // Too many ranges (> MAX_ACCEPT_RANGES) -> 400
+    var many = String.new();
+    var r: usize = 0;
+    while (r < 35) {
+        if (r > 0) {
+            many.push_str(",");
+        }
+        many.push_str("text/plain");
+        r += 1;
+    }
+    match negotiate::parse_accept(many.view()) {
+        ok(_) => { assert(false, "expected range cap rejection"); },
+        err(e) => { assert(e.status == 400); },
+    }
+
+    // Invalid q-values -> 400
+    match negotiate::parse_accept("text/plain;q=1.5") {
+        ok(_) => { assert(false, "expected invalid q>1 rejection"); },
+        err(e) => { assert(e.status == 400); },
+    }
+    match negotiate::parse_accept("text/plain;q=0.1234") {
+        ok(_) => { assert(false, "expected >3 decimal q rejection"); },
+        err(e) => { assert(e.status == 400); },
+    }
+
+    // Vary: Accept merge preserves Origin, avoids duplicate, respects *
+    var h = Headers.new();
+    discard h.set("Vary", "Origin");
+    negotiate::append_vary(&mut h, "Accept");
+    negotiate::append_vary(&mut h, "accept");
+    if let v = h.get("Vary") {
+        assert(sv_eq(v, "Origin, Accept"));
+    } else {
+        assert(false);
+    }
+
+    var h_star = Headers.new();
+    discard h_star.set("Vary", "*");
+    negotiate::append_vary(&mut h_star, "Accept");
+    if let v = h_star.get("Vary") {
+        assert(sv_eq(v, "*"));
+    } else {
+        assert(false);
+    }
+
+    // HTML escaping against XSS
+    let escaped = negotiate::default_html_escape_pre("<script>\"'&</script>");
+    assert(sv_eq(escaped.view(), "<pre>&lt;script&gt;&quot;&#39;&amp;&lt;/script&gt;</pre>"));
+
+    // Multi-byte UTF-8 MUST NOT be corrupted into U+FFFD replacement bytes
+    let utf8_escaped = negotiate::default_html_escape_pre("café 🚀 日本語 & <tag>");
+    assert(sv_eq(utf8_escaped.view(), "<pre>café 🚀 日本語 &amp; &lt;tag&gt;</pre>"));
+}
+
+fn test_http_negotiation_and_custom_codec() {
+    var srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.add_codec<ReportView, fn(&ReportView): Result<ArrayList<u8>, String>>(
+            "text/csv",
+            fn(rv: &ReportView): ArrayList<u8> fails String {
+                var line = String.from("title\n");
+                line.push_str(rv.title.view());
+                var bytes = ArrayList<u8>.new();
+                bytes.extend_from_slice(line.as_bytes());
+                return ok(move bytes);
+            }
+        );
+        discard hb.add_controller<NegCtrl>();
+    }).start() {
+        ok(s) => move s,
+        err(_) => { assert(false); return; },
+    };
+
+    var cli = srv.client();
+
+    // Missing Accept defaults to first supported (custom text/csv or built-in JSON)
+    let def_r = cli.get("/neg/report").send();
+    discard def_r.assert_ok().assert_header_contains("Vary", "Accept");
+
+    // Higher q selects JSON
+    let json_r = cli.get("/neg/report").accept("text/plain;q=0.5, application/json;q=0.9").send();
+    discard json_r.assert_ok()
+        .assert_content_type("application/json")
+        .assert_header_contains("Vary", "Accept")
+        .assert_text_contains("\"title\":\"<Report & Co>\"");
+
+    // text/html uses XSS-safe default_html_escape_pre
+    let html_r = cli.get("/neg/report").accept("text/html").send();
+    discard html_r.assert_ok()
+        .assert_content_type("text/html")
+        .assert_text("<pre>&lt;Report &amp; Co&gt;</pre>");
+
+    // Custom registered text/csv codec
+    let csv_r = cli.get("/neg/report").accept("text/csv").send();
+    discard csv_r.assert_ok()
+        .assert_content_type("text/csv")
+        .assert_text("title\n<Report & Co>");
+
+    // +json suffix fallback maps to application/json
+    let vnd_r = cli.get("/neg/report").accept("application/vnd.acme+json").send();
+    discard vnd_r.assert_ok().assert_content_type("application/json");
+
+    // 406 Not Acceptable when unsupported or q=0
+    let r406 = cli.get("/neg/report").accept("application/xml").send();
+    discard r406.assert_problem(406, "Not Acceptable")
+        .assert_header_contains("Vary", "Accept")
+        .assert_text_contains("supported");
+
+    // Malformed Accept -> 400
+    let r400 = cli.get("/neg/report").accept("text/plain;q=9").send();
+    discard r400.assert_problem(400, "Invalid Accept Header");
+
+    // Varying Origin + Accept preserves both
+    let origin_r = cli.get("/neg/with-origin").accept("text/plain").send();
+    discard origin_r.assert_ok().assert_header("Vary", "Accept, Origin");
+
+    // Multi-byte UTF-8 over text/html and text/plain negotiation
+    let utf8_html = cli.get("/neg/utf8").accept("text/html").send();
+    discard utf8_html.assert_ok()
+        .assert_content_type("text/html")
+        .assert_text("<pre>café 日本語 &amp; &lt;tag&gt;</pre>");
+    let utf8_plain = cli.get("/neg/utf8").accept("text/plain").send();
+    discard utf8_plain.assert_ok()
+        .assert_content_type("text/plain")
+        .assert_text("café 日本語 & <tag>");
+}
+
+fn main(): i32 {
+    test_accept_parsing_bounds_and_vary();
+    test_http_negotiation_and_custom_codec();
+    return 0;
+}

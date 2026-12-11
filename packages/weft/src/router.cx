@@ -71,6 +71,8 @@ pub enum ConfigErrorKind: u8 impl fmt::Describe {
     config_bind,
     config_validation,
     host_lifecycle,
+    invalid_binding,
+    invalid_filter,
 }
 
 /// Human-readable description for `ConfigErrorKind`.
@@ -91,6 +93,8 @@ pub fn ConfigErrorKind.description(self: &Self): StringView {
         .config_bind => "failed to bind typed configuration section",
         .config_validation => "configuration section failed validation",
         .host_lifecycle => "host lifecycle startup or listener bind failed",
+        .invalid_binding => "request input binding annotation or type is invalid",
+        .invalid_filter => "controller or route filter registration is invalid",
     };
 }
 
@@ -595,10 +599,12 @@ struct RouteCheckStop {
     error: ConfigError?;
 }
 
-type HandlerFn = own Fn(&mut RequestContext): Response;
+pub type HandlerFn = own Fn(&mut RequestContext): Response;
 type PolicyFn = own Fn(&mut RequestContext): PolicyStop;
 type AfterHookFn = own Fn(&RequestContext, &PipelineOutcome, &Response): void;
 type RouteCheckFn = own Fn(Method, StringView, &RouteMeta): RouteCheckStop;
+pub type UnmatchedResponderFn = own Fn(&mut RequestContext, bool, StringView): Response;
+pub type RouteFilterRunnerFn = own Fn(&mut RequestContext, &RouteMeta, &HandlerFn): Response;
 type ExtBoxPtr<T> = T*;
 type ExtReleaseFn = fn(u8*);
 
@@ -609,6 +615,29 @@ struct ExtensionEntry {
     type_id: reflect::TypeId;
     raw: u8*?;
     release: ExtReleaseFn;
+}
+
+/// SAFETY: Extensions inside `AppExtBag` are mutated only during `&mut App` setup before
+/// serving and require `Share + Transfer` at `App.set_extension` registration.
+struct AppExtBag impl unsafe Share, unsafe Transfer {
+    entries: ArrayList<ExtensionEntry>;
+}
+
+drop fn AppExtBag(self: &mut AppExtBag) {
+    var i: usize = 0;
+    while (i < self.entries.len()) {
+        if let raw = self.entries[i].raw {
+            let rel = self.entries[i].release;
+            self.entries[i].raw = null;
+            rel(raw);
+        }
+        i += 1;
+    }
+    self.entries.clear();
+}
+
+fn AppExtBag.new(): Self {
+    return AppExtBag { entries: ArrayList<ExtensionEntry>.new() };
 }
 
 fn ext_box_value<T>(v: T): u8* {
@@ -669,12 +698,19 @@ pub ref struct RequestContext {
     pub last_stage: PipelineStage;
     /// Matched route pattern (or empty if unmatched).
     pub route_pattern: String;
+    /// Matched controller name (or empty if unmatched / closure route).
+    pub controller_name: String;
+    /// Matched controller action method name (or empty if unmatched / closure route).
+    pub action_name: String;
+    /// Sanitized request trace identifier propagated by middleware / error advice.
+    pub trace_id: String;
     /// Generic route metadata tags copied from the matched `RouteMeta`.
     pub route_tags: ArrayList<QueryParam>;
     /// Request-scoped key/value strings populated by middleware, policies, or handlers.
     pub items: ArrayList<QueryParam>;
     extensions: ArrayList<ExtensionEntry>;
     di_scope: DiScopeHandle?;
+    app_ptr: (const App*)?;
     body: BodySource;
 }
 
@@ -706,10 +742,14 @@ fn RequestContext.with_body(req: Request, body: BodySource): Self {
         cancelled: false,
         last_stage: .handler,
         route_pattern: String.new(),
+        controller_name: String.new(),
+        action_name: String.new(),
+        trace_id: String.new(),
         route_tags: ArrayList<QueryParam>.new(),
         items: ArrayList<QueryParam>.new(),
         extensions: ArrayList<ExtensionEntry>.new(),
         di_scope: null,
+        app_ptr: null,
         body: move body,
     };
 }
@@ -843,6 +883,21 @@ pub fn RequestContext.remove<T>(self: &mut Self): T? {
     return null;
 }
 
+/// Looks up typed extension `T` on the request first, then falls back to the active `App` extensions.
+pub fn RequestContext.app_extension<T>(self: &Self): &T? from self {
+    if let req_ext = self.get<T>() {
+        return req_ext;
+    }
+    if let ap = self.app_ptr {
+        unsafe {
+            if let p = (*ap).get_extension_raw(reflect::type_id<T>()) {
+                return &*memory::transmute<const T*>(p);
+            }
+        }
+    }
+    return null;
+}
+
 /// Attaches a per-request `DiScopeHandle` (releasing any previously attached handle).
 pub fn RequestContext.attach_di_scope(self: &mut Self, handle: DiScopeHandle) {
     if let old = memory::replace(&mut self.di_scope, move handle) {
@@ -938,6 +993,14 @@ pub struct RouteMeta {
     pub policies: ArrayList<PolicyFn>;
     /// Ordered Stage 5 route-specific after-hooks.
     pub after_hooks: ArrayList<AfterHookFn>;
+    /// Declaring controller name (populated by controller discovery).
+    pub controller_name: String;
+    /// Declaring controller `TypeId` (populated by controller discovery).
+    pub controller_id: reflect::TypeId?;
+    /// Endpoint method name (populated by controller discovery).
+    pub action_name: String;
+    /// True when the mounted endpoint handler already executes the D4 filter pipeline.
+    pub uses_filter_pipeline: bool;
 }
 
 /// Creates an empty `RouteMeta` with no tags, middleware, policies, or extra hooks.
@@ -947,6 +1010,10 @@ pub fn RouteMeta.new(): Self {
         middleware: ArrayList<MiddlewareFn>.new(),
         policies: ArrayList<PolicyFn>.new(),
         after_hooks: ArrayList<AfterHookFn>.new(),
+        controller_name: String.new(),
+        controller_id: null,
+        action_name: String.new(),
+        uses_filter_pipeline: false,
     };
 }
 
@@ -1029,6 +1096,9 @@ pub struct App impl unsafe Share, unsafe Transfer, Service, ExchangeHandler {
     server_events: ArrayList<ServerEventFn>;
     deferred_errors: ArrayList<ConfigError>;
     server_limits: ServerLimits;
+    app_extensions: AppExtBag;
+    unmatched_responder: UnmatchedResponderFn?;
+    global_filter_runner: RouteFilterRunnerFn?;
 }
 
 /// Constructs an empty `App` with hardened default `ServerLimits`.
@@ -1045,6 +1115,106 @@ pub fn App.new(): Self {
         server_events: ArrayList<ServerEventFn>.new(),
         deferred_errors: ArrayList<ConfigError>.new(),
         server_limits: ServerLimits.default(),
+        app_extensions: AppExtBag.new(),
+        unmatched_responder: null,
+        global_filter_runner: null,
+    };
+}
+
+/// Stores or replaces a typed application-level extension `T` on `self`.
+pub fn App.set_extension<T: Share + Transfer>(self: &mut Self, val: T) {
+    let tid = reflect::type_id<T>();
+    let boxed = ext_box_value<T>(move val);
+    var i: usize = 0;
+    while (i < self.app_extensions.entries.len()) {
+        if (self.app_extensions.entries[i].type_id == tid) {
+            if let old = self.app_extensions.entries[i].raw {
+                let rel = self.app_extensions.entries[i].release;
+                self.app_extensions.entries[i].raw = null;
+                rel(old);
+            }
+            self.app_extensions.entries[i].raw = boxed;
+            self.app_extensions.entries[i].release = ext_release_boxed<T>;
+            return;
+        }
+        i += 1;
+    }
+    let rel_fn: ExtReleaseFn = ext_release_boxed<T>;
+    self.app_extensions.entries.push(
+        ExtensionEntry { type_id: tid, raw: boxed, release: rel_fn, }
+    );
+}
+
+/// Returns a shared reference to the application extension `T`, or `null` if absent.
+pub fn App.get_extension<T>(self: &Self): &T? from self {
+    if let raw = self.get_extension_raw(reflect::type_id<T>()) {
+        unsafe {
+            return &*memory::transmute<const T*>(raw);
+        }
+    }
+    return null;
+}
+
+/// Returns an immutable raw pointer to the application extension for `tid`, or `null`.
+pub fn App.get_extension_raw(self: &Self, tid: reflect::TypeId): (const u8*)? {
+    var i: usize = 0;
+    while (i < self.app_extensions.entries.len()) {
+        if (self.app_extensions.entries[i].type_id == tid) {
+            if let raw = self.app_extensions.entries[i].raw {
+                unsafe {
+                    return memory::transmute<const u8*>(raw);
+                }
+            }
+            return null;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+/// Returns a mutable reference to the application extension `T`, or `null` if absent.
+pub fn App.get_extension_mut<T>(self: &mut Self): &mut T? from self {
+    let tid = reflect::type_id<T>();
+    var i: usize = 0;
+    while (i < self.app_extensions.entries.len()) {
+        if (self.app_extensions.entries[i].type_id == tid) {
+            if let raw = self.app_extensions.entries[i].raw {
+                unsafe {
+                    return &mut *memory::transmute<ExtBoxPtr<T>>(raw);
+                }
+            }
+            return null;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+/// Registers a custom responder for unmatched (`404` / `405`) requests (used by `weft::advice`).
+pub fn App.set_unmatched_responder<F: Fn(&mut RequestContext, bool, StringView): Response + Share + Transfer>(
+    self: &mut Self,
+    f: F
+) {
+    self.unmatched_responder = new fn [move f](
+        ctx: &mut RequestContext,
+        path_matched: bool,
+        allow: StringView
+    ): Response {
+        return f(ctx, path_matched, allow);
+    };
+}
+
+/// Registers the global D4 filter runner for routes without a controller-compiled filter pipeline.
+pub fn App.set_global_filter_runner<F: Fn(&mut RequestContext, &RouteMeta, &HandlerFn): Response + Share + Transfer>(
+    self: &mut Self,
+    f: F
+) {
+    self.global_filter_runner = new fn [move f](
+        ctx: &mut RequestContext,
+        meta: &RouteMeta,
+        handler: &HandlerFn
+    ): Response {
+        return f(ctx, meta, handler);
     };
 }
 
@@ -1083,15 +1253,16 @@ pub fn Next.run(self: &mut Self, ctx: &mut RequestContext): Response {
 
         if (self.matched_idx == null) {
             ctx.last_stage = .pre_auth;
-            var resp = if (self.path_matched) {
-                Response.problem(
+            var resp = Response.problem(404, "Not Found", "No matching route");
+            if let custom_unmatched = &(*app_ptr).unmatched_responder {
+                resp = custom_unmatched(ctx, self.path_matched, self.allow_header.view());
+            } else if (self.path_matched) {
+                resp = Response.problem(
                     405,
                     "Method Not Allowed",
                     "HTTP method is not allowed for this route"
-                )
-            } else {
-                Response.problem(404, "Not Found", "No matching route")
-            };
+                );
+            }
             if (self.path_matched && !self.allow_header.is_empty()) {
                 discard resp.headers.set("Allow", self.allow_header.view());
             }
@@ -1125,13 +1296,24 @@ pub fn Next.run(self: &mut Self, ctx: &mut RequestContext): Response {
             pi += 1;
         }
 
-        // Stage 2..4: Handler (plain handlers set handler_ran directly; controller endpoints set exact stage transitions).
+        // Stage 2..4: Run through global D4 filter runner if installed and route doesn't manage filters itself.
         ctx.last_stage = .handler;
-        let h = &route.handler;
-        let resp = h(ctx);
+        var resp: Response? = null;
+        if (!route.meta.uses_filter_pipeline) {
+            if let runner = &(*app_ptr).global_filter_runner {
+                resp = runner(ctx, &route.meta, &route.handler);
+            }
+        }
+        var final_resp = Response.no_content();
+        if let r = move resp {
+            final_resp = move r;
+        } else {
+            let h = &route.handler;
+            final_resp = h(ctx);
+        }
         self.hooks_ran = true;
-        (*app_ptr).run_after_hooks(self.matched_idx, &*ctx, &resp);
-        return move resp;
+        (*app_ptr).run_after_hooks(self.matched_idx, &*ctx, &final_resp);
+        return move final_resp;
     }
 }
 
@@ -1614,9 +1796,13 @@ pub fn App.dispatch_ctx(self: &Self, ctx: &mut RequestContext): Response {
     } else if let m_i = matched_idx {
         let route = &self.routes[m_i];
         ctx.route_pattern = String.from(route.template.pattern());
+        ctx.controller_name = String.from(route.meta.controller_name.view());
+        ctx.action_name = String.from(route.meta.action_name.view());
         ctx.route_tags = clone_tags(&route.meta.tags);
     }
 
+    let prev_app = ctx.app_ptr;
+    ctx.app_ptr = &raw *self;
     var next = Next {
         app: &raw *self,
         matched_idx: matched_idx,
@@ -1627,6 +1813,7 @@ pub fn App.dispatch_ctx(self: &Self, ctx: &mut RequestContext): Response {
         hooks_ran: false,
     };
     let resp = next.run(ctx);
+    ctx.app_ptr = prev_app;
     if (!next.hooks_ran) {
         ctx.cancelled = true;
         ctx.last_stage = .pre_auth;

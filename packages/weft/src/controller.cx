@@ -10,9 +10,62 @@ import std::fmt;
 import std::http::message;
 import std::http::message::Request;
 import std::http::message::Response;
+import advice::ErrorAdviceRegistry;
+pub import advice::HttpProblem;
+import advice::IntoActionResult;
+pub import advice::IntoHttpError;
+import advice::ProblemDetails;
+import advice::dispatch_error;
+import advice::resolve_trace_id;
+import advice::respond_problem;
+import binding;
+import binding::BindFromRequest;
+import binding::BindingError;
+import binding::CompiledFieldPattern;
+import binding::DefaultBool;
+import binding::DefaultFloat;
+import binding::DefaultInt;
+import binding::DefaultStr;
+import binding::FromBody;
+import binding::FromCookie;
+import binding::FromCookieAs;
+import binding::FromForm;
+import binding::FromFormAs;
+import binding::FromHeader;
+import binding::FromHeaderAs;
+import binding::FromMultipart;
+import binding::FromQuery;
+import binding::FromQueryAs;
+import binding::FromRoute;
+import binding::FromRouteAs;
+import binding::FromServices;
+import binding::Pattern;
+import binding::Required;
+import binding::bind_json_body;
+import binding::bind_record_unbounded;
+import binding::prepare_binding_plan;
+import binding::prepare_patterns_for;
+import binding::validate_fields_with_patterns;
+import filter::ActionFilter;
+import filter::FilterEntry;
+import filter::FilterPhase;
+import filter::FilterRegistry;
+import filter::FilterScope;
+import filter::ParsedFilterSpec;
+import filter::PhaseFilterPlan;
+import filter::RouteMetadata;
+import filter::Tags;
+import filter::UseFilter;
+import filter::UseFilters;
+import filter::build_phase_plan;
+import filter::execute_filtered_pipeline;
+import filter::make_filter_entry;
+import filter::make_scoped_filter_entry;
+import filter::parse_filter_specs;
+import filter::parse_tag_entries;
 import router::App;
 import router::ConfigError;
-
+import router::ConfigErrorKind;
 import router::PipelineOutcome;
 import router::RequestContext;
 import router::RouteMeta;
@@ -24,6 +77,7 @@ import std::json::typed::Encode;
 import std::json::typed::decode_bytes;
 import std::memory::core as memory;
 import std::meta;
+import std::reflect;
 import std::string;
 import std::string::String;
 import std::string::StringView;
@@ -149,7 +203,16 @@ pub struct Body {}
 // --- Input, Response & Error Abstractions ---
 
 type BytePtr = u8*;
-type FieldPtr<T> = T*;
+type FieldPtr<ref T> = T*;
+type OptResp = Response?;
+
+fn is_resp_empty(r: &OptResp): bool {
+    if let x = r {
+        discard x;
+        return false;
+    }
+    return true;
+}
 
 /// Synthesizes a baseline value for record `T` by setting every field to its `Bindable.default_input()`.
 pub fn default_record<T: meta::Record>(): T {
@@ -284,7 +347,7 @@ pub fn array_list::ArrayList<T: Bindable>.default_input(): Self {
 }
 
 /// Empty input struct for endpoints that take no bound path, query, or header parameters.
-pub struct EmptyInput impl Bindable {}
+pub struct EmptyInput impl Bindable, BindFromRequest {}
 
 /// Converts a controller method return value into an HTTP `Response`.
 pub interface IntoResponse {
@@ -300,7 +363,7 @@ pub fn message::Response.into_response(self: Self): Response {
 }
 
 /// `204 No Content` response marker type.
-pub struct NoContent impl IntoResponse {}
+pub struct NoContent impl IntoResponse, IntoActionResult {}
 
 /// Converts `NoContent` into an empty `204 No Content` response.
 pub fn NoContent.into_response(self: Self): Response {
@@ -308,8 +371,14 @@ pub fn NoContent.into_response(self: Self): Response {
     return Response.no_content();
 }
 
+/// Converts `NoContent` into an action `Response`.
+pub fn NoContent.into_action_result(self: Self, ctx: &mut RequestContext): Response {
+    discard &*ctx;
+    return (move self).into_response();
+}
+
 /// JSON response wrapper with explicit HTTP status code (defaults to `200 OK` via `Json.ok`).
-pub struct Json<T: Encode> impl IntoResponse {
+pub struct Json<T: Encode> impl IntoResponse, IntoActionResult {
     /// HTTP status code (`200`, `201`, ...).
     pub status: u16;
     /// Payload value serialized with `std::json::typed::encode`.
@@ -331,8 +400,14 @@ pub fn Json.into_response(self: Self): Response {
     return Response.json<T>(self.status, &self.value);
 }
 
+/// Serializes `self.value` into an action `Response`.
+pub fn Json.into_action_result(self: Self, ctx: &mut RequestContext): Response {
+    discard &*ctx;
+    return (move self).into_response();
+}
+
 /// `201 Created` JSON response wrapper setting the `Location` header.
-pub struct Created<T: Encode> impl IntoResponse {
+pub struct Created<T: Encode> impl IntoResponse, IntoActionResult {
     /// Safe relative or absolute resource URI for the `Location` header.
     pub location: String;
     /// Newly created representation serialized as JSON.
@@ -349,84 +424,10 @@ pub fn Created.into_response(self: Self): Response {
     return Response.created_json<T>(self.location.view(), &self.value);
 }
 
-/// Structured RFC 7807 HTTP problem error value returned from domain or service layers.
-pub struct HttpProblem impl fmt::Describe, IntoHttpError {
-    /// HTTP error status code (for example `404`, `409`, `422`, `500`).
-    pub status: u16;
-    /// Short human-readable summary.
-    pub title: String;
-    /// Contextual explanation (redacted for `5xx` via `internal_redacted`).
-    pub detail: String;
-    raw_problem_json: String?;
-}
-
-/// Constructs an `HttpProblem` with `(status, title)` and empty detail.
-pub fn HttpProblem.of(status: u16, title: StringView): Self {
-    return HttpProblem {
-        status: status,
-        title: String.from(title),
-        detail: String.new(),
-        raw_problem_json: null,
-    };
-}
-
-/// Constructs an `HttpProblem` with `(status, title, detail)`.
-pub fn HttpProblem.with_detail(status: u16, title: StringView, detail: StringView): Self {
-    return HttpProblem {
-        status: status,
-        title: String.from(title),
-        detail: String.from(detail),
-        raw_problem_json: null,
-    };
-}
-
-/// Constructs a redacted `500 Internal Server Error` problem avoiding internal detail leakage.
-pub fn HttpProblem.internal_redacted(): Self {
-    return HttpProblem.with_detail(
-        500,
-        "Internal Server Error",
-        "An unexpected internal error occurred"
-    );
-}
-
-/// Converts `self` into an `application/problem+json` HTTP response.
-pub fn HttpProblem.to_response(self: &Self): Response {
-    if let raw = &self.raw_problem_json {
-        return Response.problem_json(self.status, String.from((*raw).view()));
-    }
-    return Response.problem(self.status, self.title.view(), self.detail.view());
-}
-
-/// Human-readable description for `fmt::Describe`.
-pub fn HttpProblem.description(self: &Self): StringView {
-    if (!self.detail.is_empty()) {
-        return self.detail.view();
-    }
-    return self.title.view();
-}
-
-/// Identity conversion for `IntoHttpError`.
-pub fn HttpProblem.into_http_problem(self: Self): HttpProblem {
-    return move self;
-}
-
-/// Trait implemented by domain/application error types convertible into RFC 7807 `HttpProblem`.
-pub interface IntoHttpError {
-    /// Converts `self` into an `HttpProblem` for HTTP serialization.
-    fn into_http_problem(self: Self): HttpProblem;
-}
-
-val_mod::ValidationErrors impl IntoHttpError;
-
-/// Converts standalone `ValidationErrors` into an RFC 7807 `400 Bad Request` problem response.
-pub fn val_mod::ValidationErrors.into_http_problem(self: Self): HttpProblem {
-    let payload = self.to_problem_json();
-    return HttpProblem {
-        status: 400,
-        title: String.from("Validation failed"),
-        detail: String.from("One or more input fields failed validation"),
-        raw_problem_json: move payload,
-    };
+/// Serializes `self.value` into a `201 Created` action `Response`.
+pub fn Created.into_action_result(self: Self, ctx: &mut RequestContext): Response {
+    discard &*ctx;
+    return (move self).into_response();
 }
 
 /// Converts `Result<T, E>` from a handler or service into a concrete `Response`.
@@ -922,12 +923,15 @@ pub fn bind_input<Input: meta::Record + Bindable>(ctx: &RequestContext): Input f
     }
     let errs = validate_fields<Input>(&input);
     if (!errs.is_empty()) {
+        if (ctx.app_extension<ErrorAdviceRegistry>() != null) {
+            return err(dispatch_error<ValidationErrors>(ctx, &errs));
+        }
         return err(Response.problem_json(400, errs.to_problem_json()));
     }
     return ok(move input);
 }
 
-fn prepare_controller_route_at<C: meta::Record, Input: meta::Record>(
+fn prepare_controller_template<C: meta::Record>(
     group_prefix: StringView,
     sub_path: StringView
 ): RouteTemplate fails ConfigError {
@@ -948,7 +952,14 @@ fn prepare_controller_route_at<C: meta::Record, Input: meta::Record>(
         RouteTemplate.join(group_prefix, ctrl_prefix)
     };
     let full = RouteTemplate.join(combined_prefix.view(), sub_path);
-    let tmpl = try RouteTemplate.parse(full.view());
+    return RouteTemplate.parse(full.view());
+}
+
+fn prepare_controller_route_at<C: meta::Record, Input: meta::Record>(
+    group_prefix: StringView,
+    sub_path: StringView
+): RouteTemplate fails ConfigError {
+    let tmpl = try prepare_controller_template<C>(group_prefix, sub_path);
     try validate_input_bindings<Input>(&tmpl, tmpl.pattern());
     return ok(move tmpl);
 }
@@ -1005,7 +1016,32 @@ pub fn mount<C: meta::Record + Share + Transfer, Input: meta::Record + Bindable,
     return mount_at<C, Input, R, F>(app, ctrl, "", move spec, move handler);
 }
 
-fn decode_and_validate_json<B: meta::Record + Decode + Validate>(ctx: &mut RequestContext): B fails Response {
+fn validate_body_dto<B: meta::Record>(
+    body: &B,
+    pats: Slice<CompiledFieldPattern>
+): ValidationErrors {
+    var errs = validate_fields_with_patterns<B>(body, pats);
+    const for (vm in meta::methods<B>()) {
+        if (eq_sv(vm.name(), "validate_struct")) {
+            if let vf = vm.as_fn<fn(&B, &mut ValidationErrors)>() {
+                vf(body, &mut errs);
+            }
+        }
+    }
+    return move errs;
+}
+
+fn dispatch_validation_failure(ctx: &RequestContext, errs: &ValidationErrors): Response {
+    if (ctx.app_extension<ErrorAdviceRegistry>() != null) {
+        return dispatch_error<ValidationErrors>(ctx, errs);
+    }
+    return Response.problem_json(400, errs.to_problem_json());
+}
+
+fn decode_and_validate_json_flex<B: meta::Record + Decode>(
+    ctx: &mut RequestContext,
+    bd_pats: Slice<CompiledFieldPattern>
+): B fails Response {
     if (!ctx.req.is_json_content_type()) {
         return err(
             Response.problem(
@@ -1051,13 +1087,18 @@ fn decode_and_validate_json<B: meta::Record + Decode + Validate>(ctx: &mut Reque
     }
     if let body = move decoded {
         ctx.last_stage = .validate;
-        let errs = validate<B>(&body);
+        let errs = validate_body_dto<B>(&body, bd_pats);
         if (!errs.is_empty()) {
-            return err(Response.problem_json(400, errs.to_problem_json()));
+            return err(dispatch_validation_failure(&*ctx, &errs));
         }
         return ok(move body);
     }
     return err(Response.problem(400, "Bad Request", "Missing JSON body"));
+}
+
+fn decode_and_validate_json<B: meta::Record + Decode + Validate>(ctx: &mut RequestContext): B fails Response {
+    let empty_list = ArrayList<CompiledFieldPattern>.new();
+    return decode_and_validate_json_flex<B>(ctx, empty_list.as_slice());
 }
 
 fn mount_json_at<C: meta::Record + Share + Transfer, Input: meta::Record + Bindable, B: meta::Record + Decode + Validate, R: IntoResponse, F: Fn(
@@ -1203,26 +1244,40 @@ fn attach_group_policies(
     return move next;
 }
 
-/// Hierarchical route prefix and Stage 1 `PreAuth` policy container shared across multiple
-/// controllers and nested sub-groups (`parent -> child -> endpoint`).
+struct GroupNamedFilter {
+    spec: ParsedFilterSpec;
+    seq: usize;
+}
+
+/// Hierarchical route prefix, Stage 1 `PreAuth` policy, and D4 `ActionFilter` container shared
+/// across multiple controllers and nested sub-groups (`parent -> child -> endpoint`).
 pub struct ControllerGroup {
     group_prefix: String;
     group_policies: ArrayList<AtomicShared<GroupPolicy>>;
+    group_filters: ArrayList<FilterEntry>;
+    group_named_filters: ArrayList<GroupNamedFilter>;
+    group_filter_seq: usize;
 }
 
-/// Creates a root `ControllerGroup` with an empty prefix (`""`) and no inherited policies.
+/// Creates a root `ControllerGroup` with an empty prefix (`""`) and no inherited policies or filters.
 pub fn ControllerGroup.root(): Self {
     return ControllerGroup {
         group_prefix: String.new(),
         group_policies: ArrayList<AtomicShared<GroupPolicy>>.new(),
+        group_filters: ArrayList<FilterEntry>.new(),
+        group_named_filters: ArrayList<GroupNamedFilter>.new(),
+        group_filter_seq: 1,
     };
 }
 
-/// Creates a `ControllerGroup` rooted at the normalized `prefix` with no inherited policies.
+/// Creates a `ControllerGroup` rooted at the normalized `prefix` with no inherited policies or filters.
 pub fn ControllerGroup.new(prefix: StringView): Self {
     return ControllerGroup {
         group_prefix: join_group_paths("", prefix),
         group_policies: ArrayList<AtomicShared<GroupPolicy>>.new(),
+        group_filters: ArrayList<FilterEntry>.new(),
+        group_named_filters: ArrayList<GroupNamedFilter>.new(),
+        group_filter_seq: 1,
     };
 }
 
@@ -1246,8 +1301,62 @@ pub fn ControllerGroup.with_policy<F: Fn(&mut RequestContext): Response? + Share
     self.group_policies.push(AtomicShared.new(GroupPolicy { run: move boxed }));
 }
 
+/// Attaches a singleton `F: ActionFilter + Share + Transfer` with `FilterScope.group` inherited
+/// by every controller/endpoint registered through `self` or derived child groups.
+pub fn ControllerGroup.use_filter<F: ActionFilter + Share + Transfer>(self: &mut Self, filter: F) {
+    let seq = self.group_filter_seq;
+    self.group_filter_seq += 1;
+    self.group_filters.push(make_filter_entry<F>("", .group, seq, move filter));
+}
+
+/// Attaches a singleton `ActionFilter` with an explicit `order` override inside `FilterScope.group`.
+pub fn ControllerGroup.use_filter_at<F: ActionFilter + Share + Transfer>(
+    self: &mut Self,
+    order: i32,
+    filter: F
+) {
+    let seq = self.group_filter_seq;
+    self.group_filter_seq += 1;
+    var entry = make_filter_entry<F>("", .group, seq, move filter);
+    entry.order = order;
+    self.group_filters.push(move entry);
+}
+
+/// Attaches a DI-scoped `F: ActionFilter` resolved per request via `ctx.shared_service<F>()`
+/// onto `self` with `FilterScope.group`.
+pub fn ControllerGroup.use_scoped_filter<F: ActionFilter>(
+    self: &mut Self,
+    phase: FilterPhase,
+    order: i32
+) {
+    let seq = self.group_filter_seq;
+    self.group_filter_seq += 1;
+    self.group_filters.push(make_scoped_filter_entry<F>("", .group, phase, order, seq));
+}
+
+/// Attaches a named filter registered on `HostBuilder` / `FilterRegistry` onto `self` (`FilterScope.group`).
+pub fn ControllerGroup.use_named_filter(
+    self: &mut Self,
+    name: StringView,
+    arg: StringView,
+    order_override: i32?
+) {
+    let seq = self.group_filter_seq;
+    self.group_filter_seq += 1;
+    self.group_named_filters.push(
+        GroupNamedFilter {
+            spec: ParsedFilterSpec {
+                name: String.from(name),
+                arg: String.from(arg),
+                order_override: order_override,
+            },
+            seq: seq,
+        }
+    );
+}
+
 /// Creates a child `ControllerGroup` whose prefix is `self.prefix()` joined with `sub_prefix` and
-/// whose Stage 1 policies inherit all policies of `self` in order.
+/// whose Stage 1 policies and D4 filters inherit all entries of `self` in order.
 pub fn ControllerGroup.group(self: &Self, sub_prefix: StringView): ControllerGroup {
     var child_policies = ArrayList<AtomicShared<GroupPolicy>>.new();
     var i: usize = 0;
@@ -1255,24 +1364,2144 @@ pub fn ControllerGroup.group(self: &Self, sub_prefix: StringView): ControllerGro
         child_policies.push(self.group_policies[i].clone());
         i += 1;
     }
+    var child_filters = ArrayList<FilterEntry>.new();
+    var fi: usize = 0;
+    while (fi < self.group_filters.len()) {
+        child_filters.push(self.group_filters[fi].clone());
+        fi += 1;
+    }
+    var child_named = ArrayList<GroupNamedFilter>.new();
+    var ni: usize = 0;
+    while (ni < self.group_named_filters.len()) {
+        let gn = &self.group_named_filters[ni];
+        child_named.push(
+            GroupNamedFilter {
+                spec: ParsedFilterSpec {
+                    name: String.from(gn.spec.name.view()),
+                    arg: String.from(gn.spec.arg.view()),
+                    order_override: gn.spec.order_override,
+                },
+                seq: gn.seq,
+            }
+        );
+        ni += 1;
+    }
     return ControllerGroup {
         group_prefix: join_group_paths(self.group_prefix.view(), sub_prefix),
         group_policies: move child_policies,
+        group_filters: move child_filters,
+        group_named_filters: move child_named,
+        group_filter_seq: self.group_filter_seq,
     };
 }
 
-/// Clones `self` with an identical route prefix and shared Stage 1 policies.
+/// Clones `self` with an identical route prefix, inherited policies, and D4 filters.
 pub fn ControllerGroup.clone(self: &Self): ControllerGroup {
-    var copied_policies = ArrayList<AtomicShared<GroupPolicy>>.new();
-    var i: usize = 0;
-    while (i < self.group_policies.len()) {
-        copied_policies.push(self.group_policies[i].clone());
-        i += 1;
+    return self.group("");
+}
+
+// --- M2 Endpoint Pipeline Integration (Filters, Binding v2, Error Advice) ---
+
+type OptSlot<T> = T?;
+type OptSlotPtr<T> = OptSlot<T>*;
+
+/// SAFETY: Wraps immutable `RouteMetadata` and `PhaseFilterPlan` built once at mount time.
+struct EndpointFilterBundle impl unsafe Share, unsafe Transfer {
+    route: RouteMetadata;
+    plan: PhaseFilterPlan;
+}
+
+fn dispatch_binding_err(ctx: &RequestContext, be: &BindingError): Response {
+    if let reg = ctx.app_extension<ErrorAdviceRegistry>() {
+        if (reg.has<BindingError>()) {
+            return reg.dispatch<BindingError>(be, ctx);
+        }
     }
-    return ControllerGroup {
-        group_prefix: String.from(self.group_prefix.view()),
-        group_policies: move copied_policies,
+    return respond_problem(ctx, be.to_problem());
+}
+
+fn finalize_error_trace(ctx: &RequestContext, resp: Response): Response {
+    var out = move resp;
+    if (out.status.code >= 400) {
+        if let reg = ctx.app_extension<ErrorAdviceRegistry>() {
+            if (reg.config.include_trace_id && !reg.config.trace_header.is_empty()) {
+                if let tid = resolve_trace_id(ctx, reg.config.trace_header.view()) {
+                    if (out.headers.get(reg.config.trace_header.view()) == null) {
+                        discard out.headers.set(reg.config.trace_header.view(), tid.view());
+                    }
+                }
+            }
+        }
+    }
+    return move out;
+}
+
+fn collect_named_filter_spec(
+    spec: &ParsedFilterSpec,
+    scope: FilterScope,
+    seq: usize,
+    reg_opt: &FilterRegistry?,
+    out: &mut ArrayList<FilterEntry>
+) fails ConfigError {
+    if let reg = reg_opt {
+        let entry = try reg.resolve_named(spec, scope, seq);
+        out.push(move entry);
+        return ok();
+    }
+    return err(
+        ConfigError.of(
+            .invalid_filter,
+            spec.name.view(),
+            "referenced @UseFilter / @UseFilters name requires HostBuilder or install_filter_registry"
+        )
+    );
+}
+
+fn collect_attr_filters(
+    use_f: UseFilter?,
+    use_fs: UseFilters?,
+    scope: FilterScope,
+    seq: &mut usize,
+    reg_opt: &FilterRegistry?,
+    out: &mut ArrayList<FilterEntry>
+) fails ConfigError {
+    if let uf = use_f {
+        let s = *seq;
+        *seq = s + 1;
+        let ord_ov: i32? = if (uf.order != 0) { uf.order } else { null };
+        let spec = ParsedFilterSpec {
+            name: String.from(uf.name),
+            arg: String.from(uf.arg),
+            order_override: ord_ov,
+        };
+        try collect_named_filter_spec(&spec, scope, s, reg_opt, out);
+    }
+    if let ufs = use_fs {
+        let parsed = try parse_filter_specs(ufs.specs);
+        var i: usize = 0;
+        while (i < parsed.len()) {
+            let s = *seq;
+            *seq = s + 1;
+            try collect_named_filter_spec(&parsed[i], scope, s, reg_opt, out);
+            i += 1;
+        }
+    }
+    return ok();
+}
+
+fn conv_res<R: IntoResponse>(r: R, c: &mut RequestContext): Response {
+    discard &*c;
+    return (move r).into_response();
+}
+
+fn conv_act<R: IntoActionResult>(r: R, c: &mut RequestContext): Response {
+    return (move r).into_action_result(c);
+}
+
+fn prepare_m2_endpoint_plan<C: meta::Record>(
+    app: &App,
+    method: Method,
+    pattern: StringView,
+    method_name: StringView,
+    ep_use_f: UseFilter?,
+    ep_use_fs: UseFilters?,
+    ep_tags: Tags?,
+    group_filters: &ArrayList<FilterEntry>,
+    group_named: &ArrayList<GroupNamedFilter>,
+    rmeta_out: &mut RouteMeta
+): EndpointFilterBundle fails ConfigError {
+    let cname = reflect::type_name<C>();
+    rmeta_out.controller_name = String.from(cname);
+    rmeta_out.controller_id = reflect::type_id<C>();
+    rmeta_out.action_name = String.from(method_name);
+    rmeta_out.uses_filter_pipeline = true;
+
+    if let ctags = meta::of<C>().annotation<Tags>() {
+        let parsed = try parse_tag_entries(ctags.entries);
+        var i: usize = 0;
+        while (i < parsed.len()) {
+            rmeta_out.set_tag(parsed[i].key.view(), parsed[i].value.view());
+            i += 1;
+        }
+    }
+    if let etags = ep_tags {
+        let parsed = try parse_tag_entries(etags.entries);
+        var i: usize = 0;
+        while (i < parsed.len()) {
+            rmeta_out.set_tag(parsed[i].key.view(), parsed[i].value.view());
+            i += 1;
+        }
+    }
+
+    let reg_opt = app.get_extension<FilterRegistry>();
+    var entries = ArrayList<FilterEntry>.new();
+
+    if let reg = reg_opt {
+        var gi: usize = 0;
+        while (gi < reg.global_filters.len()) {
+            entries.push(reg.global_filters[gi].clone());
+            gi += 1;
+        }
+    }
+
+    var gfi: usize = 0;
+    while (gfi < group_filters.len()) {
+        entries.push(group_filters[gfi].clone());
+        gfi += 1;
+    }
+    var gni: usize = 0;
+    while (gni < group_named.len()) {
+        try collect_named_filter_spec(
+            &group_named[gni].spec,
+            .group,
+            group_named[gni].seq,
+            reg_opt,
+            &mut entries
+        );
+        gni += 1;
+    }
+
+    var ctrl_seq: usize = 1;
+    let ctrl_uf = meta::of<C>().annotation<UseFilter>();
+    let ctrl_ufs = meta::of<C>().annotation<UseFilters>();
+    try collect_attr_filters(ctrl_uf, ctrl_ufs, .controller, &mut ctrl_seq, reg_opt, &mut entries);
+
+    var act_seq: usize = 1;
+    try collect_attr_filters(ep_use_f, ep_use_fs, .action, &mut act_seq, reg_opt, &mut entries);
+
+    let plan = build_phase_plan(&entries);
+    let rmeta = RouteMetadata.from_route(method, pattern, &*rmeta_out);
+    return ok(EndpointFilterBundle { route: move rmeta, plan: move plan });
+}
+
+fn input_has_body_consumer<Input: meta::Record>(): bool {
+    var has = false;
+    const for <ref F>(f in meta::fields<Input>()) {
+        if (f.has<binding::FromBody>() || f.has<binding::FromForm>() || f.has<binding::FromFormAs>() || f.has<binding::FromMultipart>()) {
+            has = true;
+        }
+    }
+    return has;
+}
+
+fn mount_filtered_ctx_res<C: meta::Record + Share + Transfer, R: IntoResponse, F: Fn(
+    &C,
+    &mut RequestContext
+): R + Share + Transfer>(
+    app: &mut App,
+    ctrl: &AtomicShared<C>,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F
+) fails ConfigError {
+    let shared_ctrl = ctrl.clone();
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_ctrl, move shared_bundle, move shared_handler](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sc_c = shared_ctrl.clone();
+        let sh_c = shared_handler.clone();
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn(c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                return ok();
+            },
+            fn [move sc_c, move sh_c](c: &mut RequestContext): Response {
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                let r = (*sh_c.get())(sc_c.get(), c);
+                return (move r).into_response();
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
     };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_ctx_conv<C: meta::Record + Share + Transfer, R, F: Fn(
+    &C,
+    &mut RequestContext
+): R + Share + Transfer>(
+    app: &mut App,
+    ctrl: &AtomicShared<C>,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F,
+    conv: fn(R, &mut RequestContext): Response
+) fails ConfigError {
+    let shared_ctrl = ctrl.clone();
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_ctrl, move shared_bundle, move shared_handler, move conv](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sc_c = shared_ctrl.clone();
+        let sh_c = shared_handler.clone();
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn(c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                return ok();
+            },
+            fn [move sc_c, move sh_c, move conv](c: &mut RequestContext): Response {
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                let r = (*sh_c.get())(sc_c.get(), c);
+                return conv(move r, c);
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_ctx_scoped_res<C: meta::Record + Share + Transfer, R: IntoResponse, F: Fn(
+    &C,
+    &mut RequestContext
+): R + Share + Transfer>(
+    app: &mut App,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F
+) fails ConfigError {
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_bundle, move shared_handler](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sh_c = shared_handler.clone();
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn(c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                return ok();
+            },
+            fn [move sh_c](c: &mut RequestContext): Response {
+                let shared_ctrl = match c.shared_service<C>() {
+                    ok(sc) => move sc,
+                    err(ce) => {
+                        return dispatch_error<ConfigError>(&*c, &ce);
+                    },
+                };
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                let r = (*sh_c.get())(shared_ctrl.get(), c);
+                return (move r).into_response();
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_ctx_scoped_conv<C: meta::Record + Share + Transfer, R, F: Fn(
+    &C,
+    &mut RequestContext
+): R + Share + Transfer>(
+    app: &mut App,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F,
+    conv: fn(R, &mut RequestContext): Response
+) fails ConfigError {
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_bundle, move shared_handler, move conv](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sh_c = shared_handler.clone();
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn(c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                return ok();
+            },
+            fn [move sh_c, move conv](c: &mut RequestContext): Response {
+                let shared_ctrl = match c.shared_service<C>() {
+                    ok(sc) => move sc,
+                    err(ce) => {
+                        return dispatch_error<ConfigError>(&*c, &ce);
+                    },
+                };
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                let r = (*sh_c.get())(shared_ctrl.get(), c);
+                return conv(move r, c);
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_bindable_res<C: meta::Record + Share + Transfer, Input: meta::Record + Bindable, R: IntoResponse, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input
+): R + Share + Transfer>(
+    app: &mut App,
+    ctrl: &AtomicShared<C>,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F
+) fails ConfigError {
+    let shared_ctrl = ctrl.clone();
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_ctrl, move shared_bundle, move shared_handler](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sc_c = shared_ctrl.clone();
+        let sh_c = shared_handler.clone();
+        var input_slot: OptSlot<Input> = null;
+        var in_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+        }
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                match bind_input<Input>(&*c) {
+                    ok(v) => {
+                        unsafe {
+                            let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                            *p = move v;
+                        }
+                        return ok();
+                    },
+                    err(r) => {
+                        return err(move r);
+                    },
+                }
+            },
+            fn [move sc_c, move sh_c, move in_addr](c: &mut RequestContext): Response {
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken: OptSlot<Input> = null;
+                unsafe {
+                    let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    taken = memory::replace(&mut *p, null);
+                }
+                if let input = move taken {
+                    let r = (*sh_c.get())(sc_c.get(), c, move input);
+                    return (move r).into_response();
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_bindable_act<C: meta::Record + Share + Transfer, Input: meta::Record + Bindable, R: IntoActionResult, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input
+): R + Share + Transfer>(
+    app: &mut App,
+    ctrl: &AtomicShared<C>,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F
+) fails ConfigError {
+    let shared_ctrl = ctrl.clone();
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_ctrl, move shared_bundle, move shared_handler](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sc_c = shared_ctrl.clone();
+        let sh_c = shared_handler.clone();
+        var input_slot: OptSlot<Input> = null;
+        var in_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+        }
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                match bind_input<Input>(&*c) {
+                    ok(v) => {
+                        unsafe {
+                            let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                            *p = move v;
+                        }
+                        return ok();
+                    },
+                    err(r) => {
+                        return err(move r);
+                    },
+                }
+            },
+            fn [move sc_c, move sh_c, move in_addr](c: &mut RequestContext): Response {
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken: OptSlot<Input> = null;
+                unsafe {
+                    let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    taken = memory::replace(&mut *p, null);
+                }
+                if let input = move taken {
+                    let r = (*sh_c.get())(sc_c.get(), c, move input);
+                    return (move r).into_action_result(c);
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_bindable_scoped_res<C: meta::Record + Share + Transfer, Input: meta::Record + Bindable, R: IntoResponse, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input
+): R + Share + Transfer>(
+    app: &mut App,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F
+) fails ConfigError {
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_bundle, move shared_handler](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sh_c = shared_handler.clone();
+        var input_slot: OptSlot<Input> = null;
+        var in_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+        }
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                match bind_input<Input>(&*c) {
+                    ok(v) => {
+                        unsafe {
+                            let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                            *p = move v;
+                        }
+                        return ok();
+                    },
+                    err(r) => {
+                        return err(move r);
+                    },
+                }
+            },
+            fn [move sh_c, move in_addr](c: &mut RequestContext): Response {
+                let shared_ctrl = match c.shared_service<C>() {
+                    ok(sc) => move sc,
+                    err(ce) => {
+                        return dispatch_error<ConfigError>(&*c, &ce);
+                    },
+                };
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken: OptSlot<Input> = null;
+                unsafe {
+                    let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    taken = memory::replace(&mut *p, null);
+                }
+                if let input = move taken {
+                    let r = (*sh_c.get())(shared_ctrl.get(), c, move input);
+                    return (move r).into_response();
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_bindable_scoped_act<C: meta::Record + Share + Transfer, Input: meta::Record + Bindable, R: IntoActionResult, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input
+): R + Share + Transfer>(
+    app: &mut App,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F
+) fails ConfigError {
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_bundle, move shared_handler](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sh_c = shared_handler.clone();
+        var input_slot: OptSlot<Input> = null;
+        var in_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+        }
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                match bind_input<Input>(&*c) {
+                    ok(v) => {
+                        unsafe {
+                            let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                            *p = move v;
+                        }
+                        return ok();
+                    },
+                    err(r) => {
+                        return err(move r);
+                    },
+                }
+            },
+            fn [move sh_c, move in_addr](c: &mut RequestContext): Response {
+                let shared_ctrl = match c.shared_service<C>() {
+                    ok(sc) => move sc,
+                    err(ce) => {
+                        return dispatch_error<ConfigError>(&*c, &ce);
+                    },
+                };
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken: OptSlot<Input> = null;
+                unsafe {
+                    let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    taken = memory::replace(&mut *p, null);
+                }
+                if let input = move taken {
+                    let r = (*sh_c.get())(shared_ctrl.get(), c, move input);
+                    return (move r).into_action_result(c);
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_v2_res<C: meta::Record + Share + Transfer, Input: meta::Record + BindFromRequest, R: IntoResponse, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input
+): R + Share + Transfer>(
+    app: &mut App,
+    ctrl: &AtomicShared<C>,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F
+) fails ConfigError {
+    let pats = try prepare_binding_plan<Input>(tmpl);
+    let shared_pats = AtomicShared.new(move pats);
+    let shared_ctrl = ctrl.clone();
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_ctrl, move shared_bundle, move shared_pats, move shared_handler](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sc_c = shared_ctrl.clone();
+        let sh_c = shared_handler.clone();
+        let pats_c = shared_pats.clone();
+        var input_slot: OptSlot<Input> = null;
+        var in_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+        }
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr, move pats_c](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                match Input.bind_request(c, pats_c.get().as_slice()) {
+                    ok(v) => {
+                        unsafe {
+                            let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                            *p = move v;
+                        }
+                        return ok();
+                    },
+                    err(be) => {
+                        return err(dispatch_binding_err(&*c, &be));
+                    },
+                }
+            },
+            fn [move sc_c, move sh_c, move in_addr](c: &mut RequestContext): Response {
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken: OptSlot<Input> = null;
+                unsafe {
+                    let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    taken = memory::replace(&mut *p, null);
+                }
+                if let input = move taken {
+                    let r = (*sh_c.get())(sc_c.get(), c, move input);
+                    return (move r).into_response();
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_v2_conv<C: meta::Record + Share + Transfer, Input: meta::Record + BindFromRequest, R, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input
+): R + Share + Transfer>(
+    app: &mut App,
+    ctrl: &AtomicShared<C>,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F,
+    conv: fn(R, &mut RequestContext): Response
+) fails ConfigError {
+    let pats = try prepare_binding_plan<Input>(tmpl);
+    let shared_pats = AtomicShared.new(move pats);
+    let shared_ctrl = ctrl.clone();
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_ctrl, move shared_bundle, move shared_pats, move shared_handler, move conv](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sc_c = shared_ctrl.clone();
+        let sh_c = shared_handler.clone();
+        let pats_c = shared_pats.clone();
+        var input_slot: OptSlot<Input> = null;
+        var in_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+        }
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr, move pats_c](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                match Input.bind_request(c, pats_c.get().as_slice()) {
+                    ok(v) => {
+                        unsafe {
+                            let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                            *p = move v;
+                        }
+                        return ok();
+                    },
+                    err(be) => {
+                        return err(dispatch_binding_err(&*c, &be));
+                    },
+                }
+            },
+            fn [move sc_c, move sh_c, move in_addr, move conv](c: &mut RequestContext): Response {
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken: OptSlot<Input> = null;
+                unsafe {
+                    let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    taken = memory::replace(&mut *p, null);
+                }
+                if let input = move taken {
+                    let r = (*sh_c.get())(sc_c.get(), c, move input);
+                    return conv(move r, c);
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_v2_scoped_res<C: meta::Record + Share + Transfer, Input: meta::Record + BindFromRequest, R: IntoResponse, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input
+): R + Share + Transfer>(
+    app: &mut App,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F
+) fails ConfigError {
+    let pats = try prepare_binding_plan<Input>(tmpl);
+    let shared_pats = AtomicShared.new(move pats);
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_bundle, move shared_pats, move shared_handler](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sh_c = shared_handler.clone();
+        let pats_c = shared_pats.clone();
+        var input_slot: OptSlot<Input> = null;
+        var in_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+        }
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr, move pats_c](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                match Input.bind_request(c, pats_c.get().as_slice()) {
+                    ok(v) => {
+                        unsafe {
+                            let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                            *p = move v;
+                        }
+                        return ok();
+                    },
+                    err(be) => {
+                        return err(dispatch_binding_err(&*c, &be));
+                    },
+                }
+            },
+            fn [move sh_c, move in_addr](c: &mut RequestContext): Response {
+                let shared_ctrl = match c.shared_service<C>() {
+                    ok(sc) => move sc,
+                    err(ce) => {
+                        return dispatch_error<ConfigError>(&*c, &ce);
+                    },
+                };
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken: OptSlot<Input> = null;
+                unsafe {
+                    let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    taken = memory::replace(&mut *p, null);
+                }
+                if let input = move taken {
+                    let r = (*sh_c.get())(shared_ctrl.get(), c, move input);
+                    return (move r).into_response();
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_v2_scoped_conv<C: meta::Record + Share + Transfer, Input: meta::Record + BindFromRequest, R, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input
+): R + Share + Transfer>(
+    app: &mut App,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F,
+    conv: fn(R, &mut RequestContext): Response
+) fails ConfigError {
+    let pats = try prepare_binding_plan<Input>(tmpl);
+    let shared_pats = AtomicShared.new(move pats);
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_bundle, move shared_pats, move shared_handler, move conv](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sh_c = shared_handler.clone();
+        let pats_c = shared_pats.clone();
+        var input_slot: OptSlot<Input> = null;
+        var in_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+        }
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr, move pats_c](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                match Input.bind_request(c, pats_c.get().as_slice()) {
+                    ok(v) => {
+                        unsafe {
+                            let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                            *p = move v;
+                        }
+                        return ok();
+                    },
+                    err(be) => {
+                        return err(dispatch_binding_err(&*c, &be));
+                    },
+                }
+            },
+            fn [move sh_c, move in_addr, move conv](c: &mut RequestContext): Response {
+                let shared_ctrl = match c.shared_service<C>() {
+                    ok(sc) => move sc,
+                    err(ce) => {
+                        return dispatch_error<ConfigError>(&*c, &ce);
+                    },
+                };
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken: OptSlot<Input> = null;
+                unsafe {
+                    let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    taken = memory::replace(&mut *p, null);
+                }
+                if let input = move taken {
+                    let r = (*sh_c.get())(shared_ctrl.get(), c, move input);
+                    return conv(move r, c);
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_json_res<C: meta::Record + Share + Transfer, Input: meta::Record + Bindable, B: meta::Record + Decode + Validate, R: IntoResponse, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input,
+    B
+): R + Share + Transfer>(
+    app: &mut App,
+    ctrl: &AtomicShared<C>,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F
+) fails ConfigError {
+    let shared_ctrl = ctrl.clone();
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_ctrl, move shared_bundle, move shared_handler](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sc_c = shared_ctrl.clone();
+        let sh_c = shared_handler.clone();
+        var input_slot: OptSlot<Input> = null;
+        var body_slot: OptSlot<B> = null;
+        var in_addr: usize = 0;
+        var bd_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+            bd_addr = memory::transmute<usize>(&raw body_slot);
+        }
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr, move bd_addr](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                var inp = match bind_input<Input>(&*c) {
+                    ok(v) => move v,
+                    err(r) => {
+                        return err(move r);
+                    },
+                };
+                let empty_pats_list = ArrayList<CompiledFieldPattern>.new();
+                var bod = match decode_and_validate_json_flex<B>(c, empty_pats_list.as_slice()) {
+                    ok(bv) => move bv,
+                    err(r) => {
+                        return err(move r);
+                    },
+                };
+                unsafe {
+                    let ip = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    let bp = memory::transmute<OptSlotPtr<B>>(bd_addr);
+                    *ip = move inp;
+                    *bp = move bod;
+                }
+                return ok();
+            },
+            fn [move sc_c, move sh_c, move in_addr, move bd_addr](c: &mut RequestContext): Response {
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken_in: OptSlot<Input> = null;
+                var taken_bd: OptSlot<B> = null;
+                unsafe {
+                    let ip = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    let bp = memory::transmute<OptSlotPtr<B>>(bd_addr);
+                    taken_in = memory::replace(&mut *ip, null);
+                    taken_bd = memory::replace(&mut *bp, null);
+                }
+                if let input = move taken_in {
+                    if let body = move taken_bd {
+                        let r = (*sh_c.get())(sc_c.get(), c, move input, move body);
+                        return (move r).into_response();
+                    }
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input/body");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_json_conv<C: meta::Record + Share + Transfer, Input: meta::Record + Bindable, B: meta::Record + Decode, R, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input,
+    B
+): R + Share + Transfer>(
+    app: &mut App,
+    ctrl: &AtomicShared<C>,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F,
+    conv: fn(R, &mut RequestContext): Response
+) fails ConfigError {
+    let shared_ctrl = ctrl.clone();
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_ctrl, move shared_bundle, move shared_handler, move conv](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sc_c = shared_ctrl.clone();
+        let sh_c = shared_handler.clone();
+        var input_slot: OptSlot<Input> = null;
+        var body_slot: OptSlot<B> = null;
+        var in_addr: usize = 0;
+        var bd_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+            bd_addr = memory::transmute<usize>(&raw body_slot);
+        }
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr, move bd_addr](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                var inp = match bind_input<Input>(&*c) {
+                    ok(v) => move v,
+                    err(r) => {
+                        return err(move r);
+                    },
+                };
+                let empty_pats_list = ArrayList<CompiledFieldPattern>.new();
+                var bod = match decode_and_validate_json_flex<B>(c, empty_pats_list.as_slice()) {
+                    ok(bv) => move bv,
+                    err(r) => {
+                        return err(move r);
+                    },
+                };
+                unsafe {
+                    let ip = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    let bp = memory::transmute<OptSlotPtr<B>>(bd_addr);
+                    *ip = move inp;
+                    *bp = move bod;
+                }
+                return ok();
+            },
+            fn [move sc_c, move sh_c, move conv, move in_addr, move bd_addr](c: &mut RequestContext): Response {
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken_in: OptSlot<Input> = null;
+                var taken_bd: OptSlot<B> = null;
+                unsafe {
+                    let ip = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    let bp = memory::transmute<OptSlotPtr<B>>(bd_addr);
+                    taken_in = memory::replace(&mut *ip, null);
+                    taken_bd = memory::replace(&mut *bp, null);
+                }
+                if let input = move taken_in {
+                    if let body = move taken_bd {
+                        let r = (*sh_c.get())(sc_c.get(), c, move input, move body);
+                        return conv(move r, c);
+                    }
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input/body");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_json_scoped_res<C: meta::Record + Share + Transfer, Input: meta::Record + Bindable, B: meta::Record + Decode + Validate, R: IntoResponse, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input,
+    B
+): R + Share + Transfer>(
+    app: &mut App,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F
+) fails ConfigError {
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_bundle, move shared_handler](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sh_c = shared_handler.clone();
+        var input_slot: OptSlot<Input> = null;
+        var body_slot: OptSlot<B> = null;
+        var in_addr: usize = 0;
+        var bd_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+            bd_addr = memory::transmute<usize>(&raw body_slot);
+        }
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr, move bd_addr](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                var inp = match bind_input<Input>(&*c) {
+                    ok(v) => move v,
+                    err(r) => {
+                        return err(move r);
+                    },
+                };
+                let empty_pats_list = ArrayList<CompiledFieldPattern>.new();
+                var bod = match decode_and_validate_json_flex<B>(c, empty_pats_list.as_slice()) {
+                    ok(bv) => move bv,
+                    err(r) => {
+                        return err(move r);
+                    },
+                };
+                unsafe {
+                    let ip = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    let bp = memory::transmute<OptSlotPtr<B>>(bd_addr);
+                    *ip = move inp;
+                    *bp = move bod;
+                }
+                return ok();
+            },
+            fn [move sh_c, move in_addr, move bd_addr](c: &mut RequestContext): Response {
+                let shared_ctrl = match c.shared_service<C>() {
+                    ok(sc) => move sc,
+                    err(ce) => {
+                        return dispatch_error<ConfigError>(&*c, &ce);
+                    },
+                };
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken_in: OptSlot<Input> = null;
+                var taken_bd: OptSlot<B> = null;
+                unsafe {
+                    let ip = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    let bp = memory::transmute<OptSlotPtr<B>>(bd_addr);
+                    taken_in = memory::replace(&mut *ip, null);
+                    taken_bd = memory::replace(&mut *bp, null);
+                }
+                if let input = move taken_in {
+                    if let body = move taken_bd {
+                        let r = (*sh_c.get())(shared_ctrl.get(), c, move input, move body);
+                        return (move r).into_response();
+                    }
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input/body");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_json_scoped_conv<C: meta::Record + Share + Transfer, Input: meta::Record + Bindable, B: meta::Record + Decode, R, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input,
+    B
+): R + Share + Transfer>(
+    app: &mut App,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F,
+    conv: fn(R, &mut RequestContext): Response
+) fails ConfigError {
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_bundle, move shared_handler, move conv](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sh_c = shared_handler.clone();
+        var input_slot: OptSlot<Input> = null;
+        var body_slot: OptSlot<B> = null;
+        var in_addr: usize = 0;
+        var bd_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+            bd_addr = memory::transmute<usize>(&raw body_slot);
+        }
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr, move bd_addr](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                var inp = match bind_input<Input>(&*c) {
+                    ok(v) => move v,
+                    err(r) => {
+                        return err(move r);
+                    },
+                };
+                let empty_pats_list = ArrayList<CompiledFieldPattern>.new();
+                var bod = match decode_and_validate_json_flex<B>(c, empty_pats_list.as_slice()) {
+                    ok(bv) => move bv,
+                    err(r) => {
+                        return err(move r);
+                    },
+                };
+                unsafe {
+                    let ip = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    let bp = memory::transmute<OptSlotPtr<B>>(bd_addr);
+                    *ip = move inp;
+                    *bp = move bod;
+                }
+                return ok();
+            },
+            fn [move sh_c, move conv, move in_addr, move bd_addr](c: &mut RequestContext): Response {
+                let shared_ctrl = match c.shared_service<C>() {
+                    ok(sc) => move sc,
+                    err(ce) => {
+                        return dispatch_error<ConfigError>(&*c, &ce);
+                    },
+                };
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken_in: OptSlot<Input> = null;
+                var taken_bd: OptSlot<B> = null;
+                unsafe {
+                    let ip = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    let bp = memory::transmute<OptSlotPtr<B>>(bd_addr);
+                    taken_in = memory::replace(&mut *ip, null);
+                    taken_bd = memory::replace(&mut *bp, null);
+                }
+                if let input = move taken_in {
+                    if let body = move taken_bd {
+                        let r = (*sh_c.get())(shared_ctrl.get(), c, move input, move body);
+                        return conv(move r, c);
+                    }
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input/body");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_v2_json_noval<C: meta::Record + Share + Transfer, Input: meta::Record + BindFromRequest, B: meta::Record + Decode, R, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input,
+    B
+): R + Share + Transfer>(
+    app: &mut App,
+    ctrl: &AtomicShared<C>,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F,
+    conv: fn(R, &mut RequestContext): Response
+) fails ConfigError {
+    if (input_has_body_consumer<Input>()) {
+        return err(
+            ConfigError.of(
+                .multiple_body_binders,
+                tmpl.pattern(),
+                "input struct cannot consume body when endpoint also declares a JSON body parameter"
+            )
+        );
+    }
+    let in_pats = try prepare_binding_plan<Input>(tmpl);
+    let bd_pats = try prepare_patterns_for<B>();
+    let shared_in_pats = AtomicShared.new(move in_pats);
+    let shared_bd_pats = AtomicShared.new(move bd_pats);
+    let shared_ctrl = ctrl.clone();
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+
+    let wrapped = fn [move shared_ctrl, move shared_bundle, move shared_in_pats, move shared_bd_pats, move shared_handler, move conv](
+        ctx: &mut RequestContext
+    ): Response {
+        let b = shared_bundle.get();
+        let sc_c = shared_ctrl.clone();
+        let sh_c = shared_handler.clone();
+        let in_p_c = shared_in_pats.clone();
+        let bd_p_c = shared_bd_pats.clone();
+        var input_slot: OptSlot<Input> = null;
+        var body_slot: OptSlot<B> = null;
+        var in_addr: usize = 0;
+        var bd_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+            bd_addr = memory::transmute<usize>(&raw body_slot);
+        }
+
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr, move bd_addr, move in_p_c, move bd_p_c](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                var inp = match Input.bind_request(c, in_p_c.get().as_slice()) {
+                    ok(v) => move v,
+                    err(be) => {
+                        return err(dispatch_binding_err(&*c, &be));
+                    },
+                };
+                var bod = match bind_json_body<B>(c) {
+                    ok(bv) => move bv,
+                    err(be) => {
+                        return err(dispatch_binding_err(&*c, &be));
+                    },
+                };
+                c.last_stage = .validate;
+                let errs = validate_body_dto<B>(&bod, bd_p_c.get().as_slice());
+                if (!errs.is_empty()) {
+                    return err(dispatch_validation_failure(&*c, &errs));
+                }
+                unsafe {
+                    let ip = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    let bp = memory::transmute<OptSlotPtr<B>>(bd_addr);
+                    *ip = move inp;
+                    *bp = move bod;
+                }
+                return ok();
+            },
+            fn [move sc_c, move sh_c, move conv, move in_addr, move bd_addr](c: &mut RequestContext): Response {
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken_in: OptSlot<Input> = null;
+                var taken_bd: OptSlot<B> = null;
+                unsafe {
+                    let ip = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    let bp = memory::transmute<OptSlotPtr<B>>(bd_addr);
+                    taken_in = memory::replace(&mut *ip, null);
+                    taken_bd = memory::replace(&mut *bp, null);
+                }
+                if let input = move taken_in {
+                    if let body = move taken_bd {
+                        let r = (*sh_c.get())(sc_c.get(), c, move input, move body);
+                        return conv(move r, c);
+                    }
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input/body");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_v2_json_scoped_noval<C: meta::Record + Share + Transfer, Input: meta::Record + BindFromRequest, B: meta::Record + Decode, R, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input,
+    B
+): R + Share + Transfer>(
+    app: &mut App,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F,
+    conv: fn(R, &mut RequestContext): Response
+) fails ConfigError {
+    if (input_has_body_consumer<Input>()) {
+        return err(
+            ConfigError.of(
+                .multiple_body_binders,
+                tmpl.pattern(),
+                "input struct cannot consume body when endpoint also declares a JSON body parameter"
+            )
+        );
+    }
+    let in_pats = try prepare_binding_plan<Input>(tmpl);
+    let bd_pats = try prepare_patterns_for<B>();
+    let shared_in_pats = AtomicShared.new(move in_pats);
+    let shared_bd_pats = AtomicShared.new(move bd_pats);
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+
+    let wrapped = fn [move shared_bundle, move shared_in_pats, move shared_bd_pats, move shared_handler, move conv](
+        ctx: &mut RequestContext
+    ): Response {
+        let b = shared_bundle.get();
+        let sh_c = shared_handler.clone();
+        let in_p_c = shared_in_pats.clone();
+        let bd_p_c = shared_bd_pats.clone();
+        var input_slot: OptSlot<Input> = null;
+        var body_slot: OptSlot<B> = null;
+        var in_addr: usize = 0;
+        var bd_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+            bd_addr = memory::transmute<usize>(&raw body_slot);
+        }
+
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr, move bd_addr, move in_p_c, move bd_p_c](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                var inp = match Input.bind_request(c, in_p_c.get().as_slice()) {
+                    ok(v) => move v,
+                    err(be) => {
+                        return err(dispatch_binding_err(&*c, &be));
+                    },
+                };
+                var bod = match bind_json_body<B>(c) {
+                    ok(bv) => move bv,
+                    err(be) => {
+                        return err(dispatch_binding_err(&*c, &be));
+                    },
+                };
+                c.last_stage = .validate;
+                let errs = validate_body_dto<B>(&bod, bd_p_c.get().as_slice());
+                if (!errs.is_empty()) {
+                    return err(dispatch_validation_failure(&*c, &errs));
+                }
+                unsafe {
+                    let ip = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    let bp = memory::transmute<OptSlotPtr<B>>(bd_addr);
+                    *ip = move inp;
+                    *bp = move bod;
+                }
+                return ok();
+            },
+            fn [move sh_c, move conv, move in_addr, move bd_addr](c: &mut RequestContext): Response {
+                let shared_ctrl = match c.shared_service<C>() {
+                    ok(sc) => move sc,
+                    err(ce) => {
+                        return dispatch_error<ConfigError>(&*c, &ce);
+                    },
+                };
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken_in: OptSlot<Input> = null;
+                var taken_bd: OptSlot<B> = null;
+                unsafe {
+                    let ip = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    let bp = memory::transmute<OptSlotPtr<B>>(bd_addr);
+                    taken_in = memory::replace(&mut *ip, null);
+                    taken_bd = memory::replace(&mut *bp, null);
+                }
+                if let input = move taken_in {
+                    if let body = move taken_bd {
+                        let r = (*sh_c.get())(shared_ctrl.get(), c, move input, move body);
+                        return conv(move r, c);
+                    }
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input/body");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn has_m0_input_attrs<Input: meta::Record>(): bool {
+    var has = false;
+    const for <ref F>(f in meta::fields<Input>()) {
+        if (f.has<Path>() || f.has<PathAs>() || f.has<Query>() || f.has<QueryAs>() || f.has<Header>() || f.has<Body>()) {
+            has = true;
+        }
+    }
+    return has;
+}
+
+fn has_m2_input_attrs<Input: meta::Record>(): bool {
+    var has = false;
+    const for <ref F>(f in meta::fields<Input>()) {
+        if (f.has<FromRoute>() || f.has<FromRouteAs>() || f.has<FromQuery>() || f.has<FromQueryAs>()
+            || f.has<FromHeader>() || f.has<FromHeaderAs>() || f.has<FromCookie>() || f.has<FromCookieAs>()
+            || f.has<FromForm>() || f.has<FromFormAs>() || f.has<FromBody>() || f.has<FromServices>()
+            || f.has<FromMultipart>() || f.has<Required>() || f.has<DefaultStr>() || f.has<DefaultInt>()
+            || f.has<DefaultFloat>() || f.has<DefaultBool>() || f.has<Pattern>()) {
+            has = true;
+        }
+    }
+    return has;
+}
+
+fn prepare_unified_input<Input: meta::Record>(
+    tmpl: &RouteTemplate
+): ArrayList<CompiledFieldPattern> fails ConfigError {
+    let m0 = has_m0_input_attrs<Input>();
+    let m2 = has_m2_input_attrs<Input>();
+    if (m0 && m2) {
+        return err(
+            ConfigError.of(
+                .invalid_binding,
+                tmpl.pattern(),
+                "cannot mix M0 and M2 binding attributes on one input struct"
+            )
+        );
+    }
+    if (m0) {
+        try validate_input_bindings<Input>(tmpl, tmpl.pattern());
+        return prepare_patterns_for<Input>();
+    }
+    return prepare_binding_plan<Input>(tmpl);
+}
+
+fn bind_m0_param_field<X: FromParam>(
+    dst: &mut X,
+    ctx: &RequestContext,
+    has_path: bool,
+    path_as: StringView?,
+    has_query: bool,
+    query_as: StringView?,
+    header_name: StringView?,
+    fname: StringView,
+    failure: &mut OptResp
+) {
+    if (!is_resp_empty(&*failure)) {
+        return;
+    }
+    var src_kind: StringView = "";
+    var wire: StringView = "";
+    var raw_opt: StringView? = null;
+    var handled = false;
+
+    if (has_path) {
+        src_kind = "path";
+        wire = fname;
+        raw_opt = ctx.req.path_param(wire);
+        if (raw_opt == null) {
+            *failure = bad_binding_response(src_kind, wire, "is missing");
+            handled = true;
+        }
+    } else if let pa = path_as {
+        src_kind = "path";
+        wire = pa;
+        raw_opt = ctx.req.path_param(wire);
+        if (raw_opt == null) {
+            *failure = bad_binding_response(src_kind, wire, "is missing");
+            handled = true;
+        }
+    } else if (has_query) {
+        src_kind = "query";
+        wire = fname;
+        if (X.is_repeated_param()) {
+            let all_vals = ctx.req.query_params_all(wire);
+            match X.bind_repeated_param(dst, &all_vals) {
+                ok() => {},
+                err(prob) => {
+                    *failure = problem_to_binding_response(src_kind, wire, move prob);
+                },
+            }
+            handled = true;
+        } else {
+            raw_opt = ctx.req.query_param(wire);
+            if (raw_opt == null) {
+                handled = true;
+            }
+        }
+    } else if let qa = query_as {
+        src_kind = "query";
+        wire = qa;
+        if (X.is_repeated_param()) {
+            let all_vals = ctx.req.query_params_all(wire);
+            match X.bind_repeated_param(dst, &all_vals) {
+                ok() => {},
+                err(prob) => {
+                    *failure = problem_to_binding_response(src_kind, wire, move prob);
+                },
+            }
+            handled = true;
+        } else {
+            raw_opt = ctx.req.query_param(wire);
+            if (raw_opt == null) {
+                handled = true;
+            }
+        }
+    } else if let ha = header_name {
+        src_kind = "header";
+        wire = ha;
+        raw_opt = ctx.req.header(wire);
+        if (raw_opt == null) {
+            if (!X.is_optional_param()) {
+                *failure = bad_binding_response(src_kind, wire, "is required");
+            }
+            handled = true;
+        }
+    } else {
+        handled = true;
+    }
+
+    if (!handled) {
+        if let text = raw_opt {
+            match X.from_param(text) {
+                ok(val) => {
+                    *dst = move val;
+                },
+                err(prob) => {
+                    *failure = problem_to_binding_response(src_kind, wire, move prob);
+                },
+            }
+        }
+    }
+}
+
+fn default_m0_record_unbounded<Input: meta::Record>(): Input fails Response {
+    const for (dm in meta::methods<Input>()) {
+        if (eq_sv(dm.name(), "default_input")) {
+            if let df = dm.as_fn<fn(): Input>() {
+                return ok(df());
+            }
+        }
+    }
+    var slot = memory::Uninit<Input>.new();
+    var seen = ArrayList<bool>.new();
+    var ok_all = true;
+    const for <ref F>(f in meta::fields<Input>()) {
+        while (seen.len() <= f.index()) {
+            seen.push(false);
+        }
+        if (ok_all) {
+            var wrote = true;
+            unsafe {
+                let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                if (f.is<String>()) {
+                    memory::transmute<FieldPtr<String>>(base.add(f.offset())).write(String.new());
+                } else if (f.is<String?>()) {
+                    memory::transmute<FieldPtr<String?>>(base.add(f.offset())).write(null);
+                } else if (f.is<StringView>()) {
+                    memory::transmute<FieldPtr<StringView>>(base.add(f.offset())).write("");
+                } else if (f.is<StringView?>()) {
+                    memory::transmute<FieldPtr<StringView?>>(base.add(f.offset())).write(null);
+                } else if (f.is<bool>()) {
+                    memory::transmute<FieldPtr<bool>>(base.add(f.offset())).write(false);
+                } else if (f.is<bool?>()) {
+                    memory::transmute<FieldPtr<bool?>>(base.add(f.offset())).write(null);
+                } else if (f.is<i32>()) {
+                    memory::transmute<FieldPtr<i32>>(base.add(f.offset())).write(0);
+                } else if (f.is<i32?>()) {
+                    memory::transmute<FieldPtr<i32?>>(base.add(f.offset())).write(null);
+                } else if (f.is<i64>()) {
+                    memory::transmute<FieldPtr<i64>>(base.add(f.offset())).write(0);
+                } else if (f.is<i64?>()) {
+                    memory::transmute<FieldPtr<i64?>>(base.add(f.offset())).write(null);
+                } else if (f.is<u32>()) {
+                    memory::transmute<FieldPtr<u32>>(base.add(f.offset())).write(0);
+                } else if (f.is<u32?>()) {
+                    memory::transmute<FieldPtr<u32?>>(base.add(f.offset())).write(null);
+                } else if (f.is<u64>()) {
+                    memory::transmute<FieldPtr<u64>>(base.add(f.offset())).write(0);
+                } else if (f.is<u64?>()) {
+                    memory::transmute<FieldPtr<u64?>>(base.add(f.offset())).write(null);
+                } else if (f.is<usize>()) {
+                    memory::transmute<FieldPtr<usize>>(base.add(f.offset())).write(0);
+                } else if (f.is<usize?>()) {
+                    memory::transmute<FieldPtr<usize?>>(base.add(f.offset())).write(null);
+                } else if (f.is<f64>()) {
+                    memory::transmute<FieldPtr<f64>>(base.add(f.offset())).write(0.0);
+                } else if (f.is<f64?>()) {
+                    memory::transmute<FieldPtr<f64?>>(base.add(f.offset())).write(null);
+                } else if (f.is<ArrayList<String>>()) {
+                    memory::transmute<FieldPtr<ArrayList<String>>>(base.add(f.offset())).write(ArrayList<String>.new());
+                } else if (f.is<ArrayList<i32>>()) {
+                    memory::transmute<FieldPtr<ArrayList<i32>>>(base.add(f.offset())).write(ArrayList<i32>.new());
+                } else if (f.is<ArrayList<i64>>()) {
+                    memory::transmute<FieldPtr<ArrayList<i64>>>(base.add(f.offset())).write(ArrayList<i64>.new());
+                } else if (f.is<ArrayList<u32>>()) {
+                    memory::transmute<FieldPtr<ArrayList<u32>>>(base.add(f.offset())).write(ArrayList<u32>.new());
+                } else if (f.is<ArrayList<u64>>()) {
+                    memory::transmute<FieldPtr<ArrayList<u64>>>(base.add(f.offset())).write(ArrayList<u64>.new());
+                } else if (f.is<ArrayList<usize>>()) {
+                    memory::transmute<FieldPtr<ArrayList<usize>>>(base.add(f.offset())).write(ArrayList<usize>.new());
+                } else if (f.is<ArrayList<bool>>()) {
+                    memory::transmute<FieldPtr<ArrayList<bool>>>(base.add(f.offset())).write(ArrayList<bool>.new());
+                } else if (f.is<ArrayList<f64>>()) {
+                    memory::transmute<FieldPtr<ArrayList<f64>>>(base.add(f.offset())).write(ArrayList<f64>.new());
+                } else {
+                    wrote = false;
+                }
+            }
+            if (wrote) {
+                seen[f.index()] = true;
+            } else {
+                ok_all = false;
+            }
+        }
+    }
+    if (ok_all) {
+        const for <ref F>(f in meta::fields<Input>()) {
+            if (!seen[f.index()]) {
+                ok_all = false;
+            }
+        }
+    }
+    if (!ok_all) {
+        const for <F>(f in meta::fields<Input>()) {
+            if (f.index() < seen.len() && seen[f.index()]) {
+                unsafe {
+                    let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                    let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                    let _drop = fp.read();
+                }
+            }
+        }
+        return err(
+            Response.problem(
+                500,
+                "Internal Server Error",
+                "M0 input struct in HostBuilder must define default_input() or use standard field types"
+            )
+        );
+    }
+    unsafe {
+        return ok(slot.assume_init());
+    }
+}
+
+fn bind_m0_unbounded<Input: meta::Record>(
+    ctx: &RequestContext,
+    pats: Slice<CompiledFieldPattern>
+): Input fails Response {
+    var input = try default_m0_record_unbounded<Input>();
+    var failure: Response? = null;
+    const for <ref F>(f in meta::fields<Input>()) {
+        if (is_resp_empty(&failure)) {
+            let has_path = f.has<Path>();
+            let path_as: StringView? = if let pa = f.annotation<PathAs>() { pa.name } else { null };
+            let has_query = f.has<Query>();
+            let query_as: StringView? = if let qa = f.annotation<QueryAs>() { qa.name } else { null };
+            let header_name: StringView? = if let ha = f.annotation<Header>() { ha.name } else { null };
+            let fname = f.name();
+
+            if let p = f.get_mut_if<String>(&mut input) {
+                bind_m0_param_field<String>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<String?>(&mut input) {
+                bind_m0_param_field<String?>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<bool>(&mut input) {
+                bind_m0_param_field<bool>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<bool?>(&mut input) {
+                bind_m0_param_field<bool?>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<i32>(&mut input) {
+                bind_m0_param_field<i32>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<i32?>(&mut input) {
+                bind_m0_param_field<i32?>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<i64>(&mut input) {
+                bind_m0_param_field<i64>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<i64?>(&mut input) {
+                bind_m0_param_field<i64?>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<u32>(&mut input) {
+                bind_m0_param_field<u32>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<u32?>(&mut input) {
+                bind_m0_param_field<u32?>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<u64>(&mut input) {
+                bind_m0_param_field<u64>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<u64?>(&mut input) {
+                bind_m0_param_field<u64?>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<usize>(&mut input) {
+                bind_m0_param_field<usize>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<usize?>(&mut input) {
+                bind_m0_param_field<usize?>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<f64>(&mut input) {
+                bind_m0_param_field<f64>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<f64?>(&mut input) {
+                bind_m0_param_field<f64?>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<ArrayList<String>>(&mut input) {
+                bind_m0_param_field<ArrayList<String>>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<ArrayList<i32>>(&mut input) {
+                bind_m0_param_field<ArrayList<i32>>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<ArrayList<i64>>(&mut input) {
+                bind_m0_param_field<ArrayList<i64>>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<ArrayList<u32>>(&mut input) {
+                bind_m0_param_field<ArrayList<u32>>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<ArrayList<u64>>(&mut input) {
+                bind_m0_param_field<ArrayList<u64>>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<ArrayList<usize>>(&mut input) {
+                bind_m0_param_field<ArrayList<usize>>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<ArrayList<bool>>(&mut input) {
+                bind_m0_param_field<ArrayList<bool>>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            } else if let p = f.get_mut_if<ArrayList<f64>>(&mut input) {
+                bind_m0_param_field<ArrayList<f64>>(p, ctx, has_path, path_as, has_query, query_as, header_name, fname, &mut failure);
+            }
+        }
+    }
+    if let fail_resp = move failure {
+        return err(move fail_resp);
+    }
+    let errs = validate_fields_with_patterns<Input>(&input, pats);
+    if (!errs.is_empty()) {
+        return err(dispatch_validation_failure(ctx, &errs));
+    }
+    return ok(move input);
+}
+
+fn bind_unified_input<Input: meta::Record>(
+    ctx: &mut RequestContext,
+    pats: Slice<CompiledFieldPattern>
+): Input fails Response {
+    if (has_m0_input_attrs<Input>()) {
+        return bind_m0_unbounded<Input>(&*ctx, pats);
+    }
+    match bind_record_unbounded<Input>(ctx, pats) {
+        ok(v) => { return ok(move v); },
+        err(be) => { return err(dispatch_binding_err(&*ctx, &be)); },
+    }
+}
+
+fn mount_filtered_unified_conv<C: meta::Record + Share + Transfer, Input: meta::Record, R, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input
+): R + Share + Transfer>(
+    app: &mut App,
+    ctrl: &AtomicShared<C>,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F,
+    conv: fn(R, &mut RequestContext): Response
+) fails ConfigError {
+    let pats = try prepare_unified_input<Input>(tmpl);
+    let shared_pats = AtomicShared.new(move pats);
+    let shared_ctrl = ctrl.clone();
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_ctrl, move shared_bundle, move shared_pats, move shared_handler, move conv](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sc_c = shared_ctrl.clone();
+        let sh_c = shared_handler.clone();
+        let pats_c = shared_pats.clone();
+        var input_slot: OptSlot<Input> = null;
+        var in_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+        }
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr, move pats_c](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                match bind_unified_input<Input>(c, pats_c.get().as_slice()) {
+                    ok(v) => {
+                        unsafe {
+                            let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                            *p = move v;
+                        }
+                        return ok();
+                    },
+                    err(r) => {
+                        return err(move r);
+                    },
+                }
+            },
+            fn [move sc_c, move sh_c, move conv, move in_addr](c: &mut RequestContext): Response {
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken: OptSlot<Input> = null;
+                unsafe {
+                    let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    taken = memory::replace(&mut *p, null);
+                }
+                if let input = move taken {
+                    let r = (*sh_c.get())(sc_c.get(), c, move input);
+                    return conv(move r, c);
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_unified_scoped_conv<C: meta::Record + Share + Transfer, Input: meta::Record, R, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input
+): R + Share + Transfer>(
+    app: &mut App,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F,
+    conv: fn(R, &mut RequestContext): Response
+) fails ConfigError {
+    let pats = try prepare_unified_input<Input>(tmpl);
+    let shared_pats = AtomicShared.new(move pats);
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+    let wrapped = fn [move shared_bundle, move shared_pats, move shared_handler, move conv](ctx: &mut RequestContext): Response {
+        let b = shared_bundle.get();
+        let sh_c = shared_handler.clone();
+        let pats_c = shared_pats.clone();
+        var input_slot: OptSlot<Input> = null;
+        var in_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+        }
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr, move pats_c](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                match bind_unified_input<Input>(c, pats_c.get().as_slice()) {
+                    ok(v) => {
+                        unsafe {
+                            let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                            *p = move v;
+                        }
+                        return ok();
+                    },
+                    err(r) => {
+                        return err(move r);
+                    },
+                }
+            },
+            fn [move sh_c, move conv, move in_addr](c: &mut RequestContext): Response {
+                let shared_ctrl = match c.shared_service<C>() {
+                    ok(sc) => move sc,
+                    err(ce) => {
+                        return dispatch_error<ConfigError>(&*c, &ce);
+                    },
+                };
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken: OptSlot<Input> = null;
+                unsafe {
+                    let p = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    taken = memory::replace(&mut *p, null);
+                }
+                if let input = move taken {
+                    let r = (*sh_c.get())(shared_ctrl.get(), c, move input);
+                    return conv(move r, c);
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_unified_json_conv<C: meta::Record + Share + Transfer, Input: meta::Record, B: meta::Record + Decode, R, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input,
+    B
+): R + Share + Transfer>(
+    app: &mut App,
+    ctrl: &AtomicShared<C>,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F,
+    conv: fn(R, &mut RequestContext): Response
+) fails ConfigError {
+    if (input_has_body_consumer<Input>()) {
+        return err(
+            ConfigError.of(
+                .multiple_body_binders,
+                tmpl.pattern(),
+                "input struct cannot consume body when endpoint also declares a JSON body parameter"
+            )
+        );
+    }
+    let in_pats = try prepare_unified_input<Input>(tmpl);
+    let bd_pats = try prepare_patterns_for<B>();
+    let shared_in_pats = AtomicShared.new(move in_pats);
+    let shared_bd_pats = AtomicShared.new(move bd_pats);
+    let shared_ctrl = ctrl.clone();
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+
+    let wrapped = fn [move shared_ctrl, move shared_bundle, move shared_in_pats, move shared_bd_pats, move shared_handler, move conv](
+        ctx: &mut RequestContext
+    ): Response {
+        let b = shared_bundle.get();
+        let sc_c = shared_ctrl.clone();
+        let sh_c = shared_handler.clone();
+        let in_p_c = shared_in_pats.clone();
+        let bd_p_c = shared_bd_pats.clone();
+        var input_slot: OptSlot<Input> = null;
+        var body_slot: OptSlot<B> = null;
+        var in_addr: usize = 0;
+        var bd_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+            bd_addr = memory::transmute<usize>(&raw body_slot);
+        }
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr, move bd_addr, move in_p_c, move bd_p_c](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                var inp = match bind_unified_input<Input>(c, in_p_c.get().as_slice()) {
+                    ok(v) => move v,
+                    err(r) => {
+                        return err(move r);
+                    },
+                };
+                var bod = match bind_json_body<B>(c) {
+                    ok(bv) => move bv,
+                    err(be) => {
+                        return err(dispatch_binding_err(&*c, &be));
+                    },
+                };
+                c.last_stage = .validate;
+                let errs = validate_body_dto<B>(&bod, bd_p_c.get().as_slice());
+                if (!errs.is_empty()) {
+                    return err(dispatch_validation_failure(&*c, &errs));
+                }
+                unsafe {
+                    let ip = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    let bp = memory::transmute<OptSlotPtr<B>>(bd_addr);
+                    *ip = move inp;
+                    *bp = move bod;
+                }
+                return ok();
+            },
+            fn [move sc_c, move sh_c, move conv, move in_addr, move bd_addr](c: &mut RequestContext): Response {
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken_in: OptSlot<Input> = null;
+                var taken_bd: OptSlot<B> = null;
+                unsafe {
+                    let ip = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    let bp = memory::transmute<OptSlotPtr<B>>(bd_addr);
+                    taken_in = memory::replace(&mut *ip, null);
+                    taken_bd = memory::replace(&mut *bp, null);
+                }
+                if let input = move taken_in {
+                    if let body = move taken_bd {
+                        let r = (*sh_c.get())(sc_c.get(), c, move input, move body);
+                        return conv(move r, c);
+                    }
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input/body");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
+}
+
+fn mount_filtered_unified_json_scoped_conv<C: meta::Record + Share + Transfer, Input: meta::Record, B: meta::Record + Decode, R, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input,
+    B
+): R + Share + Transfer>(
+    app: &mut App,
+    tmpl: &RouteTemplate,
+    bundle: EndpointFilterBundle,
+    spec: EndpointSpec,
+    handler: F,
+    conv: fn(R, &mut RequestContext): Response
+) fails ConfigError {
+    if (input_has_body_consumer<Input>()) {
+        return err(
+            ConfigError.of(
+                .multiple_body_binders,
+                tmpl.pattern(),
+                "input struct cannot consume body when endpoint also declares a JSON body parameter"
+            )
+        );
+    }
+    let in_pats = try prepare_unified_input<Input>(tmpl);
+    let bd_pats = try prepare_patterns_for<B>();
+    let shared_in_pats = AtomicShared.new(move in_pats);
+    let shared_bd_pats = AtomicShared.new(move bd_pats);
+    let shared_handler = AtomicShared.new(move handler);
+    let shared_bundle = AtomicShared.new(move bundle);
+
+    let wrapped = fn [move shared_bundle, move shared_in_pats, move shared_bd_pats, move shared_handler, move conv](
+        ctx: &mut RequestContext
+    ): Response {
+        let b = shared_bundle.get();
+        let sh_c = shared_handler.clone();
+        let in_p_c = shared_in_pats.clone();
+        let bd_p_c = shared_bd_pats.clone();
+        var input_slot: OptSlot<Input> = null;
+        var body_slot: OptSlot<B> = null;
+        var in_addr: usize = 0;
+        var bd_addr: usize = 0;
+        unsafe {
+            in_addr = memory::transmute<usize>(&raw input_slot);
+            bd_addr = memory::transmute<usize>(&raw body_slot);
+        }
+        let resp = execute_filtered_pipeline(
+            ctx,
+            &b.route,
+            &b.plan,
+            fn [move in_addr, move bd_addr, move in_p_c, move bd_p_c](c: &mut RequestContext): Result<void, Response> {
+                c.last_stage = .bind;
+                var inp = match bind_unified_input<Input>(c, in_p_c.get().as_slice()) {
+                    ok(v) => move v,
+                    err(r) => {
+                        return err(move r);
+                    },
+                };
+                var bod = match bind_json_body<B>(c) {
+                    ok(bv) => move bv,
+                    err(be) => {
+                        return err(dispatch_binding_err(&*c, &be));
+                    },
+                };
+                c.last_stage = .validate;
+                let errs = validate_body_dto<B>(&bod, bd_p_c.get().as_slice());
+                if (!errs.is_empty()) {
+                    return err(dispatch_validation_failure(&*c, &errs));
+                }
+                unsafe {
+                    let ip = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    let bp = memory::transmute<OptSlotPtr<B>>(bd_addr);
+                    *ip = move inp;
+                    *bp = move bod;
+                }
+                return ok();
+            },
+            fn [move sh_c, move conv, move in_addr, move bd_addr](c: &mut RequestContext): Response {
+                let shared_ctrl = match c.shared_service<C>() {
+                    ok(sc) => move sc,
+                    err(ce) => {
+                        return dispatch_error<ConfigError>(&*c, &ce);
+                    },
+                };
+                c.last_stage = .handler;
+                c.handler_ran = true;
+                var taken_in: OptSlot<Input> = null;
+                var taken_bd: OptSlot<B> = null;
+                unsafe {
+                    let ip = memory::transmute<OptSlotPtr<Input>>(in_addr);
+                    let bp = memory::transmute<OptSlotPtr<B>>(bd_addr);
+                    taken_in = memory::replace(&mut *ip, null);
+                    taken_bd = memory::replace(&mut *bp, null);
+                }
+                if let input = move taken_in {
+                    if let body = move taken_bd {
+                        let r = (*sh_c.get())(shared_ctrl.get(), c, move input, move body);
+                        return conv(move r, c);
+                    }
+                }
+                return Response.problem(500, "Internal Server Error", "missing bound input/body");
+            }
+        );
+        return finalize_error_trace(&*ctx, move resp);
+    };
+    return app.route_with_meta(spec.method, tmpl.pattern(), move spec.meta, move wrapped);
 }
 
 fn register_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
@@ -1280,6 +3509,8 @@ fn register_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, End
     ctrl: &AtomicShared<C>,
     group_prefix: StringView,
     group_policies: &ArrayList<AtomicShared<GroupPolicy>>,
+    group_filters: &ArrayList<FilterEntry>,
+    group_named: &ArrayList<GroupNamedFilter>,
     enrich: H
 ) fails ConfigError {
     if (!meta::of<C>().has<Controller>()) {
@@ -1333,44 +3564,72 @@ fn register_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, End
         }
         if let base = move base_opt {
             let with_group = attach_group_policies(move base, group_policies);
-            var spec_opt: EndpointSpec? = try enrich(m.name(), move with_group);
+            var spec = try enrich(m.name(), move with_group);
+            let sub_path = String.from(spec.path.view());
+            let tmpl = try prepare_controller_template<C>(group_prefix, sub_path.view());
+            let bundle = try prepare_m2_endpoint_plan<C>(
+                &*app,
+                spec.method,
+                tmpl.pattern(),
+                m.name(),
+                m.annotation<UseFilter>(),
+                m.annotation<UseFilters>(),
+                m.annotation<Tags>(),
+                group_filters,
+                group_named,
+                &mut spec.meta
+            );
+            var spec_opt: EndpointSpec? = move spec;
+            var bundle_opt: EndpointFilterBundle? = move bundle;
             var matched = false;
+
             if (m.arity() == 2) {
                 const for <R: IntoResponse>(f in m.match_fn2<&C, &mut RequestContext>()) {
                     if let sp = memory::replace(&mut spec_opt, null) {
-                        matched = true;
-                        try mount_ctx_at<C, R, fn(&C, &mut RequestContext): R>(
-                            app,
-                            ctrl,
-                            group_prefix,
-                            move sp,
-                            f
-                        );
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try validate_input_bindings<EmptyInput>(&tmpl, tmpl.pattern());
+                            try mount_filtered_ctx_res<C, R, fn(&C, &mut RequestContext): R>(
+                                app,
+                                ctrl,
+                                &tmpl,
+                                move bd,
+                                move sp,
+                                f
+                            );
+                        }
                     }
                 }
             } else if (m.arity() == 3) {
                 const for <Input: meta::Record + Bindable, R: IntoResponse>(f in m.match_fn2<&C, &mut RequestContext>()) {
                     if let sp = memory::replace(&mut spec_opt, null) {
-                        matched = true;
-                        try mount_at<C, Input, R, fn(&C, &mut RequestContext, Input): R>(
-                            app,
-                            ctrl,
-                            group_prefix,
-                            move sp,
-                            f
-                        );
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try validate_input_bindings<Input>(&tmpl, tmpl.pattern());
+                            try mount_filtered_bindable_res<C, Input, R, fn(&C, &mut RequestContext, Input): R>(
+                                app,
+                                ctrl,
+                                &tmpl,
+                                move bd,
+                                move sp,
+                                f
+                            );
+                        }
                     }
                 }
             } else if (m.arity() == 4) {
-                const for <Input: meta::Record + Bindable, B: meta::Record + Decode + Validate, R: IntoResponse>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                const for <Input: meta::Record + Bindable, B: meta::Record + Decode, R: IntoResponse>(f in m.match_fn2<&C, &mut RequestContext>()) {
                     if let sp = memory::replace(&mut spec_opt, null) {
-                        matched = true;
-                        try mount_json_at<C, Input, B, R, fn(
-                            &C,
-                            &mut RequestContext,
-                            Input,
-                            B
-                        ): R>(app, ctrl, group_prefix, move sp, f);
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try validate_input_bindings<Input>(&tmpl, tmpl.pattern());
+                            try mount_filtered_json_conv<C, Input, B, R, fn(
+                                &C,
+                                &mut RequestContext,
+                                Input,
+                                B
+                            ): R>(app, ctrl, &tmpl, move bd, move sp, f, conv_res<R>);
+                        }
                     }
                 }
             }
@@ -1408,13 +3667,15 @@ pub fn ControllerGroup.register_with<C: meta::Record + Share + Transfer, H: Fn(
         ctrl,
         self.group_prefix.view(),
         &self.group_policies,
+        &self.group_filters,
+        &self.group_named_filters,
         move enrich
     );
 }
 
 /// Discovers and registers every `@Route`, `@Endpoint`, `@Get`, `@Post`, `@Put`, `@Patch`, or
-/// `@Delete`-annotated method on `C` under `self`, inheriting `self.prefix()` and all Stage 1
-/// policies of `self`.
+/// `@Delete`-annotated method on `C` under `self`, inheriting `self.prefix()`, Stage 1 policies,
+/// and D4 filters of `self`.
 ///
 /// @fails Returns `ConfigError` if `C` lacks `@Controller`, an endpoint method declares multiple
 /// route annotations or an unsupported signature/method string, or route registration fails.
@@ -1438,11 +3699,6 @@ pub fn ControllerGroup.register<C: meta::Record + Share + Transfer>(
 /// mounting so callers can attach metadata tags, Stage 1 PreAuth policies, or Stage 5 after-hooks
 /// from custom method annotations.
 ///
-/// Supported endpoint method signatures:
-/// - `fn(&C, &mut RequestContext): R` (`R: IntoResponse`)
-/// - `fn(&C, &mut RequestContext, Input): R` (`Input: meta::Record + Bindable`, `R: IntoResponse`)
-/// - `fn(&C, &mut RequestContext, Input, Body): R` (`Input: Bindable`, `Body: Decode + Validate`, `R: IntoResponse`)
-///
 /// @fails Returns `ConfigError` if `C` lacks `@Controller`, an endpoint method declares multiple
 /// route annotations or an unsupported signature/method string, or route registration fails.
 pub fn register_with<C: meta::Record + Share + Transfer, H: Fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
@@ -1451,7 +3707,17 @@ pub fn register_with<C: meta::Record + Share + Transfer, H: Fn(StringView, Endpo
     enrich: H
 ) fails ConfigError {
     let empty_policies = ArrayList<AtomicShared<GroupPolicy>>.new();
-    return register_with_group<C, H>(app, ctrl, "", &empty_policies, move enrich);
+    let empty_filters = ArrayList<FilterEntry>.new();
+    let empty_named = ArrayList<GroupNamedFilter>.new();
+    return register_with_group<C, H>(
+        app,
+        ctrl,
+        "",
+        &empty_policies,
+        &empty_filters,
+        &empty_named,
+        move enrich
+    );
 }
 
 /// Discovers and registers every `@Route`, `@Endpoint`, `@Get`, `@Post`, `@Put`, `@Patch`, or
@@ -1587,6 +3853,8 @@ fn register_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(StringVi
     app: &mut App,
     group_prefix: StringView,
     group_policies: &ArrayList<AtomicShared<GroupPolicy>>,
+    group_filters: &ArrayList<FilterEntry>,
+    group_named: &ArrayList<GroupNamedFilter>,
     enrich: H
 ) fails ConfigError {
     if (!meta::of<C>().has<Controller>()) {
@@ -1640,42 +3908,70 @@ fn register_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(StringVi
         }
         if let base = move base_opt {
             let with_group = attach_group_policies(move base, group_policies);
-            var spec_opt: EndpointSpec? = try enrich(m.name(), move with_group);
+            var spec = try enrich(m.name(), move with_group);
+            let sub_path = String.from(spec.path.view());
+            let tmpl = try prepare_controller_template<C>(group_prefix, sub_path.view());
+            let bundle = try prepare_m2_endpoint_plan<C>(
+                &*app,
+                spec.method,
+                tmpl.pattern(),
+                m.name(),
+                m.annotation<UseFilter>(),
+                m.annotation<UseFilters>(),
+                m.annotation<Tags>(),
+                group_filters,
+                group_named,
+                &mut spec.meta
+            );
+            var spec_opt: EndpointSpec? = move spec;
+            var bundle_opt: EndpointFilterBundle? = move bundle;
             var matched = false;
+
             if (m.arity() == 2) {
                 const for <R: IntoResponse>(f in m.match_fn2<&C, &mut RequestContext>()) {
                     if let sp = memory::replace(&mut spec_opt, null) {
-                        matched = true;
-                        try mount_ctx_scoped_at<C, R, fn(&C, &mut RequestContext): R>(
-                            app,
-                            group_prefix,
-                            move sp,
-                            f
-                        );
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try validate_input_bindings<EmptyInput>(&tmpl, tmpl.pattern());
+                            try mount_filtered_ctx_scoped_res<C, R, fn(&C, &mut RequestContext): R>(
+                                app,
+                                &tmpl,
+                                move bd,
+                                move sp,
+                                f
+                            );
+                        }
                     }
                 }
             } else if (m.arity() == 3) {
                 const for <Input: meta::Record + Bindable, R: IntoResponse>(f in m.match_fn2<&C, &mut RequestContext>()) {
                     if let sp = memory::replace(&mut spec_opt, null) {
-                        matched = true;
-                        try mount_scoped_at<C, Input, R, fn(&C, &mut RequestContext, Input): R>(
-                            app,
-                            group_prefix,
-                            move sp,
-                            f
-                        );
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try validate_input_bindings<Input>(&tmpl, tmpl.pattern());
+                            try mount_filtered_bindable_scoped_res<C, Input, R, fn(&C, &mut RequestContext, Input): R>(
+                                app,
+                                &tmpl,
+                                move bd,
+                                move sp,
+                                f
+                            );
+                        }
                     }
                 }
             } else if (m.arity() == 4) {
-                const for <Input: meta::Record + Bindable, B: meta::Record + Decode + Validate, R: IntoResponse>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                const for <Input: meta::Record + Bindable, B: meta::Record + Decode, R: IntoResponse>(f in m.match_fn2<&C, &mut RequestContext>()) {
                     if let sp = memory::replace(&mut spec_opt, null) {
-                        matched = true;
-                        try mount_json_scoped_at<C, Input, B, R, fn(
-                            &C,
-                            &mut RequestContext,
-                            Input,
-                            B
-                        ): R>(app, group_prefix, move sp, f);
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try validate_input_bindings<Input>(&tmpl, tmpl.pattern());
+                            try mount_filtered_json_scoped_conv<C, Input, B, R, fn(
+                                &C,
+                                &mut RequestContext,
+                                Input,
+                                B
+                            ): R>(app, &tmpl, move bd, move sp, f, conv_res<R>);
+                        }
                     }
                 }
             }
@@ -1707,6 +4003,8 @@ pub fn ControllerGroup.register_scoped_with<C: meta::Record + Share + Transfer, 
         app,
         self.group_prefix.view(),
         &self.group_policies,
+        &self.group_filters,
+        &self.group_named_filters,
         move enrich
     );
 }
@@ -1733,7 +4031,16 @@ pub fn register_scoped_with<C: meta::Record + Share + Transfer, H: Fn(StringView
     enrich: H
 ) fails ConfigError {
     let empty_policies = ArrayList<AtomicShared<GroupPolicy>>.new();
-    return register_scoped_with_group<C, H>(app, "", &empty_policies, move enrich);
+    let empty_filters = ArrayList<FilterEntry>.new();
+    let empty_named = ArrayList<GroupNamedFilter>.new();
+    return register_scoped_with_group<C, H>(
+        app,
+        "",
+        &empty_policies,
+        &empty_filters,
+        &empty_named,
+        move enrich
+    );
 }
 
 /// Discovers and registers every endpoint method on `C` onto `app`, resolving `C` per request
@@ -1745,5 +4052,507 @@ pub fn register_scoped<C: meta::Record + Share + Transfer>(app: &mut App) fails 
             discard name;
             return ok(move spec);
         }
+    );
+}
+
+// --- M2 BindFromRequest Registration (register_v2 / register_v2_scoped) ---
+
+fn register_v2_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+    app: &mut App,
+    ctrl: &AtomicShared<C>,
+    group_prefix: StringView,
+    group_policies: &ArrayList<AtomicShared<GroupPolicy>>,
+    group_filters: &ArrayList<FilterEntry>,
+    group_named: &ArrayList<GroupNamedFilter>,
+    enrich: H
+) fails ConfigError {
+    if (!meta::of<C>().has<Controller>()) {
+        return err(ConfigError.of(.invalid_route, "", "controller struct missing @controller::Controller"));
+    }
+    const for (m in meta::methods<C>()) {
+        var ann_count: usize = 0;
+        var base_opt: EndpointSpec? = null;
+        if let route = m.annotation<Route>() {
+            ann_count += 1;
+            base_opt = try EndpointSpec.of(route);
+        }
+        if let ep = m.annotation<Endpoint>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(ep.method, ep.path);
+        }
+        if let g = m.annotation<Get>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.get, g.path);
+        }
+        if let p = m.annotation<Post>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.post, p.path);
+        }
+        if let p = m.annotation<Put>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.put, p.path);
+        }
+        if let p = m.annotation<Patch>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.patch, p.path);
+        }
+        if let d = m.annotation<Delete>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.delete, d.path);
+        }
+        if (ann_count > 1) {
+            return err(ConfigError.of(.invalid_route, m.name(), "endpoint method cannot declare multiple route annotations"));
+        }
+        if let base = move base_opt {
+            let with_group = attach_group_policies(move base, group_policies);
+            var spec = try enrich(m.name(), move with_group);
+            let sub_path = String.from(spec.path.view());
+            let tmpl = try prepare_controller_template<C>(group_prefix, sub_path.view());
+            let bundle = try prepare_m2_endpoint_plan<C>(
+                &*app, spec.method, tmpl.pattern(), m.name(),
+                m.annotation<UseFilter>(), m.annotation<UseFilters>(), m.annotation<Tags>(),
+                group_filters, group_named, &mut spec.meta
+            );
+            var spec_opt: EndpointSpec? = move spec;
+            var bundle_opt: EndpointFilterBundle? = move bundle;
+            var matched = false;
+
+            if (m.arity() == 2) {
+                const for <R: IntoActionResult>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                    if let sp = memory::replace(&mut spec_opt, null) {
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try validate_input_bindings<EmptyInput>(&tmpl, tmpl.pattern());
+                            try mount_filtered_ctx_conv<C, R, fn(&C, &mut RequestContext): R>(app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>);
+                        }
+                    }
+                }
+            } else if (m.arity() == 3) {
+                const for <Input: meta::Record + BindFromRequest, R: IntoActionResult>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                    if let sp = memory::replace(&mut spec_opt, null) {
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try mount_filtered_v2_conv<C, Input, R, fn(&C, &mut RequestContext, Input): R>(app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>);
+                        }
+                    }
+                }
+            } else if (m.arity() == 4) {
+                const for <Input: meta::Record + BindFromRequest, B: meta::Record + Decode, R: IntoActionResult>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                    if let sp = memory::replace(&mut spec_opt, null) {
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try mount_filtered_v2_json_noval<C, Input, B, R, fn(&C, &mut RequestContext, Input, B): R>(
+                                app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>
+                            );
+                        }
+                    }
+                }
+            }
+            if (!matched) {
+                return err(ConfigError.of(.invalid_route, m.name(), "unsupported @Route method signature"));
+            }
+        }
+    }
+    return ok();
+}
+
+fn register_v2_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+    app: &mut App,
+    group_prefix: StringView,
+    group_policies: &ArrayList<AtomicShared<GroupPolicy>>,
+    group_filters: &ArrayList<FilterEntry>,
+    group_named: &ArrayList<GroupNamedFilter>,
+    enrich: H
+) fails ConfigError {
+    if (!meta::of<C>().has<Controller>()) {
+        return err(ConfigError.of(.invalid_route, "", "controller struct missing @controller::Controller"));
+    }
+    const for (m in meta::methods<C>()) {
+        var ann_count: usize = 0;
+        var base_opt: EndpointSpec? = null;
+        if let route = m.annotation<Route>() {
+            ann_count += 1;
+            base_opt = try EndpointSpec.of(route);
+        }
+        if let ep = m.annotation<Endpoint>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(ep.method, ep.path);
+        }
+        if let g = m.annotation<Get>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.get, g.path);
+        }
+        if let p = m.annotation<Post>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.post, p.path);
+        }
+        if let p = m.annotation<Put>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.put, p.path);
+        }
+        if let p = m.annotation<Patch>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.patch, p.path);
+        }
+        if let d = m.annotation<Delete>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.delete, d.path);
+        }
+        if (ann_count > 1) {
+            return err(ConfigError.of(.invalid_route, m.name(), "endpoint method cannot declare multiple route annotations"));
+        }
+        if let base = move base_opt {
+            let with_group = attach_group_policies(move base, group_policies);
+            var spec = try enrich(m.name(), move with_group);
+            let sub_path = String.from(spec.path.view());
+            let tmpl = try prepare_controller_template<C>(group_prefix, sub_path.view());
+            let bundle = try prepare_m2_endpoint_plan<C>(
+                &*app, spec.method, tmpl.pattern(), m.name(),
+                m.annotation<UseFilter>(), m.annotation<UseFilters>(), m.annotation<Tags>(),
+                group_filters, group_named, &mut spec.meta
+            );
+            var spec_opt: EndpointSpec? = move spec;
+            var bundle_opt: EndpointFilterBundle? = move bundle;
+            var matched = false;
+
+            if (m.arity() == 2) {
+                const for <R: IntoActionResult>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                    if let sp = memory::replace(&mut spec_opt, null) {
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try validate_input_bindings<EmptyInput>(&tmpl, tmpl.pattern());
+                            try mount_filtered_ctx_scoped_conv<C, R, fn(&C, &mut RequestContext): R>(app, &tmpl, move bd, move sp, f, conv_act<R>);
+                        }
+                    }
+                }
+            } else if (m.arity() == 3) {
+                const for <Input: meta::Record + BindFromRequest, R: IntoActionResult>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                    if let sp = memory::replace(&mut spec_opt, null) {
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try mount_filtered_v2_scoped_conv<C, Input, R, fn(&C, &mut RequestContext, Input): R>(app, &tmpl, move bd, move sp, f, conv_act<R>);
+                        }
+                    }
+                }
+            } else if (m.arity() == 4) {
+                const for <Input: meta::Record + BindFromRequest, B: meta::Record + Decode, R: IntoActionResult>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                    if let sp = memory::replace(&mut spec_opt, null) {
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try mount_filtered_v2_json_scoped_noval<C, Input, B, R, fn(&C, &mut RequestContext, Input, B): R>(
+                                app, &tmpl, move bd, move sp, f, conv_act<R>
+                            );
+                        }
+                    }
+                }
+            }
+            if (!matched) {
+                return err(ConfigError.of(.invalid_route, m.name(), "unsupported @Route method signature"));
+            }
+        }
+    }
+    return ok();
+}
+
+pub fn ControllerGroup.register_v2_with<C: meta::Record + Share + Transfer, H: Fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+    self: &Self,
+    app: &mut App,
+    ctrl: &AtomicShared<C>,
+    enrich: H
+) fails ConfigError {
+    return register_v2_with_group<C, H>(
+        app, ctrl, self.group_prefix.view(), &self.group_policies, &self.group_filters, &self.group_named_filters, move enrich
+    );
+}
+
+pub fn ControllerGroup.register_v2<C: meta::Record + Share + Transfer>(self: &Self, app: &mut App, ctrl: &AtomicShared<C>) fails ConfigError {
+    return self.register_v2_with<C, fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+        app, ctrl, fn(name: StringView, spec: EndpointSpec): EndpointSpec fails ConfigError { discard name; return ok(move spec); }
+    );
+}
+
+pub fn register_v2_with<C: meta::Record + Share + Transfer, H: Fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+    app: &mut App,
+    ctrl: &AtomicShared<C>,
+    enrich: H
+) fails ConfigError {
+    let empty_policies = ArrayList<AtomicShared<GroupPolicy>>.new();
+    let empty_filters = ArrayList<FilterEntry>.new();
+    let empty_named = ArrayList<GroupNamedFilter>.new();
+    return register_v2_with_group<C, H>(app, ctrl, "", &empty_policies, &empty_filters, &empty_named, move enrich);
+}
+
+pub fn register_v2<C: meta::Record + Share + Transfer>(app: &mut App, ctrl: &AtomicShared<C>) fails ConfigError {
+    return register_v2_with<C, fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+        app, ctrl, fn(name: StringView, spec: EndpointSpec): EndpointSpec fails ConfigError { discard name; return ok(move spec); }
+    );
+}
+
+pub fn ControllerGroup.register_v2_scoped_with<C: meta::Record + Share + Transfer, H: Fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+    self: &Self,
+    app: &mut App,
+    enrich: H
+) fails ConfigError {
+    return register_v2_scoped_with_group<C, H>(
+        app, self.group_prefix.view(), &self.group_policies, &self.group_filters, &self.group_named_filters, move enrich
+    );
+}
+
+pub fn ControllerGroup.register_v2_scoped<C: meta::Record + Share + Transfer>(self: &Self, app: &mut App) fails ConfigError {
+    return self.register_v2_scoped_with<C, fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+        app, fn(name: StringView, spec: EndpointSpec): EndpointSpec fails ConfigError { discard name; return ok(move spec); }
+    );
+}
+
+pub fn register_v2_scoped_with<C: meta::Record + Share + Transfer, H: Fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+    app: &mut App,
+    enrich: H
+) fails ConfigError {
+    let empty_policies = ArrayList<AtomicShared<GroupPolicy>>.new();
+    let empty_filters = ArrayList<FilterEntry>.new();
+    let empty_named = ArrayList<GroupNamedFilter>.new();
+    return register_v2_scoped_with_group<C, H>(app, "", &empty_policies, &empty_filters, &empty_named, move enrich);
+}
+
+pub fn register_v2_scoped<C: meta::Record + Share + Transfer>(app: &mut App) fails ConfigError {
+    return register_v2_scoped_with<C, fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+        app, fn(name: StringView, spec: EndpointSpec): EndpointSpec fails ConfigError { discard name; return ok(move spec); }
+    );
+}
+
+// --- Unified Registration for HostBuilder (M0 Bindable + M2 BindFromRequest without E0806) ---
+
+fn register_unified_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+    app: &mut App,
+    ctrl: &AtomicShared<C>,
+    group_prefix: StringView,
+    group_policies: &ArrayList<AtomicShared<GroupPolicy>>,
+    group_filters: &ArrayList<FilterEntry>,
+    group_named: &ArrayList<GroupNamedFilter>,
+    enrich: H
+) fails ConfigError {
+    if (!meta::of<C>().has<Controller>()) {
+        return err(ConfigError.of(.invalid_route, "", "controller struct missing @controller::Controller"));
+    }
+    const for (m in meta::methods<C>()) {
+        var ann_count: usize = 0;
+        var base_opt: EndpointSpec? = null;
+        if let route = m.annotation<Route>() {
+            ann_count += 1;
+            base_opt = try EndpointSpec.of(route);
+        }
+        if let ep = m.annotation<Endpoint>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(ep.method, ep.path);
+        }
+        if let g = m.annotation<Get>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.get, g.path);
+        }
+        if let p = m.annotation<Post>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.post, p.path);
+        }
+        if let p = m.annotation<Put>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.put, p.path);
+        }
+        if let p = m.annotation<Patch>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.patch, p.path);
+        }
+        if let d = m.annotation<Delete>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.delete, d.path);
+        }
+        if (ann_count > 1) {
+            return err(ConfigError.of(.invalid_route, m.name(), "endpoint method cannot declare multiple route annotations"));
+        }
+        if let base = move base_opt {
+            let with_group = attach_group_policies(move base, group_policies);
+            var spec = try enrich(m.name(), move with_group);
+            let sub_path = String.from(spec.path.view());
+            let tmpl = try prepare_controller_template<C>(group_prefix, sub_path.view());
+            let bundle = try prepare_m2_endpoint_plan<C>(
+                &*app, spec.method, tmpl.pattern(), m.name(),
+                m.annotation<UseFilter>(), m.annotation<UseFilters>(), m.annotation<Tags>(),
+                group_filters, group_named, &mut spec.meta
+            );
+            var spec_opt: EndpointSpec? = move spec;
+            var bundle_opt: EndpointFilterBundle? = move bundle;
+            var matched = false;
+
+            if (m.arity() == 2) {
+                const for <R: IntoActionResult>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                    if let sp = memory::replace(&mut spec_opt, null) {
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try validate_input_bindings<EmptyInput>(&tmpl, tmpl.pattern());
+                            try mount_filtered_ctx_conv<C, R, fn(&C, &mut RequestContext): R>(app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>);
+                        }
+                    }
+                }
+            } else if (m.arity() == 3) {
+                const for <Input: meta::Record, R: IntoActionResult>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                    if let sp = memory::replace(&mut spec_opt, null) {
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try mount_filtered_unified_conv<C, Input, R, fn(&C, &mut RequestContext, Input): R>(
+                                app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>
+                            );
+                        }
+                    }
+                }
+            } else if (m.arity() == 4) {
+                const for <Input: meta::Record, B: meta::Record + Decode, R: IntoActionResult>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                    if let sp = memory::replace(&mut spec_opt, null) {
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try mount_filtered_unified_json_conv<C, Input, B, R, fn(&C, &mut RequestContext, Input, B): R>(
+                                app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>
+                            );
+                        }
+                    }
+                }
+            }
+            if (!matched) {
+                return err(ConfigError.of(.invalid_route, m.name(), "unsupported @Route method signature"));
+            }
+        }
+    }
+    return ok();
+}
+
+fn register_unified_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+    app: &mut App,
+    group_prefix: StringView,
+    group_policies: &ArrayList<AtomicShared<GroupPolicy>>,
+    group_filters: &ArrayList<FilterEntry>,
+    group_named: &ArrayList<GroupNamedFilter>,
+    enrich: H
+) fails ConfigError {
+    if (!meta::of<C>().has<Controller>()) {
+        return err(ConfigError.of(.invalid_route, "", "controller struct missing @controller::Controller"));
+    }
+    const for (m in meta::methods<C>()) {
+        var ann_count: usize = 0;
+        var base_opt: EndpointSpec? = null;
+        if let route = m.annotation<Route>() {
+            ann_count += 1;
+            base_opt = try EndpointSpec.of(route);
+        }
+        if let ep = m.annotation<Endpoint>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(ep.method, ep.path);
+        }
+        if let g = m.annotation<Get>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.get, g.path);
+        }
+        if let p = m.annotation<Post>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.post, p.path);
+        }
+        if let p = m.annotation<Put>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.put, p.path);
+        }
+        if let p = m.annotation<Patch>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.patch, p.path);
+        }
+        if let d = m.annotation<Delete>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.delete, d.path);
+        }
+        if (ann_count > 1) {
+            return err(ConfigError.of(.invalid_route, m.name(), "endpoint method cannot declare multiple route annotations"));
+        }
+        if let base = move base_opt {
+            let with_group = attach_group_policies(move base, group_policies);
+            var spec = try enrich(m.name(), move with_group);
+            let sub_path = String.from(spec.path.view());
+            let tmpl = try prepare_controller_template<C>(group_prefix, sub_path.view());
+            let bundle = try prepare_m2_endpoint_plan<C>(
+                &*app, spec.method, tmpl.pattern(), m.name(),
+                m.annotation<UseFilter>(), m.annotation<UseFilters>(), m.annotation<Tags>(),
+                group_filters, group_named, &mut spec.meta
+            );
+            var spec_opt: EndpointSpec? = move spec;
+            var bundle_opt: EndpointFilterBundle? = move bundle;
+            var matched = false;
+
+            if (m.arity() == 2) {
+                const for <R: IntoActionResult>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                    if let sp = memory::replace(&mut spec_opt, null) {
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try validate_input_bindings<EmptyInput>(&tmpl, tmpl.pattern());
+                            try mount_filtered_ctx_scoped_conv<C, R, fn(&C, &mut RequestContext): R>(app, &tmpl, move bd, move sp, f, conv_act<R>);
+                        }
+                    }
+                }
+            } else if (m.arity() == 3) {
+                const for <Input: meta::Record, R: IntoActionResult>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                    if let sp = memory::replace(&mut spec_opt, null) {
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try mount_filtered_unified_scoped_conv<C, Input, R, fn(&C, &mut RequestContext, Input): R>(
+                                app, &tmpl, move bd, move sp, f, conv_act<R>
+                            );
+                        }
+                    }
+                }
+            } else if (m.arity() == 4) {
+                const for <Input: meta::Record, B: meta::Record + Decode, R: IntoActionResult>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                    if let sp = memory::replace(&mut spec_opt, null) {
+                        if let bd = memory::replace(&mut bundle_opt, null) {
+                            matched = true;
+                            try mount_filtered_unified_json_scoped_conv<C, Input, B, R, fn(&C, &mut RequestContext, Input, B): R>(
+                                app, &tmpl, move bd, move sp, f, conv_act<R>
+                            );
+                        }
+                    }
+                }
+            }
+            if (!matched) {
+                return err(ConfigError.of(.invalid_route, m.name(), "unsupported @Route method signature"));
+            }
+        }
+    }
+    return ok();
+}
+
+pub fn ControllerGroup.register_unified<C: meta::Record + Share + Transfer>(self: &Self, app: &mut App, ctrl: &AtomicShared<C>) fails ConfigError {
+    return register_unified_with_group<C, fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+        app, ctrl, self.group_prefix.view(), &self.group_policies, &self.group_filters, &self.group_named_filters,
+        fn(name: StringView, spec: EndpointSpec): EndpointSpec fails ConfigError { discard name; return ok(move spec); }
+    );
+}
+
+pub fn register_unified<C: meta::Record + Share + Transfer>(app: &mut App, ctrl: &AtomicShared<C>) fails ConfigError {
+    let empty_policies = ArrayList<AtomicShared<GroupPolicy>>.new();
+    let empty_filters = ArrayList<FilterEntry>.new();
+    let empty_named = ArrayList<GroupNamedFilter>.new();
+    return register_unified_with_group<C, fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+        app, ctrl, "", &empty_policies, &empty_filters, &empty_named,
+        fn(name: StringView, spec: EndpointSpec): EndpointSpec fails ConfigError { discard name; return ok(move spec); }
+    );
+}
+
+pub fn ControllerGroup.register_unified_scoped<C: meta::Record + Share + Transfer>(self: &Self, app: &mut App) fails ConfigError {
+    return register_unified_scoped_with_group<C, fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+        app, self.group_prefix.view(), &self.group_policies, &self.group_filters, &self.group_named_filters,
+        fn(name: StringView, spec: EndpointSpec): EndpointSpec fails ConfigError { discard name; return ok(move spec); }
+    );
+}
+
+pub fn register_unified_scoped<C: meta::Record + Share + Transfer>(app: &mut App) fails ConfigError {
+    let empty_policies = ArrayList<AtomicShared<GroupPolicy>>.new();
+    let empty_filters = ArrayList<FilterEntry>.new();
+    let empty_named = ArrayList<GroupNamedFilter>.new();
+    return register_unified_scoped_with_group<C, fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+        app, "", &empty_policies, &empty_filters, &empty_named,
+        fn(name: StringView, spec: EndpointSpec): EndpointSpec fails ConfigError { discard name; return ok(move spec); }
     );
 }
