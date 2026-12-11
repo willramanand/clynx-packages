@@ -77,12 +77,16 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 ## G5 — std: async serving (user 2026-12-11: real std fix right after weft M3, no stopgap)
 
 - [ ] G5.0 G0.5 first: std snapshot accepts async units (build-time A/B).
-- [ ] G5.1 `std::http` async server: `AsyncExchangeHandler` polled on each h1 shard's `LocalExecutor` over the shard's
-      reactor (thread-per-core; futures need no `Send`); sync handlers keep the handoff path, mixable per route.
-      Async body read / write, async TLS + h2 + websocket, `task::spawn_local` + `spawn_blocking`, `std::context` at
-      every await. No work-stealing MT executor unless benches show idle cores. Gate: quiet-window bench async vs sync
-      + handoff (plaintext, json, ~50 ms DB-bound @ ~10k conns: threads, RSS, p99); no regression on sync paths.
-      Linux + Windows tested. Unblocks weft D14.
+- [ ] G5.1 `std::http` server rework → ONE async-native server (user 2026-12-11: no consumers yet → replace, never two
+      impls). Design doc first (cairn `docs/architecture/http-async-server.md`). Every transport (h1 plain + TLS, h2,
+      h3, websocket) runs on per-core shards: one `LocalExecutor` per shard over its reactor (futures need no `Send`).
+      One handler interface (async); a plain fn handler = ready future. Blocking work → `task::spawn_blocking`; the
+      existing slow-runner handoff stays as safety net (shard core moves to a spare thread if a poll blocks).
+      Async body read / write, `task::spawn_local`, `std::context` at every await, Exchange keeps ctx (supersedes A0
+      #1). Old thread / sync transport deleted. Work-stealing MT executor only if benches show idle cores. Gate:
+      quiet-window bench new vs current server (plaintext, json, ~50 ms DB-bound @ ~10k conns: threads, RSS, p99) →
+      no regression on CPU-bound paths, win on IO-bound; full http test suite ported; Linux + Windows. Weft D14 ports
+      onto it (weft = only user).
 
 ## P — first-party packages (this repo)
 
