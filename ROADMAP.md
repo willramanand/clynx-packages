@@ -41,38 +41,38 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 
 ## G1 — std: cross-cutting foundations
 
-- [ ] G1.0 Vocabulary audit (first, before any lane designs): list every concept std models more than once
+- [x] G1.0 Vocabulary audit (first, before any lane designs): list every concept std models more than once
       (cancel / stop tokens, raw `*_ns` integers vs `Duration`, cert / key types, uuid / decimal, byte sinks not on
       `io::Writer`, ...). Output = one canonical type per concept + migration list. Every lane design uses it.
-- [ ] G1.1 `std::context`: ONE cancellation + deadline type for all of std, the way `io::Reader` / `io::Writer` are
+- [x] G1.1 `std::context`: ONE cancellation + deadline type for all of std, the way `io::Reader` / `io::Writer` are
       shared. It replaces `http::ShutdownToken`, `sql::SqlCancel`, `os::windows::ServiceStopToken` (and the timeout
-      knobs) everywhere; nothing keeps a private token. (Go `context`, .NET `CancellationToken`.)
-- [ ] G1.2 `std::time::zone`: IANA tzdata (embedded snapshot + system db), `ZonedDateTime`, offsets, RFC 3339 / 9557
-      parse + format, DST-correct arithmetic.
-- [ ] G1.3 Lift `Uuid` (v4 / v7 generate, parse) → `std::uuid`, `Decimal` (arithmetic, rounding) → `std::math::decimal`;
-      sql re-exports. Do before the sql split.
-- [ ] G1.4 `std::math::big`: `BigInt` / `BigUint` (+ rational later). Also serves rsa, sql numeric.
-- [ ] G1.5 `std::diag`: vendor-neutral metrics (counter / gauge / histogram) + tracing spans / activity, no-op default,
-      listener interface (.NET `System.Diagnostics` model). Exporters = package.
+      knobs) everywhere; nothing keeps a private token. (Go `context`, .NET `CancellationToken`.) (Phases 1–3 landed `aa2e0e121`; sql Phase 4 waits for sql split.)
+- [x] G1.2 `std::time::zone`: IANA tzdata (embedded snapshot + system db), `ZonedDateTime`, offsets, RFC 3339 / 9557
+      parse + format, DST-correct arithmetic. (`c1a1f298d`)
+- [x] G1.3 Lift `Uuid` (v4 / v7 generate, parse) → `std::uuid`, `Decimal` (arithmetic, rounding) → `std::math::decimal`;
+      sql re-exports. Do before the sql split. (`1df480a1a`)
+- [x] G1.4 `std::math::big`: `BigInt` / `BigUint` (+ rational later). Also serves rsa, sql numeric. (`53e9f5712`)
+- [x] G1.5 `std::diag`: vendor-neutral metrics (counter / gauge / histogram) + tracing spans / activity, no-op default,
+      listener interface (.NET `System.Diagnostics` model). Exporters = package. (`c3bec060b`)
 
 ## G2 — std: formats + data
 
-- [ ] G2.1 `std::encoding::csv` (RFC 4180 streaming reader / writer, typed rows via `meta`).
-- [ ] G2.2 `std::encoding::xml` (streaming pull reader, writer, escaping; no DTD fetch, entity bound = trust boundary).
-- [ ] G2.3 `std::encoding::toml` (the manifest format; typed decode like `json::typed`).
-- [ ] G2.4 `std::encoding::{base32, pem}`; html / xml escape primitives.
-- [ ] G2.5 `std::archive::{tar, zip}` (reader / writer, zip-slip + bomb bounds, uses compress).
+- [x] G2.1 `std::encoding::csv` (RFC 4180 streaming reader / writer, typed rows via `meta`). (`aeb5a7aee`)
+- [x] G2.2 `std::encoding::xml` (streaming pull reader, writer, escaping; no DTD fetch, entity bound = trust boundary). (`0aa9ff22b`)
+- [x] G2.3 `std::encoding::toml` (the manifest format; typed decode like `json::typed`). (`5646664c9`)
+- [x] G2.4 `std::encoding::{base32, pem}`; html / xml escape primitives. (`17719fe2d`)
+- [x] G2.5 `std::archive::{tar, zip}` (reader / writer, zip-slip + bomb bounds, uses compress). (`836d7249b`)
 
 ## G3 — std: net + security
 
-- [ ] G3.1 `std::crypto::x509`: parse, chain verify, CSR, self-signed generate (aws-lc). Unblocks mTLS, ACME, dev certs.
-- [ ] G3.2 `std::http::websocket` (RFC 6455 client + server upgrade on `std::http::server` Exchange; RFC 8441 over h2).
-- [ ] G3.3 `std::net::dns`: resolver for SRV / TXT / MX / CAA, system config, timeouts (beyond `resolve_host`).
-- [ ] G3.4 `std::net::smtp` client (STARTTLS, AUTH) + MIME message builder.
+- [x] G3.1 `std::crypto::x509`: parse, chain verify, CSR, self-signed generate (aws-lc). Unblocks mTLS, ACME, dev certs. (`b724568d2`)
+- [x] G3.2 `std::http::websocket` (RFC 6455 client + server upgrade on `std::http::server` Exchange; RFC 8441 over h2). (`d546cf216`)
+- [x] G3.3 `std::net::dns`: resolver for SRV / TXT / MX / CAA, system config, timeouts (beyond `resolve_host`). (`e8d6495a0`)
+- [x] G3.4 `std::net::smtp` client (STARTTLS, AUTH) + MIME message builder. (`9c636dbd9`)
 
 ## G4 — std: terminal
 
-- [ ] G4.1 `std::term`: is_terminal, size, raw mode, ANSI / VT styles, Windows console VT enable. TUI framework = pkg.
+- [x] G4.1 `std::term`: is_terminal, size, raw mode, ANSI / VT styles, Windows console VT enable. TUI framework = pkg. (`78f7ea2ef`)
 
 ## P — first-party packages (this repo)
 
