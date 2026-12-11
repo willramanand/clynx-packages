@@ -54,7 +54,9 @@ import ops::HealthRegistry;
 import ops::OpsConfig;
 import ops::OpsMetricsListenerState;
 import ops::PrometheusMetricStore;
+import ops::OpsMetrics;
 import ops::install_ops;
+import ops::install_ops_with_logger;
 import ops::mount_health_endpoints;
 import ops::mount_metrics_endpoint;
 import router::App;
@@ -77,6 +79,7 @@ import std::http::h3 as std_h3;
 import std::http::message::Request;
 import std::http::message::Response;
 import std::memory::core as memory;
+import std::log::json_logger as jlog;
 import std::meta;
 import std::net::addr::SocketAddr;
 import std::net::quic;
@@ -170,6 +173,7 @@ pub struct HostBuilder {
     auth_reg: AuthRegistry?;
     cookie_session_mgr: AtomicShared<CookieSessionManager>?;
     ops_cfg: OpsConfig?;
+    ops_logger: jlog::JsonLogger?;
     health_reg: HealthRegistry;
     openapi_cfg: OpenApiConfig?;
     openapi_schema_hooks: ArrayList<OpenApiSchemaHookFn>;
@@ -216,6 +220,7 @@ pub fn Host.builder(): HostBuilder {
         auth_reg: null,
         cookie_session_mgr: null,
         ops_cfg: null,
+        ops_logger: null,
         health_reg: HealthRegistry.new(),
         openapi_cfg: null,
         openapi_schema_hooks: ArrayList<OpenApiSchemaHookFn>.new(),
@@ -542,6 +547,13 @@ pub fn HostBuilder.add_auth_policy<F: Fn(&Principal, &RequestContext): bool + Sh
 /// Enables D12 observability (`OpsMiddleware`, tracing, metrics store, `/health/live`, `/health/ready`, optional `/metrics`).
 pub fn HostBuilder.enable_ops(self: &mut Self, cfg: OpsConfig): &mut Self from self {
     self.ops_cfg = move cfg;
+    return move self;
+}
+
+/// Sets the logger used for D12 access logs and WebSocket open/close logs (default: JSON to
+/// stderr at `OpsConfig.log_min_level`). Ignored unless `enable_ops` is called.
+pub fn HostBuilder.with_logger(self: &mut Self, logger: jlog::JsonLogger): &mut Self from self {
+    self.ops_logger = move logger;
     return move self;
 }
 
@@ -1066,7 +1078,17 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
         );
     }
     if let oc = &ops_cfg_opt {
-        install_ops(&mut self.app_inner, oc.clone());
+        if let lg = memory::replace(&mut self.ops_logger, null) {
+            let logger_opt: jlog::JsonLogger? = if (oc.log_requests) { move lg } else { null };
+            install_ops_with_logger(
+                &mut self.app_inner,
+                oc.clone(),
+                OpsMetrics.new(oc.service_version.view()),
+                move logger_opt
+            );
+        } else {
+            install_ops(&mut self.app_inner, oc.clone());
+        }
     }
 
     // 5.7. Initialize OpenApiRegistry extension & pre-registered custom schemas BEFORE controllers mount.

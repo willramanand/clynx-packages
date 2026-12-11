@@ -763,15 +763,19 @@ fn dispatch_ws_upgrade(
 
     var metrics_opt: ops::OpsMetrics? = null;
     var svc_version = String.from("0.1.0");
-    var log_enabled = false;
-    var log_level = jlog::Level.info;
     if let om = ctx.app_extension<ops::OpsMetrics>() {
         metrics_opt = om.clone();
     }
     if let oc = ctx.app_extension<ops::OpsConfig>() {
         svc_version = String.from(oc.service_version.view());
-        log_enabled = oc.log_requests;
-        log_level = oc.log_min_level;
+    }
+    // Audit #25: log through the logger installed with ops (one sink, one level), never a
+    // per-connection stderr logger.
+    var logger_opt: jlog::JsonLogger? = null;
+    if let oc = ctx.app_extension<ops::OpsConfig>() {
+        if (oc.log_requests) {
+            logger_opt = ops::installed_logger(&*ctx);
+        }
     }
 
     var sp_clone: di::ServiceProvider? = null;
@@ -787,7 +791,7 @@ fn dispatch_ws_upgrade(
     return ws_srv::upgrade_or_reject(
         &ctx.req,
         move ws_srv_cfg,
-        fn [move info, move h_ref, move sp_clone, move metrics_opt, move svc_version, move log_enabled, move log_level, move close_on_shutdown, move shutdown_grace](
+        fn [move info, move h_ref, move sp_clone, move metrics_opt, move svc_version, move logger_opt, move close_on_shutdown, move shutdown_grace](
             ws_conn: &mut WebSocket,
             ws_ctx: &Context
         ) {
@@ -804,8 +808,7 @@ fn dispatch_ws_upgrade(
             };
             var span = tracer.start_span(span_name.view(), parent_ref, .server);
 
-            if (log_enabled) {
-                let lg = jlog::JsonLogger.to_stderr(log_level);
+            if let lg = &logger_opt {
                 var fields: jlog::Field[3] = [
                     jlog::Field.of("route", info.route_pattern.view()),
                     jlog::Field.of("trace_id", info.trace_id.view()),
@@ -844,8 +847,7 @@ fn dispatch_ws_upgrade(
                 }
                 clean_reason = sanitize_log_text(cf.reason.view());
             }
-            if (log_enabled) {
-                let lg = jlog::JsonLogger.to_stderr(log_level);
+            if let lg = &logger_opt {
                 var fields: jlog::Field[4] = [
                     jlog::Field.of("route", info.route_pattern.view()),
                     jlog::Field.of("trace_id", info.trace_id.view()),

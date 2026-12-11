@@ -576,6 +576,23 @@ pub fn install_ops(app: &mut App, cfg: OpsConfig) {
     install_ops_with_logger(app, move cfg, move metrics, move logger);
 }
 
+/// App extension holding the logger installed with ops, shared by the access log and the
+/// WebSocket open/close log so every request-path log line goes to one configured sink.
+///
+/// SAFETY: `JsonLogger` is `Share + Transfer`.
+pub struct OpsLogger impl unsafe Share, unsafe Transfer {
+    pub logger: jlog::JsonLogger;
+}
+
+/// The logger installed by `install_ops` / `install_ops_with_logger`, or null when request
+/// logging is off.
+pub fn installed_logger(ctx: &RequestContext): jlog::JsonLogger? {
+    if let ol = ctx.app_extension<OpsLogger>() {
+        return ol.logger.clone();
+    }
+    return null;
+}
+
 /// Installs D12 `OpsConfig`, `OpsMetrics`, and outermost `OpsMiddleware` with explicit `logger`.
 pub fn install_ops_with_logger(
     app: &mut App,
@@ -587,6 +604,9 @@ pub fn install_ops_with_logger(
     let metrics_shared = AtomicShared.new(metrics.clone());
     app.set_extension(move cfg);
     app.set_extension(move metrics);
+    if let installed = &logger {
+        app.set_extension(OpsLogger { logger: installed.clone() });
+    }
     let tracer = trace::Tracer.new("weft.http.server", cfg_shared.get().service_version.view());
     app.prepend_middleware(
         fn [move cfg_shared, move metrics_shared, move tracer, move logger](
