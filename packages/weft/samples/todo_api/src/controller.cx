@@ -2,24 +2,23 @@ module controller;
 
 import domain::AttachmentInfo;
 import domain::CreateTodoDto;
-import domain::SessionInfo;
-import domain::SessionLoginDto;
 import domain::Todo;
 import domain::TodoError;
 import domain::TodoListView;
 import domain::UpdateTodoDto;
 import service::TodoService;
 import std::collection::ArrayList;
-import std::http::message::Response;
 import std::string::String;
 import std::sync::AtomicShared;
 import std::validate;
+import weft::auth;
 import weft::binding;
 import weft::config as wcfg;
 import weft::controller as ctrl;
 import weft::di;
 import weft::filter;
 import weft::negotiate::Negotiated;
+import weft::openapi;
 import weft::router::RequestContext;
 
 pub struct ListQuery impl binding::BindFromRequest {
@@ -51,39 +50,16 @@ pub struct UploadInput impl binding::BindFromRequest {
 }
 
 @ctrl::Controller { prefix: "/api/v1/todos" }
-@filter::UseFilters { specs: "auth,audit@10" }
+@filter::UseFilters { specs: "audit@10" }
+@openapi::OpenApiTag { name: "todos", description: "Todo items: anonymous reads, writes need an API key" }
 @filter::Tags { entries: "area=todos" }
 pub struct TodoController impl di::InjectField {
     @di::Inject
     pub svc: AtomicShared<TodoService>;
 }
 
-@ctrl::Post { path: "/session" }
-@filter::Tags { entries: "auth=public" }
-pub fn TodoController.login(
-    self: &Self,
-    ctx: &mut RequestContext,
-    _q: ctrl::EmptyInput,
-    body: SessionLoginDto
-): Response {
-    discard self;
-    discard _q;
-    discard &*ctx;
-    var cookie_val = String.from("todo_role=");
-    cookie_val.push_str(body.role.view());
-    cookie_val.push_str("; Path=/api/v1/todos; HttpOnly");
-    var resp = Response.json<SessionInfo>(
-        200,
-        &SessionInfo {
-            role: move body.role,
-            status: String.from("authenticated"),
-        }
-    );
-    discard resp.headers.append("Set-Cookie", cookie_val.view());
-    return move resp;
-}
-
 @ctrl::Get { path: "/" }
+@openapi::Summary { text: "List todos" }
 pub fn TodoController.list(
     self: &Self,
     ctx: &mut RequestContext,
@@ -96,6 +72,7 @@ pub fn TodoController.list(
 }
 
 @ctrl::Get { path: "/{id}" }
+@openapi::Summary { text: "Get one todo" }
 pub fn TodoController.get_one(
     self: &Self,
     ctx: &mut RequestContext,
@@ -107,7 +84,8 @@ pub fn TodoController.get_one(
 }
 
 @ctrl::Post { path: "/" }
-@filter::UseFilter { name: "auth", arg: "writer", order: 1 }
+@openapi::Summary { text: "Create a todo" }
+@auth::RequireRole { roles: "writer" }
 pub fn TodoController.create(
     self: &Self,
     ctx: &mut RequestContext,
@@ -122,7 +100,8 @@ pub fn TodoController.create(
 }
 
 @ctrl::Put { path: "/{id}" }
-@filter::UseFilter { name: "auth", arg: "writer", order: 1 }
+@openapi::Summary { text: "Replace a todo" }
+@auth::RequireRole { roles: "writer" }
 pub fn TodoController.update(
     self: &Self,
     ctx: &mut RequestContext,
@@ -135,7 +114,8 @@ pub fn TodoController.update(
 }
 
 @ctrl::Delete { path: "/{id}" }
-@filter::UseFilter { name: "auth", arg: "writer", order: 1 }
+@openapi::Summary { text: "Delete a todo" }
+@auth::RequireRole { roles: "writer" }
 pub fn TodoController.remove(
     self: &Self,
     ctx: &mut RequestContext,
@@ -147,7 +127,8 @@ pub fn TodoController.remove(
 }
 
 @ctrl::Post { path: "/{id}/attachment" }
-@filter::UseFilter { name: "auth", arg: "writer", order: 1 }
+@openapi::Summary { text: "Upload an attachment (multipart)" }
+@auth::RequireRole { roles: "writer" }
 pub fn TodoController.upload_attachment(
     self: &Self,
     ctx: &mut RequestContext,

@@ -4,32 +4,90 @@ import advice::map_todo_error;
 import config::TodoSettings;
 import controller::TodoController;
 import domain::TodoError;
+import feed::ChangeFeed;
+import feed::feed_session;
 import filters::AuditFilter;
-import filters::AuthFilter;
 import filters::RequestIdFilter;
 import repo::AuditTrail;
 import repo::Clock;
 import repo::TodoRepoState;
 import service::TodoService;
 import std::context::Context;
-import weft::di::ServiceCollection;
+import std::string::String;
+import std::sync::AtomicShared;
+import std::time::Duration;
+import weft::auth::ApiKeyAuth;
+import weft::auth::Principal;
 import weft::di::ServiceProvider;
 import weft::host::HostBuilder;
+import weft::ops::HealthCheckResult;
+import weft::ops::OpsConfig;
+import weft::openapi::OpenApiConfig;
 import weft::router::ConfigError;
+import weft::ws::WsRouteConfig;
 
+/// Config layers for a real run: optional `config.toml`, then `TODO_*` env vars
+/// (`TODO_TODO__API_KEY` -> `todo.api_key`). Tests add their own layers instead.
+pub fn add_config_sources(hb: &mut HostBuilder) {
+    discard hb.add_toml_file("config.toml", false).add_env("TODO_");
+}
+
+/// `todo.api_key` from the config layers added so far, or null when it does not bind / validate
+/// (then no key is registered, and `build()` fails on the same `TodoSettings` error).
+fn configured_api_key(hb: &mut HostBuilder): String? {
+    let snap = match hb.config().build() {
+        ok(s) => move s,
+        err(_) => { return null; },
+    };
+    return match snap.bind_validated<TodoSettings>() {
+        ok(s) => move s.api_key,
+        err(_) => null,
+    };
+}
+
+/// Wires the whole app. Config layers must be added first: the API key is read here, because
+/// the auth registry is built before the host.
 pub fn configure_host(hb: &mut HostBuilder) {
-    discard hb.add_toml_file("config.toml", false)
-        .add_env("TODO_")
-        .configure_validated<TodoSettings>();
+    discard hb.configure_validated<TodoSettings>();
 
-    discard hb.services().add_singleton_instance<TodoRepoState>(TodoRepoState.new());
+    // D11 auth: one API-key scheme (`X-API-Key: <key>` or `Authorization: ApiKey <key>`). The key's
+    // principal holds role `writer`, which every write route requires. Reads stay anonymous.
+    let api_keys = if let key = configured_api_key(hb) {
+        ApiKeyAuth.new().add_key(key.view(), Principal.new("todo-client", "ApiKey").with_role("writer"))
+    } else {
+        ApiKeyAuth.new()
+    };
+    discard hb.add_api_key_auth(move api_keys);
+
+    let store = AtomicShared.new(TodoRepoState.new());
+    discard hb.services().try_add_singleton_shared<TodoRepoState>(store.clone());
     discard hb.services().add_singleton_instance<Clock>(Clock.system());
     discard hb.services().add_singleton_instance<AuditTrail>(AuditTrail.new());
+    discard hb.services().add_singleton_instance<ChangeFeed>(ChangeFeed.new());
     discard hb.services().add_scoped_auto<AuditFilter>();
     discard hb.services().add_scoped_auto<TodoService>();
 
+    // D12 ops: access log + traces, /health/live, /health/ready (+ repo check), /metrics.
+    var ops = OpsConfig.with_service("todo-api", "0.3.0");
+    ops.expose_metrics_endpoint = true;
+    discard hb.enable_ops(move ops)
+        .add_ready_check("repo", Duration.from_secs(1), fn [move store](_ctx: &Context): HealthCheckResult {
+            // Takes the store lock: a wedged store makes this check time out -> 503.
+            discard store.get().count();
+            return HealthCheckResult.healthy("in-memory store");
+        });
+
+    // D10 OpenAPI: /openapi.json + self-hosted /docs explorer (no CDN).
+    discard hb.enable_openapi(
+        OpenApiConfig.new("Todo API", "0.3.0")
+            .with_description("weft sample: todo CRUD, API-key writes, change feed at /ws/todos")
+            .with_docs_path("/docs")
+    );
+
+    // WebSocket change feed; default same-origin Origin policy.
+    discard hb.ws_with("/ws/todos", WsRouteConfig.new().with_summary("Todo change feed"), feed_session);
+
     discard hb.add_filter(RequestIdFilter {})
-        .add_named_filter("auth", AuthFilter.new())
         .add_named_scoped_filter<AuditFilter>("audit", .action, 10)
         .on_error<TodoError>(map_todo_error)
         .on_start("seed-demo", fn(sp: &ServiceProvider, _ctx: &Context): void fails ConfigError {

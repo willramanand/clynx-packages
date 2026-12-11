@@ -14,8 +14,10 @@ pub struct TodoSettings impl wcfg::ConfigBind, validate::Validate {
     @validate::Range { min: 1, max: 500 }
     pub page_limit: i32;
 
+    /// API key for write routes. No default: a missing or short key fails the build. Set it in
+    /// `config.toml` (demo value only) or the env var `TODO_TODO__API_KEY`.
     @wcfg::Secret
-    @wcfg::DefaultStr { value: "dev-key" }
+    @validate::Length { min: 16, max: 256 }
     pub api_key: String;
 }
 

@@ -1,0 +1,84 @@
+module feed;
+
+import domain::ChangeBatch;
+import domain::ChangeEvent;
+import std::collection::ArrayList;
+import std::context::Context;
+import std::string::String;
+import std::string::StringView;
+import std::sync::Mutex;
+import weft::di;
+import weft::ws::WsSession;
+
+/// Most recent changes kept for the feed; older ones are dropped (bounded memory).
+const FEED_CAPACITY: usize = 256;
+
+struct FeedInner {
+    next_seq: i64;
+    events: ArrayList<ChangeEvent>;
+}
+
+/// In-memory change log behind `/ws/todos`. The service records every write here.
+pub struct ChangeFeed impl di::InjectField {
+    inner: Mutex<FeedInner>;
+}
+
+pub fn ChangeFeed.new(): Self {
+    return ChangeFeed { inner: Mutex.new(FeedInner { next_seq: 1, events: ArrayList<ChangeEvent>.new() }) };
+}
+
+pub fn ChangeFeed.record(self: &Self, kind: StringView, id: i64) {
+    var g = self.inner.lock();
+    let st = g.get_mut();
+    if (st.events.len() >= FEED_CAPACITY) {
+        discard st.events.remove(0);
+    }
+    let seq = st.next_seq;
+    st.next_seq += 1;
+    st.events.push(ChangeEvent { seq: seq, kind: String.from(kind), id: id });
+}
+
+/// Changes with `seq > cursor` (oldest first); `cursor` of the batch = last `seq` included.
+pub fn ChangeFeed.since(self: &Self, cursor: i64): ChangeBatch {
+    var g = self.inner.lock();
+    let st = g.get();
+    var out = ArrayList<ChangeEvent>.new();
+    var last = cursor;
+    var i: usize = 0;
+    while (i < st.events.len()) {
+        if (st.events[i].seq > cursor) {
+            out.push(st.events[i].clone());
+            last = st.events[i].seq;
+        }
+        i += 1;
+    }
+    return ChangeBatch { cursor: last, events: move out };
+}
+
+/// `/ws/todos` handler: each text frame from the client is a poll; the reply is a `ChangeBatch`
+/// with the changes since the previous reply. Pull, not push: on HTTP/1.1 a timed-out read
+/// aborts the socket (std gap), so the session only reads without a deadline and ends when the
+/// client closes or the host shuts down.
+pub fn feed_session(s: &mut WsSession, ctx: &Context) {
+    let feed = match s.shared<ChangeFeed>() {
+        ok(f) => move f,
+        err(_) => { return; },
+    };
+    var cursor: i64 = 0;
+    while (true) {
+        match s.recv(ctx) {
+            ok(msg) => {
+                if (msg == null) {
+                    return;
+                }
+            },
+            err(_) => { return; },
+        }
+        let batch = feed.get().since(cursor);
+        cursor = batch.cursor;
+        match s.send_json<ChangeBatch>(ctx, &batch) {
+            ok() => {},
+            err(_) => { return; },
+        }
+    }
+}
