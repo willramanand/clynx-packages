@@ -2,6 +2,7 @@
 /// `apply_security_headers`, `CorsConfig`, `apply_cors`).
 module middleware;
 
+import router::ConfigError;
 import std::collection::ArrayList;
 import std::http::message::Request;
 import std::http::message::Response;
@@ -25,8 +26,10 @@ fn eq_sv(a: StringView, b: StringView): bool {
 }
 
 fn eq_ascii_icase(a: StringView, b: StringView): bool {
-    let ab = a.bytes();
-    let bb = b.bytes();
+    return eq_bytes_icase(a.bytes(), b.bytes());
+}
+
+fn eq_bytes_icase(ab: Slice<u8>, bb: Slice<u8>): bool {
     if (ab.len() != bb.len()) {
         return false;
     }
@@ -101,10 +104,15 @@ pub fn apply_security_headers(resp: &mut Response, cfg: &SecurityHeadersConfig) 
 }
 
 /// Cross-Origin Resource Sharing (CORS) policy configuration for `apply_cors`.
+///
+/// Per the Fetch standard a wildcard origin is never valid together with credentials:
+/// `allow_all_origins` + `allow_credentials` is refused by `validate` and `apply_cors` emits no
+/// CORS headers for it (fail closed). Credentialed CORS needs an explicit `allowed_origins` list.
 pub struct CorsConfig {
-    /// Explicit list of allowed origin strings (exact match).
+    /// Explicit list of allowed origin strings (exact, case-sensitive match against `Origin`).
+    /// Must not hold `"*"`; must not hold `"null"` when `allow_credentials` is set.
     pub allowed_origins: ArrayList<String>;
-    /// When `true`, allows any origin (`"*"` when `allow_credentials == false`, or echoes `Origin`).
+    /// When `true` (and `allow_credentials == false`), sends `Access-Control-Allow-Origin: *`.
     pub allow_all_origins: bool;
     /// Value emitted for `Access-Control-Allow-Methods`.
     pub allowed_methods: String;
@@ -131,6 +139,47 @@ pub fn CorsConfig.default(): Self {
     };
 }
 
+/// Checks `self` against the Fetch standard CORS rules: no wildcard origin with credentials, no
+/// `"*"` entry in `allowed_origins`, and no `"null"` entry when credentials are allowed (any
+/// sandboxed iframe or `file:` page sends `Origin: null`).
+///
+/// @fails Returns `ConfigError` (`config_validation`, section `cors`) naming the broken rule.
+pub fn CorsConfig.validate(self: &Self): void fails ConfigError {
+    if (self.allow_all_origins && self.allow_credentials) {
+        return err(
+            ConfigError.of(
+                .config_validation,
+                "cors",
+                "allow_all_origins cannot be combined with allow_credentials (Fetch: `*` is never valid with credentials); list allowed_origins explicitly"
+            )
+        );
+    }
+    var i: usize = 0;
+    while (i < self.allowed_origins.len()) {
+        let o = self.allowed_origins[i].view();
+        if (eq_sv(o, "*")) {
+            return err(
+                ConfigError.of(
+                    .config_validation,
+                    "cors",
+                    "allowed_origins must not contain `*`; use allow_all_origins (without credentials)"
+                )
+            );
+        }
+        if (self.allow_credentials && eq_ascii_icase(o, "null")) {
+            return err(
+                ConfigError.of(
+                    .config_validation,
+                    "cors",
+                    "allowed_origins must not contain `null` when allow_credentials is set"
+                )
+            );
+        }
+        i += 1;
+    }
+    return ok();
+}
+
 fn push_u64_str(v: u64): String {
     var digits: u8[24] = [0; 24];
     var count: usize = 0;
@@ -151,13 +200,16 @@ fn push_u64_str(v: u64): String {
     return String.from_utf8_lossy(buf.as_slice());
 }
 
+/// Allowlist match only: the wildcard path never reaches here, and `null` is never reflected
+/// together with credentials.
 fn origin_allowed(cfg: &CorsConfig, origin: StringView): bool {
-    if ((*cfg).allow_all_origins) {
-        return true;
+    if ((*cfg).allow_credentials && eq_ascii_icase(origin, "null")) {
+        return false;
     }
     var i: usize = 0;
     while (i < (*cfg).allowed_origins.len()) {
-        if (eq_sv((*cfg).allowed_origins[i].view(), origin)) {
+        let o = (*cfg).allowed_origins[i].view();
+        if (!eq_sv(o, "*") && eq_sv(o, origin)) {
             return true;
         }
         i += 1;
@@ -165,15 +217,40 @@ fn origin_allowed(cfg: &CorsConfig, origin: StringView): bool {
     return false;
 }
 
+fn is_ows(b: u8): bool {
+    return b == 32 || b == 9;
+}
+
+/// True when any `Vary` field value lists the `Origin` token or `*` (tokens are
+/// case-insensitive, comma-separated, OWS-trimmed; RFC 9110 §12.5.5).
 fn has_vary_origin(resp: &Response): bool {
     let hdrs = (*resp).headers.as_slice();
     var i: usize = 0;
     while (i < hdrs.len()) {
         if (eq_ascii_icase(hdrs[i].name.view(), "vary")) {
-            if (eq_ascii_icase(hdrs[i].value.view(), "origin") || hdrs[i].value.view().find(
-                "Origin"
-            ) != null) {
-                return true;
+            let vb = hdrs[i].value.view().bytes();
+            var start: usize = 0;
+            var k: usize = 0;
+            while (k <= vb.len()) {
+                if (k == vb.len() || vb[k] == 44) {
+                    var s = start;
+                    var e = k;
+                    while (s < e && is_ows(vb[s])) {
+                        s += 1;
+                    }
+                    while (e > s && is_ows(vb[e - 1])) {
+                        e -= 1;
+                    }
+                    let tok = vb[s..e];
+                    if (tok.len() == 1 && tok[0] == 42) {
+                        return true;
+                    }
+                    if (eq_bytes_icase(tok, "origin".bytes())) {
+                        return true;
+                    }
+                    start = k + 1;
+                }
+                k += 1;
             }
         }
         i += 1;
@@ -182,22 +259,32 @@ fn has_vary_origin(resp: &Response): bool {
 }
 
 /// Applies CORS headers onto `resp` according to `req`'s `Origin` header and `cfg`.
+///
+/// Wildcard mode (`allow_all_origins` without credentials) sends `Access-Control-Allow-Origin: *`.
+/// Otherwise the request `Origin` is reflected only when it is in `allowed_origins`, and
+/// `Vary: Origin` is added to every response (allowed, refused, or no `Origin`) so shared caches
+/// never serve one origin's CORS answer to another. `allow_all_origins` + `allow_credentials`
+/// is invalid (see `CorsConfig.validate`) and fails closed: no CORS headers.
 pub fn apply_cors(req: &Request, resp: &mut Response, cfg: &CorsConfig) {
-    var allowed = false;
-    if ((*cfg).allow_all_origins && !(*cfg).allow_credentials) {
-        discard (*resp).headers.set("Access-Control-Allow-Origin", "*");
-        allowed = true;
-    } else if let origin = (*req).header("Origin") {
-        if (origin_allowed(cfg, origin)) {
-            discard (*resp).headers.set("Access-Control-Allow-Origin", origin);
-            if (!has_vary_origin(&*resp)) {
-                discard (*resp).headers.append("Vary", "Origin");
-            }
-            allowed = true;
+    if ((*cfg).allow_all_origins) {
+        if ((*cfg).allow_credentials) {
+            return;
         }
-    }
-    if (!allowed) {
-        return;
+        discard (*resp).headers.set("Access-Control-Allow-Origin", "*");
+    } else {
+        if (!has_vary_origin(&*resp)) {
+            discard (*resp).headers.append("Vary", "Origin");
+        }
+        var allowed = false;
+        if let origin = (*req).header("Origin") {
+            if (origin_allowed(cfg, origin)) {
+                discard (*resp).headers.set("Access-Control-Allow-Origin", origin);
+                allowed = true;
+            }
+        }
+        if (!allowed) {
+            return;
+        }
     }
     if ((*cfg).allow_credentials) {
         discard (*resp).headers.set("Access-Control-Allow-Credentials", "true");

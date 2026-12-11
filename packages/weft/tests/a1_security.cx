@@ -1,0 +1,200 @@
+// Phase A1 security audit fixes (docs/audit-2026-12-11.md #1, #3, #4, #10, #19, #32):
+// CORS wildcard + credentials, static dotfiles, urlencoded form caps, Range seek / multi-range.
+// Exit = bitmask (1 = CORS).
+module test_a1_security;
+
+import std::collection::ArrayList;
+import std::http;
+import std::string::String;
+import std::string::StringView;
+import weft;
+import weft::middleware;
+
+fn eq_sv(a: StringView, b: StringView): bool {
+    return a.byte_len() == b.byte_len() && a.starts_with(b);
+}
+
+fn req_with(path: StringView, name: StringView, value: StringView): http::Request? {
+    let base = match http::Request.new(.get, path) {
+        ok(r) => move r,
+        err(_) => {
+            return null;
+        },
+    };
+    let req = match (move base).with_header(name, value) {
+        ok(r2) => move r2,
+        err(_) => {
+            return null;
+        },
+    };
+    return move req;
+}
+
+fn count_vary_origin(resp: &http::Response): usize {
+    var n: usize = 0;
+    let hdrs = resp.headers.as_slice();
+    var i: usize = 0;
+    while (i < hdrs.len()) {
+        let nb = hdrs[i].name.view();
+        if (nb.byte_len() == 4 && (nb.starts_with("Vary") || nb.starts_with("vary"))) {
+            let v = hdrs[i].value.view();
+            if (eq_sv(v, "Origin") || eq_sv(v, "origin")) {
+                n += 1;
+            }
+        }
+        i += 1;
+    }
+    return n;
+}
+
+// --- #1 CORS ----------------------------------------------------------------------------------
+
+fn cors_valid(cfg: &middleware::CorsConfig): bool {
+    match cfg.validate() {
+        ok() => {
+            return true;
+        },
+        err(_) => {
+            return false;
+        },
+    }
+}
+
+fn check_cors(): bool {
+    // Wildcard + credentials must never reflect an arbitrary Origin with credentials (Fetch
+    // standard: `*` is never valid with credentials). The config is refused by validate() and
+    // apply_cors fails closed at run time.
+    var bad_cfg = middleware::CorsConfig.default();
+    bad_cfg.allow_all_origins = true;
+    bad_cfg.allow_credentials = true;
+    if let req = req_with("/x", "Origin", "https://evil.example") {
+        var resp = http::Response.text(200, "ok");
+        middleware::apply_cors(&req, &mut resp, &bad_cfg);
+        if (resp.headers.get("Access-Control-Allow-Credentials") != null) {
+            return false;
+        }
+        if let aco = resp.headers.get("Access-Control-Allow-Origin") {
+            if (eq_sv(aco, "https://evil.example")) {
+                return false;
+            }
+        }
+    } else {
+        return false;
+    }
+    if let req = req_with("/x", "Origin", "null") {
+        var resp = http::Response.text(200, "ok");
+        middleware::apply_cors(&req, &mut resp, &bad_cfg);
+        if (resp.headers.get("Access-Control-Allow-Origin") != null) {
+            return false;
+        }
+    } else {
+        return false;
+    }
+
+    // Allowlist + credentials: reflect only listed origins, `Vary: Origin` on every response
+    // whose headers depend on Origin (allowed, refused, or absent) so caches never cross-serve.
+    var cfg = middleware::CorsConfig.default();
+    cfg.allowed_origins.push(String.from("https://app.example"));
+    cfg.allow_credentials = true;
+    if let req = req_with("/x", "Origin", "https://app.example") {
+        var resp = http::Response.text(200, "ok");
+        middleware::apply_cors(&req, &mut resp, &cfg);
+        if let aco = resp.headers.get("Access-Control-Allow-Origin") {
+            if (!eq_sv(aco, "https://app.example")) {
+                return false;
+            }
+        } else {
+            return false;
+        }
+        if (resp.headers.get("Access-Control-Allow-Credentials") == null) {
+            return false;
+        }
+        if (count_vary_origin(&resp) != 1) {
+            return false;
+        }
+    } else {
+        return false;
+    }
+    if let req = req_with("/x", "Origin", "https://evil.example") {
+        var resp = http::Response.text(200, "ok");
+        middleware::apply_cors(&req, &mut resp, &cfg);
+        if (resp.headers.get("Access-Control-Allow-Origin") != null) {
+            return false;
+        }
+        if (count_vary_origin(&resp) != 1) {
+            return false;
+        }
+    } else {
+        return false;
+    }
+    // A `Vary` token that merely contains "Origin" is not `Origin`.
+    if let req = req_with("/x", "Origin", "https://app.example") {
+        var resp = http::Response.text(200, "ok");
+        discard resp.headers.append("Vary", "X-Origin-Hint");
+        middleware::apply_cors(&req, &mut resp, &cfg);
+        if (count_vary_origin(&resp) != 1) {
+            return false;
+        }
+    } else {
+        return false;
+    }
+    // Existing `vary: accept, ORIGIN` (any case, in a list) is not duplicated.
+    if let req = req_with("/x", "Origin", "https://app.example") {
+        var resp = http::Response.text(200, "ok");
+        discard resp.headers.append("vary", "accept, ORIGIN");
+        middleware::apply_cors(&req, &mut resp, &cfg);
+        if (count_vary_origin(&resp) != 0) {
+            return false;
+        }
+    } else {
+        return false;
+    }
+
+    // validate(): wildcard + credentials, `*` entry, `null` + credentials refused; sane configs ok.
+    if (cors_valid(&bad_cfg)) {
+        return false;
+    }
+    if (!cors_valid(&cfg)) {
+        return false;
+    }
+    var star_entry = middleware::CorsConfig.default();
+    star_entry.allowed_origins.push(String.from("*"));
+    if (cors_valid(&star_entry)) {
+        return false;
+    }
+    var null_creds = middleware::CorsConfig.default();
+    null_creds.allowed_origins.push(String.from("null"));
+    null_creds.allow_credentials = true;
+    if (cors_valid(&null_creds)) {
+        return false;
+    }
+
+    // Plain wildcard (no credentials) stays `*`.
+    var wild = middleware::CorsConfig.default();
+    wild.allow_all_origins = true;
+    if (!cors_valid(&wild)) {
+        return false;
+    }
+    if let req = req_with("/x", "Origin", "https://any.example") {
+        var resp = http::Response.text(200, "ok");
+        middleware::apply_cors(&req, &mut resp, &wild);
+        if let aco = resp.headers.get("Access-Control-Allow-Origin") {
+            if (!eq_sv(aco, "*")) {
+                return false;
+            }
+        } else {
+            return false;
+        }
+    } else {
+        return false;
+    }
+    return true;
+}
+
+fn main(): i32 {
+    var bad: i32 = 0;
+    if (!check_cors()) {
+        bad = bad | 1;
+    }
+    return bad;
+}
