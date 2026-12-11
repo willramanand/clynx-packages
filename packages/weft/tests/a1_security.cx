@@ -12,7 +12,12 @@ import std::path::Path;
 import std::string::String;
 import std::string::StringView;
 import weft;
+import weft::binding;
+import weft::config;
+import weft::controller as ctrl;
+import weft::host::HostBuilder;
 import weft::middleware;
+import weft::testkit::TestServer;
 
 fn fail(tag: StringView): bool {
     discard stdio::eprintln(tag);
@@ -415,6 +420,129 @@ fn check_dotfiles(): bool {
     return ok_all;
 }
 
+// --- #4 / #19 urlencoded form caps + decoding ----------------------------------------------------
+
+struct FormIn impl binding::BindFromRequest {
+    @binding::FromForm
+    @config::DefaultStr { value: "-" }
+    pub name: String;
+}
+
+@ctrl::Controller { prefix: "/f" }
+struct FormCtrl {}
+
+@ctrl::Post { path: "/echo" }
+pub fn FormCtrl.echo(self: &Self, ctx: &mut weft::RequestContext, input: FormIn): http::Response {
+    discard self;
+    discard &*ctx;
+    return http::Response.text(200, input.name.view());
+}
+
+fn repeated_pairs(n: usize): ArrayList<u8> {
+    var out = ArrayList<u8>.new();
+    var i: usize = 0;
+    while (i < n) {
+        if (i > 0) {
+            out.push(38);
+        }
+        out.extend_from_slice("a=1".bytes());
+        i += 1;
+    }
+    return move out;
+}
+
+fn parses(bytes: Slice<u8>): bool {
+    match binding::parse_urlencoded_form(bytes) {
+        ok(_) => {
+            return true;
+        },
+        err(_) => {
+            return false;
+        },
+    }
+}
+
+fn parses_with(bytes: Slice<u8>, limits: &weft::FormLimits): bool {
+    match binding::parse_urlencoded_form_with(bytes, limits) {
+        ok(_) => {
+            return true;
+        },
+        err(_) => {
+            return false;
+        },
+    }
+}
+
+fn check_form(): bool {
+    var ok_all = true;
+    // Default cap 1000 params: 1000 parse, 1001 refused before decoding the rest.
+    let at_cap = repeated_pairs(1000);
+    if (!parses(at_cap.as_slice())) {
+        ok_all = fail("form: 1000 params refused");
+    }
+    let over_cap = repeated_pairs(1001);
+    if (parses(over_cap.as_slice())) {
+        ok_all = fail("form: 1001 params accepted");
+    }
+    if (!parses("a=b+c%20d&&e&=f".bytes())) {
+        ok_all = fail("form: valid form refused");
+    }
+    // Custom caps: names and values measured raw, before decoding.
+    let tight = weft::FormLimits { max_params: 2, max_key_bytes: 3, max_value_bytes: 4 };
+    if (!parses_with("abc=1234&x=%41".bytes(), &tight)) {
+        ok_all = fail("form: within custom caps refused");
+    }
+    if (parses_with("a=1&b=2&c=3".bytes(), &tight) || parses_with("abcd=1".bytes(), &tight) || parses_with(
+        "abcd".bytes(),
+        &tight
+    ) || parses_with("a=12345".bytes(), &tight) || parses_with("a=%41%41".bytes(), &tight)) {
+        ok_all = fail("form: custom caps not enforced");
+    }
+
+    // End to end through @FromForm: normal -> 200, flood -> 413.
+    var srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.add_controller<FormCtrl>();
+    }).start() {
+        ok(s) => move s,
+        err(_) => {
+            return fail("form: test server");
+        },
+    };
+    var cli = srv.client();
+    let ct = "application/x-www-form-urlencoded";
+    let r1 = cli.post("/f/echo").bytes(ct, "name=a%2Bb+c".bytes()).send();
+    if (r1.status != 200 || !eq_sv(r1.text(), "a+b c")) {
+        ok_all = fail("form: e2e normal");
+    }
+    let r2 = cli.post("/f/echo").bytes(ct, over_cap.as_slice()).send();
+    if (r2.status != 413) {
+        ok_all = fail("form: e2e flood not 413");
+    }
+
+    // App-wide override through the FormLimits app extension.
+    var srv2 = match TestServer.configure(fn(hb: &mut HostBuilder) {
+        hb.app().set_extension(
+            weft::FormLimits { max_params: 2, max_key_bytes: 64, max_value_bytes: 64 }
+        );
+        discard hb.add_controller<FormCtrl>();
+    }).start() {
+        ok(s) => move s,
+        err(_) => {
+            return fail("form: test server 2");
+        },
+    };
+    var cli2 = srv2.client();
+    let r3 = cli2.post("/f/echo").bytes(ct, "name=x&b=1".bytes()).send();
+    if (r3.status != 200 || !eq_sv(r3.text(), "x")) {
+        ok_all = fail("form: e2e custom within cap");
+    }
+    let r4 = cli2.post("/f/echo").bytes(ct, "name=x&b=1&c=2".bytes()).send();
+    if (r4.status != 413) {
+        ok_all = fail("form: e2e custom cap not 413");
+    }
+    return ok_all;
+}
+
 fn main(): i32 {
     var bad: i32 = 0;
     if (!check_cors()) {
@@ -422,6 +550,9 @@ fn main(): i32 {
     }
     if (!check_dotfiles()) {
         bad = bad | 2;
+    }
+    if (!check_form()) {
+        bad = bad | 4;
     }
     return bad;
 }

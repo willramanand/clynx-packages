@@ -834,7 +834,39 @@ pub fn ParsedForm.all(self: &Self, key: StringView): ArrayList<String> {
     return move out;
 }
 
+/// Trust-boundary caps for `application/x-www-form-urlencoded` bodies (`@FromForm`,
+/// `parse_urlencoded_form`). Exceeding any cap fails with `413 Payload Too Large` before the rest
+/// of the body is decoded. Lengths are raw (still percent-encoded) bytes; the whole body is
+/// further bounded by `ServerLimits.max_body_bytes`. Install app-wide with
+/// `app.set_extension(FormLimits { ... })`; absent that, `FormLimits.default()` applies.
+///
+/// SAFETY: Contains only `usize` limits.
+pub struct FormLimits impl unsafe Share, unsafe Transfer {
+    /// Maximum number of `name=value` pairs (default 1000; empty `&&` segments do not count).
+    pub max_params: usize;
+    /// Maximum raw bytes of one field name (default 2048).
+    pub max_key_bytes: usize;
+    /// Maximum raw bytes of one field value (default 4 MiB).
+    pub max_value_bytes: usize;
+}
+
+/// Returns the default caps: 1000 params, 2 KiB names, 4 MiB values.
+pub fn FormLimits.default(): Self {
+    return FormLimits { max_params: 1000, max_key_bytes: 2048, max_value_bytes: 4194304 };
+}
+
+/// Parses an `application/x-www-form-urlencoded` body under `FormLimits.default()`.
+///
+/// @fails `BindingError` 413 when a cap is exceeded, 400 on malformed encoding.
 pub fn parse_urlencoded_form(bytes: Slice<u8>): ParsedForm fails BindingError {
+    let limits = FormLimits.default();
+    return parse_urlencoded_form_with(bytes, &limits);
+}
+
+/// Parses an `application/x-www-form-urlencoded` body under `limits`.
+///
+/// @fails `BindingError` 413 when a cap is exceeded, 400 on malformed encoding.
+pub fn parse_urlencoded_form_with(bytes: Slice<u8>, limits: &FormLimits): ParsedForm fails BindingError {
     var params = ArrayList<QueryParam>.new();
     if (bytes.len() == 0) {
         return ok(ParsedForm { params: move params });
@@ -844,6 +876,9 @@ pub fn parse_urlencoded_form(bytes: Slice<u8>): ParsedForm fails BindingError {
     while (i <= bytes.len()) {
         if (i == bytes.len() || bytes[i] == b'&') {
             if (i > start) {
+                if (params.len() >= limits.max_params) {
+                    return err(BindingError.body_too_large("form has more fields than max_params"));
+                }
                 let seg = bytes[start..i];
                 var eq_idx: usize? = null;
                 var k: usize = 0;
@@ -854,7 +889,17 @@ pub fn parse_urlencoded_form(bytes: Slice<u8>): ParsedForm fails BindingError {
                     }
                     k += 1;
                 }
+                var key_len = seg.len();
                 if let eq = eq_idx {
+                    key_len = eq;
+                }
+                if (key_len > limits.max_key_bytes) {
+                    return err(BindingError.body_too_large("form field name exceeds max_key_bytes"));
+                }
+                if let eq = eq_idx {
+                    if (seg.len() - eq - 1 > limits.max_value_bytes) {
+                        return err(BindingError.body_too_large("form field value exceeds max_value_bytes"));
+                    }
                     let key_s = try decode_form_component(seg[0..eq]);
                     let val_s = try decode_form_component(seg[(eq + 1)..seg.len()]);
                     params.push(QueryParam { key: move key_s, value: move val_s });
@@ -888,13 +933,17 @@ fn require_or_load_form(ctx: &mut RequestContext): &ParsedForm fails BindingErro
                 return err(BindingError.unsupported_media("application/x-www-form-urlencoded"));
             },
         }
+        var limits = FormLimits.default();
+        if let l = ctx.app_extension<FormLimits>() {
+            limits = *l;
+        }
         let body_bytes = match ctx.read_body() {
             ok(b) => b,
             err(he) => {
                 return err(BindingError.from_http(move he));
             },
         };
-        let parsed = try parse_urlencoded_form(body_bytes);
+        let parsed = try parse_urlencoded_form_with(body_bytes, &limits);
         ctx.set<ParsedForm>(move parsed);
     }
     if let p = ctx.get<ParsedForm>() {
