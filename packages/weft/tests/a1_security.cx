@@ -487,6 +487,25 @@ fn check_form(): bool {
     if (!parses("a=b+c%20d&&e&=f".bytes())) {
         ok_all = fail("form: valid form refused");
     }
+    // #19 std percent_decode rules: raw or encoded NUL, bad / truncated escapes, non-UTF-8.
+    var raw_nul = ArrayList<u8>.new();
+    raw_nul.extend_from_slice("a=x".bytes());
+    raw_nul.push(0);
+    raw_nul.push(121);
+    if (parses(raw_nul.as_slice())) {
+        ok_all = fail("form: raw NUL accepted");
+    }
+    var raw_nul_key = ArrayList<u8>.new();
+    raw_nul_key.push(0);
+    raw_nul_key.extend_from_slice("=1".bytes());
+    if (parses(raw_nul_key.as_slice())) {
+        ok_all = fail("form: raw NUL in name accepted");
+    }
+    if (parses("a=%00".bytes()) || parses("a=%zz".bytes()) || parses("a=%C3".bytes()) || parses(
+        "a=%4".bytes()
+    ) || parses("a=%".bytes())) {
+        ok_all = fail("form: bad escapes accepted");
+    }
     // Custom caps: names and values measured raw, before decoding.
     let tight = weft::FormLimits { max_params: 2, max_key_bytes: 3, max_value_bytes: 4 };
     if (!parses_with("abc=1234&x=%41".bytes(), &tight)) {

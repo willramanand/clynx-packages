@@ -32,6 +32,7 @@ import std::http::multipart::parse_multipart_boundary;
 import std::http::types::HttpError;
 import std::http::types::HttpErrorKind;
 import std::http::types::QueryParam;
+import std::http::types::percent_decode;
 import std::json::error::Options as JsonOptions;
 import std::json::typed::Decode;
 import std::json::typed::decode_bytes;
@@ -747,61 +748,19 @@ pub fn validate_fields_with_patterns<T: meta::Record>(
 
 // --- Form Urlencoded Parser & Cache ---
 
-fn hex_digit(b: u8): u8? {
-    if (b >= b'0' && b <= b'9') {
-        return b - b'0';
-    }
-    if (b >= b'a' && b <= b'f') {
-        return b - b'a' + 10;
-    }
-    if (b >= b'A' && b <= b'F') {
-        return b - b'A' + 10;
-    }
-    return null;
-}
-
+/// Decodes one form name or value with std `percent_decode` (`+` as space; raw or encoded NUL,
+/// bad or truncated `%XX`, and non-UTF-8 results are refused).
 fn decode_form_component(raw: Slice<u8>): String fails BindingError {
-    var out = ArrayList<u8>.new();
-    out.reserve(raw.len());
-    var i: usize = 0;
-    while (i < raw.len()) {
-        let ch = raw[i];
-        if (ch == b'+') {
-            out.push(b' ');
-            i += 1;
-        } else if (ch == b'%') {
-            if (i + 2 >= raw.len()) {
-                return err(BindingError.malformed_body("truncated percent-escape in form body"));
-            }
-            var hi: u8 = 0;
-            var lo: u8 = 0;
-            if let h = hex_digit(raw[i + 1]) {
-                hi = h;
-            } else {
-                return err(BindingError.malformed_body("invalid hex escape in form body"));
-            }
-            if let l = hex_digit(raw[i + 2]) {
-                lo = l;
-            } else {
-                return err(BindingError.malformed_body("invalid hex escape in form body"));
-            }
-            let decoded = (hi << 4) | lo;
-            if (decoded == 0) {
-                return err(BindingError.malformed_body("NUL byte in form body"));
-            }
-            out.push(decoded);
-            i += 3;
-        } else {
-            out.push(ch);
-            i += 1;
-        }
-    }
-    match String.from_utf8(move out) {
+    match percent_decode(raw, true) {
         ok(s) => {
             return ok(move s);
         },
         err(_) => {
-            return err(BindingError.malformed_body("non-UTF-8 form field"));
+            return err(
+                BindingError.malformed_body(
+                    "invalid form encoding (bad percent-escape, NUL byte, or non-UTF-8 field)"
+                )
+            );
         },
     }
 }
