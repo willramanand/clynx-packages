@@ -1,12 +1,13 @@
 // Phase A1 security audit fixes (docs/audit-2026-12-11.md #1, #3, #4, #10, #19, #32):
 // CORS wildcard + credentials, static dotfiles, urlencoded form caps, Range seek / multi-range.
-// Exit = bitmask (1 = CORS).
+// Exit = bitmask (1 = CORS, 2 = dotfiles, 4 = form, 8 = Range).
 module test_a1_security;
 
 import std::collection::ArrayList;
 import std::env;
 import std::fs;
 import std::http;
+import std::io::buffered::ByteWriter;
 import std::io::stdio;
 import std::path::Path;
 import std::string::String;
@@ -562,6 +563,242 @@ fn check_form(): bool {
     return ok_all;
 }
 
+// --- #10 Range (RFC 9110 §14) ------------------------------------------------------------------
+
+struct RangeTarget {
+    dir: weft::StaticDir?;
+    assets: weft::StaticAssets?;
+}
+
+fn RangeTarget.serve(self: &Self, req: &http::Request): http::Response {
+    if let d = &self.dir {
+        return d.serve(req);
+    }
+    if let a = &self.assets {
+        return a.serve(req);
+    }
+    return http::Response.text(500, "no target");
+}
+
+fn range_get(t: &RangeTarget, path: StringView, range: StringView, if_range: StringView?): http::Response {
+    var base = match http::Request.new(.get, path) {
+        ok(r) => move r,
+        err(_) => {
+            return http::Response.text(599, "req");
+        },
+    };
+    if (range.byte_len() > 0) {
+        discard base.headers.append("Range", range);
+    }
+    if let ir = if_range {
+        discard base.headers.append("If-Range", ir);
+    }
+    return t.serve(&base);
+}
+
+fn header_is(resp: &http::Response, name: StringView, want: StringView): bool {
+    if let v = resp.headers.get(name) {
+        return eq_sv(v, want);
+    }
+    return false;
+}
+
+fn body_is(resp: &http::Response, want: StringView): bool {
+    return eq_sv(String.from_utf8_lossy(resp.body_bytes()).view(), want);
+}
+
+/// `total`-byte fixture `0123456789ABCDEF` repeated; checks single, suffix, multi, overlap,
+/// unsatisfiable mix, count bound, invalid spec and If-Range.
+fn check_range_target(t: &RangeTarget, path: StringView, tag: StringView): bool {
+    var ok_all = true;
+    // Single + suffix keep working.
+    let r1 = range_get(t, path, "bytes=2-5", null);
+    if (r1.status.code != 206 || !body_is(&r1, "2345") || !header_is(&r1, "Content-Range", "bytes 2-5/16")) {
+        ok_all = fail(tag);
+        discard fail("range: single");
+    }
+    let r2 = range_get(t, path, "bytes=-100", null);
+    if (r2.status.code != 206 || !body_is(&r2, "0123456789ABCDEF") || !header_is(
+        &r2,
+        "Content-Range",
+        "bytes 0-15/16"
+    )) {
+        ok_all = fail(tag);
+        discard fail("range: oversized suffix");
+    }
+    // Two disjoint ranges -> 206 multipart/byteranges, parts in request order.
+    let r3 = range_get(t, path, "bytes=0-1, 4-5", null);
+    var ct_ok = false;
+    var boundary = String.new();
+    if let ct = r3.headers.get("Content-Type") {
+        let prefix = "multipart/byteranges; boundary=";
+        if (ct.starts_with(prefix)) {
+            ct_ok = true;
+            boundary = String.from_utf8_lossy(ct.bytes()[prefix.byte_len()..ct.byte_len()]);
+        }
+    }
+    if (r3.status.code != 206 || !ct_ok || r3.headers.get("Content-Range") != null) {
+        ok_all = fail(tag);
+        discard fail("range: multi status / content-type");
+    } else {
+        var want = String.new();
+        want.push_str("--");
+        want.push_str(boundary.view());
+        want.push_str("\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes 0-1/16\r\n\r\n01\r\n--");
+        want.push_str(boundary.view());
+        want.push_str("\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes 4-5/16\r\n\r\n45\r\n--");
+        want.push_str(boundary.view());
+        want.push_str("--\r\n");
+        if (!body_is(&r3, want.view())) {
+            ok_all = fail(tag);
+            discard fail("range: multipart body");
+            discard fail(String.from_utf8_lossy(r3.body_bytes()).view());
+        }
+    }
+    // Overlapping / adjacent ranges coalesce (RFC 9110 §14.6): one part, never more bytes
+    // than the representation (overlap amplification, CVE-2011-3192 style).
+    let r4 = range_get(t, path, "bytes=0-5, 2-8, 9-9", null);
+    if (r4.status.code != 206 || !body_is(&r4, "0123456789") || !header_is(&r4, "Content-Range", "bytes 0-9/16")) {
+        ok_all = fail(tag);
+        discard fail("range: overlap coalesce");
+    }
+    let r5 = range_get(t, path, "bytes=0-,0-,0-,0-,0-,0-,0-,0-,0-,0-,0-,0-", null);
+    if (r5.status.code != 206 || r5.body_bytes().len() != 16) {
+        ok_all = fail(tag);
+        discard fail("range: repeated full ranges");
+    }
+    // Unsatisfiable members are dropped; all unsatisfiable -> 416.
+    let r6 = range_get(t, path, "bytes=0-1, 100-200", null);
+    if (r6.status.code != 206 || !body_is(&r6, "01") || !header_is(&r6, "Content-Range", "bytes 0-1/16")) {
+        ok_all = fail(tag);
+        discard fail("range: drop unsatisfiable member");
+    }
+    let r7 = range_get(t, path, "bytes=100-200, 300-", null);
+    if (r7.status.code != 416 || !header_is(&r7, "Content-Range", "bytes */16")) {
+        ok_all = fail(tag);
+        discard fail("range: all unsatisfiable");
+    }
+    // More than max_ranges (default 16) members -> Range ignored, full 200.
+    let many = "bytes=0-0,2-2,4-4,6-6,8-8,10-10,12-12,14-14,1-1,3-3,5-5,7-7,9-9,11-11,13-13,15-15,0-1";
+    let r8 = range_get(t, path, many, null);
+    if (r8.status.code != 200 || r8.body_bytes().len() != 16) {
+        ok_all = fail(tag);
+        discard fail("range: count bound");
+    }
+    // Invalid member (last < first) -> whole header ignored.
+    let r9 = range_get(t, path, "bytes=0-1, 5-3", null);
+    if (r9.status.code != 200) {
+        ok_all = fail(tag);
+        discard fail("range: invalid member");
+    }
+    // If-Range: a non-matching validator (or a date we never sent) -> full 200.
+    let r10 = range_get(t, path, "bytes=2-5", "\"nope\"");
+    if (r10.status.code != 200 || r10.body_bytes().len() != 16) {
+        ok_all = fail(tag);
+        discard fail("range: if-range mismatch");
+    }
+    let r11 = range_get(t, path, "bytes=2-5", "Wed, 21 Oct 2015 07:28:00 GMT");
+    if (r11.status.code != 200) {
+        ok_all = fail(tag);
+        discard fail("range: if-range date");
+    }
+    if let etag = r1.headers.get("ETag") {
+        let r12 = range_get(t, path, "bytes=2-5", etag);
+        if (r12.status.code != 206 || !body_is(&r12, "2345")) {
+            ok_all = fail(tag);
+            discard fail("range: if-range match");
+        }
+    } else {
+        ok_all = fail(tag);
+        discard fail("range: no etag");
+    }
+    return ok_all;
+}
+
+fn check_range(): bool {
+    var ok_all = true;
+    let root = work_dir("a1_static_range");
+    if (!mkdir_or_fail(&root)) {
+        return false;
+    }
+    let small = root.view().join("r.bin");
+    if (!write_or_fail(&small, "0123456789ABCDEF".bytes())) {
+        return false;
+    }
+    // Large file: offsets past 2 MiB, single span above the 1 MiB buffering threshold.
+    var big = ArrayList<u8>.new();
+    let big_len: usize = 3 * 1024 * 1024 + 7;
+    big.reserve(big_len);
+    var i: usize = 0;
+    while (i < big_len) {
+        big.push(((i * 7 + i / 251) % 256) as u8);
+        i += 1;
+    }
+    let big_path = root.view().join("big.bin");
+    if (!write_or_fail(&big_path, big.as_slice())) {
+        return false;
+    }
+    let dir = match weft::StaticDir.new(&root, weft::StaticConfig.default()) {
+        ok(s) => move s,
+        err(_) => {
+            return false;
+        },
+    };
+    let td = RangeTarget { dir: move dir, assets: null };
+    if (!check_range_target(&td, "/r.bin", "range target: StaticDir")) {
+        ok_all = false;
+    }
+    var assets = weft::StaticAssets.new(weft::StaticConfig.default());
+    assets.add("/r.bin", "0123456789ABCDEF".bytes());
+    let ta = RangeTarget { dir: null, assets: move assets };
+    if (!check_range_target(&ta, "/r.bin", "range target: StaticAssets")) {
+        ok_all = false;
+    }
+
+    // Large offset, small span: exact bytes from the seek target.
+    let off: usize = 2 * 1024 * 1024 + 3;
+    let rb = range_get(&td, "/big.bin", "bytes=2097155-2097170", null);
+    if (rb.status.code != 206 || !eq_bytes(rb.body_bytes(), big.as_slice()[off..(off + 16)])) {
+        ok_all = fail("range: large offset small span");
+    }
+    // Suffix over the buffering threshold streams from the seek target (Response.file body).
+    var rs = range_get(&td, "/big.bin", "bytes=-1500000", null);
+    if (rs.status.code != 206 || rs.content_length() != 1500000) {
+        ok_all = fail("range: large suffix status / length");
+    } else {
+        var wire = ByteWriter.new();
+        match rs.write_to(&mut wire, false, false) {
+            ok() => {},
+            err(_) => {
+                ok_all = fail("range: large suffix stream");
+            },
+        }
+        let wb = wire.as_bytes();
+        if (wb.len() < 1500000 || !eq_bytes(
+            wb[(wb.len() - 1500000)..wb.len()],
+            big.as_slice()[(big_len - 1500000)..big_len]
+        )) {
+            ok_all = fail("range: large suffix bytes");
+        }
+    }
+    discard fs::remove_dir_all(&root);
+    return ok_all;
+}
+
+fn eq_bytes(a: Slice<u8>, b: Slice<u8>): bool {
+    if (a.len() != b.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < a.len()) {
+        if (a[i] != b[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
 fn main(): i32 {
     var bad: i32 = 0;
     if (!check_cors()) {
@@ -572,6 +809,9 @@ fn main(): i32 {
     }
     if (!check_form()) {
         bad = bad | 4;
+    }
+    if (!check_range()) {
+        bad = bad | 8;
     }
     return bad;
 }

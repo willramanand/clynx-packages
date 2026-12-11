@@ -6,7 +6,6 @@ module static_files;
 import std::collection::ArrayList;
 import std::collection::Map;
 import std::fs;
-import std::http::conditional::ByteRange;
 import std::http::conditional::SafePath;
 import std::http::conditional::content_range_span;
 import std::http::conditional::etag_from_bytes;
@@ -14,7 +13,6 @@ import std::http::conditional::etag_from_stat;
 import std::http::conditional::if_none_match_matches;
 import std::http::conditional::is_strictly_inside;
 import std::http::conditional::not_modified_response;
-import std::http::conditional::parse_range_header;
 import std::http::conditional::parse_safe_path;
 import std::http::conditional::range_not_satisfiable_response;
 import std::http::conditional::safe_join;
@@ -29,6 +27,7 @@ import std::io::error::Error as IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::path::Path;
 import std::path::PathLike;
+import std::random::os;
 import std::string::String;
 import std::string::StringView;
 
@@ -52,6 +51,7 @@ fn eq_sv(a: StringView, b: StringView): bool {
 // (`compress_response`) can compress `.html`/`.js`/`.css`/`.wasm` assets; stream larger files.
 const MAX_BUFFERED_STATIC_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_BUFFERED_RANGE_BYTES: u64 = 1024 * 1024;
+const MAX_BUFFERED_MULTIRANGE_BYTES: u64 = 8 * 1024 * 1024;
 const SKIP_CHUNK_BYTES: usize = 65536;
 
 fn eq_bytes_exact(a: Slice<u8>, b: Slice<u8>): bool {
@@ -84,8 +84,12 @@ pub struct StaticConfig {
     pub default_cache_control: String;
     /// Enables strong `ETag` generation and `If-None-Match` (`304 Not Modified`) handling (default `true`).
     pub enable_etag: bool;
-    /// Enables `Accept-Ranges: bytes` and single-range `206`/`416` responses (default `true`).
+    /// Enables `Accept-Ranges: bytes` and `Range` / `If-Range` handling per RFC 9110 §14: single
+    /// and `multipart/byteranges` `206`, `416` when nothing is satisfiable (default `true`).
     pub enable_range: bool;
+    /// Most range-specs one `Range` header may list; more and the header is ignored (full `200`).
+    /// Overlapping / adjacent ranges are always coalesced. Default `16`.
+    pub max_ranges: usize;
     /// Serves hidden files and directories (any path segment starting with `.`, such as `.env`
     /// or `.git/`) when `true`. Default `false`: such requests get `404`, whatever the
     /// spelling (percent-encoded dot, other case, Windows short name or trailing dot / space).
@@ -106,6 +110,7 @@ pub fn StaticConfig.default(): Self {
         default_cache_control: String.from("no-cache"),
         enable_etag: true,
         enable_range: true,
+        max_ranges: 16,
         serve_hidden: false,
         hidden_allow: ArrayList<String>.new(),
     };
@@ -292,32 +297,280 @@ fn not_found_response(): Response {
     return Response.problem(404, "Not Found", "Static asset not found");
 }
 
-fn skip_file_bytes(file: &mut fs::File, count: u64) fails IoError {
-    var rem = count;
-    var scratch: u8[SKIP_CHUNK_BYTES] = [0; SKIP_CHUNK_BYTES];
-    while (rem > 0) {
-        var want = SKIP_CHUNK_BYTES;
-        if (rem < (want as u64)) {
-            want = rem as usize;
+// --- Range (RFC 9110 §14) ------------------------------------------------------------------------
+
+/// Inclusive byte span of a satisfiable range; `seq` = index of its first range-spec in the header.
+struct RangeSpan {
+    start: u64;
+    end: u64;
+    seq: usize;
+}
+
+/// Outcome of evaluating `Range` (+ `If-Range`) against a representation of known length.
+enum RangePlan {
+    /// Serve the full representation with `200` (no / unknown-unit / invalid / over-limit Range,
+    /// or failed `If-Range`).
+    full,
+    /// No member is satisfiable: `416` with `Content-Range: bytes */<total>`.
+    unsatisfiable,
+    /// One or more coalesced spans, in request order: one span -> plain `206`, several ->
+    /// `206 multipart/byteranges`.
+    spans { list: ArrayList<RangeSpan> },
+}
+
+fn is_ows_byte(b: u8): bool {
+    return b == 32 || b == 9;
+}
+
+fn trim_ows_bytes(b: Slice<u8>): Slice<u8> {
+    var s: usize = 0;
+    var e = b.len();
+    while (s < e && is_ows_byte(b[s])) {
+        s += 1;
+    }
+    while (e > s && is_ows_byte(b[e - 1])) {
+        e -= 1;
+    }
+    return b[s..e];
+}
+
+fn parse_dec_u64(bytes: Slice<u8>): u64? {
+    if (bytes.len() == 0) {
+        return null;
+    }
+    var acc: u64 = 0;
+    var i: usize = 0;
+    while (i < bytes.len()) {
+        let b = bytes[i];
+        if (b < 48 || b > 57) {
+            return null;
         }
-        match (*file).read(&mut scratch[0..want]) {
-            ok(n) => {
-                if (n == 0) {
-                    return err(IoError { kind: IoErrorKind.unexpected_eof, code: 0 });
-                }
-                rem -= n as u64;
-            },
-            err(e) => {
-                match e.kind {
-                    .interrupted => {},
-                    _ => {
-                        return err(e);
-                    },
-                }
-            },
+        let d = (b - 48) as u64;
+        if (acc > (18446744073709551615 - d) / 10) {
+            return null;
+        }
+        acc = acc * 10 + d;
+        i += 1;
+    }
+    return acc;
+}
+
+/// Adds `span` to `list`, merging it with every overlapping or adjacent span (RFC 9110 §14.6
+/// lets a server coalesce such ranges in any order). The merged span keeps the smallest `seq`.
+/// Coalescing bounds the payload by the representation size, so overlapping ranges cannot
+/// amplify the response.
+fn add_coalesced(list: &mut ArrayList<RangeSpan>, span: RangeSpan) {
+    var s = span;
+    var j: usize = 0;
+    while (j < (*list).len()) {
+        let o = (*list)[j];
+        if (s.start <= o.end + 1 && o.start <= s.end + 1) {
+            if (o.start < s.start) {
+                s.start = o.start;
+            }
+            if (o.end > s.end) {
+                s.end = o.end;
+            }
+            if (o.seq < s.seq) {
+                s.seq = o.seq;
+            }
+            discard (*list).swap_remove(j);
+            j = 0;
+        } else {
+            j += 1;
         }
     }
-    return ok();
+    (*list).push(s);
+}
+
+/// True unless an `If-Range` header is present and does not strongly match `etag` (RFC 9110
+/// §13.1.5). A date validator never matches: weft sends no `Last-Modified`.
+fn if_range_allows(req: &Request, etag: StringView, enable_etag: bool): bool {
+    if let v = (*req).header("If-Range") {
+        let t = trim_ows_bytes(v.bytes());
+        let eb = etag.bytes();
+        if (!enable_etag || eb.len() < 2 || eb[0] != 34) {
+            return false;
+        }
+        return eq_bytes_exact(t, eb);
+    }
+    return true;
+}
+
+/// Evaluates the `Range` header of `req` against `total` bytes (RFC 9110 §14.1-14.2):
+/// - absent, non-`bytes` unit, syntax error, `last < first`, or more than `max_ranges`
+///   range-specs -> `full` (the server ignores Range);
+/// - unsatisfiable members are dropped; none left -> `unsatisfiable`;
+/// - satisfiable members are clamped to `total - 1`, overlapping / adjacent ones coalesced,
+///   and the rest kept in request order.
+fn plan_ranges(req: &Request, total: u64, max_ranges: usize): RangePlan {
+    var raw: Slice<u8> = "".bytes();
+    if let r = (*req).header("Range") {
+        raw = trim_ows_bytes(r.bytes());
+    } else {
+        return .full;
+    }
+    if (raw.len() < 6 || !eq_bytes_icase(raw[0..6], "bytes=".bytes())) {
+        return .full;
+    }
+    let spec = raw[6..raw.len()];
+    var limit = max_ranges;
+    if (limit == 0) {
+        limit = 1;
+    }
+    var spans = ArrayList<RangeSpan>.new();
+    var members: usize = 0;
+    var start_i: usize = 0;
+    var i: usize = 0;
+    while (i <= spec.len()) {
+        if (i == spec.len() || spec[i] == 44) {
+            let el = trim_ows_bytes(spec[start_i..i]);
+            start_i = i + 1;
+            if (el.len() > 0) {
+                let seq = members;
+                members += 1;
+                if (members > limit) {
+                    return .full;
+                }
+                var dash: usize = el.len();
+                var dashes: usize = 0;
+                var k: usize = 0;
+                while (k < el.len()) {
+                    if (el[k] == 45) {
+                        dash = k;
+                        dashes += 1;
+                    }
+                    k += 1;
+                }
+                if (dashes != 1) {
+                    return .full;
+                }
+                let left = el[0..dash];
+                let right = el[(dash + 1)..el.len()];
+                if (left.len() == 0) {
+                    let n_opt = parse_dec_u64(right);
+                    if (n_opt == null) {
+                        return .full;
+                    }
+                    if let n = n_opt {
+                        if (n > 0 && total > 0) {
+                            let s = if (n >= total) { 0 as u64 } else { total - n };
+                            add_coalesced(&mut spans, RangeSpan { start: s, end: total - 1, seq: seq });
+                        }
+                    }
+                } else {
+                    let a_opt = parse_dec_u64(left);
+                    if (a_opt == null) {
+                        return .full;
+                    }
+                    var a: u64 = 0;
+                    if let av = a_opt {
+                        a = av;
+                    }
+                    var e: u64 = 0;
+                    if (right.len() == 0) {
+                        e = if (total > 0) { total - 1 } else { 0 as u64 };
+                    } else {
+                        let b_opt = parse_dec_u64(right);
+                        if (b_opt == null) {
+                            return .full;
+                        }
+                        if let bv = b_opt {
+                            if (bv < a) {
+                                return .full;
+                            }
+                            e = bv;
+                        }
+                        if (total > 0 && e > total - 1) {
+                            e = total - 1;
+                        }
+                    }
+                    if (a < total) {
+                        add_coalesced(&mut spans, RangeSpan { start: a, end: e, seq: seq });
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    if (members == 0) {
+        return .full;
+    }
+    if (spans.is_empty()) {
+        return .unsatisfiable;
+    }
+    // Request order (insertion sort; at most `max_ranges` entries).
+    var x: usize = 1;
+    while (x < spans.len()) {
+        var y = x;
+        while (y > 0 && spans[y - 1].seq > spans[y].seq) {
+            let tmp = spans[y - 1];
+            spans[y - 1] = spans[y];
+            spans[y] = tmp;
+            y -= 1;
+        }
+        x += 1;
+    }
+    return .spans { list: move spans };
+}
+
+fn spans_payload_len(list: &ArrayList<RangeSpan>): u64 {
+    var sum: u64 = 0;
+    var i: usize = 0;
+    while (i < (*list).len()) {
+        sum += (*list)[i].end - (*list)[i].start + 1;
+        i += 1;
+    }
+    return sum;
+}
+
+fn new_multipart_boundary(): String {
+    var out = ArrayList<u8>.new();
+    out.extend_from_slice("weft-".bytes());
+    var v = os::seed_u64();
+    var n: usize = 0;
+    while (n < 16) {
+        let nib = (v & 15) as u8;
+        out.push(if (nib < 10) { 48 + nib } else { 87 + nib });
+        v = v >> 4;
+        n += 1;
+    }
+    return String.from_utf8_lossy(out.as_slice());
+}
+
+fn multipart_content_type(boundary: StringView): String {
+    var out = ArrayList<u8>.new();
+    out.extend_from_slice("multipart/byteranges; boundary=".bytes());
+    out.extend_from_slice(boundary.bytes());
+    return String.from_utf8_lossy(out.as_slice());
+}
+
+fn push_part_head(out: &mut ArrayList<u8>, boundary: StringView, mime: StringView, span: RangeSpan, total: u64) {
+    (*out).extend_from_slice("--".bytes());
+    (*out).extend_from_slice(boundary.bytes());
+    (*out).extend_from_slice("\r\nContent-Type: ".bytes());
+    (*out).extend_from_slice(mime.bytes());
+    (*out).extend_from_slice("\r\nContent-Range: ".bytes());
+    let cr = content_range_span(span.start, span.end, total);
+    (*out).extend_from_slice(cr.view().bytes());
+    (*out).extend_from_slice("\r\n\r\n".bytes());
+}
+
+fn push_multipart_close(out: &mut ArrayList<u8>, boundary: StringView) {
+    (*out).extend_from_slice("--".bytes());
+    (*out).extend_from_slice(boundary.bytes());
+    (*out).extend_from_slice("--\r\n".bytes());
+}
+
+fn seek_to(file: &mut fs::File, offset: u64): bool {
+    match (*file).seek(io::SeekFrom.start { offset: offset }) {
+        ok(pos) => {
+            return pos == offset;
+        },
+        err(_) => {
+            return false;
+        },
+    }
 }
 
 fn read_exact_or_less(file: &mut fs::File, want: usize): ArrayList<u8> fails IoError {
@@ -444,10 +697,26 @@ fn serve_disk_file(
     clean_url: StringView,
     is_head: bool
 ): Response {
-    let total = resolved.meta.size;
+    // Size, mtime and bytes all come from the one open handle (no stat / open TOCTOU window).
+    var file = match fs::File.open(&resolved.canon) {
+        ok(f) => move f,
+        err(_) => {
+            return not_found_response();
+        },
+    };
+    let meta = match file.metadata() {
+        ok(m) => m,
+        err(_) => {
+            return not_found_response();
+        },
+    };
+    if (!meta.is_file()) {
+        return not_found_response();
+    }
+    let total = meta.size;
     let mime_v = resolved.mime.view();
     let etag = if ((*cfg).enable_etag) {
-        etag_from_stat(total, resolved.meta.modified_sec, resolved.meta.modified_nsec)
+        etag_from_stat(total, meta.modified_sec, meta.modified_nsec)
     } else {
         String.new()
     };
@@ -472,59 +741,82 @@ fn serve_disk_file(
         return move resp;
     }
 
-    if ((*cfg).enable_range) {
-        match parse_range_header(req, total) {
+    if ((*cfg).enable_range && if_range_allows(req, etag.view(), (*cfg).enable_etag)) {
+        match plan_ranges(req, total, (*cfg).max_ranges) {
             .unsatisfiable => {
                 return range_not_satisfiable_response(total);
             },
-            .span { start, end } => {
-                let span_len = end - start + 1;
-                var file = match fs::File.open(&resolved.canon) {
-                    ok(f) => move f,
-                    err(_) => {
+            .spans { list } => {
+                if (list.len() == 1) {
+                    let sp = list[0];
+                    let span_len = sp.end - sp.start + 1;
+                    if (!seek_to(&mut file, sp.start)) {
                         return not_found_response();
-                    },
-                };
-                if (start > 0) {
-                    match skip_file_bytes(&mut file, start) {
-                        ok() => {},
-                        err(_) => {
-                            return not_found_response();
-                        },
                     }
+                    var resp = if (span_len <= MAX_BUFFERED_RANGE_BYTES) {
+                        match read_exact_or_less(&mut file, span_len as usize) {
+                            ok(buf) => Response.bytes(206, mime_v, move buf),
+                            err(_) => {
+                                return not_found_response();
+                            },
+                        }
+                    } else {
+                        Response.file(206, mime_v, move file, span_len)
+                    };
+                    let cr = content_range_span(sp.start, sp.end, total);
+                    discard resp.headers.set("Content-Range", cr.view());
+                    apply_common_headers(
+                        &mut resp,
+                        mime_v,
+                        etag.view(),
+                        cc.view(),
+                        (*cfg).enable_etag,
+                        (*cfg).enable_range
+                    );
+                    return move resp;
                 }
-                var resp = if (span_len <= MAX_BUFFERED_RANGE_BYTES) {
-                    match read_exact_or_less(&mut file, span_len as usize) {
-                        ok(buf) => Response.bytes(206, mime_v, move buf),
-                        err(_) => {
+                // Several parts are buffered; above the cap the Range is ignored (full 200,
+                // RFC 9110 §14.2 lets a server ignore Range).
+                if (spans_payload_len(&list) <= MAX_BUFFERED_MULTIRANGE_BYTES) {
+                    let boundary = new_multipart_boundary();
+                    var body = ArrayList<u8>.new();
+                    var i: usize = 0;
+                    while (i < list.len()) {
+                        let sp = list[i];
+                        push_part_head(&mut body, boundary.view(), mime_v, sp, total);
+                        if (!seek_to(&mut file, sp.start)) {
                             return not_found_response();
-                        },
+                        }
+                        match read_exact_or_less(&mut file, (sp.end - sp.start + 1) as usize) {
+                            ok(part) => body.extend_from_slice(part.as_slice()),
+                            err(_) => {
+                                return not_found_response();
+                            },
+                        }
+                        body.extend_from_slice("\r\n".bytes());
+                        i += 1;
                     }
-                } else {
-                    Response.file(206, mime_v, move file, span_len)
-                };
-                let cr = content_range_span(start, end, total);
-                discard resp.headers.set("Content-Range", cr.view());
-                apply_common_headers(
-                    &mut resp,
-                    mime_v,
-                    etag.view(),
-                    cc.view(),
-                    (*cfg).enable_etag,
-                    (*cfg).enable_range
-                );
-                return move resp;
+                    push_multipart_close(&mut body, boundary.view());
+                    let mct = multipart_content_type(boundary.view());
+                    var resp = Response.bytes(206, mct.view(), move body);
+                    apply_common_headers(
+                        &mut resp,
+                        mct.view(),
+                        etag.view(),
+                        cc.view(),
+                        (*cfg).enable_etag,
+                        (*cfg).enable_range
+                    );
+                    return move resp;
+                }
+                if (!seek_to(&mut file, 0)) {
+                    return not_found_response();
+                }
             },
-            _ => {},
+            .full => {},
         }
     }
 
-    var file = match fs::File.open(&resolved.canon) {
-        ok(f) => move f,
-        err(_) => {
-            return not_found_response();
-        },
-    };
     var resp = if (total <= MAX_BUFFERED_STATIC_BYTES) {
         var buf = ArrayList<u8>.new();
         buf.reserve(total as usize);
@@ -723,22 +1015,46 @@ fn serve_asset_entry(
         return move resp;
     }
 
-    if ((*cfg).enable_range) {
-        match parse_range_header(req, total) {
+    if ((*cfg).enable_range && if_range_allows(req, etag_v, (*cfg).enable_etag)) {
+        match plan_ranges(req, total, (*cfg).max_ranges) {
             .unsatisfiable => {
                 return range_not_satisfiable_response(total);
             },
-            .span { start, end } => {
-                var slice_buf = ArrayList<u8>.new();
-                slice_buf.extend_from_slice(
-                    (*entry).data.as_slice()[(start as usize)..((end as usize) + 1)]
-                );
-                var resp = Response.bytes(206, mime_v, move slice_buf);
-                let cr = content_range_span(start, end, total);
-                discard resp.headers.set("Content-Range", cr.view());
+            .spans { list } => {
+                let data = (*entry).data.as_slice();
+                if (list.len() == 1) {
+                    let sp = list[0];
+                    var slice_buf = ArrayList<u8>.new();
+                    slice_buf.extend_from_slice(data[(sp.start as usize)..((sp.end as usize) + 1)]);
+                    var resp = Response.bytes(206, mime_v, move slice_buf);
+                    let cr = content_range_span(sp.start, sp.end, total);
+                    discard resp.headers.set("Content-Range", cr.view());
+                    apply_common_headers(
+                        &mut resp,
+                        mime_v,
+                        etag_v,
+                        cc.view(),
+                        (*cfg).enable_etag,
+                        (*cfg).enable_range
+                    );
+                    return move resp;
+                }
+                let boundary = new_multipart_boundary();
+                var body = ArrayList<u8>.new();
+                var i: usize = 0;
+                while (i < list.len()) {
+                    let sp = list[i];
+                    push_part_head(&mut body, boundary.view(), mime_v, sp, total);
+                    body.extend_from_slice(data[(sp.start as usize)..((sp.end as usize) + 1)]);
+                    body.extend_from_slice("\r\n".bytes());
+                    i += 1;
+                }
+                push_multipart_close(&mut body, boundary.view());
+                let mct = multipart_content_type(boundary.view());
+                var resp = Response.bytes(206, mct.view(), move body);
                 apply_common_headers(
                     &mut resp,
-                    mime_v,
+                    mct.view(),
                     etag_v,
                     cc.view(),
                     (*cfg).enable_etag,
@@ -746,7 +1062,7 @@ fn serve_asset_entry(
                 );
                 return move resp;
             },
-            _ => {},
+            .full => {},
         }
     }
 

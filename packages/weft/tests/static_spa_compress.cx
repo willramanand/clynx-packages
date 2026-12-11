@@ -288,7 +288,7 @@ fn check_static_assets(
         return false;
     }
 
-    // 5b) Empty file Range -> 416 with bytes */0; open-ended start-; start>end -> 200; -0 -> 416; multi-range -> 200.
+    // 5b) Empty file Range -> 416 with bytes */0; open-ended start-; start>end -> 200; -0 -> 416; multi-range -> 206 multipart.
     let req_empty_r = match http::Request.new(.get, "/empty.txt") {
         ok(r) => match (move r).with_header("Range", "bytes=0-0") {
             ok(r2) => move r2,
@@ -383,11 +383,16 @@ fn check_static_assets(
             return false;
         },
     };
+    // Multi-range -> 206 multipart/byteranges (RFC 9110 §14.6; full detail in a1_security.cx).
     let resp_r_multi = assets.serve(&req_r_multi);
-    if (resp_r_multi.status.code != 200 || !eq_bytes(
-        resp_r_multi.body_bytes(),
-        "0123456789ABCDEF".bytes()
-    )) {
+    if (resp_r_multi.status.code != 206) {
+        return false;
+    }
+    if let mct = resp_r_multi.headers.get("Content-Type") {
+        if (!mct.starts_with("multipart/byteranges; boundary=")) {
+            return false;
+        }
+    } else {
         return false;
     }
 
