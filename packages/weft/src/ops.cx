@@ -355,18 +355,26 @@ pub fn OpsMetrics.clone(self: &Self): Self {
     };
 }
 
-/// Increments active WebSocket connections gauge.
+/// Counts one open WebSocket connection (published by `observe_gauges`).
 pub fn OpsMetrics.ws_opened(self: &Self) {
-    let cur = self.ws_active_connections.get().fetch_add_wrapping_explicit(1, .acq_rel) + 1;
-    let empty: Tag[0] = [];
-    self.ws_active_connections_gauge.set(cur, empty[..]);
+    discard self.ws_active_connections.get().fetch_add_wrapping_explicit(1, .acq_rel);
 }
 
-/// Decrements active WebSocket connections gauge.
+/// Counts one closed WebSocket connection (published by `observe_gauges`).
 pub fn OpsMetrics.ws_closed(self: &Self) {
-    let cur = self.ws_active_connections.get().fetch_sub_wrapping_explicit(1, .acq_rel) - 1;
+    discard self.ws_active_connections.get().fetch_sub_wrapping_explicit(1, .acq_rel);
+}
+
+/// Publishes the current `active_requests` / `ws_active_connections` counts to their gauges.
+///
+/// The counts live in atomics; the gauges are set only here, from a fresh load, right before a
+/// scrape renders (the `/metrics` endpoint calls this). Setting them on every increment raced:
+/// two threads could load in one order and `set` in the other, leaving a stale value until the
+/// next change. Call this before exporting from another `MetricListener` too.
+pub fn OpsMetrics.observe_gauges(self: &Self) {
     let empty: Tag[0] = [];
-    self.ws_active_connections_gauge.set(cur, empty[..]);
+    self.active_requests_gauge.set(self.active_requests.get().load_explicit(.acquire), empty[..]);
+    self.ws_active_connections_gauge.set(self.ws_active_connections.get().load_explicit(.acquire), empty[..]);
 }
 
 fn sanitize_request_id(raw: StringView): String? {
@@ -445,7 +453,9 @@ fn run_ops_middleware(
             active_sc = trace::SpanContext.new(
                 active_sc.trace_id,
                 trace::SpanId.random(),
-                active_sc.trace_flags,
+                // Only the sampled bit is defined (W3C trace-context level 1); unknown bits a
+                // caller set are not echoed back.
+                active_sc.trace_flags & trace::TRACE_FLAG_SAMPLED,
                 false
             );
         } else {
@@ -479,9 +489,8 @@ fn run_ops_middleware(
     ctx.trace_id = String.from(req_id.view());
 
     if (cfg.metrics_enabled) {
-        let cur = metrics.active_requests.get().fetch_add_wrapping_explicit(1, .acq_rel) + 1;
-        let empty: Tag[0] = [];
-        metrics.active_requests_gauge.set(cur, empty[..]);
+        // Gauge published at scrape time (`observe_gauges`), never per request.
+        discard metrics.active_requests.get().fetch_add_wrapping_explicit(1, .acq_rel);
     }
 
     let t0 = Instant.now();
@@ -491,9 +500,7 @@ fn run_ops_middleware(
     let status_code = resp.status.code;
 
     if (cfg.metrics_enabled) {
-        let cur = metrics.active_requests.get().fetch_sub_wrapping_explicit(1, .acq_rel) - 1;
-        let empty: Tag[0] = [];
-        metrics.active_requests_gauge.set(cur, empty[..]);
+        discard metrics.active_requests.get().fetch_sub_wrapping_explicit(1, .acq_rel);
         // OTel semconv http.server.request.duration: seconds, bounded label set.
         // Unknown methods collapse to "_OTHER" so arbitrary verbs cannot mint series.
         let metric_method = if (eq_sv(method_label, "OTHER")) { "_OTHER" } else { method_label };
@@ -659,20 +666,17 @@ const OVERFLOW_LABEL_KEY: StringView = "otel_metric_overflow=\"true\"";
 /// Most tags ordered on the stack when building a label key; more fall back to a heap index list.
 const MAX_STACK_TAGS: usize = 16;
 
+/// OTel SDK default explicit bucket bounds, for histograms in any other unit (bytes, counts...).
+const DEFAULT_BOUNDS: f64[15] = [0.0, 5.0, 10.0, 25.0, 50.0, 75.0, 100.0, 250.0, 500.0, 750.0, 1000.0, 2500.0, 5000.0, 7500.0, 10000.0];
+
 fn histogram_bounds_for_unit(unit: StringView): ArrayList<f64> {
     var out = ArrayList<f64>.new();
-    if (eq_sv(unit, "ms")) {
-        var i: usize = 0;
-        while (i < 12) {
-            out.push(MS_BOUNDS[i]);
-            i += 1;
-        }
+    if (eq_sv(unit, "s")) {
+        out.extend_from_slice(SECONDS_BOUNDS[..]);
+    } else if (eq_sv(unit, "ms")) {
+        out.extend_from_slice(MS_BOUNDS[..]);
     } else {
-        var i: usize = 0;
-        while (i < 14) {
-            out.push(SECONDS_BOUNDS[i]);
-            i += 1;
-        }
+        out.extend_from_slice(DEFAULT_BOUNDS[..]);
     }
     return move out;
 }
@@ -934,6 +938,61 @@ fn push_label_pair(dst: &mut LabelBuf, tag: &Tag, first: bool) {
     dst.push_str("\"");
 }
 
+/// Byte `i` of the sanitized Prometheus label name of `raw` (see `push_prom_label_name`), whose
+/// length is `raw.len() + lead` (`lead` = 1 when a `_` is prepended before a leading digit).
+fn prom_label_byte(raw: Slice<u8>, lead: usize, i: usize): u8 {
+    if (i < lead) {
+        return b'_';
+    }
+    let ch = raw[i - lead];
+    return if (is_prom_name_byte(ch, false)) { ch } else { b'_' };
+}
+
+/// True when two tag keys sanitize to the same Prometheus label name (`a.b` and `a_b`, or a
+/// repeated key), without building either name.
+fn same_prom_label_name(a: StringView, b: StringView): bool {
+    let ab = if (a.byte_len() == 0) { "label".bytes() } else { a.bytes() };
+    let bb = if (b.byte_len() == 0) { "label".bytes() } else { b.bytes() };
+    let al: usize = if (ab[0] >= b'0' && ab[0] <= b'9') { 1 } else { 0 };
+    let bl: usize = if (bb[0] >= b'0' && bb[0] <= b'9') { 1 } else { 0 };
+    let n = ab.len() + al;
+    if (n != bb.len() + bl) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < n) {
+        if (prom_label_byte(ab, al, i) != prom_label_byte(bb, bl, i)) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+/// Writes the tags in `order` as label pairs, skipping any tag whose sanitized label name was
+/// already written: a label name may appear once per sample (text format 0.0.4), so the first
+/// tag in key order wins and the set stays valid and deterministic.
+fn push_label_pairs(dst: &mut LabelBuf, tags: Slice<Tag>, order: Slice<usize>) {
+    var emitted: usize = 0;
+    var i: usize = 0;
+    while (i < order.len()) {
+        var dup = false;
+        var j: usize = 0;
+        while (j < i) {
+            if (same_prom_label_name(tags[order[j]].key, tags[order[i]].key)) {
+                dup = true;
+                break;
+            }
+            j += 1;
+        }
+        if (!dup) {
+            push_label_pair(dst, &tags[order[i]], emitted == 0);
+            emitted += 1;
+        }
+        i += 1;
+    }
+}
+
 /// Writes the canonical Prometheus label set (`k="v",...`, keys sorted, values escaped) for `tags`
 /// into `dst`. Allocation-free for <= 16 tags with valid label names and short values.
 fn build_label_key(tags: Slice<Tag>, dst: &mut LabelBuf) {
@@ -942,6 +1001,7 @@ fn build_label_key(tags: Slice<Tag>, dst: &mut LabelBuf) {
         return;
     }
     if (n <= MAX_STACK_TAGS) {
+        // Stable insertion sort: equal keys keep their record order.
         var order: usize[16] = [0; 16];
         var i: usize = 0;
         while (i < n) {
@@ -953,11 +1013,7 @@ fn build_label_key(tags: Slice<Tag>, dst: &mut LabelBuf) {
             order[j] = i;
             i += 1;
         }
-        i = 0;
-        while (i < n) {
-            push_label_pair(dst, &tags[order[i]], i == 0);
-            i += 1;
-        }
+        push_label_pairs(dst, tags, (&order)[0..n]);
         return;
     }
     var order = ArrayList<usize>.with_capacity(n);
@@ -975,14 +1031,11 @@ fn build_label_key(tags: Slice<Tag>, dst: &mut LabelBuf) {
             if (c > 0) {
                 return .greater;
             }
-            return .equal;
+            // Equal keys: record order, so which duplicate wins is deterministic.
+            return if (*a < *b) { .less } else if (*a > *b) { .greater } else { .equal };
         }
     );
-    i = 0;
-    while (i < n) {
-        push_label_pair(dst, &tags[order[i]], i == 0);
-        i += 1;
-    }
+    push_label_pairs(dst, tags, order.as_slice());
 }
 
 /// One `(family, label set)` time series. Every value is an atomic so the hot path updates it under
@@ -1036,7 +1089,10 @@ fn PromSeries.record(self: &Self, bounds: &ArrayList<f64>, value: metric::Metric
             discard self.count.fetch_add_wrapping_explicit(delta, .relaxed);
         },
         .counter_f64 { delta } => {
-            atomic_f64_add(&self.bits, delta);
+            // A NaN delta would poison the running total forever.
+            if (!delta.is_nan()) {
+                atomic_f64_add(&self.bits, delta);
+            }
         },
         .gauge_i64 { value: gv } => {
             self.gauge.store_explicit(gv, .relaxed);
@@ -1052,7 +1108,11 @@ fn PromSeries.record(self: &Self, bounds: &ArrayList<f64>, value: metric::Metric
             if (bi < self.buckets.len()) {
                 discard self.buckets[bi].fetch_add_wrapping_explicit(1, .relaxed);
             }
-            atomic_f64_add(&self.bits, sample);
+            // NaN still counts (in `+Inf`, as `!(NaN <= b)`) but is kept out of `_sum`, which it
+            // would otherwise turn into NaN for the life of the series.
+            if (!sample.is_nan()) {
+                atomic_f64_add(&self.bits, sample);
+            }
         },
     }
 }
@@ -2028,7 +2088,11 @@ pub fn mount_metrics_endpoint(
         .get,
         cfg.metrics_path.view(),
         move meta,
-        fn [move store](_ctx: &mut RequestContext): Response {
+        fn [move store](ctx: &mut RequestContext): Response {
+            // Scrape-time gauge values: loaded from the atomics just before rendering.
+            if let om = ctx.app_extension<OpsMetrics>() {
+                om.observe_gauges();
+            }
             let body_text = store.get().render_prometheus();
             var bytes = ArrayList<u8>.new();
             bytes.extend_from_slice(body_text.view().bytes());
