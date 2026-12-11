@@ -14,6 +14,7 @@ import router::RequestContext;
 import router::RouteMeta;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
+import std::collection::Map;
 import std::context::Context;
 import std::diag::listener;
 import std::diag::metric;
@@ -21,6 +22,7 @@ import std::diag::trace;
 import std::diag::value::Tag;
 import std::diag::value::Value as DiagValue;
 import std::fmt;
+import std::hint;
 import std::http::message::Response;
 import std::http::message::ResponseBody;
 import std::http::types::Headers;
@@ -34,13 +36,17 @@ import std::json::writer::Format;
 import std::json::writer::WriteError;
 import std::json::writer::Writer;
 import std::log::json_logger as jlog;
-import std::memory::core as memory;
+import std::math;
 import std::ops::Eq;
+import std::ops::Ordering;
+import std::slice;
 import std::string::String;
 import std::string::StringView;
 import std::string::float as sfloat;
 import std::sync::AtomicShared;
 import std::sync::Mutex;
+import std::sync::RwLock;
+import std::test;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
 
@@ -110,24 +116,9 @@ fn cmp_sv(a: StringView, b: StringView): i32 {
 }
 
 fn push_u64_dec(dst: &mut String, value: u64) {
-    if (value == 0) {
-        dst.push_str("0");
-        return;
-    }
     var digits: u8[24] = [0; 24];
-    var count: usize = 0;
-    var v = value;
-    while (v > 0) {
-        digits[count] = b'0' + ((v % 10) as u8);
-        v = v / 10;
-        count += 1;
-    }
-    var bytes = ArrayList<u8>.with_capacity(count);
-    while (count > 0) {
-        count -= 1;
-        bytes.push(digits[count]);
-    }
-    dst.push_str(String.from_utf8_lossy(bytes.as_slice()).view());
+    let start = u64_digits(value, &mut digits);
+    dst.push_utf8_lossy((&digits)[start..24]);
 }
 
 fn format_f64_compact(value: f64): String {
@@ -307,8 +298,10 @@ pub fn span_context(ctx: &RequestContext): &trace::SpanContext? from ctx {
 ///
 /// SAFETY: All metric handles wrap `AtomicShared<InstrumentInfo>` and counters use `Atomic<i64>`.
 pub struct OpsMetrics impl unsafe Share, unsafe Transfer {
-    pub requests_total: metric::Counter;
-    pub request_duration_ms: metric::Histogram;
+    /// OTel semconv `http.server.request.duration` (unit `s`; tags `http.request.method`,
+    /// `http.route`, `http.response.status_code`). Its `_count` is the request counter.
+    pub request_duration: metric::Histogram;
+    /// OTel semconv `http.server.active_requests`.
     pub active_requests_gauge: metric::Gauge;
     pub ws_active_connections_gauge: metric::Gauge;
     pub active_requests: AtomicShared<Atomic<i64>>;
@@ -319,20 +312,15 @@ pub struct OpsMetrics impl unsafe Share, unsafe Transfer {
 pub fn OpsMetrics.new(service_version: StringView): Self {
     let meter = metric::Meter.new("weft.http.server", service_version);
     return OpsMetrics {
-        requests_total: meter.counter(
-            "http_server_requests_total",
-            "1",
-            "Total handled HTTP requests"
-        ),
-        request_duration_ms: meter.histogram(
-            "http_server_request_duration_ms",
-            "ms",
-            "HTTP request latency distribution in milliseconds"
+        request_duration: meter.histogram(
+            "http.server.request.duration",
+            "s",
+            "Duration of HTTP server requests"
         ),
         active_requests_gauge: meter.gauge(
-            "http_server_active_requests",
-            "1",
-            "Currently in-flight HTTP requests"
+            "http.server.active_requests",
+            "{request}",
+            "Number of active HTTP server requests"
         ),
         ws_active_connections_gauge: meter.gauge(
             "http_server_ws_active_connections",
@@ -347,8 +335,7 @@ pub fn OpsMetrics.new(service_version: StringView): Self {
 /// Clones handle references sharing the same instruments and atomic gauges.
 pub fn OpsMetrics.clone(self: &Self): Self {
     return OpsMetrics {
-        requests_total: self.requests_total.clone(),
-        request_duration_ms: self.request_duration_ms.clone(),
+        request_duration: self.request_duration.clone(),
         active_requests_gauge: self.active_requests_gauge.clone(),
         ws_active_connections_gauge: self.ws_active_connections_gauge.clone(),
         active_requests: self.active_requests.clone(),
@@ -384,22 +371,6 @@ fn sanitize_request_id(raw: StringView): String? {
         i += 1;
     }
     return String.from(raw);
-}
-
-fn status_class_str(code: u16): StringView {
-    if (code >= 500) {
-        return "5xx";
-    }
-    if (code >= 400) {
-        return "4xx";
-    }
-    if (code >= 300) {
-        return "3xx";
-    }
-    if (code >= 200) {
-        return "2xx";
-    }
-    return "1xx";
 }
 
 fn is_valid_route_path_match(route_label: StringView, cfg_path: StringView): bool {
@@ -491,21 +462,23 @@ fn run_ops_middleware(
 
     let t0 = Instant.now();
     var resp = next.run(ctx);
-    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let elapsed_secs = t0.elapsed().as_secs_f64();
+    let elapsed_ms = elapsed_secs * 1000.0;
     let status_code = resp.status.code;
-    let sclass = status_class_str(status_code);
 
     if (cfg.metrics_enabled) {
         let cur = metrics.active_requests.get().fetch_sub_wrapping_explicit(1, .acq_rel) - 1;
         let empty: Tag[0] = [];
         metrics.active_requests_gauge.set(cur, empty[..]);
+        // OTel semconv http.server.request.duration: seconds, bounded label set.
+        // Unknown methods collapse to "_OTHER" so arbitrary verbs cannot mint series.
+        let metric_method = if (eq_sv(method_label, "OTHER")) { "_OTHER" } else { method_label };
         var mtags: Tag[3] = [
-            Tag.str("method", method_label),
-            Tag.str("route", route_label),
-            Tag.str("status_class", sclass),
+            Tag.str("http.request.method", metric_method),
+            Tag.str("http.route", route_label),
+            Tag.i64("http.response.status_code", status_code as i64),
         ];
-        metrics.requests_total.inc(mtags[..]);
-        metrics.request_duration_ms.record(elapsed_ms, mtags[..]);
+        metrics.request_duration.record(elapsed_secs, mtags[..]);
     }
 
     if (!cfg.request_id_header.is_empty() && is_valid_header_value(req_id.view())) {
@@ -630,89 +603,151 @@ pub fn install_ops_with_logger(
 // PrometheusMetricStore & MetricListener Lifecycle
 // ----------------------------------------------------------------------------
 
-const PROM_BUCKET_COUNT: usize = 12;
+/// OTel semantic-convention bucket bounds for `http.server.request.duration` (seconds).
+const SECONDS_BOUNDS: f64[14] = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0];
 
-fn prom_bucket_bound(idx: usize): f64 {
-    return match idx {
-        0 => 1.0,
-        1 => 5.0,
-        2 => 10.0,
-        3 => 25.0,
-        4 => 50.0,
-        5 => 100.0,
-        6 => 250.0,
-        7 => 500.0,
-        8 => 1000.0,
-        9 => 2500.0,
-        10 => 5000.0,
-        _ => 10000.0,
-    };
+/// Bucket bounds for histograms recorded in milliseconds (unit `"ms"`).
+const MS_BOUNDS: f64[12] = [1.0, 5.0, 10.0, 25.0, 50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0];
+
+/// Label key of the single per-family overflow series (OTel cardinality-limit convention).
+const OVERFLOW_LABEL_KEY: StringView = "otel_metric_overflow=\"true\"";
+
+/// Most tags ordered on the stack when building a label key; more fall back to a heap index list.
+const MAX_STACK_TAGS: usize = 16;
+
+fn histogram_bounds_for_unit(unit: StringView): ArrayList<f64> {
+    var out = ArrayList<f64>.new();
+    if (eq_sv(unit, "ms")) {
+        var i: usize = 0;
+        while (i < 12) {
+            out.push(MS_BOUNDS[i]);
+            i += 1;
+        }
+    } else {
+        var i: usize = 0;
+        while (i < 14) {
+            out.push(SECONDS_BOUNDS[i]);
+            i += 1;
+        }
+    }
+    return move out;
 }
 
-fn prom_bucket_label(idx: usize): StringView {
-    return match idx {
-        0 => "1",
-        1 => "5",
-        2 => "10",
-        3 => "25",
-        4 => "50",
-        5 => "100",
-        6 => "250",
-        7 => "500",
-        8 => "1000",
-        9 => "2500",
-        10 => "5000",
-        _ => "10000",
-    };
+fn is_prom_name_byte(ch: u8, allow_colon: bool): bool {
+    return (ch >= b'a' && ch <= b'z') || (ch >= b'A' && ch <= b'Z') || (ch >= b'0' && ch <= b'9') || ch == b'_' || (allow_colon && ch == b':');
+}
+
+fn sanitize_prom_name(raw: StringView, allow_colon: bool, fallback: StringView): String {
+    var out = String.with_capacity(raw.byte_len() + 1);
+    let b = raw.bytes();
+    if (b.len() == 0) {
+        out.push_str(fallback);
+        return move out;
+    }
+    if (b[0] >= b'0' && b[0] <= b'9') {
+        out.push_str("_");
+    }
+    var i: usize = 0;
+    var run_start: usize = 0;
+    while (i < b.len()) {
+        if (!is_prom_name_byte(b[i], allow_colon)) {
+            if (i > run_start) {
+                out.push_utf8_lossy(b[run_start..i]);
+            }
+            out.push_str("_");
+            run_start = i + 1;
+        }
+        i += 1;
+    }
+    if (b.len() > run_start) {
+        out.push_utf8_lossy(b[run_start..b.len()]);
+    }
+    return move out;
 }
 
 fn sanitize_prom_metric_name(raw: StringView): String {
-    var out = ArrayList<u8>.with_capacity(raw.byte_len());
-    let b = raw.bytes();
-    var i: usize = 0;
-    while (i < b.len()) {
-        let ch = b[i];
-        let valid = (ch >= b'a' && ch <= b'z') || (ch >= b'A' && ch <= b'Z') || (ch >= b'0' && ch <= b'9') || ch == b'_' || ch == b':';
-        if (valid) {
-            if (i == 0 && ch >= b'0' && ch <= b'9') {
-                out.push(b'_');
-            }
-            out.push(ch);
-        } else {
-            out.push(b'_');
-        }
-        i += 1;
-    }
-    if (out.is_empty()) {
-        return String.from("weft_metric");
-    }
-    return String.from_utf8_lossy(out.as_slice());
+    return sanitize_prom_name(raw, true, "weft_metric");
 }
 
 fn sanitize_prom_label_name(raw: StringView): String {
-    var out = ArrayList<u8>.with_capacity(raw.byte_len());
-    let b = raw.bytes();
-    var i: usize = 0;
-    while (i < b.len()) {
-        let ch = b[i];
-        let valid = (ch >= b'a' && ch <= b'z') || (ch >= b'A' && ch <= b'Z') || (ch >= b'0' && ch <= b'9') || ch == b'_';
-        if (valid) {
-            if (i == 0 && ch >= b'0' && ch <= b'9') {
-                out.push(b'_');
-            }
-            out.push(ch);
-        } else {
-            out.push(b'_');
-        }
-        i += 1;
-    }
-    if (out.is_empty()) {
-        return String.from("label");
-    }
-    return String.from_utf8_lossy(out.as_slice());
+    return sanitize_prom_name(raw, false, "label");
 }
 
-fn push_prom_escaped_value(dst: &mut String, val: StringView) {
+fn ends_with_sv(s: StringView, suffix: StringView): bool {
+    let sb = s.bytes();
+    let fb = suffix.bytes();
+    if (fb.len() > sb.len()) {
+        return false;
+    }
+    return eq_sv(s.slice(sb.len() - fb.len(), sb.len()), suffix);
+}
+
+/// Prometheus family name for an instrument: sanitized name + unit suffix (`s` -> `_seconds`,
+/// `ms` -> `_milliseconds`, `By` -> `_bytes`) + `_total` for counters (OpenMetrics naming).
+fn prom_family_name(info: &metric::InstrumentInfo): String {
+    var name = sanitize_prom_metric_name(info.name.view());
+    let unit = info.unit.view();
+    let suffix: StringView = if (eq_sv(unit, "s")) {
+        "_seconds"
+    } else if (eq_sv(unit, "ms")) {
+        "_milliseconds"
+    } else if (eq_sv(unit, "By")) {
+        "_bytes"
+    } else {
+        ""
+    };
+    if (suffix.byte_len() > 0 && !ends_with_sv(name.view(), suffix)) {
+        name.push_str(suffix);
+    }
+    let is_counter = info.kind == metric::InstrumentKind.counter_u64 || info.kind == metric::InstrumentKind.counter_f64;
+    if (is_counter && !ends_with_sv(name.view(), "_total")) {
+        name.push_str("_total");
+    }
+    return move name;
+}
+
+const LABEL_STACK_BYTES: usize = 192;
+
+/// Label-key scratch buffer: stack bytes first, spilling to the heap only for long label sets, so the
+/// `on_metric` hot path builds its lookup key without allocating.
+struct LabelBuf {
+    stack: u8[192];
+    len: usize;
+    heap: ArrayList<u8>;
+    spilled: bool;
+}
+
+fn LabelBuf.new(): Self {
+    return LabelBuf { stack: [0; 192], len: 0, heap: ArrayList<u8>.new(), spilled: false };
+}
+
+fn LabelBuf.push_bytes(self: &mut Self, b: Slice<u8>) {
+    if (!self.spilled) {
+        if (self.len + b.len() <= LABEL_STACK_BYTES) {
+            slice::copy_from((&mut self.stack)[self.len..self.len + b.len()], b);
+            self.len += b.len();
+            return;
+        }
+        self.heap = ArrayList<u8>.with_capacity(self.len + b.len() + 64);
+        self.heap.extend_from_slice((&self.stack)[0..self.len]);
+        self.spilled = true;
+    }
+    self.heap.extend_from_slice(b);
+}
+
+fn LabelBuf.push_str(self: &mut Self, s: StringView) {
+    self.push_bytes(s.bytes());
+}
+
+/// The built key. Every byte came from a `StringView` (UTF-8) or ASCII escapes / digits.
+fn LabelBuf.view(self: &Self): StringView from self {
+    let bytes = if (self.spilled) { self.heap.as_slice() } else { (&self.stack)[0..self.len] };
+    unsafe {
+        return StringView.from_utf8_unchecked(bytes);
+    }
+}
+
+fn push_prom_escaped_value(dst: &mut LabelBuf, val: StringView) {
     let b = val.bytes();
     var i: usize = 0;
     var run_start: usize = 0;
@@ -720,7 +755,7 @@ fn push_prom_escaped_value(dst: &mut String, val: StringView) {
         let ch = b[i];
         if (ch == b'\\' || ch == b'"' || ch == b'\n') {
             if (i > run_start) {
-                dst.push_str(String.from_utf8_lossy(b[run_start..i]).view());
+                dst.push_bytes(b[run_start..i]);
             }
             if (ch == b'\\') {
                 dst.push_str("\\\\");
@@ -729,14 +764,12 @@ fn push_prom_escaped_value(dst: &mut String, val: StringView) {
             } else {
                 dst.push_str("\\n");
             }
-            i += 1;
-            run_start = i;
-        } else {
-            i += 1;
+            run_start = i + 1;
         }
+        i += 1;
     }
     if (i > run_start) {
-        dst.push_str(String.from_utf8_lossy(b[run_start..i]).view());
+        dst.push_bytes(b[run_start..i]);
     }
 }
 
@@ -748,149 +781,278 @@ fn push_prom_help_escaped(dst: &mut String, val: StringView) {
         let ch = b[i];
         if (ch == b'\\' || ch == b'\n') {
             if (i > run_start) {
-                dst.push_str(String.from_utf8_lossy(b[run_start..i]).view());
+                dst.push_utf8_lossy(b[run_start..i]);
             }
             if (ch == b'\\') {
                 dst.push_str("\\\\");
             } else {
                 dst.push_str("\\n");
             }
-            i += 1;
-            run_start = i;
-        } else {
-            i += 1;
+            run_start = i + 1;
         }
+        i += 1;
     }
     if (i > run_start) {
-        dst.push_str(String.from_utf8_lossy(b[run_start..i]).view());
+        dst.push_utf8_lossy(b[run_start..i]);
     }
 }
 
-fn diag_value_to_string(v: &DiagValue): String {
+fn push_i64_dec(dst: &mut String, value: i64) {
+    if (value < 0) {
+        dst.push_str("-");
+        push_u64_dec(dst, ((0 - (value + 1)) as u64) + 1);
+    } else {
+        push_u64_dec(dst, value as u64);
+    }
+}
+
+/// Writes `value` in decimal into `out` (right-aligned); returns the first digit's index.
+fn u64_digits(value: u64, out: &mut u8[24]): usize {
+    var pos: usize = 24;
+    var v = value;
+    while (true) {
+        pos -= 1;
+        out[pos] = b'0' + ((v % 10) as u8);
+        v = v / 10;
+        if (v == 0) {
+            break;
+        }
+    }
+    return pos;
+}
+
+fn label_push_u64(dst: &mut LabelBuf, value: u64) {
+    var digits: u8[24] = [0; 24];
+    let start = u64_digits(value, &mut digits);
+    dst.push_bytes((&digits)[start..24]);
+}
+
+fn push_diag_value(dst: &mut LabelBuf, v: &DiagValue) {
     match *v {
         .i64 { value } => {
-            var s = String.new();
             if (value < 0) {
-                s.push_str("-");
-                let mag = ((0 - (value + 1)) as u64) + 1;
-                push_u64_dec(&mut s, mag);
+                dst.push_str("-");
+                label_push_u64(dst, ((0 - (value + 1)) as u64) + 1);
             } else {
-                push_u64_dec(&mut s, value as u64);
+                label_push_u64(dst, value as u64);
             }
-            return move s;
         },
         .u64 { value } => {
-            var s = String.new();
-            push_u64_dec(&mut s, value);
-            return move s;
+            label_push_u64(dst, value);
         },
         .f64 { value } => {
-            return format_f64_compact(value);
+            dst.push_str(format_f64_compact(value).view());
         },
         .bool { value } => {
-            if (value) {
-                return String.from("true");
-            }
-            return String.from("false");
+            dst.push_str(if (value) { "true" } else { "false" });
         },
         .str { value } => {
-            return String.from(value);
+            push_prom_escaped_value(dst, value);
         },
     }
 }
 
-fn format_prom_labels(tags: Slice<Tag>, force_overflow_route: bool): String {
-    var pairs = ArrayList<QueryParam>.new();
+fn push_prom_label_name(dst: &mut LabelBuf, raw: StringView) {
+    // Same mapping as `sanitize_prom_label_name` (OTel `http.route` -> `http_route`), written in
+    // place so semconv dotted keys cost no allocation.
+    let b = raw.bytes();
+    if (b.len() == 0) {
+        dst.push_str("label");
+        return;
+    }
+    if (b[0] >= b'0' && b[0] <= b'9') {
+        dst.push_str("_");
+    }
     var i: usize = 0;
-    var saw_route = false;
-    while (i < tags.len()) {
-        let k = sanitize_prom_label_name(tags[i].key);
-        if (force_overflow_route) {
-            if (eq_sv(k.view(), "route")) {
-                if (!saw_route) {
-                    pairs.push(QueryParam { key: move k, value: String.from("_overflow") });
-                    saw_route = true;
-                }
-                i += 1;
-                continue;
+    var run_start: usize = 0;
+    while (i < b.len()) {
+        if (!is_prom_name_byte(b[i], false)) {
+            if (i > run_start) {
+                dst.push_bytes(b[run_start..i]);
             }
+            dst.push_str("_");
+            run_start = i + 1;
         }
-        let v_owned = diag_value_to_string(&tags[i].value);
-        pairs.push(QueryParam { key: move k, value: move v_owned });
         i += 1;
     }
-    if (force_overflow_route && !saw_route) {
-        pairs.clear();
-        pairs.push(QueryParam { key: String.from("route"), value: String.from("_overflow") });
+    if (b.len() > run_start) {
+        dst.push_bytes(b[run_start..b.len()]);
     }
-    // Insertion sort by key for canonical label key ordering.
-    var a: usize = 1;
-    while (a < pairs.len()) {
-        var b = a;
-        while (b > 0 && cmp_sv(pairs[b - 1].key.view(), pairs[b].key.view()) > 0) {
-            let p1 = (&raw pairs[b - 1]).cast_mut();
-            let p2 = (&raw pairs[b]).cast_mut();
-            unsafe {
-                memory::swap(&mut *p1, &mut *p2);
-            }
-            b -= 1;
-        }
-        a += 1;
-    }
-    var out = String.new();
-    i = 0;
-    while (i < pairs.len()) {
-        if (i > 0) {
-            out.push_str(",");
-        }
-        out.push_str(pairs[i].key.view());
-        out.push_str("=\"");
-        push_prom_escaped_value(&mut out, pairs[i].value.view());
-        out.push_str("\"");
-        i += 1;
-    }
-    return move out;
 }
 
+fn push_label_pair(dst: &mut LabelBuf, tag: &Tag, first: bool) {
+    if (!first) {
+        dst.push_str(",");
+    }
+    push_prom_label_name(dst, tag.key);
+    dst.push_str("=\"");
+    push_diag_value(dst, &tag.value);
+    dst.push_str("\"");
+}
+
+/// Writes the canonical Prometheus label set (`k="v",...`, keys sorted, values escaped) for `tags`
+/// into `dst`. Allocation-free for <= 16 tags with valid label names and short values.
+fn build_label_key(tags: Slice<Tag>, dst: &mut LabelBuf) {
+    let n = tags.len();
+    if (n == 0) {
+        return;
+    }
+    if (n <= MAX_STACK_TAGS) {
+        var order: usize[16] = [0; 16];
+        var i: usize = 0;
+        while (i < n) {
+            var j = i;
+            while (j > 0 && cmp_sv(tags[order[j - 1]].key, tags[i].key) > 0) {
+                order[j] = order[j - 1];
+                j -= 1;
+            }
+            order[j] = i;
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            push_label_pair(dst, &tags[order[i]], i == 0);
+            i += 1;
+        }
+        return;
+    }
+    var order = ArrayList<usize>.with_capacity(n);
+    var i: usize = 0;
+    while (i < n) {
+        order.push(i);
+        i += 1;
+    }
+    order.as_mut_slice().sort_unstable_by(
+        fn(a: &usize, b: &usize): Ordering {
+            let c = cmp_sv(tags[*a].key, tags[*b].key);
+            if (c < 0) {
+                return .less;
+            }
+            if (c > 0) {
+                return .greater;
+            }
+            return .equal;
+        }
+    );
+    i = 0;
+    while (i < n) {
+        push_label_pair(dst, &tags[order[i]], i == 0);
+        i += 1;
+    }
+}
+
+/// One `(family, label set)` time series. Every value is an atomic so the hot path updates it under
+/// the store's shared read lock; only series / family creation takes the write lock.
 struct PromSeries {
     label_key: String;
-    counter_u64: u64;
-    float_val: f64;
-    gauge_i64: i64;
-    hist_buckets: u64[12];
-    hist_total_count: u64;
-    hist_sum: f64;
+    /// `counter_u64` value.
+    count: Atomic<u64>;
+    /// `f64` bits: `counter_f64` / `gauge_f64` value or histogram sum.
+    bits: Atomic<u64>;
+    /// `gauge_i64` value.
+    gauge: Atomic<i64>;
+    /// Histogram: non-cumulative counts per bound plus a trailing `+Inf` slot.
+    buckets: ArrayList<Atomic<u64>>;
 }
 
-fn PromSeries.new(label_key: String): Self {
+fn PromSeries.new(label_key: String, bucket_slots: usize): Self {
+    var buckets = ArrayList<Atomic<u64>>.with_capacity(bucket_slots);
+    var i: usize = 0;
+    while (i < bucket_slots) {
+        buckets.push(Atomic<u64>.new(0));
+        i += 1;
+    }
     return PromSeries {
         label_key: move label_key,
-        counter_u64: 0,
-        float_val: 0.0,
-        gauge_i64: 0,
-        hist_buckets: [0; 12],
-        hist_total_count: 0,
-        hist_sum: 0.0,
+        count: Atomic<u64>.new(0),
+        bits: Atomic<u64>.new(0.0.to_bits()),
+        gauge: Atomic<i64>.new(0),
+        buckets: move buckets,
     };
 }
 
+fn atomic_f64_add(a: &Atomic<u64>, delta: f64) {
+    var cur = a.load_explicit(.relaxed);
+    while (true) {
+        let next = (f64.from_bits(cur) + delta).to_bits();
+        match a.compare_exchange_weak_explicit(cur, next, .acq_rel, .relaxed) {
+            ok(_old) => {
+                return;
+            },
+            err(actual) => {
+                cur = actual;
+            },
+        }
+    }
+}
+
+fn PromSeries.record(self: &Self, bounds: &ArrayList<f64>, value: metric::MetricValue) {
+    match value {
+        .counter_u64 { delta } => {
+            discard self.count.fetch_add_wrapping_explicit(delta, .relaxed);
+        },
+        .counter_f64 { delta } => {
+            atomic_f64_add(&self.bits, delta);
+        },
+        .gauge_i64 { value: gv } => {
+            self.gauge.store_explicit(gv, .relaxed);
+        },
+        .gauge_f64 { value: gv } => {
+            self.bits.store_explicit(gv.to_bits(), .relaxed);
+        },
+        .histogram_f64 { value: sample } => {
+            var bi: usize = 0;
+            while (bi < bounds.len() && !(sample <= bounds[bi])) {
+                bi += 1;
+            }
+            if (bi < self.buckets.len()) {
+                discard self.buckets[bi].fetch_add_wrapping_explicit(1, .relaxed);
+            }
+            atomic_f64_add(&self.bits, sample);
+        },
+    }
+}
+
 struct PromFamily {
+    /// Exposition name (sanitized, unit / `_total` suffixed).
     name: String;
     description: String;
     kind: metric::InstrumentKind;
+    /// Histogram upper bounds (empty for other kinds).
+    bounds: ArrayList<f64>;
+    index: Map<String, usize>;
     series: ArrayList<PromSeries>;
+    overflow: usize?;
 }
 
-struct PromStoreInner {
+/// Binds an instrument's `InstrumentInfo` address to its family; `raw_name` + `kind` guard against
+/// a freed instrument's address being reused by a different one.
+struct InfoBinding {
+    addr: usize;
+    raw_name: String;
+    kind: metric::InstrumentKind;
+    family: usize;
+}
+
+/// SAFETY: plain owned data; shared through `RwLock` (readers only touch `Atomic` series fields).
+struct PromStoreInner impl unsafe Share, unsafe Transfer {
     max_series: usize;
     total_series: usize;
     families: ArrayList<PromFamily>;
+    /// Instrument bindings; instruments are few (created at setup), so a linear address scan beats
+    /// hashing on the hot path.
+    by_info: ArrayList<InfoBinding>;
+    by_name: Map<String, usize>;
 }
 
-fn PromStoreInner.find_family(self: &mut Self, name: StringView): usize? {
+fn info_addr(info: &metric::InstrumentInfo): usize {
+    return (&raw *info).addr();
+}
+
+fn PromStoreInner.binding_slot(self: &Self, addr: usize): usize? {
     var i: usize = 0;
-    while (i < self.families.len()) {
-        if (eq_sv(self.families[i].name.view(), name)) {
+    while (i < self.by_info.len()) {
+        if (self.by_info[i].addr == addr) {
             return i;
         }
         i += 1;
@@ -898,135 +1060,171 @@ fn PromStoreInner.find_family(self: &mut Self, name: StringView): usize? {
     return null;
 }
 
-fn PromFamily.find_series(self: &mut Self, label_key: StringView): usize? {
-    var i: usize = 0;
-    while (i < self.series.len()) {
-        if (eq_sv(self.series[i].label_key.view(), label_key)) {
-            return i;
+fn PromStoreInner.lookup_family(self: &Self, info: &metric::InstrumentInfo): usize? {
+    if let bi = self.binding_slot(info_addr(info)) {
+        let b = &self.by_info[bi];
+        if (b.kind == info.kind && eq_sv(b.raw_name.view(), info.name.view())) {
+            return b.family;
         }
-        i += 1;
     }
     return null;
+}
+
+/// Family index for `info`, creating it; `null` when the exposition name is already taken by an
+/// instrument of a different kind (the observation is dropped rather than corrupting a family).
+fn PromStoreInner.ensure_family(self: &mut Self, info: &metric::InstrumentInfo): usize? {
+    if let fi = self.lookup_family(info) {
+        return fi;
+    }
+    let name = prom_family_name(info);
+    var fam_idx: usize = 0;
+    if let existing = self.by_name.get_str(name.view()) {
+        fam_idx = *existing;
+        if (self.families[fam_idx].kind != info.kind) {
+            return null;
+        }
+    } else {
+        let bounds = if (info.kind == metric::InstrumentKind.histogram_f64) {
+            histogram_bounds_for_unit(info.unit.view())
+        } else {
+            ArrayList<f64>.new()
+        };
+        fam_idx = self.families.len();
+        discard self.by_name.insert(String.from(name.view()), fam_idx);
+        self.families.push(
+            PromFamily {
+                name: move name,
+                description: String.from(info.description.view()),
+                kind: info.kind,
+                bounds: move bounds,
+                index: Map<String, usize>.new(),
+                series: ArrayList<PromSeries>.new(),
+                overflow: null,
+            }
+        );
+    }
+    let addr = info_addr(info);
+    let binding = InfoBinding {
+        addr: addr,
+        raw_name: String.from(info.name.view()),
+        kind: info.kind,
+        family: fam_idx,
+    };
+    if let bi = self.binding_slot(addr) {
+        // A freed instrument's address was reused by a different instrument: rebind.
+        self.by_info[bi] = move binding;
+    } else {
+        self.by_info.push(move binding);
+    }
+    return fam_idx;
+}
+
+fn PromStoreInner.ensure_series(self: &mut Self, fi: usize, key: String): usize {
+    if let si = self.families[fi].index.get_str(key.view()) {
+        return *si;
+    }
+    let slots = if (self.families[fi].kind == metric::InstrumentKind.histogram_f64) {
+        self.families[fi].bounds.len() + 1
+    } else {
+        0 as usize
+    };
+    if (self.total_series < self.max_series) {
+        let fam = &mut self.families[fi];
+        let si = fam.series.len();
+        discard fam.index.insert(String.from(key.view()), si);
+        fam.series.push(PromSeries.new(move key, slots));
+        self.total_series += 1;
+        return si;
+    }
+    let fam = &mut self.families[fi];
+    if let ov = fam.overflow {
+        return ov;
+    }
+    // One overflow series per family beyond `max_series`; it is not counted in `total_series`.
+    let si = fam.series.len();
+    fam.series.push(PromSeries.new(String.from(OVERFLOW_LABEL_KEY), slots));
+    fam.overflow = si;
+    return si;
 }
 
 /// Bounded thread-safe Prometheus `MetricListener` with `max_metric_series` cardinality cap.
 ///
-/// SAFETY: All mutable family/series state is protected by `mu: Mutex<PromStoreInner>`.
+/// Hot path (`on_metric` on an existing series): one label-key build, a shared read lock, two hash
+/// lookups and atomic updates; the write lock is taken only to create a family or series. Once
+/// `max_series` label sets exist, new label sets of a family collapse into one
+/// `otel_metric_overflow="true"` series.
+///
+/// SAFETY: family / series structure is guarded by `lock`; series values are atomics.
 pub struct PrometheusMetricStore impl listener::MetricListener, InjectField, unsafe Share, unsafe Transfer {
-    mu: Mutex<PromStoreInner>;
+    lock: RwLock<PromStoreInner>;
 }
 
 /// Creates a `PrometheusMetricStore` enforcing `max_series` unique label sets (default `4096` if 0).
 pub fn PrometheusMetricStore.new(max_series: usize): Self {
     let cap = if (max_series == 0) { 4096 as usize } else { max_series };
     return PrometheusMetricStore {
-        mu: Mutex<PromStoreInner>.new(
+        lock: RwLock<PromStoreInner>.new(
             PromStoreInner {
                 max_series: cap,
                 total_series: 0,
                 families: ArrayList<PromFamily>.new(),
+                by_info: ArrayList<InfoBinding>.new(),
+                by_name: Map<String, usize>.new(),
             }
         ),
     };
 }
 
-/// Returns the total number of distinct metric series currently tracked.
+/// Returns the number of distinct (non-overflow) metric series currently tracked.
 pub fn PrometheusMetricStore.series_count(self: &Self): usize {
-    let g = self.mu.lock();
+    let g = self.lock.read();
     return g.get().total_series;
 }
 
-/// Records one `std::diag::metric` observation under the store mutex with cardinality capping.
+/// Records one `std::diag::metric` observation with cardinality capping.
 pub fn PrometheusMetricStore.on_metric(
     self: &Self,
     info: &metric::InstrumentInfo,
     value: metric::MetricValue,
     tags: Slice<Tag>
 ) {
-    let clean_name = sanitize_prom_metric_name(info.name.view());
-    let lkey = format_prom_labels(tags, false);
-    var guard = self.mu.lock();
-    let st = guard.get_mut();
-
-    var fam_idx: usize = 0;
-    if let fi = st.find_family(clean_name.view()) {
-        fam_idx = fi;
-    } else {
-        st.families.push(
-            PromFamily {
-                name: move clean_name,
-                description: String.from(info.description.view()),
-                kind: info.kind,
-                series: ArrayList<PromSeries>.new(),
+    var key = LabelBuf.new();
+    build_label_key(tags, &mut key);
+    {
+        let g = self.lock.read();
+        let st = g.get();
+        if let fi = st.lookup_family(info) {
+            let fam = &st.families[fi];
+            if let si = fam.index.get_str(key.view()) {
+                fam.series[*si].record(&fam.bounds, value);
+                return;
             }
-        );
-        fam_idx = st.families.len() - 1;
-    }
-
-    var s_idx: usize = 0;
-    var found = false;
-    if let si = st.families[fam_idx].find_series(lkey.view()) {
-        s_idx = si;
-        found = true;
-    } else if (st.total_series < st.max_series) {
-        st.families[fam_idx].series.push(PromSeries.new(move lkey));
-        s_idx = st.families[fam_idx].series.len() - 1;
-        st.total_series += 1;
-        found = true;
-    }
-
-    if (!found) {
-        let ov_key = format_prom_labels(tags, true);
-        if let si = st.families[fam_idx].find_series(ov_key.view()) {
-            s_idx = si;
-        } else {
-            let pure_ov = String.from("route=\"_overflow\"");
-            if let si2 = st.families[fam_idx].find_series(pure_ov.view()) {
-                s_idx = si2;
-            } else {
-                // Allow at most one _overflow series per family beyond max_series.
-                st.families[fam_idx].series.push(PromSeries.new(move pure_ov));
-                s_idx = st.families[fam_idx].series.len() - 1;
-                st.total_series += 1;
+            if (st.total_series >= st.max_series) {
+                if let ov = fam.overflow {
+                    fam.series[ov].record(&fam.bounds, value);
+                    return;
+                }
             }
         }
     }
-
-    let ser = &mut st.families[fam_idx].series[s_idx];
-    match value {
-        .counter_u64 { delta } => {
-            ser.counter_u64 += delta;
-        },
-        .counter_f64 { delta } => {
-            ser.float_val += delta;
-        },
-        .gauge_i64 { value: gv } => {
-            ser.gauge_i64 = gv;
-        },
-        .gauge_f64 { value: gv } => {
-            ser.float_val = gv;
-        },
-        .histogram_f64 { value: sample } => {
-            ser.hist_total_count += 1;
-            ser.hist_sum += sample;
-            var bi: usize = 0;
-            while (bi < PROM_BUCKET_COUNT) {
-                if (sample <= prom_bucket_bound(bi)) {
-                    ser.hist_buckets[bi] += 1;
-                }
-                bi += 1;
-            }
-        },
+    var wg = self.lock.write();
+    let st = wg.get_mut();
+    if let fi = st.ensure_family(info) {
+        let si = st.ensure_series(fi, String.from(key.view()));
+        let fam = &st.families[fi];
+        fam.series[si].record(&fam.bounds, value);
     }
 }
 
 fn append_prom_series_name_with_labels(
     dst: &mut String,
     name: StringView,
+    suffix: StringView,
     labels: StringView,
     extra_le: StringView?
 ) {
     dst.push_str(name);
+    dst.push_str(suffix);
     let has_l = labels.byte_len() > 0;
     if let le = extra_le {
         dst.push_str("{");
@@ -1044,45 +1242,100 @@ fn append_prom_series_name_with_labels(
     }
 }
 
-/// Renders all collected metrics in deterministic sorted Prometheus text exposition format (`0.0.4`).
-pub fn PrometheusMetricStore.render_prometheus(self: &Self): String {
-    var guard = self.mu.lock();
-    let st = guard.get_mut();
-    // Sort families by name.
-    var fi: usize = 1;
-    while (fi < st.families.len()) {
-        var fj = fi;
-        while (fj > 0 && cmp_sv(st.families[fj - 1].name.view(), st.families[fj].name.view()) > 0) {
-            let f1 = (&raw st.families[fj - 1]).cast_mut();
-            let f2 = (&raw st.families[fj]).cast_mut();
-            unsafe {
-                memory::swap(&mut *f1, &mut *f2);
+fn cmp_to_ordering(c: i32): Ordering {
+    if (c < 0) {
+        return .less;
+    }
+    if (c > 0) {
+        return .greater;
+    }
+    return .equal;
+}
+
+fn render_series(out: &mut String, fam: &PromFamily, ser: &PromSeries) {
+    let labels = ser.label_key.view();
+    match fam.kind {
+        .counter_u64 => {
+            append_prom_series_name_with_labels(out, fam.name.view(), "", labels, null);
+            out.push_str(" ");
+            push_u64_dec(out, ser.count.load_explicit(.relaxed));
+            out.push_str("\n");
+        },
+        .counter_f64 => {
+            append_prom_series_name_with_labels(out, fam.name.view(), "", labels, null);
+            out.push_str(" ");
+            out.push_str(format_f64_compact(f64.from_bits(ser.bits.load_explicit(.relaxed))).view());
+            out.push_str("\n");
+        },
+        .gauge_i64 => {
+            append_prom_series_name_with_labels(out, fam.name.view(), "", labels, null);
+            out.push_str(" ");
+            push_i64_dec(out, ser.gauge.load_explicit(.relaxed));
+            out.push_str("\n");
+        },
+        .gauge_f64 => {
+            append_prom_series_name_with_labels(out, fam.name.view(), "", labels, null);
+            out.push_str(" ");
+            out.push_str(format_f64_compact(f64.from_bits(ser.bits.load_explicit(.relaxed))).view());
+            out.push_str("\n");
+        },
+        .histogram_f64 => {
+            // Cumulative buckets; `_count` is the `+Inf` bucket so the two always agree.
+            var cumulative: u64 = 0;
+            var bi: usize = 0;
+            while (bi < fam.bounds.len()) {
+                cumulative += ser.buckets[bi].load_explicit(.relaxed);
+                let le = format_f64_compact(fam.bounds[bi]);
+                append_prom_series_name_with_labels(out, fam.name.view(), "_bucket", labels, le.view());
+                out.push_str(" ");
+                push_u64_dec(out, cumulative);
+                out.push_str("\n");
+                bi += 1;
             }
-            fj -= 1;
-        }
+            if (bi < ser.buckets.len()) {
+                cumulative += ser.buckets[bi].load_explicit(.relaxed);
+            }
+            append_prom_series_name_with_labels(out, fam.name.view(), "_bucket", labels, "+Inf");
+            out.push_str(" ");
+            push_u64_dec(out, cumulative);
+            out.push_str("\n");
+
+            append_prom_series_name_with_labels(out, fam.name.view(), "_sum", labels, null);
+            out.push_str(" ");
+            out.push_str(format_f64_compact(f64.from_bits(ser.bits.load_explicit(.relaxed))).view());
+            out.push_str("\n");
+
+            append_prom_series_name_with_labels(out, fam.name.view(), "_count", labels, null);
+            out.push_str(" ");
+            push_u64_dec(out, cumulative);
+            out.push_str("\n");
+        },
+    }
+}
+
+/// Renders all collected metrics in deterministic sorted Prometheus text exposition format (`0.0.4`).
+/// Holds only the shared read lock, so recording continues while a scrape renders.
+pub fn PrometheusMetricStore.render_prometheus(self: &Self): String {
+    let g = self.lock.read();
+    let st = g.get();
+    var fam_order = ArrayList<usize>.with_capacity(st.families.len());
+    var fi: usize = 0;
+    while (fi < st.families.len()) {
+        fam_order.push(fi);
         fi += 1;
     }
+    fam_order.as_mut_slice().sort_unstable_by(
+        fn(a: &usize, b: &usize): Ordering {
+            return cmp_to_ordering(cmp_sv(st.families[*a].name.view(), st.families[*b].name.view()));
+        }
+    );
 
     var out = String.new();
-    var i: usize = 0;
-    while (i < st.families.len()) {
-        let fam = &mut st.families[i];
-        // Sort series by label_key.
-        var si: usize = 1;
-        while (si < fam.series.len()) {
-            var sj = si;
-            while (sj > 0 && cmp_sv(fam.series[sj - 1].label_key.view(), fam.series[sj].label_key.view()) > 0) {
-                let s1 = (&raw fam.series[sj - 1]).cast_mut();
-                let s2 = (&raw fam.series[sj]).cast_mut();
-                unsafe {
-                    memory::swap(&mut *s1, &mut *s2);
-                }
-                sj -= 1;
-            }
-            si += 1;
-        }
+    var oi: usize = 0;
+    while (oi < fam_order.len()) {
+        let fam = &st.families[fam_order[oi]];
+        oi += 1;
         if (fam.series.is_empty()) {
-            i += 1;
             continue;
         }
         if (!fam.description.is_empty()) {
@@ -1105,114 +1358,22 @@ pub fn PrometheusMetricStore.render_prometheus(self: &Self): String {
         out.push_str(type_str);
         out.push_str("\n");
 
-        var s_idx: usize = 0;
-        while (s_idx < fam.series.len()) {
-            let ser = &fam.series[s_idx];
-            match fam.kind {
-                .counter_u64 => {
-                    append_prom_series_name_with_labels(
-                        &mut out,
-                        fam.name.view(),
-                        ser.label_key.view(),
-                        null
-                    );
-                    out.push_str(" ");
-                    push_u64_dec(&mut out, ser.counter_u64);
-                    out.push_str("\n");
-                },
-                .counter_f64 => {
-                    append_prom_series_name_with_labels(
-                        &mut out,
-                        fam.name.view(),
-                        ser.label_key.view(),
-                        null
-                    );
-                    out.push_str(" ");
-                    out.push_str(format_f64_compact(ser.float_val).view());
-                    out.push_str("\n");
-                },
-                .gauge_i64 => {
-                    append_prom_series_name_with_labels(
-                        &mut out,
-                        fam.name.view(),
-                        ser.label_key.view(),
-                        null
-                    );
-                    out.push_str(" ");
-                    if (ser.gauge_i64 < 0) {
-                        out.push_str("-");
-                        let mag = ((0 - (ser.gauge_i64 + 1)) as u64) + 1;
-                        push_u64_dec(&mut out, mag);
-                    } else {
-                        push_u64_dec(&mut out, ser.gauge_i64 as u64);
-                    }
-                    out.push_str("\n");
-                },
-                .gauge_f64 => {
-                    append_prom_series_name_with_labels(
-                        &mut out,
-                        fam.name.view(),
-                        ser.label_key.view(),
-                        null
-                    );
-                    out.push_str(" ");
-                    out.push_str(format_f64_compact(ser.float_val).view());
-                    out.push_str("\n");
-                },
-                .histogram_f64 => {
-                    var bkt_name = String.from(fam.name.view());
-                    bkt_name.push_str("_bucket");
-                    var bi: usize = 0;
-                    while (bi < PROM_BUCKET_COUNT) {
-                        append_prom_series_name_with_labels(
-                            &mut out,
-                            bkt_name.view(),
-                            ser.label_key.view(),
-                            prom_bucket_label(bi)
-                        );
-                        out.push_str(" ");
-                        push_u64_dec(&mut out, ser.hist_buckets[bi]);
-                        out.push_str("\n");
-                        bi += 1;
-                    }
-                    append_prom_series_name_with_labels(
-                        &mut out,
-                        bkt_name.view(),
-                        ser.label_key.view(),
-                        "+Inf"
-                    );
-                    out.push_str(" ");
-                    push_u64_dec(&mut out, ser.hist_total_count);
-                    out.push_str("\n");
-
-                    var sum_name = String.from(fam.name.view());
-                    sum_name.push_str("_sum");
-                    append_prom_series_name_with_labels(
-                        &mut out,
-                        sum_name.view(),
-                        ser.label_key.view(),
-                        null
-                    );
-                    out.push_str(" ");
-                    out.push_str(format_f64_compact(ser.hist_sum).view());
-                    out.push_str("\n");
-
-                    var cnt_name = String.from(fam.name.view());
-                    cnt_name.push_str("_count");
-                    append_prom_series_name_with_labels(
-                        &mut out,
-                        cnt_name.view(),
-                        ser.label_key.view(),
-                        null
-                    );
-                    out.push_str(" ");
-                    push_u64_dec(&mut out, ser.hist_total_count);
-                    out.push_str("\n");
-                },
-            }
-            s_idx += 1;
+        var ser_order = ArrayList<usize>.with_capacity(fam.series.len());
+        var si: usize = 0;
+        while (si < fam.series.len()) {
+            ser_order.push(si);
+            si += 1;
         }
-        i += 1;
+        ser_order.as_mut_slice().sort_unstable_by(
+            fn(a: &usize, b: &usize): Ordering {
+                return cmp_to_ordering(cmp_sv(fam.series[*a].label_key.view(), fam.series[*b].label_key.view()));
+            }
+        );
+        var k: usize = 0;
+        while (k < ser_order.len()) {
+            render_series(&mut out, fam, &fam.series[ser_order[k]]);
+            k += 1;
+        }
     }
     return move out;
 }
@@ -1722,4 +1883,61 @@ pub fn mount_metrics_endpoint(
         }
     );
     return ok();
+}
+
+// ----------------------------------------------------------------------------
+// Micro-benchmarks (`clynx bench on_metric`)
+// ----------------------------------------------------------------------------
+
+const BENCH_ROUTES: usize = 16;
+
+fn bench_route(i: usize): StringView {
+    return match i % BENCH_ROUTES {
+        0 => "/api/v1/todos",
+        1 => "/api/v1/todos/{id}",
+        2 => "/api/v1/users",
+        3 => "/api/v1/users/{id}",
+        4 => "/api/v1/orders",
+        5 => "/api/v1/orders/{id}",
+        6 => "/api/v1/orders/{id}/items",
+        7 => "/api/v1/items/{id}",
+        8 => "/health/live",
+        9 => "/health/ready",
+        10 => "/metrics",
+        11 => "/api/v1/login",
+        12 => "/api/v1/logout",
+        13 => "/api/v1/search",
+        14 => "/api/v1/upload",
+        _ => "_unmatched",
+    };
+}
+
+bench "on_metric histogram 3 tags 16 routes" (b: &mut test::Bencher) {
+    let store = PrometheusMetricStore.new(4096);
+    let meter = metric::Meter.new("bench", "1");
+    let hist = meter.histogram("http.server.request.duration", "s", "bench");
+    var i: usize = 0;
+    while (b.next()) {
+        var tags: Tag[3] = [
+            Tag.str("http.request.method", "GET"),
+            Tag.str("http.route", bench_route(i)),
+            Tag.i64("http.response.status_code", 200),
+        ];
+        store.on_metric(hist.info(), metric::MetricValue.histogram_f64 { value: 0.0042 }, tags[..]);
+        i += 1;
+    }
+    discard hint::black_box(store.series_count());
+}
+
+bench "on_metric gauge no tags" (b: &mut test::Bencher) {
+    let store = PrometheusMetricStore.new(4096);
+    let meter = metric::Meter.new("bench", "1");
+    let g = meter.gauge("http.server.active_requests", "1", "bench");
+    var v: i64 = 0;
+    while (b.next()) {
+        let empty: Tag[0] = [];
+        store.on_metric(g.info(), metric::MetricValue.gauge_i64 { value: v }, empty[..]);
+        v += 1;
+    }
+    discard hint::black_box(store.series_count());
 }

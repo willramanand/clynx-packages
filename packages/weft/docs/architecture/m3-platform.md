@@ -86,7 +86,7 @@ Client Request (HTTP/1.1, HTTPS, H2, H3)
   │
   ▼
 [Stage 5 — Route + App AfterHooks & Ops Finalization]
-  └─ Record http_server_requests_total + http_server_request_duration_ms (matched route template)
+  └─ Record http.server.request.duration (seconds, OTel semconv; matched route template)
   └─ Decrement http_server_active_requests, set SpanStatus, end Span
   └─ Emit redacted JSON access log via std::log::JsonLogger
 ```
@@ -469,18 +469,17 @@ pub fn span_context(ctx: &RequestContext): &trace::SpanContext? from ctx;
 ### 3.2 Built-in Metrics & Prometheus Exposition (`PrometheusMetricStore`)
 
 **Instruments (`Meter.new("weft.http.server", cfg.service_version.view())`)**:
-- `http_server_requests_total`: `Counter` with tags `method`, `route`, `status_class` (`"2xx"`, `"4xx"`, `"5xx"`) and/or `status` (bounded to known matched routes!).
-- `http_server_request_duration_ms`: `Histogram` with tags `method`, `route`, `status_class`.
-- `http_server_active_requests`: tracked via `Atomic<i64>` (`OpsMetrics`) + `Gauge` emission so concurrent active gauge never drifts under short-circuits (`inc` on entry, `dec` unconditionally on exit).
+- `http.server.request.duration` (unit `s`, OTel semconv; exposed as `http_server_request_duration_seconds`): `Histogram` with tags `http.request.method`, `http.route`, `http.response.status_code` (Prometheus label names `http_request_method`, `http_route`, `http_response_status_code`). Request count = histogram `_count` (no separate counter, per semconv).
+- `http.server.active_requests` (unit `{request}`): tracked via `Atomic<i64>` (`OpsMetrics`) + `Gauge` emission so concurrent active gauge never drifts under short-circuits (`inc` on entry, `dec` unconditionally on exit).
 - `http_server_ws_active_connections`: `Atomic<i64>` + `Gauge` for active WebSocket sessions.
 
 **Cardinality & Bounded Memory Invariants**:
 1. **Route Label Rule**: NEVER tag metrics with `ctx.req.uri.path`. Always use `ctx.route_pattern` when matched or `"_unmatched"` when unmatched (`404`).
-2. **Method Label Rule**: Normalize `Method.other` -> `"OTHER"` so arbitrary HTTP methods cannot blow up label cardinality.
+2. **Method Label Rule**: Normalize `Method.other` -> `"_OTHER"` (semconv) so arbitrary HTTP methods cannot blow up label cardinality.
 3. **`PrometheusMetricStore` (`impl MetricListener, unsafe Share, unsafe Transfer`)**:
    - Registered optionally via `diag::register_metric_listener_shared(store.clone())`, returning a `ListenerGuard` held inside a host-owned `LifecycleHook` state (`Mutex<ListenerGuard?>`); `on_stop` drops the `ListenerGuard` by assigning `*slot = null` to cleanly unregister the listener before `Host` teardown (never call `.detach()`!).
-   - Enforces `max_metric_series` (`4096` default): once unique `(name, label_key)` entries hit the cap, new unexpected label sets roll into `route="_overflow"` rather than allocating unbounded memory.
-   - Pre-defined histogram buckets (ms): `[1.0, 5.0, 10.0, 25.0, 50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0, +Inf]`.
+   - Enforces `max_metric_series` (`4096` default): once unique `(name, label_key)` entries hit the cap, new unexpected label sets roll into one per-family overflow series `otel_metric_overflow="true"` (OTel SDK convention) rather than allocating unbounded memory. Lookup = `Map` index per family under `RwLock` (read-lock fast path for existing series; atomics for values), not linear scan under a global lock.
+   - Histogram buckets: unit `s` -> semconv `[0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10, +Inf]`; unit `ms` -> `[1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, +Inf]`.
    - `render_prometheus(&self): String` escapes Prometheus label values (`\`, `"`, `\n`), writes deterministic sorted `# HELP` / `# TYPE` / sample lines.
    - Exposed at `OpsConfig.metrics_path` (`"/metrics"`, `GET`) when `expose_metrics_endpoint == true` with `Content-Type: text/plain; version=0.0.4; charset=utf-8` (and honors `metrics_require_auth` via `RouteMeta.require_auth` when enabled!).
 
