@@ -962,3 +962,60 @@ pub fn HostBuilder.ws_with<F: Fn(&mut WsSession, &Context): void + Share + Trans
 | Input struct mixes `@FromQuery` + `@FromServices` + `@FromPrincipal` | Compiles cleanly with zero `E0806`; OpenAPI emits only query parameter |
 | Docs title holds `</script>` / non-ASCII | HTML / JS-escaped losslessly; inline script pinned by CSP sha256, no `'unsafe-inline'` script |
 | `require_auth_by_default` with OpenAPI enabled | `/openapi.json` + `/docs` stay anonymous `200` unless `OpenApiConfig.require_auth` |
+
+---
+
+## 8. Implementation Notes (M3 done, 2026-12-11)
+
+### 8.1 What shipped
+
+| Slice | Code | Tests |
+|---|---|---|
+| S1 D11 auth | `src/auth.cx` (Principal, AuthError, JwtVerifier / JwtSigner, ApiKeyAuth, BasicAuth, CookieSessionManager + CSRF, AuthRegistry, AuthFilter, handler auth gate, D7 checks), `binding.cx` `@FromPrincipal`, `host.cx` `add_*_auth` | `tests/m3_auth.cx` |
+| S2 D12 ops | `src/ops.cx` (OpsMiddleware, PrometheusMetricStore, HealthRegistry single-flight + TTL), `src/proxy.cx` (trusted proxies), `host.cx` drain grace / logger | `tests/m3_ops.cx` |
+| S3 WebSocket | `src/ws.cx` (WsSession borrows, WsRouteConfig, origin policy, DI scope per session, 1001 close), `router.cx` WS meta | `tests/m3_ws.cx` |
+| S4 D10 OpenAPI | `src/openapi.cx`, `src/describe.cx` (typed response shapes), `router.cx` precedence | `tests/m3_openapi.cx`, `tests/route_precedence.cx` |
+| S5 showcase | `samples/todo_api` (below) | `samples/todo_api/tests/todo_api_test.cx` |
+
+**S5 `samples/todo_api`** (kept minimal, not the full §7.1 plan): one `ApiKeyAuth` scheme, key principal holds role
+`writer`, `@auth::RequireRole { roles: "writer" }` on every write, reads anonymous (no auth tags,
+`require_auth_by_default` off); `OpsConfig.with_service` + `expose_metrics_endpoint` + one `repo` readiness check;
+`OpenApiConfig` + `/docs` (`builtin_html`, no CDN); `hb.ws_with("/ws/todos", ...)` with the default same-origin
+policy. The M2 hand-rolled `AuthFilter` (hardcoded bearer tokens + a client-settable `todo_role` cookie, i.e. anyone
+could log in as writer) and the `/session` endpoint are gone.
+- **API key from config**: `todo.api_key` (`@Secret`, `@Length { min: 16 }`, no default). `ApiKeyAuth` is built at
+  configure time, so `configure_host` reads the key from an early `hb.config().build()` snapshot; config layers
+  must be added first (`add_config_sources` in `main`, `override_toml` / `override_env` in tests). Missing / short
+  key -> no key registered and `build()` fails on `TodoSettings` validation (tested). `config.toml` carries a
+  marked demo key for the loopback listener; env `TODO_TODO__API_KEY` overrides it (tested via `override_env`).
+- **Change feed is pull, not push**: each client text frame gets a `ChangeBatch { cursor, events }` of changes
+  since the previous reply (`ChangeFeed`, bounded to 256 events). Push needs a read that can time out without
+  killing the connection; on HTTP/1.1 a cancelled / timed-out read fires std's stream abort hook (same std gap as
+  §4.2 item 3, roadmap G3.5), so the session only reads without a deadline.
+- Tests: CRUD behind the key (401 without / wrong key, `X-API-Key` + `Authorization: ApiKey`), env key override +
+  missing / short key build failure, spec `apiKeyAuth` scheme + security on writes only + 401 / 403 docs, `/docs`
+  CSP, health live / ready, `/metrics` route-template labels, WS Origin 403 / 101 in memory, live cross-origin 403 +
+  feed round trip.
+
+### 8.2 Deviations from the design above
+
+- **Route precedence** (S4 review): order-independent, most specific wins per segment, static > `{param}` >
+  `{*wildcard}`; same-shape same-method routes -> `ConfigError(.ambiguous_route)`. Specificity is compared before
+  method, so a more specific `GET` reached by the `HEAD` -> `GET` fallback beats a less specific explicit `HEAD`
+  route (M2 doc §1.2, `tests/route_precedence.cx`).
+- **Ambient default true**: `AuthScheme.security_info`'s default (custom schemes) sets `ambient: true`, fail closed;
+  custom header-token schemes override with `ambient: false` (§4.3).
+- **SRI required for CDN docs**: `.swagger_cdn` / `.scalar_cdn` without `with_cdn_integrity` pins fail the build unless
+  `allow_unpinned_cdn()`; weft ships no default CDN URL / version; `builtin_html` is the default (§5.3).
+- **Empty auth lists rejected**: `auth.schemes` / `roles_all` / `roles_any` / `scopes` / `policy` tags whose CSV is
+  empty are a D7 `ConfigError`; at runtime (hand-wired `App`) they fail closed 401 / 403 (§2.6).
+- **Handler auth gate + registry ⇒ filter** invariants (S1 fix rounds, §2.6) and **`AuthSchemeInfo.ambient`** are
+  additions, not in the original plan.
+- **todo_api scope**: no JWT / cookie session / policy in the sample (covered by `tests/m3_*.cx`); pull feed (8.1).
+
+### 8.3 Follow-ups
+
+Tracked in `ROADMAP.md` "M3 follow-ups": bare-`App` raw `AtomicShared<AuthRegistry>` detection, API-key query form in
+the spec, std `UpDownCounter`, `url.scheme` / `error.type` metric attrs, trusted-proxy `proto=` / `host=`, allowed-hosts
+list (DNS rebinding), server-push feed after std G3.5, shared-bytes `ResponseBody`, std rows G0.6 / G2.6 / G3.5 /
+G3.6. Audit phase A (A1-A5) next.
