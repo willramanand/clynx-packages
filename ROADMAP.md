@@ -101,7 +101,9 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
       #1). Old thread / sync transport deleted. Work-stealing MT executor only if benches show idle cores. Gate:
       quiet-window bench new vs current server (plaintext, json, ~50 ms DB-bound @ ~10k conns: threads, RSS, p99) →
       no regression on CPU-bound paths, win on IO-bound; full http test suite ported; Linux + Windows. Weft D14 ports
-      onto it (weft = only user).
+      onto it (weft = only user). Server = one impl (industry norm: Kestrel, hyper, Go net/http). Client = keep BOTH
+      blocking `Client` + new async client (industry-expected pair: scripts / CLIs vs servers), sharing one
+      sans-IO protocol core.
 
 ## P — first-party packages (this repo)
 
