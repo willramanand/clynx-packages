@@ -15,15 +15,15 @@ Add dep `weft = { path = ".../clynx-packages/packages/weft" }` in `clynx.toml`. 
 
 | Old | New | Status |
 |---|---|---|
-| `std::http::App`, `RouteTemplate`, `RouteMeta`, `Next`, `MiddlewareFn`, `PipelineStage`, `PipelineOutcome`, `ConfigError`, `ConfigErrorKind` | `weft::App`, `weft::RouteTemplate`, … (same names) | planned (E2/E3) |
-| `std::http::RequestContext` | `weft::RequestContext` | planned (E2/E3) |
+| `std::http::App`, `RouteTemplate`, `RouteMeta`, `Next`, `MiddlewareFn`, `PipelineStage`, `PipelineOutcome`, `ConfigError`, `ConfigErrorKind` | `weft::App`, `weft::RouteTemplate`, … (same names) | main (`87e8a2307`, E2/E3) |
+| `std::http::RequestContext` | `weft::RequestContext` | main (`87e8a2307`, E2/E3) |
 | `RequestContext` is a plain struct | now a `ref struct`: use as local / `&mut` param only; cannot store in a struct field, static, or boxed closure | main (E1) |
-| `std::http::controller` (annotations `@controller::Get{..}` etc., `Json`, `Created`, `NoContent`, `HttpProblem`, `IntoResponse`, `ControllerGroup`, `register*`) | `weft::controller` (annotation form unchanged, `controller` now = `weft::controller`) | planned |
-| `std::http::middleware::{CorsConfig, apply_cors, SecurityHeadersConfig, apply_security_headers}` | `weft::middleware::*` | planned |
-| `std::http::static_files::{StaticConfig, StaticDir, StaticAssets}` | `weft::static_files::*` | planned |
-| `std::http::static_files::mime_for_path` | `std::http::types::mime_for_path` (stays in std, module moves) | planned |
-| `App.serve*`, `try_serve*`, `serve_tls*`, `serve_tls_reloadable`, `serve_listener` | same methods on `weft::App` | planned |
-| `std::http::h3::serve(app, …)`, `serve_with_drain`, `serve_endpoint*` taking `AtomicShared<App>` | `weft::h3::serve*` (same signatures); std h3 keeps closure-handler `serve_handler*` | main (E1) / planned |
+| `std::http::controller` (annotations `@controller::Get{..}` etc., `Json`, `Created`, `NoContent`, `HttpProblem`, `IntoResponse`, `ControllerGroup`, `register*`) | `weft::controller` (annotation form unchanged, `controller` now = `weft::controller`) | main (`87e8a2307`, E3) |
+| `std::http::middleware::{CorsConfig, apply_cors, SecurityHeadersConfig, apply_security_headers}` | `weft::middleware::*` | main (`87e8a2307`, E3) |
+| `std::http::static_files::{StaticConfig, StaticDir, StaticAssets}` | `weft::static_files::*` | main (`87e8a2307`, E3) |
+| `std::http::static_files::mime_for_path` | `std::http::types::mime_for_path` (stays in std, re-exported from `std::http`) | main (`87e8a2307`, E3) |
+| `App.serve*`, `try_serve*`, `serve_tls*`, `serve_tls_reloadable`, `serve_listener` | same methods on `weft::App` | main (`87e8a2307`, E3) |
+| `std::http::h3::serve(app, …)`, `serve_with_drain`, `serve_endpoint*` taking `AtomicShared<App>` | `weft::h3::serve*` (same signatures); std h3 keeps closure-handler `serve_handler*` | main (`87e8a2307`, E3) |
 | `std::http::ShutdownToken` | `std::http::server::ShutdownToken` (re-exported from `std::http`); later replaced by `std::context` (§4) | main (E1) |
 | `std::http::is_valid_header_name` / `_value` were `pub(std)` | now `pub` (additive) | main (E1) |
 | `ctx.body_was_read` (pub mutable field of `RequestContext`) | `ctx.body_was_read()` (read-only accessor; field gone) | main (E1) |

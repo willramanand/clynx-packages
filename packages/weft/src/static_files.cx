@@ -23,7 +23,7 @@ import std::http::message::Request;
 import std::http::message::Response;
 import std::http::types::Method;
 import std::http::types::Status;
-pub import std::http::static_files::mime_for_path;
+pub import std::http::types::mime_for_path;
 import std::io;
 import std::io::error::Error as IoError;
 import std::io::error::ErrorKind as IoErrorKind;

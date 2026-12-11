@@ -1,7 +1,6 @@
 # Weft state
 
-Current: M0 extraction. E0 + E1 + E2 merged.
-Next: E3 cairn std::http cleanup (delete moved framework code, relocate mime_for_path to std::http::types, migrate cairn transport tests, regen std-index) → E4 sign-off → M1–M3.
+Current: M0 extraction complete (cairn `87e8a2307`, 27 weft tests + 6x2 target checks green). Starting M1 (D7/D1/D2/D3: Host, DI, Typed Layered Config) → M2 → M3.
 
 Key paths:
 - Design: `docs/architecture/weft.md`
