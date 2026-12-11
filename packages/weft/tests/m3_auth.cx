@@ -1627,6 +1627,43 @@ fn test_registry_gate_require_auth_by_default() {
     srv.shutdown();
 }
 
+// --- Fix round 5: unenforced registry extensions are a ConfigError ---
+
+fn test_raw_shared_registry_rejected() {
+    // (1) Host: a raw AtomicShared<AuthRegistry> via hb.app() is read by nothing -> build error,
+    // never a 200 open route.
+    match TestServer.configure(fn(hb: &mut HostBuilder) {
+        hb.app().set_extension(AtomicShared.new(default_auth_registry()));
+        add_open_get(hb.app());
+    }).start() {
+        ok(s) => {
+            var srv = move s;
+            var cli = srv.client();
+            discard cli.get("/p").send().assert_status(401);
+            srv.shutdown();
+            fail("raw AtomicShared<AuthRegistry> must fail build");
+        },
+        err(ce) => { check(ce.kind == .policy_violation, "raw AtomicShared registry -> policy_violation"); },
+    }
+    // (2) Host: a plain AuthRegistry next to an installed one -> build error.
+    match TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.add_jwt_auth(jwt_cfg());
+        hb.app().set_extension(default_auth_registry());
+        add_open_get(hb.app());
+    }).start() {
+        ok(s) => { var srv = move s; srv.shutdown(); fail("two registries must fail build"); },
+        err(ce) => { check(ce.kind == .policy_violation, "two registries -> policy_violation"); },
+    }
+    // (3) Bare App: install over a raw AtomicShared<AuthRegistry> -> validate_routes error.
+    var a = weft::App.new();
+    a.set_extension(AtomicShared.new(default_auth_registry()));
+    auth::install_auth_registry(&mut a, jwt_registry());
+    match a.validate_routes() {
+        ok() => { fail("install over raw AtomicShared registry must fail validate_routes"); },
+        err(ce) => { check(ce.kind == .policy_violation, "bare install over raw shared -> policy_violation"); },
+    }
+}
+
 fn test_jwt_audience_policy() {
     let s = hs256_signer(null, 3);
     let now: i64 = 1700000000;
@@ -1859,6 +1896,7 @@ fn main(): i32 {
     test_with_tag_no_csrf_config_error();
     test_auth_gate_fail_closed();
     test_registry_gate_require_auth_by_default();
+    test_raw_shared_registry_rejected();
     test_jwt_audience_policy();
     test_server_api_key();
     test_server_csrf_method_allowlist();

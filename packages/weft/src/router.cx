@@ -1930,6 +1930,12 @@ pub fn App.handle(self: &Self, ex: Exchange): Response {
     return self.dispatch_ctx(&mut ctx);
 }
 
+/// Records a setup `ConfigError` that `validate_routes()` (and so `HostBuilder.build` / `serve`)
+/// reports, for setup helpers that cannot fail themselves.
+pub fn App.add_config_error(self: &mut Self, e: ConfigError) {
+    self.deferred_errors.push(move e);
+}
+
 /// True when an extension whose type carries `@router::AuthGate` (an auth registry) is installed.
 /// Read per request by the handler auth gate, so a raw `set_extension` is covered too.
 pub fn App.has_auth_gate_extension(self: &Self): bool {

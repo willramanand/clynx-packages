@@ -3462,6 +3462,10 @@ pub struct InstalledAuthRegistry impl unsafe Share, unsafe Transfer {
 /// D7 startup route checks.
 pub fn install_shared_auth_registry(app: &mut App, shared: AtomicShared<AuthRegistry>) {
     app.set_extension<InstalledAuthRegistry>(InstalledAuthRegistry { shared: shared.clone() });
+    match check_auth_registry_extensions(&*app) {
+        ok() => {},
+        err(ce) => { app.add_config_error(move ce); },
+    }
     var has_freg = false;
     if let fr = app.get_extension_mut<FilterRegistry>() {
         discard fr.ensure_global<AuthFilter>(AuthFilter {});
@@ -3473,6 +3477,40 @@ pub fn install_shared_auth_registry(app: &mut App, shared: AtomicShared<AuthRegi
         install_filter_registry(app, move fr);
     }
     register_auth_route_checks(app, move shared);
+}
+
+/// Rejects auth registry extensions `AuthFilter` would not enforce: a raw `AtomicShared<AuthRegistry>`
+/// (not the installed one; nothing reads it), or a plain `AuthRegistry` next to an installed one
+/// (`AuthFilter` reads only the installed one).
+///
+/// @fails `ConfigError` (`.policy_violation`) naming the supported install path.
+pub fn check_auth_registry_extensions(app: &App) fails ConfigError {
+    let inst = app.get_extension<InstalledAuthRegistry>();
+    if let raw = app.get_extension<AtomicShared<AuthRegistry>>() {
+        var same = false;
+        if let i = inst {
+            same = i.shared.ptr_eq(raw);
+        }
+        if (!same) {
+            return err(
+                ConfigError.of(
+                    .policy_violation,
+                    "AtomicShared<AuthRegistry>",
+                    "a raw AtomicShared<AuthRegistry> extension is not enforced; use auth::install_shared_auth_registry"
+                )
+            );
+        }
+    }
+    if (inst != null && app.get_extension<AuthRegistry>() != null) {
+        return err(
+            ConfigError.of(
+                .policy_violation,
+                "AuthRegistry",
+                "an AuthRegistry extension and an installed registry are both present; AuthFilter enforces only the installed one"
+            )
+        );
+    }
+    return ok();
 }
 
 /// Installs `reg` onto `app` (shared via `AtomicShared`) and registers D7 startup policy/scheme route checks.
