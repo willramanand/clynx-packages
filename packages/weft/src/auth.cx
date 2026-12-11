@@ -854,6 +854,9 @@ pub struct JwtVerifyConfig impl unsafe Share, unsafe Transfer {
     key_resolver: JwtKeyResolverFn?;
     pub expected_issuer: String?;
     pub expected_audience: String?;
+    /// Accept tokens that carry `aud` when no `expected_audience` is set (default `false`:
+    /// such tokens are rejected, RFC 8725 3.9). Opt in only when audience is checked elsewhere.
+    pub allow_unvalidated_audience: bool;
     pub clock_skew: Duration;
     pub require_exp: bool;
     pub require_sub: bool;
@@ -870,6 +873,7 @@ pub fn JwtVerifyConfig.new(): Self {
         key_resolver: null,
         expected_issuer: null,
         expected_audience: null,
+        allow_unvalidated_audience: false,
         clock_skew: Duration.from_secs(60),
         require_exp: true,
         require_sub: true,
@@ -936,6 +940,14 @@ pub fn JwtVerifyConfig.with_issuer(self: Self, iss: StringView): Self {
 pub fn JwtVerifyConfig.with_audience(self: Self, aud: StringView): Self {
     var next = move self;
     next.expected_audience = String.from(aud);
+    return move next;
+}
+
+/// Opts out of rejecting `aud`-bearing tokens when no expected audience is configured.
+/// Only for deployments that validate the audience by other means (e.g. a custom policy).
+pub fn JwtVerifyConfig.with_allow_unvalidated_audience(self: Self, allow: bool): Self {
+    var next = move self;
+    next.allow_unvalidated_audience = allow;
     return move next;
 }
 
@@ -1495,6 +1507,18 @@ pub fn JwtVerifier.verify_at(self: &Self, token: StringView, now_unix: i64): Pri
                 .invalid_audience,
                 jwt_challenge("invalid_token").view(),
                 "JWT 'aud' claim must be a string or string array"
+            )
+        );
+    }
+    // RFC 7519 4.1.3 / RFC 8725 3.9: a token naming an audience must be rejected unless this
+    // verifier identifies itself with one of the values. With no expected audience configured,
+    // only an explicit `allow_unvalidated_audience` opt-in accepts such a token (ASP.NET default).
+    if (self.cfg.expected_audience == null && aud_node.kind() != JKind.missing && !self.cfg.allow_unvalidated_audience) {
+        return err(
+            AuthError.unauthorized(
+                .invalid_audience,
+                jwt_challenge("invalid_token").view(),
+                "JWT carries 'aud' but no expected audience is configured"
             )
         );
     }
