@@ -1,24 +1,46 @@
 // Weft M3 S3: WebSocket route helpers (`weft::ws`).
 // - Origin policy (audit #2, CSWSH): same-origin default, allowlist, `null`, missing Origin,
 //   allow_any_origin opt-out, cookie-auth ConfigError; every rejection is 403 before 101.
+// - Live HTTP/1.1 and HTTP/2 extended CONNECT (RFC 8441) sessions: path / query / principal
+//   access, 401 / 403 before 101 (handler never entered), JSON frame round-trip, DI ServiceScope
+//   per session, Close(1001) on graceful host shutdown, active-connection gauge.
 // Exit code 0 = all pass; a failed check prints its label and aborts.
 module test_m3_ws;
 
+import std::atomic::Atomic;
 import std::collection::ArrayList;
+import std::context::CancelSource;
 import std::http::message::Request;
 import std::http::message::Response;
+import std::http::websocket;
 import std::io;
 import std::io::stream::Write;
+import std::json::typed;
+import std::json::writer::Format;
+import std::net::addr as addr;
+import std::net::tcp;
+import std::net::tls;
 import std::string::String;
 import std::string::StringView;
+import std::sync::AtomicShared;
+import std::thread;
+import std::time::Duration;
+import std::time::Instant;
+import std::time::system::SystemTime;
 import weft;
 import weft::auth;
 import weft::auth::CookieSessionConfig;
 import weft::auth::CookieSessionManager;
+import weft::auth::JwtSigner;
 import weft::auth::JwtVerifier;
 import weft::auth::JwtVerifyConfig;
 import weft::auth::JwtVerifyKey;
+import weft::auth::Principal;
+import weft::di::ServiceScope;
 import weft::host::HostBuilder;
+import weft::ops;
+import weft::ops::OpsConfig;
+import weft::ops::OpsMetrics;
 import weft::router::ConfigError;
 import weft::testkit::TestServer;
 import weft::ws;
@@ -33,6 +55,10 @@ fn fail(label: StringView) {
     discard io::stderr().write_str(label);
     discard io::stderr().write_str("\n");
     assert(false, "m3_ws assertion failed");
+}
+
+fn sv_eq(a: StringView, b: StringView): bool {
+    return a.byte_len() == b.byte_len() && a.starts_with(b);
 }
 
 fn check(cond: bool, label: StringView) {
@@ -274,6 +300,556 @@ fn test_origin_any_with_cookie_auth_config_error() {
     }
 }
 
+// --- Live session fixtures ---
+
+const JWT_FILL: u8 = 0x5a;
+
+/// Scoped DI service: one per WebSocket session; counts its drops.
+struct ScopedConn {
+    pub id: i64;
+    pub drops: AtomicShared<Atomic<i64>>;
+}
+
+drop fn ScopedConn(self: &mut ScopedConn) {
+    discard self.drops.get().fetch_add_wrapping_explicit(1, .acq_rel);
+}
+
+/// First server frame: what the session saw of its upgrade request.
+struct Hello impl typed::Encode, typed::Decode {
+    pub room: String;
+    pub topic: String;
+    pub sub: String;
+    pub scope_a: i64;
+    pub scope_b: i64;
+}
+
+struct Ping impl typed::Encode, typed::Decode {
+    pub n: i64;
+    pub text: String;
+}
+
+fn new_flag(): AtomicShared<Atomic<bool>> {
+    return AtomicShared.new(Atomic<bool>.new(false));
+}
+
+fn new_counter(): AtomicShared<Atomic<i64>> {
+    return AtomicShared.new(Atomic<i64>.new(0));
+}
+
+fn wait_until<F: Fn(): bool>(cond: F, limit: Duration): bool {
+    let t0 = Instant.now();
+    while (!cond()) {
+        if (t0.elapsed() > limit) {
+            return false;
+        }
+        thread::sleep(Duration.from_millis(5));
+    }
+    return true;
+}
+
+fn bearer(sub: StringView): String {
+    let raw = bytes_of(JWT_FILL, 32);
+    let signer = match JwtSigner.hs256(null, raw.as_slice()) {
+        ok(s) => move s,
+        err(_) => {
+            fail("JwtSigner.hs256");
+            return String.new();
+        },
+    };
+    let now = SystemTime.now().unix_secs();
+    let tok = match signer.sign_at(&Principal.new(sub, "Bearer"), now, now + 600, null) {
+        ok(t) => move t,
+        err(_) => {
+            fail("sign_at");
+            return String.new();
+        },
+    };
+    var hdr = String.from("Bearer ");
+    hdr.push_str(tok.view());
+    return move hdr;
+}
+
+fn jwt_cfg(): JwtVerifyConfig {
+    let raw = bytes_of(JWT_FILL, 32);
+    let key = match JwtVerifyKey.hs256(raw.as_slice()) {
+        ok(k) => move k,
+        err(_) => {
+            fail("hs256 key");
+            return jwt_cfg();
+        },
+    };
+    return JwtVerifyConfig.new().with_key(null, move key);
+}
+
+/// `ws://` / `wss://` URL for `path` on a TestServer `http://host:port` base URL.
+fn ws_url(base: StringView, scheme: StringView, path: StringView): String {
+    var url = String.from(scheme);
+    url.push_str(base.slice(4, base.byte_len()));
+    url.push_str(path);
+    return move url;
+}
+
+fn str_or_empty(v: StringView?): String {
+    if let s = v {
+        return String.from(s);
+    }
+    return String.new();
+}
+
+/// Room handler: replies with a `Hello` snapshot, then echoes `Ping { n + 1 }` until Close.
+fn room_handler(s: &mut WsSession, c: &Context) {
+    let room = str_or_empty(s.path_param("room"));
+    let topic = str_or_empty(s.query_param("topic"));
+    var sub = String.new();
+    if let p = s.principal() {
+        sub = String.from(p.subject.view());
+    }
+    var scope_a: i64 = -1;
+    var scope_b: i64 = -1;
+    match s.try_resolve<ScopedConn>() {
+        ok(sc) => { scope_a = sc.id; },
+        err(_) => {},
+    }
+    match s.try_resolve<ScopedConn>() {
+        ok(sc) => { scope_b = sc.id; },
+        err(_) => {},
+    }
+    let hello = Hello { room: move room, topic: move topic, sub: move sub, scope_a: scope_a, scope_b: scope_b };
+    match s.send_json(c, &hello) {
+        ok() => {},
+        err(_) => { return; },
+    }
+    while (true) {
+        match s.recv_json<Ping>(c) {
+            ok(m) => {
+                if let p = move m {
+                    let reply = Ping { n: p.n + 1, text: move p.text };
+                    match s.send_json(c, &reply) {
+                        ok() => {},
+                        err(_) => { return; },
+                    }
+                } else {
+                    return;
+                }
+            },
+            err(_) => { return; },
+        }
+    }
+}
+
+fn read_text(w: &mut websocket::WebSocket, ctx: &Context): String? {
+    match w.read_message(ctx) {
+        ok(m) => {
+            if let msg = move m {
+                match move msg {
+                    .text { data } => { return move data; },
+                    .binary { data: _ } => { return null; },
+                }
+            }
+            return null;
+        },
+        err(_) => { return null; },
+    }
+}
+
+fn read_hello(w: &mut websocket::WebSocket, ctx: &Context): Hello? {
+    if let t = read_text(w, ctx) {
+        match typed::decode<Hello>(t.view()) {
+            ok(h) => { return move h; },
+            err(_) => { return null; },
+        }
+    }
+    return null;
+}
+
+/// Sends `Ping { n }` as a JSON text frame and checks the `Ping { n + 1 }` echo.
+fn ping_round_trip(w: &mut websocket::WebSocket, ctx: &Context, n: i64, text: StringView): bool {
+    let out = match typed::try_encode<Ping>(&Ping { n: n, text: String.from(text) }, Format.compact()) {
+        ok(s) => move s,
+        err(_) => { return false; },
+    };
+    match w.send_text(ctx, out.view()) {
+        ok() => {},
+        err(_) => { return false; },
+    }
+    if let t = read_text(w, ctx) {
+        match typed::decode<Ping>(t.view()) {
+            ok(p) => { return p.n == n + 1 && sv_eq(p.text.view(), text); },
+            err(_) => { return false; },
+        }
+    }
+    return false;
+}
+
+fn configure_rooms(
+    hb: &mut HostBuilder,
+    next_id: AtomicShared<Atomic<i64>>,
+    drops: AtomicShared<Atomic<i64>>,
+    admin_entered: AtomicShared<Atomic<bool>>
+) {
+    discard hb.add_jwt_auth(jwt_cfg());
+    discard hb.services().add_scoped(fn [move next_id, move drops](sc: &ServiceScope): ScopedConn {
+        discard sc;
+        let id = next_id.get().fetch_add_wrapping_explicit(1, .acq_rel) + 1;
+        return ScopedConn { id: id, drops: drops.clone() };
+    });
+    discard hb.ws_with("/rooms/{room}", WsRouteConfig.new().require_auth(), room_handler);
+    discard hb.ws_with("/admin", WsRouteConfig.new().require_role("admin"), fn [move admin_entered](s: &mut WsSession, c: &Context) {
+        admin_entered.get().store_explicit(true, .release);
+        discard &*s;
+        discard c;
+    });
+}
+
+/// Connects; returns the HTTP status of a rejected handshake (0 when it upgraded or failed otherwise).
+fn rejected_status(url: StringView, cfg: websocket::WsClientConfig): u16 {
+    let ctx = Context.timeout(Duration.from_secs(5));
+    match websocket::connect_with(&ctx, url, move cfg) {
+        ok(_) => { return 0; },
+        err(e) => { return e.status_code; },
+    }
+}
+
+fn with_header(cfg: websocket::WsClientConfig, name: StringView, value: StringView): websocket::WsClientConfig {
+    match (move cfg).with_header(name, value) {
+        ok(c) => { return move c; },
+        err(_) => {
+            fail("WsClientConfig.with_header");
+            return websocket::WsClientConfig.new();
+        },
+    }
+}
+
+/// Runs the shared room-session assertions against `url_base` (`ws://` or `wss://` + authority).
+/// Returns the scope id the session saw.
+fn check_room_session(url_base: StringView, client: websocket::WsClientConfig, label: StringView): i64 {
+    var url = String.from(url_base);
+    url.push_str("/rooms/r1?topic=news");
+    let ctx = Context.timeout(Duration.from_secs(5));
+    var w = match websocket::connect_with(&ctx, url.view(), with_header(move client, "Authorization", bearer("alice").view())) {
+        ok(w) => move w,
+        err(e) => {
+            discard io::stderr().write_str(e.description());
+            fail(label);
+            return -1;
+        },
+    };
+    let hello = if let h = read_hello(&mut w, &ctx) { move h } else { fail("hello frame"); return -1; };
+    check(sv_eq(hello.room.view(), "r1"), "path param via WsSession");
+    check(sv_eq(hello.topic.view(), "news"), "query param via WsSession");
+    check(sv_eq(hello.sub.view(), "alice"), "principal via WsSession");
+    check(hello.scope_a > 0 && hello.scope_a == hello.scope_b, "one DI scope per session (same scoped instance)");
+    check(ping_round_trip(&mut w, &ctx, 41, "h\u{e9}llo \"json\""), "JSON frame round-trip");
+    check(ping_round_trip(&mut w, &ctx, 7, ""), "second JSON frame round-trip");
+    discard w.close(&ctx, 1000, "bye");
+    return hello.scope_a;
+}
+
+// --- HTTP/1.1 sessions ---
+
+fn test_h1_session() {
+    let next_id = new_counter();
+    let drops = new_counter();
+    let admin_entered = new_flag();
+    let ni = next_id.clone();
+    let dr = drops.clone();
+    let ae = admin_entered.clone();
+    var srv = match TestServer.configure(fn [move ni, move dr, move ae](hb: &mut HostBuilder) {
+        configure_rooms(hb, move ni, move dr, move ae);
+    }).with_mode(.live_http).start() {
+        ok(s) => move s,
+        err(ce) => {
+            discard io::stderr().write_str(ce.detail.view());
+            fail("h1 ws server start");
+            return;
+        },
+    };
+    let base = ws_url(srv.base_url(), "ws", "");
+
+    // 401 / 403 before 101: the client sees the HTTP rejection, the handler never runs.
+    var anon_url = String.from(base.view());
+    anon_url.push_str("/rooms/r1");
+    check(rejected_status(anon_url.view(), websocket::WsClientConfig.new()) == 401, "no credentials -> 401, no upgrade");
+    check(drops.get().load_explicit(.acquire) == 0 && next_id.get().load_explicit(.acquire) == 0, "401: no session scope created");
+    var admin_url = String.from(base.view());
+    admin_url.push_str("/admin");
+    let bob = with_header(websocket::WsClientConfig.new(), "Authorization", bearer("bob").view());
+    check(rejected_status(admin_url.view(), move bob) == 403, "missing role -> 403, no upgrade");
+    check(!admin_entered.get().load_explicit(.acquire), "403: handler not entered");
+
+    let id1 = check_room_session(base.view(), websocket::WsClientConfig.new(), "h1 connect 1");
+    let id2 = check_room_session(base.view(), websocket::WsClientConfig.new(), "h1 connect 2");
+    check(id1 != id2, "each session gets its own DI scope");
+    let d = drops.clone();
+    check(wait_until(fn [move d](): bool { return d.get().load_explicit(.acquire) >= 2; }, Duration.from_secs(3)),
+        "session scopes dropped when the handlers exit");
+    srv.shutdown();
+}
+
+// --- HTTP/2 extended CONNECT (RFC 8441) ---
+
+fn self_signed_h2(): (tls::ServerContext, u8[32])? {
+    let hosts: StringView[2] = ["127.0.0.1", "localhost"];
+    let ident = match tls::Identity.self_signed(&hosts[..], Duration.from_secs(3600)) {
+        ok(i) => move i,
+        err(_) => { return null; },
+    };
+    let pin = ident.cert_hash();
+    let alpns: StringView[2] = ["h2", "http/1.1"];
+    let cfg = match tls::ServerConfig.new(move ident).with_alpn(&alpns[..]) {
+        ok(c) => move c,
+        err(_) => { return null; },
+    };
+    let sctx = match tls::ServerContext.new(move cfg) {
+        ok(s) => move s,
+        err(_) => { return null; },
+    };
+    return (move sctx, pin);
+}
+
+fn h2_client(pin: u8[32]): websocket::WsClientConfig {
+    return websocket::WsClientConfig.new()
+        .with_alpn(.h2_only)
+        .with_tls_config(tls::ClientConfig.new(tls::Trust.pinned_one(pin)));
+}
+
+fn test_h2_extended_connect() {
+    let pair = if let p = self_signed_h2() { move p } else { fail("self-signed TLS"); return; };
+    let sctx = AtomicShared.new(move pair.0);
+    let pin = pair.1;
+    let next_id = new_counter();
+    let drops = new_counter();
+    let admin_entered = new_flag();
+    let ni = next_id.clone();
+    let dr = drops.clone();
+    let ae = admin_entered.clone();
+    var srv = match TestServer.configure(fn [move ni, move dr, move ae, move sctx](hb: &mut HostBuilder) {
+        discard hb.bind_https(addr::SocketAddr.v4(127, 0, 0, 1, 0), sctx.clone());
+        configure_rooms(hb, move ni, move dr, move ae);
+    }).with_mode(.live_http).start() {
+        ok(s) => move s,
+        err(ce) => {
+            discard io::stderr().write_str(ce.detail.view());
+            fail("h2 ws server start");
+            return;
+        },
+    };
+    let base = ws_url(srv.base_url(), "wss", "");
+
+    var anon_url = String.from(base.view());
+    anon_url.push_str("/rooms/r1");
+    check(rejected_status(anon_url.view(), h2_client(pin)) == 401, "h2: no credentials -> 401, no upgrade");
+    var admin_url = String.from(base.view());
+    admin_url.push_str("/admin");
+    check(rejected_status(admin_url.view(), with_header(h2_client(pin), "Authorization", bearer("bob").view())) == 403,
+        "h2: missing role -> 403, no upgrade");
+    check(!admin_entered.get().load_explicit(.acquire), "h2 403: handler not entered");
+
+    // Origin over H2: the same-origin check reads :authority (copied into Host).
+    var same = String.from("https");
+    same.push_str(srv.base_url().slice(4, srv.base_url().byte_len()));
+    let same_cfg = match h2_client(pin).with_origin(same.view()) {
+        ok(c) => move c,
+        err(_) => { fail("with_origin"); return; },
+    };
+    let id1 = check_room_session(base.view(), move same_cfg, "h2 same-origin connect");
+    let evil_cfg = match with_header(h2_client(pin), "Authorization", bearer("alice").view()).with_origin("https://evil.test") {
+        ok(c) => move c,
+        err(_) => { fail("with_origin evil"); return; },
+    };
+    var room_url = String.from(base.view());
+    room_url.push_str("/rooms/r1");
+    check(rejected_status(room_url.view(), move evil_cfg) == 403, "h2: cross-origin -> 403");
+
+    let id2 = check_room_session(base.view(), h2_client(pin), "h2 connect");
+    check(id1 != id2, "h2: each session gets its own DI scope");
+    srv.shutdown();
+}
+
+// --- Graceful shutdown -> Close(1001) ---
+
+fn test_shutdown_close_1001_h2() {
+    let pair = if let p = self_signed_h2() { move p } else { fail("self-signed TLS"); return; };
+    let sctx = AtomicShared.new(move pair.0);
+    let pin = pair.1;
+    let entered = new_flag();
+    let en = entered.clone();
+    var srv = match TestServer.configure(fn [move en, move sctx](hb: &mut HostBuilder) {
+        discard hb.bind_https(addr::SocketAddr.v4(127, 0, 0, 1, 0), sctx.clone());
+        discard hb.ws("/hold", fn [move en](s: &mut WsSession, c: &Context) {
+            en.get().store_explicit(true, .release);
+            while (true) {
+                match s.recv(c) {
+                    ok(m) => {
+                        if (m == null) {
+                            return;
+                        }
+                    },
+                    err(_) => { return; },
+                }
+            }
+        });
+    }).with_mode(.live_http).start() {
+        ok(s) => move s,
+        err(ce) => {
+            discard io::stderr().write_str(ce.detail.view());
+            fail("h2 shutdown ws server start");
+            return;
+        },
+    };
+    let url = ws_url(srv.base_url(), "wss", "/hold");
+    let ctx = Context.timeout(Duration.from_secs(10));
+    var w = match websocket::connect_with(&ctx, url.view(), h2_client(pin)) {
+        ok(w) => move w,
+        err(_) => { fail("h2 hold connect"); return; },
+    };
+    let e2 = entered.clone();
+    check(wait_until(fn [move e2](): bool { return e2.get().load_explicit(.acquire); }, Duration.from_secs(3)), "h2 hold handler entered");
+    srv.begin_shutdown();
+    var got_close = false;
+    match w.read_message(&ctx) {
+        ok(m) => { got_close = m == null; },
+        err(_) => {},
+    }
+    check(got_close, "h2: client read ends with the server Close");
+    var code: u16 = 0;
+    if let cf = w.received_close() {
+        if let c = cf.code {
+            code = c;
+        }
+    }
+    check(code == 1001, "h2: shutdown sends Close(1001)");
+    srv.shutdown();
+}
+
+// std gap: on HTTP/1.1 (TCP and TLS) a cancelled read fires std::net's stream abort hook, which
+// shuts the socket down in both directions, so weft's Close(1001) after the handler returns
+// cannot reach the peer; the client sees EOF instead. HTTP/2 upgraded streams only wake their
+// waiters on cancel, so the H2 test above asserts the full Close(1001). Flip this once std keeps
+// the write half of an upgraded stream open after a cancelled read.
+const STD_H1_CANCEL_KEEPS_WRITE_HALF: bool = false;
+
+fn test_shutdown_close_1001() {
+    let entered = new_flag();
+    let en = entered.clone();
+    var srv = match TestServer.configure(fn [move en](hb: &mut HostBuilder) {
+        discard hb.ws("/hold", fn [move en](s: &mut WsSession, c: &Context) {
+            en.get().store_explicit(true, .release);
+            while (true) {
+                match s.recv(c) {
+                    ok(m) => {
+                        if (m == null) {
+                            return;
+                        }
+                    },
+                    err(_) => { return; },
+                }
+            }
+        });
+    }).with_mode(.live_http).start() {
+        ok(s) => move s,
+        err(ce) => {
+            discard io::stderr().write_str(ce.detail.view());
+            fail("shutdown ws server start");
+            return;
+        },
+    };
+    let url = ws_url(srv.base_url(), "ws", "/hold");
+    let ctx = Context.timeout(Duration.from_secs(10));
+    var w = match websocket::connect(&ctx, url.view()) {
+        ok(w) => move w,
+        err(_) => { fail("hold connect"); return; },
+    };
+    let e2 = entered.clone();
+    check(wait_until(fn [move e2](): bool { return e2.get().load_explicit(.acquire); }, Duration.from_secs(3)), "hold handler entered");
+    let fired_at = Instant.now();
+    srv.begin_shutdown();
+    var got_close = false;
+    match w.read_message(&ctx) {
+        ok(m) => { got_close = m == null; },
+        err(_) => {},
+    }
+    let ended_at = Instant.now();
+    // Shutdown must end the session promptly, never leave the client hanging.
+    check(ended_at.duration_since(fired_at).as_millis() < 3000, "h1: shutdown ends the session promptly");
+    check(!ctx.is_done(), "h1: client read ended before its own deadline");
+    if (STD_H1_CANCEL_KEEPS_WRITE_HALF) {
+        check(got_close, "h1: client read ends with the server Close");
+        var code: u16 = 0;
+        if let cf = w.received_close() {
+            if let c = cf.code {
+                code = c;
+            }
+        }
+        check(code == 1001, "h1: shutdown sends Close(1001)");
+    }
+    srv.shutdown();
+}
+
+// --- Active-connection gauge ---
+
+fn test_active_connection_gauge() {
+    let metrics = OpsMetrics.new("1.0.0");
+    var cfg = OpsConfig.with_service("m3-ws-test", "1.0.0");
+    cfg.log_requests = false;
+    var app = weft::App.new();
+    ops::install_ops_with_logger(&mut app, move cfg, metrics.clone(), null);
+    match ws::ws_route(&mut app, "/g", WsRouteConfig.new(), fn(s: &mut WsSession, c: &Context) {
+        while (true) {
+            match s.recv(c) {
+                ok(m) => {
+                    if (m == null) {
+                        return;
+                    }
+                },
+                err(_) => { return; },
+            }
+        }
+    }) {
+        ok() => {},
+        err(_) => { fail("ws_route /g"); return; },
+    }
+    let lst = match tcp::TcpListener.bind(addr::SocketAddr.v4(127, 0, 0, 1, 0)) {
+        ok(l) => move l,
+        err(_) => { fail("bind"); return; },
+    };
+    let local = match lst.local_addr() {
+        ok(a) => a,
+        err(_) => { fail("local_addr"); return; },
+    };
+    let sa = AtomicShared.new(move app);
+    let stop = CancelSource.new();
+    let tok = stop.context();
+    let th = thread::start(fn [move sa, move lst, move tok](): bool {
+        return weft::App.serve_with_drain(&sa, &lst, &tok, Duration.from_millis(2000));
+    });
+
+    let gauge = metrics.ws_active_connections.clone();
+    check(gauge.get().load_explicit(.acquire) == 0, "gauge starts at 0");
+    var url = String.from("ws://");
+    url.push_str(local.to_string().view());
+    url.push_str("/g");
+    let ctx = Context.timeout(Duration.from_secs(5));
+    var w1 = match websocket::connect(&ctx, url.view()) {
+        ok(w) => move w,
+        err(_) => { stop.cancel(); discard (move th).join(); fail("gauge connect 1"); return; },
+    };
+    var w2 = match websocket::connect(&ctx, url.view()) {
+        ok(w) => move w,
+        err(_) => { stop.cancel(); discard (move th).join(); fail("gauge connect 2"); return; },
+    };
+    let g2 = gauge.clone();
+    check(wait_until(fn [move g2](): bool { return g2.get().load_explicit(.acquire) == 2; }, Duration.from_secs(3)), "gauge 2 with two sessions");
+    discard w1.close(&ctx, 1000, "bye");
+    let g1 = gauge.clone();
+    check(wait_until(fn [move g1](): bool { return g1.get().load_explicit(.acquire) == 1; }, Duration.from_secs(3)), "gauge 1 after one close");
+    discard w2.close(&ctx, 1000, "bye");
+    let g0 = gauge.clone();
+    check(wait_until(fn [move g0](): bool { return g0.get().load_explicit(.acquire) == 0; }, Duration.from_secs(3)), "gauge back to 0");
+    stop.cancel();
+    check((move th).join(), "gauge server drained");
+}
+
 fn main(): i32 {
     test_origin_same_origin_default();
     test_origin_require_header();
@@ -281,5 +857,10 @@ fn main(): i32 {
     test_origin_allowlist_validation();
     test_origin_allow_any();
     test_origin_any_with_cookie_auth_config_error();
+    test_h1_session();
+    test_h2_extended_connect();
+    test_shutdown_close_1001_h2();
+    test_shutdown_close_1001();
+    test_active_connection_gauge();
     return 0;
 }
