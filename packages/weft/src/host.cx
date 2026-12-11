@@ -644,42 +644,8 @@ pub fn HostBuilder.ws_with<F: Fn(&mut WsSession, &Context): void + Share + Trans
             app: &mut App,
             sp: &ServiceProvider
         ): void fails ConfigError {
-            // Reconstruct owned WsRouteConfig via field clone (WsServerConfig + scalars/strings)
-            let c_ref = box_cfg.get();
-            var cfg_copy = WsRouteConfig.new()
-                .with_max_frame_bytes(c_ref.ws.max_frame_bytes)
-                .with_max_message_bytes(c_ref.ws.max_message_bytes)
-                .with_close_on_shutdown(c_ref.close_on_shutdown)
-                .with_shutdown_close_grace(c_ref.shutdown_close_grace);
-            var si: usize = 0;
-            while (si < c_ref.ws.subprotocols.len()) {
-                match (move cfg_copy).with_subprotocol(c_ref.ws.subprotocols[si].view()) {
-                    ok(nc) => { cfg_copy = move nc; },
-                    err(we) => { return err(ConfigError.of(.invalid_route, pat.view(), we.description())); },
-                }
-                si += 1;
-            }
-            var oi: usize = 0;
-            while (oi < c_ref.ws.allowed_origins.len()) {
-                match (move cfg_copy).with_allowed_origin(c_ref.ws.allowed_origins[oi].view()) {
-                    ok(nc) => { cfg_copy = move nc; },
-                    err(we) => { return err(ConfigError.of(.invalid_route, pat.view(), we.description())); },
-                }
-                oi += 1;
-            }
-            let eh = c_ref.ws.extra_headers.as_slice();
-            var ei: usize = 0;
-            while (ei < eh.len()) {
-                discard cfg_copy.ws.extra_headers.append(eh[ei].name.view(), eh[ei].value.view());
-                ei += 1;
-            }
-            cfg_copy.ws.max_fragments = c_ref.ws.max_fragments;
-            cfg_copy.is_anonymous = c_ref.is_anonymous;
-            cfg_copy.auth_required = c_ref.auth_required;
-            cfg_copy.required_schemes = String.from(c_ref.required_schemes.view());
-            cfg_copy.required_roles = String.from(c_ref.required_roles.view());
-            cfg_copy.required_policy = String.from(c_ref.required_policy.view());
-            cfg_copy.summary = String.from(c_ref.summary.view());
+            // Deep copy (every field, incl. the Origin policy); ws_route_with_sp validates it.
+            let cfg_copy = box_cfg.get().clone();
             let h_c = shared_h.clone();
             return ws_route_with_sp(
                 app,

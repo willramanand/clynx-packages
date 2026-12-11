@@ -1,0 +1,285 @@
+// Weft M3 S3: WebSocket route helpers (`weft::ws`).
+// - Origin policy (audit #2, CSWSH): same-origin default, allowlist, `null`, missing Origin,
+//   allow_any_origin opt-out, cookie-auth ConfigError; every rejection is 403 before 101.
+// Exit code 0 = all pass; a failed check prints its label and aborts.
+module test_m3_ws;
+
+import std::collection::ArrayList;
+import std::http::message::Request;
+import std::http::message::Response;
+import std::io;
+import std::io::stream::Write;
+import std::string::String;
+import std::string::StringView;
+import weft;
+import weft::auth;
+import weft::auth::CookieSessionConfig;
+import weft::auth::CookieSessionManager;
+import weft::auth::JwtVerifier;
+import weft::auth::JwtVerifyConfig;
+import weft::auth::JwtVerifyKey;
+import weft::host::HostBuilder;
+import weft::router::ConfigError;
+import weft::testkit::TestServer;
+import weft::ws;
+import weft::ws::WsRouteConfig;
+import weft::ws::WsSession;
+import std::context::Context;
+
+// --- Helpers ---
+
+fn fail(label: StringView) {
+    discard io::stderr().write_str("m3_ws failure: ");
+    discard io::stderr().write_str(label);
+    discard io::stderr().write_str("\n");
+    assert(false, "m3_ws assertion failed");
+}
+
+fn check(cond: bool, label: StringView) {
+    if (!cond) {
+        fail(label);
+    }
+}
+
+fn bytes_of(fill: u8, n: usize): ArrayList<u8> {
+    var out = ArrayList<u8>.with_capacity(n);
+    var i: usize = 0;
+    while (i < n) {
+        out.push(fill);
+        i += 1;
+    }
+    return move out;
+}
+
+fn noop_handler(s: &mut WsSession, c: &Context) {
+    discard &*s;
+    discard c;
+}
+
+/// HTTP/1.1 upgrade request for `path` with `Host: host` and optional Origin headers.
+fn upgrade_req(path: StringView, host: StringView, origins: Slice<StringView>): Request {
+    var r = match Request.new(.get, path) {
+        ok(r) => move r,
+        err(_) => {
+            fail("Request.new");
+            return upgrade_req(path, host, origins);
+        },
+    };
+    discard r.headers.set("Host", host);
+    discard r.headers.set("Upgrade", "websocket");
+    discard r.headers.set("Connection", "Upgrade");
+    discard r.headers.set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==");
+    discard r.headers.set("Sec-WebSocket-Version", "13");
+    var i: usize = 0;
+    while (i < origins.len()) {
+        discard r.headers.append("Origin", origins[i]);
+        i += 1;
+    }
+    return move r;
+}
+
+fn ws_app(cfg: WsRouteConfig): weft::App {
+    var app = weft::App.new();
+    match ws::ws_route(&mut app, "/w", move cfg, noop_handler) {
+        ok() => {},
+        err(ce) => {
+            discard io::stderr().write_str(ce.detail.view());
+            fail("ws_route /w");
+        },
+    }
+    return move app;
+}
+
+/// Dispatches an upgrade with one Origin (or none when `origin` is empty) and returns the status.
+fn status_for(app: &weft::App, host: StringView, origin: StringView): u16 {
+    if (origin.is_empty()) {
+        let none: StringView[0] = [];
+        return app.dispatch(upgrade_req("/w", host, none[..])).status.code;
+    }
+    let one: StringView[1] = [origin];
+    return app.dispatch(upgrade_req("/w", host, one[..])).status.code;
+}
+
+fn cookie_mgr(): CookieSessionManager {
+    let key = bytes_of(0x6b, 32);
+    match CookieSessionManager.new(
+        CookieSessionConfig.new().with_cookie_name("sid").with_allow_insecure_http(true),
+        "k1",
+        key.as_slice()
+    ) {
+        ok(m) => { return move m; },
+        err(_) => {
+            fail("CookieSessionManager.new");
+            return cookie_mgr();
+        },
+    }
+}
+
+fn jwt_verifier(): JwtVerifier {
+    let raw = bytes_of(0x5a, 32);
+    let key = match JwtVerifyKey.hs256(raw.as_slice()) {
+        ok(k) => move k,
+        err(_) => {
+            fail("hs256 key");
+            return jwt_verifier();
+        },
+    };
+    match JwtVerifier.new(JwtVerifyConfig.new().with_key(null, move key)) {
+        ok(v) => { return move v; },
+        err(_) => {
+            fail("JwtVerifier.new");
+            return jwt_verifier();
+        },
+    }
+}
+
+fn cookie_registry(): auth::AuthRegistry {
+    var reg = auth::AuthRegistry.new();
+    reg.add_scheme(cookie_mgr());
+    return move reg;
+}
+
+fn jwt_registry(): auth::AuthRegistry {
+    var reg = auth::AuthRegistry.new();
+    reg.add_scheme(jwt_verifier());
+    return move reg;
+}
+
+// --- Origin policy (audit #2) ---
+
+/// Same-origin default: Origin must name the request's own host + port.
+fn test_origin_same_origin_default() {
+    let app = ws_app(WsRouteConfig.new());
+    check(status_for(&app, "app.test", "http://app.test") == 101, "same-origin -> 101");
+    check(status_for(&app, "app.test", "HTTP://APP.Test:80") == 101, "case-insensitive + default port -> 101");
+    check(status_for(&app, "app.test", "https://app.test") == 101, "https default port vs portless Host -> 101");
+    check(status_for(&app, "app.test:8080", "http://app.test:8080") == 101, "explicit equal port -> 101");
+    check(status_for(&app, "[::1]:9000", "http://[::1]:9000") == 101, "IPv6 literal same-origin -> 101");
+    check(status_for(&app, "app.test", "https://evil.test") == 403, "cross-origin -> 403");
+    check(status_for(&app, "app.test", "http://app.test.evil.test") == 403, "suffix host -> 403");
+    check(status_for(&app, "app.test", "http://app.test:8080") == 403, "port mismatch (Host portless) -> 403");
+    check(status_for(&app, "app.test:8080", "http://app.test") == 403, "port mismatch (Origin portless) -> 403");
+    check(status_for(&app, "app.test", "null") == 403, "opaque null Origin -> 403");
+    check(status_for(&app, "app.test", "app.test") == 403, "malformed Origin (no scheme) -> 403");
+    check(status_for(&app, "app.test", "http://app.test/") == 403, "Origin with path -> 403");
+    check(status_for(&app, "app.test", "http://u@app.test") == 403, "Origin with userinfo -> 403");
+    check(status_for(&app, "app.test", "") == 101, "no Origin (non-browser client) -> 101");
+    let two: StringView[2] = ["http://app.test", "http://app.test"];
+    check(app.dispatch(upgrade_req("/w", "app.test", two[..])).status.code == 403, "two Origin headers -> 403");
+    // The rejection is a ProblemDetails 403, never an upgrade.
+    let evil: StringView[1] = ["https://evil.test"];
+    let r = app.dispatch(upgrade_req("/w", "app.test", evil[..]));
+    check(r.status.code == 403 && r.headers.get("Upgrade") == null, "403 carries no Upgrade header");
+}
+
+fn test_origin_require_header() {
+    let app = ws_app(WsRouteConfig.new().require_origin_header());
+    check(status_for(&app, "app.test", "") == 403, "require_origin_header: no Origin -> 403");
+    check(status_for(&app, "app.test", "http://app.test") == 101, "require_origin_header: same-origin -> 101");
+}
+
+fn test_origin_allowlist() {
+    let cfg = match WsRouteConfig.new().with_allowed_origin("https://Partner.test:443") {
+        ok(c) => move c,
+        err(_) => { fail("with_allowed_origin"); return; },
+    };
+    let app = ws_app(move cfg);
+    check(status_for(&app, "app.test", "https://partner.test") == 101, "allowlisted (normalized) -> 101");
+    check(status_for(&app, "app.test", "http://partner.test") == 403, "allowlist scheme differs -> 403");
+    check(status_for(&app, "app.test", "https://other.test") == 403, "not allowlisted -> 403");
+    check(status_for(&app, "app.test", "http://app.test") == 101, "allowlist keeps same-origin -> 101");
+    check(status_for(&app, "app.test", "") == 101, "allowlist: no Origin -> 101");
+    check(status_for(&app, "app.test", "null") == 403, "allowlist without null: null -> 403");
+
+    let ncfg = match WsRouteConfig.new().with_allowed_origin("null") {
+        ok(c) => move c,
+        err(_) => { fail("with_allowed_origin null"); return; },
+    };
+    let napp = ws_app(move ncfg);
+    check(status_for(&napp, "app.test", "null") == 101, "explicit null entry -> 101");
+}
+
+fn test_origin_allowlist_validation() {
+    var app = weft::App.new();
+    let star = match WsRouteConfig.new().with_allowed_origin("*") {
+        ok(c) => move c,
+        err(_) => { fail("with_allowed_origin *"); return; },
+    };
+    match ws::ws_route(&mut app, "/a", move star, noop_handler) {
+        ok() => { fail("'*' allowlist entry accepted"); },
+        err(ce) => { check(ce.kind == .invalid_route, "'*' entry -> invalid_route"); },
+    }
+    let bad = match WsRouteConfig.new().with_allowed_origin("partner.test") {
+        ok(c) => move c,
+        err(_) => { fail("with_allowed_origin partner.test"); return; },
+    };
+    match ws::ws_route(&mut app, "/b", move bad, noop_handler) {
+        ok() => { fail("schemeless allowlist entry accepted"); },
+        err(ce) => { check(ce.kind == .invalid_route, "schemeless entry -> invalid_route"); },
+    }
+}
+
+fn test_origin_allow_any() {
+    let app = ws_app(WsRouteConfig.new().allow_any_origin());
+    check(status_for(&app, "app.test", "https://evil.test") == 101, "allow_any_origin: cross-origin -> 101");
+    check(status_for(&app, "app.test", "null") == 101, "allow_any_origin: null -> 101");
+}
+
+/// allow_any_origin + cookie auth = ConfigError unless acknowledged (both registration orders).
+fn test_origin_any_with_cookie_auth_config_error() {
+    // Registry first: ws_route's mount check fails.
+    var a = weft::App.new();
+    auth::install_auth_registry(&mut a, cookie_registry());
+    match ws::ws_route(&mut a, "/w", WsRouteConfig.new().allow_any_origin(), noop_handler) {
+        ok() => { fail("any-origin + cookie auth accepted at mount"); },
+        err(ce) => { check(ce.kind == .policy_violation, "any-origin + cookie -> policy_violation"); },
+    }
+    // Route first, registry later: validate_routes catches it.
+    var b = weft::App.new();
+    match ws::ws_route(&mut b, "/w", WsRouteConfig.new().allow_any_origin(), noop_handler) {
+        ok() => {},
+        err(_) => { fail("any-origin without auth rejected"); },
+    }
+    auth::install_auth_registry(&mut b, cookie_registry());
+    match b.validate_routes() {
+        ok() => { fail("validate_routes missed any-origin + cookie auth"); },
+        err(ce) => { check(ce.kind == .policy_violation, "late registry -> policy_violation"); },
+    }
+    // Acknowledged: accepted.
+    var c = weft::App.new();
+    auth::install_auth_registry(&mut c, cookie_registry());
+    match ws::ws_route(&mut c, "/w", WsRouteConfig.new().allow_any_origin_with_cookie_auth(), noop_handler) {
+        ok() => {},
+        err(_) => { fail("acknowledged any-origin rejected"); },
+    }
+    match c.validate_routes() {
+        ok() => {},
+        err(_) => { fail("acknowledged any-origin fails validate_routes"); },
+    }
+    // Bearer-only registry: no cookie, no error.
+    var d = weft::App.new();
+    auth::install_auth_registry(&mut d, jwt_registry());
+    match ws::ws_route(&mut d, "/w", WsRouteConfig.new().allow_any_origin(), noop_handler) {
+        ok() => {},
+        err(_) => { fail("any-origin + bearer-only rejected"); },
+    }
+    // HostBuilder path: build fails.
+    let built = TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.add_cookie_session(cookie_mgr());
+        discard hb.ws_with("/w", WsRouteConfig.new().allow_any_origin(), noop_handler);
+    }).start();
+    match move built {
+        ok(_) => { fail("HostBuilder any-origin + cookie built"); },
+        err(ce) => { check(ce.kind == .policy_violation, "HostBuilder any-origin + cookie -> policy_violation"); },
+    }
+}
+
+fn main(): i32 {
+    test_origin_same_origin_default();
+    test_origin_require_header();
+    test_origin_allowlist();
+    test_origin_allowlist_validation();
+    test_origin_allow_any();
+    test_origin_any_with_cookie_auth_config_error();
+    return 0;
+}

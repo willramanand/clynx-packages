@@ -17,6 +17,7 @@ import std::collection::ArrayList;
 import std::context::Context;
 import std::diag::trace;
 import std::fmt;
+import std::http::message::Request;
 import std::http::message::Response;
 import std::http::types::Headers;
 import std::http::types::Method;
@@ -461,6 +462,18 @@ pub type WsRouteHandlerFn = own Fn(&mut WsSession, &Context): void;
 
 /// Route-level configuration for WebSocket endpoints (`ws_route` / `HostBuilder.ws*`).
 ///
+/// Origin policy (CSWSH defense, checked before `101`, rejected with `403`):
+/// - default: same-origin. The `Origin` (RFC 6454 serialization) must name the request's own
+///   host and port (`Host` header, or HTTP/2 `:authority`), compared case-insensitively with
+///   default ports (`http`/`ws` 80, `https`/`wss` 443) filled in. The request scheme is not
+///   visible to weft, so a same-host, same-port Origin with the other scheme also passes.
+/// - `ws.allowed_origins` (`with_allowed_origin`): extra origins accepted besides same-origin,
+///   compared in normalized form; the entry `null` accepts the opaque `null` Origin.
+/// - no `Origin` header (non-browser client): accepted unless `require_origin_header()`.
+/// - `Origin: null`, several `Origin` headers, or an unparsable one: rejected.
+/// - `allow_any_origin()`: no check. With a cookie auth scheme registered this is a
+///   `ConfigError` unless `allow_any_origin_with_cookie_auth()` acknowledges it.
+///
 /// SAFETY: All fields are owned scalars, strings, and `WsServerConfig` (no aliasing/locks).
 pub struct WsRouteConfig impl unsafe Share, unsafe Transfer {
     pub ws: WsServerConfig;
@@ -472,9 +485,16 @@ pub struct WsRouteConfig impl unsafe Share, unsafe Transfer {
     pub close_on_shutdown: bool;
     pub shutdown_close_grace: Duration;
     pub summary: String;
+    /// Skip the Origin check entirely (opt-out of the same-origin default).
+    pub any_origin: bool;
+    /// Acknowledges `any_origin` on an app with cookie auth (cross-site WebSocket hijacking risk).
+    pub any_origin_cookie_ack: bool;
+    /// Reject upgrades that carry no `Origin` header.
+    pub origin_required: bool;
 }
 
-/// Creates a default `WsRouteConfig` (inherits default auth policy, closes with 1001 on shutdown, 2s grace).
+/// Creates a default `WsRouteConfig` (inherits default auth policy, same-origin Origin check,
+/// closes with 1001 on shutdown, 2s grace).
 pub fn WsRouteConfig.new(): Self {
     return WsRouteConfig {
         ws: WsServerConfig.new(),
@@ -486,7 +506,40 @@ pub fn WsRouteConfig.new(): Self {
         close_on_shutdown: true,
         shutdown_close_grace: Duration.from_secs(2),
         summary: String.new(),
+        any_origin: false,
+        any_origin_cookie_ack: false,
+        origin_required: false,
     };
+}
+
+/// Returns a deep copy of this configuration.
+pub fn WsRouteConfig.clone(self: &Self): Self {
+    return clone_ws_route_config(self);
+}
+
+/// Disables the Origin check: any (or no) `Origin` is accepted. Build fails with `ConfigError`
+/// when a cookie auth scheme is registered; use `allow_any_origin_with_cookie_auth` there.
+pub fn WsRouteConfig.allow_any_origin(self: Self): Self {
+    var next = move self;
+    next.any_origin = true;
+    return move next;
+}
+
+/// Disables the Origin check even though cookie auth is registered. Browsers attach cookies to
+/// cross-site WebSocket handshakes, so any site can then open an authenticated session
+/// (cross-site WebSocket hijacking); use only with another CSRF defense on the WS protocol.
+pub fn WsRouteConfig.allow_any_origin_with_cookie_auth(self: Self): Self {
+    var next = move self;
+    next.any_origin = true;
+    next.any_origin_cookie_ack = true;
+    return move next;
+}
+
+/// Rejects upgrades without an `Origin` header (browser-only endpoints).
+pub fn WsRouteConfig.require_origin_header(self: Self): Self {
+    var next = move self;
+    next.origin_required = true;
+    return move next;
 }
 
 /// Appends a supported WebSocket subprotocol token.
@@ -496,7 +549,9 @@ pub fn WsRouteConfig.with_subprotocol(self: Self, proto: StringView): Self fails
     return ok(move next);
 }
 
-/// Restricts upgrades to requests carrying a matching `Origin` header.
+/// Accepts upgrades whose `Origin` matches `origin` (RFC 6454 serialization, e.g.
+/// `https://app.example.com`), in addition to same-origin requests. `null` accepts the opaque
+/// `null` Origin. Entries are validated at route registration (`ConfigError`).
 pub fn WsRouteConfig.with_allowed_origin(self: Self, origin: StringView): Self fails WsError {
     var next = move self;
     next.ws = try (move next.ws).with_allowed_origin(origin);
@@ -618,6 +673,9 @@ fn clone_ws_route_config(src: &WsRouteConfig): WsRouteConfig {
         close_on_shutdown: src.close_on_shutdown,
         shutdown_close_grace: src.shutdown_close_grace,
         summary: String.from(src.summary.view()),
+        any_origin: src.any_origin,
+        any_origin_cookie_ack: src.any_origin_cookie_ack,
+        origin_required: src.origin_required,
     };
 }
 
@@ -639,7 +697,7 @@ fn is_rfc_token_local(s: StringView): bool {
     return true;
 }
 
-fn validate_ws_route_config(pattern: StringView, cfg: &WsRouteConfig) fails ConfigError {
+fn validate_ws_route_config(pattern: StringView, cfg: &WsRouteConfig): ArrayList<String> fails ConfigError {
     var i: usize = 0;
     while (i < cfg.ws.subprotocols.len()) {
         if (!is_rfc_token_local(cfg.ws.subprotocols[i].view())) {
@@ -653,15 +711,32 @@ fn validate_ws_route_config(pattern: StringView, cfg: &WsRouteConfig) fails Conf
         }
         i += 1;
     }
+    var allowed = ArrayList<String>.new();
     i = 0;
     while (i < cfg.ws.allowed_origins.len()) {
         let ov = cfg.ws.allowed_origins[i].view();
-        if (ov.byte_len() == 0 || !is_valid_header_value(ov)) {
+        if (eq_sv(ov, "*")) {
             return err(
                 ConfigError.of(
                     .invalid_route,
                     pattern,
-                    "invalid allowed_origins entry in WsRouteConfig"
+                    "allowed_origins entry '*' is not an origin; use WsRouteConfig.allow_any_origin()"
+                )
+            );
+        }
+        if (eq_sv(ov, "null")) {
+            allowed.push(String.from("null"));
+            i += 1;
+            continue;
+        }
+        if let norm = normalize_origin(ov) {
+            allowed.push(move norm);
+        } else {
+            return err(
+                ConfigError.of(
+                    .invalid_route,
+                    pattern,
+                    "invalid allowed_origins entry in WsRouteConfig (expected scheme://host[:port])"
                 )
             );
         }
@@ -681,7 +756,7 @@ fn validate_ws_route_config(pattern: StringView, cfg: &WsRouteConfig) fails Conf
         }
         i += 1;
     }
-    return ok();
+    return ok(move allowed);
 }
 
 fn build_ws_route_meta(cfg: &WsRouteConfig): RouteMeta {
@@ -706,10 +781,242 @@ fn build_ws_route_meta(cfg: &WsRouteConfig): RouteMeta {
         auth::require_policy(&mut meta, cfg.required_policy.view());
     }
     meta.set_tag("openapi.ws", "true");
+    if (cfg.any_origin) {
+        meta.set_tag(auth::WS_ANY_ORIGIN_TAG, "true");
+        if (cfg.any_origin_cookie_ack) {
+            meta.set_tag(auth::WS_ANY_ORIGIN_COOKIE_ACK_TAG, "true");
+        }
+    }
     if (!cfg.summary.is_empty()) {
         meta.set_tag("openapi.summary", cfg.summary.view());
     }
     return move meta;
+}
+
+// ----------------------------------------------------------------------------
+// Origin policy (audit #2, CSWSH)
+// ----------------------------------------------------------------------------
+
+/// Host + optional explicit port of an authority (`Host` header or Origin tail), host lowercased.
+struct AuthorityParts {
+    host: String;
+    port: u16?;
+}
+
+fn is_reg_name_byte(ch: u8): bool {
+    let is_alnum = (ch >= b'a' && ch <= b'z') || (ch >= b'A' && ch <= b'Z') || (ch >= b'0' && ch <= b'9');
+    // RFC 3986 reg-name: unreserved / pct-encoded / sub-delims.
+    return is_alnum || ch == b'-' || ch == b'.' || ch == b'_' || ch == b'~' || ch == b'%'
+        || ch == b'!' || ch == b'$' || ch == b'&' || ch == b'\'' || ch == b'(' || ch == b')'
+        || ch == b'*' || ch == b'+' || ch == b',' || ch == b';' || ch == b'=';
+}
+
+fn is_ip_literal_byte(ch: u8): bool {
+    let is_hex = (ch >= b'a' && ch <= b'f') || (ch >= b'A' && ch <= b'F') || (ch >= b'0' && ch <= b'9');
+    return is_hex || ch == b':' || ch == b'.';
+}
+
+fn parse_port(raw: StringView): u16? {
+    let b = raw.bytes();
+    if (b.len() == 0 || b.len() > 5) {
+        return null;
+    }
+    var v: u32 = 0;
+    var i: usize = 0;
+    while (i < b.len()) {
+        if (b[i] < b'0' || b[i] > b'9') {
+            return null;
+        }
+        v = v * 10 + ((b[i] - b'0') as u32);
+        i += 1;
+    }
+    if (v == 0 || v > 65535) {
+        return null;
+    }
+    return v as u16;
+}
+
+/// Parses `host[:port]` (`[v6]` literal allowed). No userinfo, path, query or fragment.
+fn parse_authority(raw: StringView): AuthorityParts? {
+    let b = raw.bytes();
+    if (b.len() == 0) {
+        return null;
+    }
+    var host_end: usize = 0;
+    if (b[0] == b'[') {
+        var j: usize = 1;
+        while (j < b.len() && b[j] != b']') {
+            if (!is_ip_literal_byte(b[j])) {
+                return null;
+            }
+            j += 1;
+        }
+        if (j >= b.len() || j == 1) {
+            return null;
+        }
+        host_end = j + 1;
+    } else {
+        while (host_end < b.len() && b[host_end] != b':') {
+            if (!is_reg_name_byte(b[host_end])) {
+                return null;
+            }
+            host_end += 1;
+        }
+        if (host_end == 0) {
+            return null;
+        }
+    }
+    var port: u16? = null;
+    if (host_end < b.len()) {
+        if (b[host_end] != b':') {
+            return null;
+        }
+        if let p = parse_port(raw.slice(host_end + 1, b.len())) {
+            port = p;
+        } else {
+            return null;
+        }
+    }
+    return AuthorityParts { host: raw.slice(0, host_end).to_ascii_lowercase(), port: port };
+}
+
+fn default_port_for_scheme(scheme: StringView): u16? {
+    if (eq_sv(scheme, "http") || eq_sv(scheme, "ws")) {
+        return 80;
+    }
+    if (eq_sv(scheme, "https") || eq_sv(scheme, "wss")) {
+        return 443;
+    }
+    return null;
+}
+
+/// A parsed tuple origin: lowercased scheme + host, effective port (explicit, else the scheme default).
+struct TupleOrigin {
+    scheme: String;
+    host: String;
+    port: u16?;
+}
+
+fn parse_tuple_origin(raw: StringView): TupleOrigin? {
+    let parts = if let p = raw.split_once("://") { p } else { return null; };
+    let sb = parts.0.bytes();
+    if (sb.len() == 0) {
+        return null;
+    }
+    var i: usize = 0;
+    while (i < sb.len()) {
+        let ch = sb[i];
+        let is_alpha = (ch >= b'a' && ch <= b'z') || (ch >= b'A' && ch <= b'Z');
+        let ok_ch = is_alpha || (i > 0 && ((ch >= b'0' && ch <= b'9') || ch == b'+' || ch == b'-' || ch == b'.'));
+        if (!ok_ch) {
+            return null;
+        }
+        i += 1;
+    }
+    let scheme = parts.0.to_ascii_lowercase();
+    let auth = if let a = parse_authority(parts.1) { move a } else { return null; };
+    var port = auth.port;
+    if (port == null) {
+        port = default_port_for_scheme(scheme.view());
+    }
+    return TupleOrigin { scheme: move scheme, host: move auth.host, port: port };
+}
+
+/// RFC 6454 §6.2 ASCII serialization of `raw` (lowercase scheme / host, default port dropped),
+/// or `null` when `raw` is not a `scheme://host[:port]` origin.
+fn normalize_origin(raw: StringView): String? {
+    let o = if let t = parse_tuple_origin(raw) { move t } else { return null; };
+    var out = String.from(o.scheme.view());
+    out.push_str("://");
+    out.push_str(o.host.view());
+    if let p = o.port {
+        var is_default = false;
+        if let d = default_port_for_scheme(o.scheme.view()) {
+            is_default = d == p;
+        }
+        if (!is_default) {
+            out.push_str(":");
+            push_u16_dec(&mut out, p);
+        }
+    }
+    return move out;
+}
+
+/// Same-origin: the Origin names this request's own authority (single `Host` header; HTTP/2 and
+/// HTTP/3 copy `:authority` into it). The request scheme is not visible here, so the Origin's
+/// scheme only selects the default port when `Host` omits one.
+fn is_same_origin(req: &Request, origin: &TupleOrigin): bool {
+    let hosts = req.headers.get_all("Host");
+    if (hosts.len() != 1) {
+        return false;
+    }
+    let ha = if let a = parse_authority(hosts[0].view()) { move a } else { return false; };
+    if (!eq_sv(ha.host.view(), origin.host.view())) {
+        return false;
+    }
+    var host_port = ha.port;
+    if (host_port == null) {
+        host_port = default_port_for_scheme(origin.scheme.view());
+    }
+    if let op = origin.port {
+        if let hp = host_port {
+            return op == hp;
+        }
+    }
+    return false;
+}
+
+/// Applies the route's Origin policy; returns the rejection reason, or `null` to accept.
+fn check_ws_origin(req: &Request, cfg: &WsRouteConfig, allowed: &ArrayList<String>): String? {
+    if (cfg.any_origin) {
+        return null;
+    }
+    let vals = req.headers.get_all("Origin");
+    if (vals.len() == 0) {
+        if (cfg.origin_required) {
+            return String.from("WebSocket upgrade requires an Origin header");
+        }
+        return null;
+    }
+    if (vals.len() != 1) {
+        return String.from("multiple Origin headers");
+    }
+    let raw = vals[0].view();
+    if (eq_sv(raw, "null")) {
+        if (contains_str(allowed, "null")) {
+            return null;
+        }
+        return String.from("opaque (null) Origin not allowed");
+    }
+    let origin = if let o = parse_tuple_origin(raw) { move o } else { return String.from("malformed Origin header"); };
+    if (is_same_origin(req, &origin)) {
+        return null;
+    }
+    if let norm = normalize_origin(raw) {
+        if (contains_str(allowed, norm.view())) {
+            return null;
+        }
+    }
+    return String.from("cross-origin WebSocket upgrade not allowed");
+}
+
+fn contains_str(items: &ArrayList<String>, s: StringView): bool {
+    var i: usize = 0;
+    while (i < items.len()) {
+        if (eq_sv(items[i].view(), s)) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+/// Per-route state shared by the GET / CONNECT closures: config + normalized origin allowlist.
+///
+/// SAFETY: Owned config and strings only.
+struct WsRouteState impl unsafe Share, unsafe Transfer {
+    cfg: WsRouteConfig;
+    allowed_origins: ArrayList<String>;
 }
 
 /// Helper boxing the route handler + `Share + Transfer` metadata.
@@ -721,12 +1028,18 @@ struct WsHandlerBox impl unsafe Share, unsafe Transfer {
 
 fn dispatch_ws_upgrade(
     ctx: &mut RequestContext,
-    cfg: &WsRouteConfig,
+    state: &WsRouteState,
     handler_box: &AtomicShared<WsHandlerBox>,
     sp_opt: &di::ServiceProvider?
 ): Response {
     ctx.last_stage = .handler;
     ctx.handler_ran = true;
+    let cfg = &state.cfg;
+
+    // Audit #2 (CSWSH): Origin policy before any upgrade work; rejection never reaches `101`.
+    if let reason = check_ws_origin(&ctx.req, cfg, &state.allowed_origins) {
+        return Response.problem(403, "Forbidden", reason.view());
+    }
 
     var sc_opt: trace::SpanContext? = null;
     if let sc = ops::span_context(&*ctx) {
@@ -771,7 +1084,10 @@ fn dispatch_ws_upgrade(
     let close_on_shutdown = cfg.close_on_shutdown;
     let shutdown_grace = cfg.shutdown_close_grace;
     let h_ref = handler_box.clone();
-    let ws_srv_cfg = clone_ws_server_config(&cfg.ws);
+    // weft owns the Origin decision above; std's exact-match allowlist would reject same-origin
+    // and Origin-less clients, so hand std an empty list.
+    var ws_srv_cfg = clone_ws_server_config(&cfg.ws);
+    ws_srv_cfg.allowed_origins.clear();
 
     return ws_srv::upgrade_or_reject(
         &ctx.req,
@@ -867,12 +1183,14 @@ pub fn ws_route_with_sp<F: Fn(&mut WsSession, &Context): void + Share + Transfer
     sp: di::ServiceProvider?,
     handler: F
 ) fails ConfigError {
-    try validate_ws_route_config(pattern, &cfg);
+    let allowed_origins = try validate_ws_route_config(pattern, &cfg);
     let boxed_fn: WsRouteHandlerFn = new fn [move handler](s: &mut WsSession, c: &Context) {
         handler(s, c);
     };
     let h_box = AtomicShared.new(WsHandlerBox { call: move boxed_fn });
-    let cfg_get = AtomicShared.new(clone_ws_route_config(&cfg));
+    let cfg_get = AtomicShared.new(
+        WsRouteState { cfg: clone_ws_route_config(&cfg), allowed_origins: move allowed_origins }
+    );
     let cfg_conn = cfg_get.clone();
     let h_get = h_box.clone();
     let h_conn = move h_box;
