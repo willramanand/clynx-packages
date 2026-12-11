@@ -393,6 +393,32 @@ fn test_spec_endpoint_bytes_etag() {
     check(r3.text().byte_len() == 0, "spec: 304 has no body");
     let r4 = cli.get("/openapi.json").header("If-None-Match", "\"other\"").send();
     discard r4.assert_ok();
+    // `*` matches any current representation (RFC 9110 13.1.2).
+    let r5 = cli.get("/openapi.json").header("If-None-Match", "*").send();
+    discard r5.assert_status(304);
+    // Weak comparison + list: W/"<etag>" inside a list still revalidates.
+    var list = String.from("\"a\", W/");
+    list.push_str(etag.view());
+    list.push_str(", \"b\"");
+    let r6 = cli.get("/openapi.json").header("If-None-Match", list.view()).send();
+    discard r6.assert_status(304);
+    if let e6 = r6.headers.get("ETag") {
+        check(sv_eq(e6, etag.view()), "spec: 304 repeats ETag");
+    } else {
+        fail("spec: 304 without ETag");
+    }
+    let r7 = cli.get("/openapi.json").header("If-None-Match", "\"a\", W/\"b\"").send();
+    discard r7.assert_ok();
+    // HEAD: same headers as GET (the wire servers drop the body; in-memory testkit keeps it).
+    let rh = cli.request(.head, "/openapi.json").send();
+    discard rh.assert_ok().assert_header("Content-Type", "application/json");
+    if let eh = rh.headers.get("ETag") {
+        check(sv_eq(eh, etag.view()), "spec: HEAD ETag == GET ETag");
+    } else {
+        fail("spec: HEAD without ETag");
+    }
+    let rh304 = cli.request(.head, "/openapi.json").header("If-None-Match", etag.view()).send();
+    discard rh304.assert_status(304);
     srv.shutdown();
 }
 
