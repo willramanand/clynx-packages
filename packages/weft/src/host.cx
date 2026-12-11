@@ -89,6 +89,9 @@ import std::net::quic;
 import std::net::tcp::TcpListener;
 import std::net::tls::ServerContext;
 import std::os::signal;
+import std::os::systemd;
+@target::os("windows")
+import std::os::windows::service;
 import std::reflect::TypeId;
 import std::string::String;
 import std::string::StringView;
@@ -1627,10 +1630,112 @@ pub fn Host.run(self: &mut Self, ctx: &Context) fails ConfigError {
         },
     }
 
+    // systemd (audit #26, `Type=notify` parity with ASP.NET Core UseSystemd): READY once the
+    // start hooks ran (listeners are already bound), STOPPING when shutdown begins, WATCHDOG
+    // pings at half of `WatchdogSec`. All no-ops without `NOTIFY_SOCKET` / off Linux; a lost
+    // datagram never fails the run.
+    discard systemd::notify_ready();
+    let stopping_sent = AtomicShared.new(Atomic<bool>.new(false));
+    let stopping_w = stopping_sent.clone();
+    let stopping_hook = ctx.on_done(fn [move stopping_w](_r: ContextReason) {
+        notify_stopping_once(&stopping_w);
+    });
+    let watchdog_src = CancelSource.new();
+    let watchdog = start_systemd_watchdog(&watchdog_src);
+
     let listener_res = self.run_listeners_core(ctx);
+    notify_stopping_once(&stopping_sent);
+    discard move stopping_hook;
+    watchdog_src.cancel();
+    if let wd = move watchdog {
+        discard (move wd).join();
+    }
     self.run_stop_hooks();
     self.running.store_explicit(false, .release);
     return move listener_res;
+}
+
+fn notify_stopping_once(sent: &AtomicShared<Atomic<bool>>) {
+    if (!sent.get().swap_explicit(true, .acq_rel)) {
+        discard systemd::notify_stopping();
+    }
+}
+
+/// Pings the systemd watchdog every half `WatchdogSec` until `stop` is cancelled (none when the
+/// unit has no watchdog for this process).
+fn start_systemd_watchdog(stop: &CancelSource): thread::JoinHandle<i32>? {
+    var half = Duration.from_secs(0);
+    if let interval = systemd::watchdog_interval() {
+        half = Duration.from_micros(interval.as_micros() / 2);
+    } else {
+        return null;
+    }
+    let stop_ctx = stop.context();
+    match thread::Builder.new().name("weft-sd-watchdog").start(fn [move stop_ctx, move half](): i32 {
+        discard systemd::notify_watchdog();
+        while (true) {
+            if let _r = stop_ctx.wait(half) {
+                return 0;
+            }
+            discard systemd::notify_watchdog();
+        }
+        return 0;
+    }) {
+        ok(h) => {
+            return move h;
+        },
+        err(_) => {
+            return null;
+        },
+    }
+}
+
+/// Runs the host as an OS service (audit #26, ASP.NET Core UseWindowsService parity). Started
+/// by the Windows Service Control Manager, an SCM stop / shutdown cancels the run context, so
+/// the listeners drain (`with_drain_timeout` / `with_drain_grace`) and the stop hooks run
+/// before the service reports stopped. Anywhere else (an interactive Windows console, Linux,
+/// macOS) it is `run_until_signal`; under systemd `Type=notify` the readiness / stopping /
+/// watchdog notifications come from `Host.run`.
+///
+/// @fails ConfigError as `Host.run`, or `.host_lifecycle` when the SCM dispatcher fails.
+pub fn Host.run_as_service(self: &mut Self, service_name: StringView) fails ConfigError {
+    return self.run_os_service(service_name);
+}
+
+@target::os("windows")
+fn Host.run_os_service(self: &mut Self, service_name: StringView) fails ConfigError {
+    var outcome: ConfigError? = null;
+    var ran = false;
+    let dispatched = service::run_service_with(service_name, fn(ctx: &Context): i32 {
+        ran = true;
+        match self.run(ctx) {
+            ok() => {
+                return 0;
+            },
+            err(e) => {
+                outcome = move e;
+                return 1;
+            },
+        }
+    });
+    match move dispatched {
+        ok(_) => {},
+        err(e) => {
+            if (!ran && e.kind == .not_in_service_context) {
+                return self.run_until_signal();
+            }
+            return err(ConfigError.of(.host_lifecycle, "service", e.description()));
+        },
+    }
+    if let e = move outcome {
+        return err(move e);
+    }
+    return ok();
+}
+
+@target::family("posix")
+fn Host.run_os_service(self: &mut Self, _service_name: StringView) fails ConfigError {
+    return self.run_until_signal();
 }
 
 /// Runs `self.run(&sig_ctx)` wired to `SIGINT` and `SIGTERM` (`std::os::signal::cancel_on`),
