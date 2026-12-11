@@ -1618,6 +1618,9 @@ struct CheckState impl unsafe Share, unsafe Transfer {
     /// Non-null = a run is in flight; probes join it instead of spawning another thread, so a
     /// check that ignores its `Context` pins at most one thread instead of one per probe.
     inflight: Context?;
+    /// When the in-flight run started: a probe that joins a run already past its timeout
+    /// reports "check timed out" at once instead of waiting a fresh timeout.
+    started_at: Instant?;
 }
 
 /// Type-erased `HealthCheck` entry stored in `HealthRegistry`.
@@ -1637,7 +1640,7 @@ fn HealthCheckBox.make(name: StringView, kind: HealthKind, timeout: Duration, fn
         kind: kind,
         timeout: timeout,
         run: AtomicShared.new(SharedCheckFn { f: move fn_box }),
-        state: AtomicShared.new(Mutex<CheckState>.new(CheckState { last: null, last_at: null, inflight: null })),
+        state: AtomicShared.new(Mutex<CheckState>.new(CheckState { last: null, last_at: null, inflight: null, started_at: null })),
     };
 }
 
@@ -1845,24 +1848,41 @@ struct PendingCheck {
     index: usize;
     result: HealthCheckResult?;
     done: Context?;
+    /// Start of the run being waited for (its deadline is `started + timeout`).
+    started: Instant;
+}
+
+fn timed_out_result(elapsed: Duration): HealthCheckResult {
+    var res = HealthCheckResult.unhealthy("check timed out");
+    res.duration_ms = elapsed.as_millis();
+    return move res;
 }
 
 fn begin_check(chk: &HealthCheckBox, ttl: Duration, index: usize): PendingCheck {
+    let now = Instant.now();
     var g = chk.state.get().lock();
     let st = g.get_mut();
     if let at = st.last_at {
         if (!ttl.is_zero() && at.elapsed() < ttl) {
             if let last = &st.last {
-                return PendingCheck { index: index, result: clone_health_result(last), done: null };
+                return PendingCheck { index: index, result: clone_health_result(last), done: null, started: now };
             }
         }
     }
     if let running = &st.inflight {
-        return PendingCheck { index: index, result: null, done: running.clone() };
+        let started = if let s = st.started_at { s } else { now };
+        let ran = started.elapsed();
+        if (ran >= chk.timeout) {
+            // Joining a run that already missed its deadline (a check ignoring its Context):
+            // answer now rather than wait another full timeout for it.
+            return PendingCheck { index: index, result: timed_out_result(ran), done: null, started: started };
+        }
+        return PendingCheck { index: index, result: null, done: running.clone(), started: started };
     }
     let done_src = CancelSource.new();
     let done_ctx = done_src.context();
     st.inflight = done_ctx.clone();
+    st.started_at = now;
     let f = chk.run.clone();
     let state = chk.state.clone();
     let timeout = chk.timeout;
@@ -1885,6 +1905,7 @@ fn begin_check(chk: &HealthCheckBox, ttl: Duration, index: usize): PendingCheck 
                 s.last = move res;
                 s.last_at = Instant.now();
                 s.inflight = null;
+                s.started_at = null;
             }
             done_src.cancel();
             return 0;
@@ -1894,14 +1915,16 @@ fn begin_check(chk: &HealthCheckBox, ttl: Duration, index: usize): PendingCheck 
         ok(handle) => {
             // Detached: a check that ignores its Context must not pin the probing worker.
             discard move handle;
-            return PendingCheck { index: index, result: null, done: move done_ctx };
+            return PendingCheck { index: index, result: null, done: move done_ctx, started: now };
         },
         err(_) => {
             st.inflight = null;
+            st.started_at = null;
             return PendingCheck {
                 index: index,
                 result: HealthCheckResult.unhealthy("health check runner unavailable"),
                 done: null,
+                started: now,
             };
         },
     }
@@ -1910,11 +1933,13 @@ fn begin_check(chk: &HealthCheckBox, ttl: Duration, index: usize): PendingCheck 
 fn wait_check(
     chk: &HealthCheckBox,
     d: &Context,
+    started: Instant,
     budget_ctx: &Context,
     probe_start: Instant
 ): HealthCheckResult {
-    // Per-check deadline counts from probe start (checks run in parallel), capped by the budget.
-    var limit = chk.timeout.saturating_sub(probe_start.elapsed());
+    // Per-check deadline counts from the run's start (a joined run may predate this probe;
+    // checks run in parallel), capped by the probe budget.
+    var limit = chk.timeout.saturating_sub(started.elapsed());
     if let rem = budget_ctx.remaining() {
         if (rem < limit) {
             limit = rem;
@@ -1984,7 +2009,7 @@ fn evaluate_kind(
         if let cached = &p.result {
             res = clone_health_result(cached);
         } else if let d = &p.done {
-            res = wait_check(chk, d, &budget_ctx, probe_start);
+            res = wait_check(chk, d, p.started, &budget_ctx, probe_start);
         }
         if (res.duration_ms == 0) {
             res.duration_ms = probe_start.elapsed().as_millis();
