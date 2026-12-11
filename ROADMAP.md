@@ -43,6 +43,20 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
       `ref struct Session { conn: &mut Conn; }` + `fn Session.bump(self: &mut Self): i32 { let v = self.conn.bump(); return v; }`
       → E0902; `let c = &mut *self.conn; return c.bump();` OK; field write `self.conn.n += 1` OK. Workaround in
       `packages/weft/src/ws.cx` (`WsSession`).
+- [ ] G0.7 StringView `==` (user 2026-12-11: weft grew ~16 private `eq_sv` copies, 201 call sites → std gap).
+      `StringView impl Eq, Order, Hash`; `==` across String / StringView. Then weft sweep deletes the copies.
+- [ ] G0.8 Needless-`discard` lint: warn when `discard` wraps a non-fallible, non-linear value. Samples gate on
+      `--lint --deny-warnings`.
+- [ ] G0.9 Deref (user 2026-12-11: `.get()` on every `AtomicShared` / `di::Options` = redundant noise). Slot: after
+      G0.7 + cairn baseline green, before G5.A. Design doc first (cairn `docs/architecture/deref.md`). Clynx
+      interfaces, no super-interfaces today → two std interfaces:
+      `pub interface Deref { type Target; fn deref(self: &Self): &Self.Target from self; }`
+      `pub interface DerefMut { type Target; fn deref_mut(self: &mut Self): &mut Self.Target from self; }`
+      (design doc decides: shared `Target` check across both, or super-interface support). Rules, no black box:
+      auto-deref only on method-call receiver + field access (`self.svc.list(..)`); never argument coercion,
+      never operators; own methods win + shadow lint when both sides define a name; LSP hover shows the step.
+      Impls: `AtomicShared`, `Shared`, `Box`, `di::Options`, lock guards; `DerefMut` only for unique owners +
+      guards. Migrate std / weft / samples, then remove `.get()` (row in `docs/std-migration.md`).
 
 ## G1 — std: cross-cutting foundations
 
