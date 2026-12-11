@@ -3228,6 +3228,13 @@ pub fn AuthFilter.before(
                 }
             }
         } else {
+            // Fail closed: an explicit @Authorize/@Require* route on an App wired by hand without
+            // any AuthRegistry must not run unauthenticated.
+            if (explicit_req && !is_anon) {
+                return ProblemDetails.new(500, "Configuration Error")
+                    .with_detail("route requires authentication but no AuthRegistry is configured")
+                    .into_response();
+            }
             return null;
         }
     }
