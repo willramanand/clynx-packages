@@ -6,13 +6,13 @@ Gate `tools/check.py` green (6 targets x2, reject fixtures, weft + todo_api test
 checklist: ROADMAP "M3 sign-off" (user runs it).
 
 Next:
-1. Phase A audit fixes (ROADMAP "A", `docs/audit-2026-12-11.md` #n): A1 done (CORS validate, dotfiles,
-   FormLimits + std percent_decode, Range planner + seek + If-Range). Next A2 -> A5. A0 = cairn std
-   side (lead / cairn worktree).
+1. Phase A audit fixes (ROADMAP "A", `docs/audit-2026-12-11.md` #n): A1 done; A2 done (request Context,
+   health probe ctx, `Host.run_as_service` + systemd notify; `m3-platform.md` §3 invariant 3). A2 needs
+   cairn A0 merged (std `into_parts` 3-tuple, `run_service_with`, `std::os::systemd`). Next A3 -> A5.
 2. Then wait: D14 async handlers start only after std G5.A (async v2) + G5.1 (reworked std server) land.
    No `block_on` stopgap.
 
-Open follow-ups: ROADMAP "M3 follow-ups" (+ std rows G0.6, G2.6, G3.5, G3.6 in repo ROADMAP).
+Open follow-ups: ROADMAP "M3 follow-ups", "A2 follow-ups" (+ std rows G0.6, G2.6, G3.5, G3.6 in repo ROADMAP).
 
 Key paths:
 - Designs: `docs/architecture/weft.md` (M0), `m2-mvc-ergonomics.md`, `m3-platform.md` (§8 impl notes)
@@ -24,5 +24,7 @@ Gotchas:
 - `clynx check --test` does not compile `tests/*.cx`; `clynx test` does.
 - Known runner timing flakes (pass alone): ws_cancel, ws_tls_h2, https_hardening, m3_ops hung-check, h1_shards.
 - `clynx test` fail-fast, alphabetical: a flake stops later tests/*.cx rebuilding -> stale exes.
+- No std-path override in clynx (stdlib baked in at build): test against a cairn branch with that worktree's
+  own `build-release/clynx.exe` + `CRUX_INTERNAL_VENDOR_ROOT=C:/repos/cairn/build-release/vendor-stage`.
 
 Decisions: name `weft`, annotations `@weft::X`, manifest `clynx.toml`. New designs additive.

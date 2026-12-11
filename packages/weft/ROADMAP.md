@@ -72,7 +72,15 @@ Manual (user, from `samples/todo_api`, `clynx run`):
 ## A — audit fixes (2026-12-11, `docs/audit-2026-12-11.md` #n)
 - [ ] A0 cairn std: `Exchange.into_parts` keeps Context (#6), `Duration.parse` (#22), `SecretString`/`SecretBytes` (#16)
 - [x] A1 weft sec: CORS creds+wildcard (#1), dotfiles (#3), form param cap + std percent_decode (#4, #19), Range seek (#10) + tests (#32)
-- [ ] A2 weft ctx + lifecycle: `RequestContext.context()` (#6), health ctx/deadline/TTL (#7), drain_grace (#8), Windows service + systemd (#26)
+- [x] A2 weft ctx + lifecycle: `RequestContext.context()` (#6), health ctx/deadline/TTL (#7), drain_grace (#8), Windows service + systemd (#26)
+      (needs cairn A0: std `into_parts` 3-tuple, `service::run_service_with`, `std::os::systemd`)
+- [ ] A2 follow-ups: SCM stop wait hint is std's fixed 5 s `STOP_PENDING` with no checkpoints, less than
+      drain timeout + grace (ASP.NET `RequestAdditionalTime` parity: std hint API, weft passes drain + grace);
+      controller actions bind `&Context` directly (today via `RequestContext.context()`); systemd
+      `STATUS=` / `RELOADING=1` (config reload) / `EXTEND_TIMEOUT_USEC` during long drains; weft-level
+      systemd test once std can receive unix datagrams (std test covers the wire format)
+- [ ] Static files over MAX_PATH (260 chars) return 404: the `\\?\` prefix is kept on the opened file's real
+      path but not on the root, so the containment check fails
 - [ ] A3 weft perf: dispatch borrows (#11), typed auth meta (#12), metric store (#13), lazy DI scope (#14), openapi bytes (#15), ParsedForm name index (linear lookup today, capped by FormLimits.max_params); bench A/B
 - [ ] A4 weft vocab: StringView helpers (#21), SystemTime (#17), std Duration/Secret (#16, #22), std http types / cookie jar (#18, #20)
 - [ ] A5 design: DescribeResponse (#24), ws borrows/logger + same-origin default (#25, #2), trusted proxy (#27), raw_json (#28), docs escape/CSP (#9)
