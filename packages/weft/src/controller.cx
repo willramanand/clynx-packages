@@ -1261,6 +1261,20 @@ pub fn ControllerGroup.group(self: &Self, sub_prefix: StringView): ControllerGro
     };
 }
 
+/// Clones `self` with an identical route prefix and shared Stage 1 policies.
+pub fn ControllerGroup.clone(self: &Self): ControllerGroup {
+    var copied_policies = ArrayList<AtomicShared<GroupPolicy>>.new();
+    var i: usize = 0;
+    while (i < self.group_policies.len()) {
+        copied_policies.push(self.group_policies[i].clone());
+        i += 1;
+    }
+    return ControllerGroup {
+        group_prefix: String.from(self.group_prefix.view()),
+        group_policies: move copied_policies,
+    };
+}
+
 fn register_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
     app: &mut App,
     ctrl: &AtomicShared<C>,
@@ -1449,6 +1463,284 @@ pub fn register<C: meta::Record + Share + Transfer>(app: &mut App, ctrl: &Atomic
     return register_with<C, fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
         app,
         ctrl,
+        fn(name: StringView, spec: EndpointSpec): EndpointSpec fails ConfigError {
+            discard name;
+            return ok(move spec);
+        }
+    );
+}
+
+fn mount_scoped_at<C: meta::Record + Share + Transfer, Input: meta::Record + Bindable, R: IntoResponse, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input
+): R + Share + Transfer>(
+    app: &mut App,
+    group_prefix: StringView,
+    spec: EndpointSpec,
+    handler: F
+) fails ConfigError {
+    let method = spec.method;
+    let sub_path = String.from(spec.path.view());
+    let route_meta = move spec.meta;
+    let tmpl = try prepare_controller_route_at<C, Input>(group_prefix, sub_path.view());
+
+    let wrapped = fn [move handler](ctx: &mut RequestContext): Response {
+        let shared_ctrl = match ctx.shared_service<C>() {
+            ok(c) => move c,
+            err(_) => {
+                return Response.problem(500, "Internal Server Error", "service resolution failed");
+            },
+        };
+        ctx.last_stage = .bind;
+        var input = match bind_input<Input>(&*ctx) {
+            ok(v) => move v,
+            err(r) => {
+                return move r;
+            },
+        };
+        ctx.last_stage = .handler;
+        ctx.handler_ran = true;
+        let result = handler(shared_ctrl.get(), ctx, move input);
+        return (move result).into_response();
+    };
+
+    return app.route_with_meta(method, tmpl.pattern(), move route_meta, move wrapped);
+}
+
+fn mount_json_scoped_at<C: meta::Record + Share + Transfer, Input: meta::Record + Bindable, B: meta::Record + Decode + Validate, R: IntoResponse, F: Fn(
+    &C,
+    &mut RequestContext,
+    Input,
+    B
+): R + Share + Transfer>(
+    app: &mut App,
+    group_prefix: StringView,
+    spec: EndpointSpec,
+    handler: F
+) fails ConfigError {
+    let method = spec.method;
+    let sub_path = String.from(spec.path.view());
+    let route_meta = move spec.meta;
+    let tmpl = try prepare_controller_route_at<C, Input>(group_prefix, sub_path.view());
+
+    let wrapped = fn [move handler](ctx: &mut RequestContext): Response {
+        let shared_ctrl = match ctx.shared_service<C>() {
+            ok(c) => move c,
+            err(_) => {
+                return Response.problem(500, "Internal Server Error", "service resolution failed");
+            },
+        };
+        ctx.last_stage = .bind;
+        var input = match bind_input<Input>(&*ctx) {
+            ok(v) => move v,
+            err(r) => {
+                return move r;
+            },
+        };
+        var body = match decode_and_validate_json<B>(ctx) {
+            ok(b) => move b,
+            err(r) => {
+                return move r;
+            },
+        };
+        ctx.last_stage = .handler;
+        ctx.handler_ran = true;
+        let result = handler(shared_ctrl.get(), ctx, move input, move body);
+        return (move result).into_response();
+    };
+
+    return app.route_with_meta(method, tmpl.pattern(), move route_meta, move wrapped);
+}
+
+fn mount_ctx_scoped_at<C: meta::Record + Share + Transfer, R: IntoResponse, F: Fn(
+    &C,
+    &mut RequestContext
+): R + Share + Transfer>(
+    app: &mut App,
+    group_prefix: StringView,
+    spec: EndpointSpec,
+    handler: F
+) fails ConfigError {
+    let method = spec.method;
+    let sub_path = String.from(spec.path.view());
+    let route_meta = move spec.meta;
+    let tmpl = try prepare_controller_route_at<C, EmptyInput>(group_prefix, sub_path.view());
+
+    let wrapped = fn [move handler](ctx: &mut RequestContext): Response {
+        let shared_ctrl = match ctx.shared_service<C>() {
+            ok(c) => move c,
+            err(_) => {
+                return Response.problem(500, "Internal Server Error", "service resolution failed");
+            },
+        };
+        ctx.last_stage = .handler;
+        ctx.handler_ran = true;
+        let result = handler(shared_ctrl.get(), ctx);
+        return (move result).into_response();
+    };
+
+    return app.route_with_meta(method, tmpl.pattern(), move route_meta, move wrapped);
+}
+
+fn register_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+    app: &mut App,
+    group_prefix: StringView,
+    group_policies: &ArrayList<AtomicShared<GroupPolicy>>,
+    enrich: H
+) fails ConfigError {
+    if (!meta::of<C>().has<Controller>()) {
+        return err(
+            ConfigError.of(
+                .invalid_route,
+                "",
+                "controller struct missing @controller::Controller"
+            )
+        );
+    }
+    const for (m in meta::methods<C>()) {
+        var ann_count: usize = 0;
+        var base_opt: EndpointSpec? = null;
+        if let route = m.annotation<Route>() {
+            ann_count += 1;
+            base_opt = try EndpointSpec.of(route);
+        }
+        if let ep = m.annotation<Endpoint>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(ep.method, ep.path);
+        }
+        if let g = m.annotation<Get>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.get, g.path);
+        }
+        if let p = m.annotation<Post>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.post, p.path);
+        }
+        if let p = m.annotation<Put>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.put, p.path);
+        }
+        if let p = m.annotation<Patch>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.patch, p.path);
+        }
+        if let d = m.annotation<Delete>() {
+            ann_count += 1;
+            base_opt = EndpointSpec.from_method(.delete, d.path);
+        }
+        if (ann_count > 1) {
+            return err(
+                ConfigError.of(
+                    .invalid_route,
+                    m.name(),
+                    "endpoint method cannot declare multiple route annotations"
+                )
+            );
+        }
+        if let base = move base_opt {
+            let with_group = attach_group_policies(move base, group_policies);
+            var spec_opt: EndpointSpec? = try enrich(m.name(), move with_group);
+            var matched = false;
+            if (m.arity() == 2) {
+                const for <R: IntoResponse>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                    if let sp = memory::replace(&mut spec_opt, null) {
+                        matched = true;
+                        try mount_ctx_scoped_at<C, R, fn(&C, &mut RequestContext): R>(
+                            app,
+                            group_prefix,
+                            move sp,
+                            f
+                        );
+                    }
+                }
+            } else if (m.arity() == 3) {
+                const for <Input: meta::Record + Bindable, R: IntoResponse>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                    if let sp = memory::replace(&mut spec_opt, null) {
+                        matched = true;
+                        try mount_scoped_at<C, Input, R, fn(&C, &mut RequestContext, Input): R>(
+                            app,
+                            group_prefix,
+                            move sp,
+                            f
+                        );
+                    }
+                }
+            } else if (m.arity() == 4) {
+                const for <Input: meta::Record + Bindable, B: meta::Record + Decode + Validate, R: IntoResponse>(f in m.match_fn2<&C, &mut RequestContext>()) {
+                    if let sp = memory::replace(&mut spec_opt, null) {
+                        matched = true;
+                        try mount_json_scoped_at<C, Input, B, R, fn(
+                            &C,
+                            &mut RequestContext,
+                            Input,
+                            B
+                        ): R>(app, group_prefix, move sp, f);
+                    }
+                }
+            }
+            if (!matched) {
+                return err(
+                    ConfigError.of(
+                        .invalid_route,
+                        m.name(),
+                        "unsupported @Route method signature"
+                    )
+                );
+            }
+        }
+    }
+    return ok();
+}
+
+/// Discovers and registers every endpoint method on `C` under `self`, resolving `C` from each
+/// request's attached `weft::di::ServiceScope` via `ctx.shared_service<C>()`.
+pub fn ControllerGroup.register_scoped_with<C: meta::Record + Share + Transfer, H: Fn(
+    StringView,
+    EndpointSpec
+): Result<EndpointSpec, ConfigError>>(
+    self: &Self,
+    app: &mut App,
+    enrich: H
+) fails ConfigError {
+    return register_scoped_with_group<C, H>(
+        app,
+        self.group_prefix.view(),
+        &self.group_policies,
+        move enrich
+    );
+}
+
+/// Discovers and registers every endpoint method on `C` under `self`, resolving `C` per request
+/// from DI.
+pub fn ControllerGroup.register_scoped<C: meta::Record + Share + Transfer>(
+    self: &Self,
+    app: &mut App
+) fails ConfigError {
+    return self.register_scoped_with<C, fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+        app,
+        fn(name: StringView, spec: EndpointSpec): EndpointSpec fails ConfigError {
+            discard name;
+            return ok(move spec);
+        }
+    );
+}
+
+/// Discovers and registers every endpoint method on `C` onto `app`, resolving `C` per request
+/// from `ctx.shared_service<C>()`, with `enrich` customization.
+pub fn register_scoped_with<C: meta::Record + Share + Transfer, H: Fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+    app: &mut App,
+    enrich: H
+) fails ConfigError {
+    let empty_policies = ArrayList<AtomicShared<GroupPolicy>>.new();
+    return register_scoped_with_group<C, H>(app, "", &empty_policies, move enrich);
+}
+
+/// Discovers and registers every endpoint method on `C` onto `app`, resolving `C` per request
+/// from the attached DI scope.
+pub fn register_scoped<C: meta::Record + Share + Transfer>(app: &mut App) fails ConfigError {
+    return register_scoped_with<C, fn(StringView, EndpointSpec): Result<EndpointSpec, ConfigError>>(
+        app,
         fn(name: StringView, spec: EndpointSpec): EndpointSpec fails ConfigError {
             discard name;
             return ok(move spec);

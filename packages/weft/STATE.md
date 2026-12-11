@@ -1,6 +1,6 @@
 # Weft state
 
-Current: M0 extraction complete (cairn `87e8a2307`, 27 weft tests + 6x2 target checks green). Starting M1 (D7/D1/D2/D3: Host, DI, Typed Layered Config) → M2 → M3.
+Current: M0 + M1 complete (D7/D1/D2/D3: eager route validation, Host/lifecycle, DI container, typed layered config; 29 weft host tests + 6x2 target checks + 3 reject fixtures green). Starting M2 (D4/D5/D6/D8/D9: Filters, Error advice, Binding v2, Content negotiation, Test kit, `samples/todo_api`) → M3.
 
 Key paths:
 - Design: `docs/architecture/weft.md`

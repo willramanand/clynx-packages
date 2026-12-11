@@ -20,10 +20,10 @@ Design: `docs/architecture/weft.md`. Steps gate on build + touched tests; networ
   `C:/repos/tmp/syn-ice/names_e9000_repro.cx` (found by syn S3).
 
 ## M1 — App model
-- [ ] D7 eager route validation via Host
-- [ ] D1 Host builder + lifecycle
-- [ ] D2 Services / DI (startup graph check)
-- [ ] D3 Typed layered config
+- [x] D7 eager route validation via Host
+- [x] D1 Host builder + lifecycle
+- [x] D2 Services / DI (startup graph check)
+- [x] D3 Typed layered config
 
 ## M2 — MVC ergonomics
 - [ ] D4 Filters / interceptors

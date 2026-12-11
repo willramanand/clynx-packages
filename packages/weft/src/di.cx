@@ -1,0 +1,2025 @@
+/// Dependency injection container (`weft::di`): `ServiceCollection`, `ServiceProvider`,
+/// `ServiceScope`, `Lifetime` (`singleton`, `scoped`, `transient`), `@weft::Inject` /
+/// `@weft::InjectOptional` `meta::fields` auto-wiring, and startup whole-graph validation
+/// (missing dependencies, cycles, transitive captive dependencies, duplicate checks).
+///
+module di;
+
+import router::ConfigError;
+import router::ConfigErrorKind;
+import router::DiScopeHandle;
+import router::RequestContext;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::collection::Map;
+import std::fmt;
+import std::memory::core as memory;
+import std::meta;
+import std::reflect;
+import std::reflect::TypeId;
+import std::string;
+import std::string::String;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::sync::arc;
+
+fn eq_sv(a: StringView, b: StringView): bool {
+    return a.byte_len() == b.byte_len() && a.starts_with(b);
+}
+
+fn push_err_path(prefix: StringView, field: StringView): String {
+    var out = String.from(prefix);
+    out.push_str(".");
+    out.push_str(field);
+    return move out;
+}
+
+type RawBoxPtr<T> = T*;
+type BytePtr = u8*;
+type ReleaseFn = fn(u8*);
+type CloneSharedFn = fn(u8*): u8*;
+type CloneCopyFn = fn(const u8*): u8*;
+
+fn box_value<T>(v: T): u8* {
+    let size = if (memory::size_of<T>() == 0) { 1 as usize } else { memory::size_of<T>() };
+    if let raw = memory::alloc(size, memory::align_of<T>()) {
+        unsafe {
+            memory::transmute<RawBoxPtr<T>>(raw).write(move v);
+        }
+        return raw;
+    }
+    assert(false, "weft::di: out of memory");
+    while (true) {}
+}
+
+fn unbox_value<T>(raw: u8*): T {
+    let size = if (memory::size_of<T>() == 0) { 1 as usize } else { memory::size_of<T>() };
+    unsafe {
+        let val = memory::transmute<RawBoxPtr<T>>(raw).read();
+        memory::free(raw, size, memory::align_of<T>());
+        return move val;
+    }
+}
+
+fn release_boxed<T>(raw: u8*) {
+    let size = if (memory::size_of<T>() == 0) { 1 as usize } else { memory::size_of<T>() };
+    unsafe {
+        let _gone = memory::transmute<RawBoxPtr<T>>(raw).read();
+        memory::free(raw, size, memory::align_of<T>());
+    }
+}
+
+fn clone_shared_erased<T>(raw_shared: u8*): u8* {
+    unsafe {
+        let sp = memory::transmute<RawBoxPtr<AtomicShared<T>>>(raw_shared);
+        return box_value<AtomicShared<T>>((*sp).clone());
+    }
+}
+
+fn clone_copy_erased<T: Copy>(borrow_ptr: const u8*): u8* {
+    unsafe {
+        let val = *memory::transmute<const T*>(borrow_ptr);
+        return box_value<T>(val);
+    }
+}
+
+// --- Public Annotations, Lifetimes & Options ---
+
+/// Marks a struct field to be auto-wired by `weft::di`.
+@meta::annotation("field")
+pub struct Inject {}
+
+/// Marks an optional `Option<X>` field; injects `null` if dependency `X` is unregistered.
+@meta::annotation("field")
+pub struct InjectOptional {}
+
+/// Service instance lifetime managed by `ServiceProvider` and `ServiceScope`.
+pub enum Lifetime: u8 impl fmt::Describe {
+    /// One thread-safe shared instance constructed during `ServiceCollection.build()`.
+    singleton = 0,
+    /// One instance per request `ServiceScope`, destroyed in reverse creation order at request end.
+    scoped,
+    /// Fresh owned instance constructed on every resolution.
+    transient,
+}
+
+/// Human-readable label for `Lifetime`.
+pub fn Lifetime.description(self: &Self): StringView {
+    return match *self {
+        .singleton => "singleton",
+        .scoped => "scoped",
+        .transient => "transient",
+    };
+}
+
+/// Thread-safe handle wrapper for injecting immutable typed configuration sections (`host.configure<T>()`).
+pub struct Options<linear T> impl InjectField {
+    inner: AtomicShared<T>;
+}
+
+/// SAFETY: `Options<T>` holds only an `AtomicShared<T>` whose underlying `T` is `Share + Transfer`.
+Options<T: Share + Transfer> impl unsafe Share;
+/// SAFETY: `Options<T>` holds only an `AtomicShared<T>` whose underlying `T` is `Share + Transfer`.
+Options<T: Share + Transfer> impl unsafe Transfer;
+
+/// Wraps an `AtomicShared<T>` into `Options<T>`.
+pub fn Options.new(inner: AtomicShared<T>): Self {
+    return Options<T> { inner: move inner };
+}
+
+/// Borrows the underlying immutable configuration struct `&T`.
+pub fn Options.get(self: &Self): &T from self {
+    return self.inner.get();
+}
+
+/// Returns a cloned `AtomicShared<T>` handle to the configuration value.
+pub fn Options.shared(self: &Self): AtomicShared<T> {
+    return self.inner.clone();
+}
+
+/// Clones this lightweight `Options<T>` handle.
+pub fn Options.clone(self: &Self): Self {
+    return Options<T> { inner: self.inner.clone() };
+}
+
+// --- Field Injection Contract & Rollback Mask ---
+
+/// Compile-time field contract satisfied by every auto-injected field type `F`.
+pub interface InjectField {
+    /// Canonical DI `TypeId` looked up in `ServiceCollection`.
+    fn inject_dep_type_id(): TypeId {
+        return reflect::type_id<Self>();
+    }
+    /// Diagnostic type name for graph validation errors.
+    fn inject_dep_type_name(): StringView {
+        return reflect::type_name<Self>();
+    }
+    /// True when `Self` represents an `Option<X>` optional dependency.
+    fn inject_is_optional(): bool {
+        return false;
+    }
+    /// Resolves a value of `Self` from `scope`.
+    fn inject_resolve(
+        scope: &ServiceScope,
+        consumer: StringView,
+        field: StringView
+    ): Self fails ConfigError {
+        discard consumer;
+        discard field;
+        return scope.resolve_owned<Self>();
+    }
+}
+
+arc::AtomicShared<T: InjectField> impl InjectField;
+
+pub fn arc::AtomicShared<T: InjectField>.inject_dep_type_id(): TypeId {
+    return reflect::type_id<AtomicShared<T>>();
+}
+
+pub fn arc::AtomicShared<T: InjectField>.inject_dep_type_name(): StringView {
+    return reflect::type_name<AtomicShared<T>>();
+}
+
+pub fn arc::AtomicShared<T: InjectField>.inject_resolve(
+    scope: &ServiceScope,
+    consumer: StringView,
+    field: StringView
+): Self fails ConfigError {
+    discard consumer;
+    discard field;
+    return scope.resolve_owned<Self>();
+}
+
+pub fn Options<T>.inject_dep_type_id(): TypeId {
+    return reflect::type_id<Options<T>>();
+}
+
+pub fn Options<T>.inject_dep_type_name(): StringView {
+    return reflect::type_name<Options<T>>();
+}
+
+pub fn Options<T>.inject_resolve(
+    scope: &ServiceScope,
+    consumer: StringView,
+    field: StringView
+): Self fails ConfigError {
+    discard consumer;
+    discard field;
+    return scope.resolve_owned<Options<T>>();
+}
+
+Option<T: InjectField> impl InjectField;
+
+pub fn Option<T: InjectField>.inject_dep_type_id(): TypeId {
+    return T.inject_dep_type_id();
+}
+
+pub fn Option<T: InjectField>.inject_dep_type_name(): StringView {
+    return T.inject_dep_type_name();
+}
+
+pub fn Option<T: InjectField>.inject_is_optional(): bool {
+    return true;
+}
+
+pub fn Option<T: InjectField>.inject_resolve(
+    scope: &ServiceScope,
+    consumer: StringView,
+    field: StringView
+): Self fails ConfigError {
+    let dep_id = T.inject_dep_type_id();
+    if (!scope.provider.has_id(dep_id)) {
+        return ok(null);
+    }
+    let val = try T.inject_resolve(scope, consumer, field);
+    return ok(move val);
+}
+
+bool impl InjectField;
+pub fn bool.inject_dep_type_id(): TypeId { return reflect::type_id<bool>(); }
+pub fn bool.inject_dep_type_name(): StringView { return reflect::type_name<bool>(); }
+
+i8 impl InjectField;
+pub fn i8.inject_dep_type_id(): TypeId { return reflect::type_id<i8>(); }
+pub fn i8.inject_dep_type_name(): StringView { return reflect::type_name<i8>(); }
+
+i16 impl InjectField;
+pub fn i16.inject_dep_type_id(): TypeId { return reflect::type_id<i16>(); }
+pub fn i16.inject_dep_type_name(): StringView { return reflect::type_name<i16>(); }
+
+i32 impl InjectField;
+pub fn i32.inject_dep_type_id(): TypeId { return reflect::type_id<i32>(); }
+pub fn i32.inject_dep_type_name(): StringView { return reflect::type_name<i32>(); }
+
+i64 impl InjectField;
+pub fn i64.inject_dep_type_id(): TypeId { return reflect::type_id<i64>(); }
+pub fn i64.inject_dep_type_name(): StringView { return reflect::type_name<i64>(); }
+
+isize impl InjectField;
+pub fn isize.inject_dep_type_id(): TypeId { return reflect::type_id<isize>(); }
+pub fn isize.inject_dep_type_name(): StringView { return reflect::type_name<isize>(); }
+
+u8 impl InjectField;
+pub fn u8.inject_dep_type_id(): TypeId { return reflect::type_id<u8>(); }
+pub fn u8.inject_dep_type_name(): StringView { return reflect::type_name<u8>(); }
+
+u16 impl InjectField;
+pub fn u16.inject_dep_type_id(): TypeId { return reflect::type_id<u16>(); }
+pub fn u16.inject_dep_type_name(): StringView { return reflect::type_name<u16>(); }
+
+u32 impl InjectField;
+pub fn u32.inject_dep_type_id(): TypeId { return reflect::type_id<u32>(); }
+pub fn u32.inject_dep_type_name(): StringView { return reflect::type_name<u32>(); }
+
+u64 impl InjectField;
+pub fn u64.inject_dep_type_id(): TypeId { return reflect::type_id<u64>(); }
+pub fn u64.inject_dep_type_name(): StringView { return reflect::type_name<u64>(); }
+
+usize impl InjectField;
+pub fn usize.inject_dep_type_id(): TypeId { return reflect::type_id<usize>(); }
+pub fn usize.inject_dep_type_name(): StringView { return reflect::type_name<usize>(); }
+
+f32 impl InjectField;
+pub fn f32.inject_dep_type_id(): TypeId { return reflect::type_id<f32>(); }
+pub fn f32.inject_dep_type_name(): StringView { return reflect::type_name<f32>(); }
+
+f64 impl InjectField;
+pub fn f64.inject_dep_type_id(): TypeId { return reflect::type_id<f64>(); }
+pub fn f64.inject_dep_type_name(): StringView { return reflect::type_name<f64>(); }
+
+std::string::String impl InjectField;
+pub fn std::string::String.inject_dep_type_id(): TypeId { return reflect::type_id<String>(); }
+pub fn std::string::String.inject_dep_type_name(): StringView { return reflect::type_name<String>(); }
+
+struct FieldMask {
+    low: u64;
+    extra: ArrayList<u64>;
+}
+
+fn FieldMask.new(count: usize): Self {
+    var extra = ArrayList<u64>.new();
+    if (count > 64) {
+        let words = ((count - 64) + 63) / 64;
+        var i: usize = 0;
+        while (i < words) {
+            extra.push(0);
+            i += 1;
+        }
+    }
+    return FieldMask { low: 0, extra: move extra };
+}
+
+fn FieldMask.set(self: &mut Self, idx: usize) {
+    if (idx < 64) {
+        self.low = self.low | ((1 as u64) << (idx as u32));
+        return;
+    }
+    let w = (idx - 64) / 64;
+    let b = ((idx - 64) % 64) as u32;
+    self.extra[w] = self.extra[w] | ((1 as u64) << b);
+}
+
+fn FieldMask.is_set(self: &Self, idx: usize): bool {
+    if (idx < 64) {
+        return (self.low & ((1 as u64) << (idx as u32))) != 0;
+    }
+    let w = (idx - 64) / 64;
+    let b = ((idx - 64) % 64) as u32;
+    return (self.extra[w] & ((1 as u64) << b)) != 0;
+}
+
+/// Constructs an auto-wired `T: meta::Record` from `scope`, rolling back already-initialized
+/// fields cleanly via `FieldMask` if any dependency resolution fails.
+pub fn build_injected<T: meta::Record>(scope: &ServiceScope): T fails ConfigError {
+    static_assert(
+        !meta::has_hidden<T>(),
+        "weft::di auto-wiring requires all fields pub or @meta::fields(\"all\")"
+    );
+    var total_fields: usize = 0;
+    const for <F: InjectField>(f in meta::fields<T>()) {
+        discard f.index();
+        total_fields += 1;
+    }
+
+    var slot = memory::Uninit<T>.new();
+    var init_mask = FieldMask.new(total_fields);
+    var failure: ConfigError? = null;
+    let consumer = reflect::type_name<T>();
+
+    const for <F: InjectField>(f in meta::fields<T>()) {
+        if (failure == null) {
+            if (f.has<Inject>()) {
+                match F.inject_resolve(scope, consumer, f.name()) {
+                    ok(val) => {
+                        unsafe {
+                            let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                            let fp = memory::transmute<RawBoxPtr<F>>(base.add(f.offset()));
+                            fp.write(move val);
+                        }
+                        init_mask.set(f.index());
+                    },
+                    err(e) => {
+                        failure = move e;
+                    },
+                }
+            } else if (f.has<InjectOptional>()) {
+                if (!F.inject_is_optional()) {
+                    let path = push_err_path(consumer, f.name());
+                    failure = ConfigError.of(
+                        .service_build_failed,
+                        path.view(),
+                        "@weft::InjectOptional requires an Option<...> field type"
+                    );
+                } else {
+                    match F.inject_resolve(scope, consumer, f.name()) {
+                        ok(val) => {
+                            unsafe {
+                                let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                                let fp = memory::transmute<RawBoxPtr<F>>(base.add(f.offset()));
+                                fp.write(move val);
+                            }
+                            init_mask.set(f.index());
+                        },
+                        err(e) => {
+                            failure = move e;
+                        },
+                    }
+                }
+            } else {
+                let path = push_err_path(consumer, f.name());
+                failure = ConfigError.of(
+                    .service_build_failed,
+                    path.view(),
+                    "auto-wired struct field is missing @weft::Inject annotation"
+                );
+            }
+        }
+    }
+
+    if let fail_err = move failure {
+        const for <G: InjectField>(g in meta::fields<T>()) {
+            if (init_mask.is_set(g.index())) {
+                unsafe {
+                    let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                    let gp = memory::transmute<RawBoxPtr<G>>(base.add(g.offset()));
+                    let _drop_val = gp.read();
+                }
+            }
+        }
+        return err(move fail_err);
+    }
+
+    unsafe {
+        return ok(slot.assume_init());
+    }
+}
+
+// --- Internal Descriptor & Runtime Storage ---
+
+struct DepEdge {
+    field_name: String;
+    dep_id: TypeId;
+    dep_name: String;
+    optional: bool;
+}
+
+struct SingletonBox {
+    boxed: u8*;
+    borrow_ptr: const u8*;
+    clone_shared: CloneSharedFn;
+    clone_copy: CloneCopyFn?;
+    release: ReleaseFn;
+}
+
+struct ScopedBox {
+    type_id: TypeId;
+    boxed: u8*?;
+    borrow_ptr: const u8*;
+    clone_shared: CloneSharedFn;
+    release: ReleaseFn;
+}
+
+drop fn ScopedBox(self: &mut ScopedBox) {
+    if let ptr = memory::replace(&mut self.boxed, null) {
+        let rel = self.release;
+        rel(ptr);
+    }
+}
+
+type SingletonFactoryFn = own Fn(&ServiceProvider): Result<SingletonBox, ConfigError>;
+type ScopedFactoryFn = own Fn(&ServiceScope): Result<ScopedBox, ConfigError>;
+type TransientFactoryFn = own Fn(&ServiceScope): Result<u8*, ConfigError>;
+
+struct ServiceDescriptor {
+    type_id: TypeId;
+    type_name: String;
+    lifetime: Lifetime;
+    is_alias: bool;
+    alias_target: TypeId;
+    deps: ArrayList<DepEdge>;
+    singleton_factory: SingletonFactoryFn?;
+    scoped_factory: ScopedFactoryFn?;
+    transient_factory: TransientFactoryFn?;
+    options_wrapper: bool;
+}
+
+fn clone_edges(src: &ArrayList<DepEdge>): ArrayList<DepEdge> {
+    var out = ArrayList<DepEdge>.new();
+    out.reserve(src.len());
+    var i: usize = 0;
+    while (i < src.len()) {
+        out.push(
+            DepEdge {
+                field_name: String.from(src[i].field_name.view()),
+                dep_id: src[i].dep_id,
+                dep_name: String.from(src[i].dep_name.view()),
+                optional: src[i].optional,
+            }
+        );
+        i += 1;
+    }
+    return move out;
+}
+
+const SLOT_UNBUILT: u8 = 0;
+const SLOT_BUILDING: u8 = 1;
+const SLOT_BUILT: u8 = 2;
+
+struct SingletonSlot {
+    state: Atomic<u8>;
+    boxed: u8*?;
+    borrow_ptr: (const u8*)?;
+    clone_shared: CloneSharedFn?;
+    clone_copy: CloneCopyFn?;
+    release: ReleaseFn?;
+}
+
+fn SingletonSlot.new(): Self {
+    return SingletonSlot {
+        state: Atomic<u8>.new(SLOT_UNBUILT),
+        boxed: null,
+        borrow_ptr: null,
+        clone_shared: null,
+        clone_copy: null,
+        release: null,
+    };
+}
+
+/// SAFETY: `ProviderInner` synchronizes singleton builds with `build_mu` and `built_order`;
+/// built slots are immutable after `state` transitions to `SLOT_BUILT` with release/acquire ordering.
+struct ProviderInner impl unsafe Share, unsafe Transfer {
+    descriptors: ArrayList<ServiceDescriptor>;
+    type_index: Map<TypeId, usize>;
+    slots: ArrayList<SingletonSlot>;
+    build_mu: Mutex<u8>;
+    built_order: Mutex<ArrayList<usize>>;
+}
+
+drop fn ProviderInner(self: &mut ProviderInner) {
+    // Release factory closures first (singleton_instance closures retain an AtomicShared clone)
+    // so slots[idx].boxed holds the sole container ref and drops in strict reverse build order.
+    var di: usize = 0;
+    while (di < self.descriptors.len()) {
+        self.descriptors[di].singleton_factory = null;
+        di += 1;
+    }
+    // Drop singletons in reverse construction order so dependents drop before dependencies.
+    var order = ArrayList<usize>.new();
+    {
+        var guard = self.built_order.lock();
+        memory::swap(&mut order, guard.get_mut());
+    }
+    var i = order.len();
+    while (i > 0) {
+        i -= 1;
+        let idx = order[i];
+        let slot = &mut self.slots[idx];
+        if let raw = memory::replace(&mut slot.boxed, null) {
+            if let rel = slot.release {
+                rel(raw);
+            }
+        }
+        slot.borrow_ptr = null;
+        slot.state.store_explicit(SLOT_UNBUILT, .release);
+    }
+}
+
+/// Immutable validated root DI container holding eagerly built singletons and factories.
+///
+/// Thread-safe and cheap to `.clone()` (`AtomicShared`).
+pub struct ServiceProvider impl unsafe Share, unsafe Transfer {
+    inner: AtomicShared<ProviderInner>;
+}
+
+/// Clones a handle referring to the same underlying `ServiceProvider`.
+pub fn ServiceProvider.clone(self: &Self): Self {
+    return ServiceProvider { inner: self.inner.clone() };
+}
+
+/// Returns `true` if `T` is registered in `self`.
+pub fn ServiceProvider.has<T>(self: &Self): bool {
+    return self.has_id(reflect::type_id<T>());
+}
+
+/// Returns `true` if `tid` is registered in `self`.
+pub fn ServiceProvider.has_id(self: &Self, tid: TypeId): bool {
+    return self.inner.get().type_index.get(&tid) != null;
+}
+
+fn ServiceProvider.ensure_singleton_built(self: &Self, desc_idx: usize): void fails ConfigError {
+    let st = self.inner.get();
+    let desc = &st.descriptors[desc_idx];
+    let slot = &st.slots[desc_idx];
+
+    let fast_state = slot.state.load_explicit(.acquire);
+    if (fast_state == SLOT_BUILT) {
+        return ok();
+    }
+    if (fast_state == SLOT_BUILDING) {
+        return err(
+            ConfigError.of(
+                .dependency_cycle,
+                desc.type_name.view(),
+                "singleton construction cycle detected"
+            )
+        );
+    }
+
+    var should_build = false;
+    {
+        var g = st.build_mu.lock();
+        discard g.get_mut();
+        let cur = slot.state.load_explicit(.acquire);
+        if (cur == SLOT_BUILT) {
+            return ok();
+        }
+        if (cur == SLOT_BUILDING) {
+            return err(
+                ConfigError.of(
+                    .dependency_cycle,
+                    desc.type_name.view(),
+                    "singleton construction cycle detected"
+                )
+            );
+        }
+        slot.state.store_explicit(SLOT_BUILDING, .release);
+        should_build = true;
+    }
+
+    if (!should_build) {
+        return ok();
+    }
+
+    var built_box: SingletonBox? = null;
+    if let fac = &desc.singleton_factory {
+        match fac(self) {
+            ok(sb) => {
+                built_box = move sb;
+            },
+            err(e) => {
+                var g = st.build_mu.lock();
+                discard g.get_mut();
+                slot.state.store_explicit(SLOT_UNBUILT, .release);
+                return err(move e);
+            },
+        }
+    } else {
+        var g = st.build_mu.lock();
+        discard g.get_mut();
+        slot.state.store_explicit(SLOT_UNBUILT, .release);
+        return err(
+            ConfigError.of(
+                .service_build_failed,
+                desc.type_name.view(),
+                "missing singleton factory"
+            )
+        );
+    }
+
+    if let sb = move built_box {
+        unsafe {
+            let slot_ptr = (&raw st.slots[desc_idx]).cast_mut();
+            (*slot_ptr).boxed = sb.boxed;
+            (*slot_ptr).borrow_ptr = sb.borrow_ptr;
+            (*slot_ptr).clone_shared = sb.clone_shared;
+            (*slot_ptr).clone_copy = sb.clone_copy;
+            (*slot_ptr).release = sb.release;
+        }
+        {
+            var og = st.built_order.lock();
+            og.get_mut().push(desc_idx);
+        }
+        var g = st.build_mu.lock();
+        discard g.get_mut();
+        slot.state.store_explicit(SLOT_BUILT, .release);
+        return ok();
+    }
+    return ok();
+}
+
+fn ServiceProvider.borrow_raw(self: &Self, tid: TypeId, name: StringView): const u8* fails ConfigError {
+    let st = self.inner.get();
+    let idx = if let found = st.type_index.get(&tid) {
+        *found
+    } else {
+        return err(
+            ConfigError.of(.missing_dependency, name, "service type is not registered")
+        );
+    };
+    let desc = &st.descriptors[idx];
+    if (desc.is_alias) {
+        return err(
+            ConfigError.of(
+                .service_build_failed,
+                name,
+                "cannot borrow handle alias as &T; borrow T or inject AtomicShared<T>"
+            )
+        );
+    }
+    if (desc.lifetime != .singleton) {
+        return err(
+            ConfigError.of(
+                .captive_dependency,
+                name,
+                "cannot resolve non-singleton service directly from root ServiceProvider"
+            )
+        );
+    }
+    try self.ensure_singleton_built(idx);
+    if let bp = st.slots[idx].borrow_ptr {
+        return ok(bp);
+    }
+    return err(
+        ConfigError.of(.service_build_failed, name, "singleton slot missing after build")
+    );
+}
+
+/// Resolves a borrowed reference to singleton `T` from the root `ServiceProvider`.
+///
+/// @fails Returns `ConfigError` if `T` is unregistered, non-singleton, or forms a cycle during build.
+pub fn ServiceProvider.try_resolve<T>(self: &Self): &T fails ConfigError from self {
+    let p = try self.borrow_raw(reflect::type_id<T>(), reflect::type_name<T>());
+    unsafe {
+        return ok(&*memory::transmute<const T*>(p));
+    }
+}
+
+/// Returns a borrowed reference to a required singleton `T` (panics if missing or non-singleton).
+pub fn ServiceProvider.get<T>(self: &Self): &T from self {
+    match self.try_resolve<T>() {
+        ok(r) => {
+            return r;
+        },
+        err(_) => {
+            assert(false, "missing or non-singleton service");
+            while (true) {}
+        },
+    }
+}
+
+/// Returns a borrowed reference to singleton `T`, or `null` if missing or non-singleton.
+pub fn ServiceProvider.try_get<T>(self: &Self): &T? from self {
+    match self.try_resolve<T>() {
+        ok(r) => {
+            return r;
+        },
+        err(_) => {
+            return null;
+        },
+    }
+}
+
+/// Clones an owned `AtomicShared<T>` handle for a registered singleton `T`.
+pub fn ServiceProvider.shared<T>(self: &Self): AtomicShared<T> fails ConfigError {
+    let tid = reflect::type_id<T>();
+    let name = reflect::type_name<T>();
+    let st = self.inner.get();
+    let idx = if let found = st.type_index.get(&tid) {
+        *found
+    } else {
+        return err(
+            ConfigError.of(.missing_dependency, name, "singleton service is not registered")
+        );
+    };
+    let desc = &st.descriptors[idx];
+    if (desc.is_alias || desc.lifetime != .singleton) {
+        return err(
+            ConfigError.of(.captive_dependency, name, "service is not a singleton")
+        );
+    }
+    try self.ensure_singleton_built(idx);
+    let slot = &st.slots[idx];
+    if let boxed = slot.boxed {
+        if let cf = slot.clone_shared {
+            return ok(unbox_value<AtomicShared<T>>(cf(boxed)));
+        }
+    }
+    return err(
+        ConfigError.of(.service_build_failed, name, "singleton handle missing")
+    );
+}
+
+/// Creates a new per-request `ServiceScope` backed by `self`.
+pub fn ServiceProvider.create_scope(self: &Self): ServiceScope {
+    return ServiceScope {
+        provider: self.clone(),
+        state: Mutex<ScopeState>.new(
+            ScopeState {
+                instances: ArrayList<ScopedBox>.new(),
+                visiting: ArrayList<TypeId>.new(),
+            }
+        ),
+    };
+}
+
+/// Creates a new per-request `ServiceScope` and attaches it onto `ctx`.
+pub fn ServiceProvider.attach_to(self: &Self, ctx: &mut RequestContext) {
+    let scope = self.create_scope();
+    (move scope).attach_to(ctx);
+}
+
+// --- Per-Request `ServiceScope` ---
+
+struct ScopeState {
+    instances: ArrayList<ScopedBox>;
+    visiting: ArrayList<TypeId>;
+}
+
+/// Per-request scoped DI container; destroys scoped instances in reverse creation order on drop.
+pub struct ServiceScope {
+    /// Root singleton provider.
+    pub provider: ServiceProvider;
+    state: Mutex<ScopeState>;
+}
+
+drop fn ServiceScope(self: &mut ServiceScope) {
+    var list = ArrayList<ScopedBox>.new();
+    {
+        var guard = self.state.lock();
+        memory::swap(&mut list, &mut guard.get_mut().instances);
+    }
+    // Pop in reverse creation order so dependents drop before dependencies.
+    while (!list.is_empty()) {
+        if let item = list.pop() {
+            discard move item;
+        }
+    }
+}
+
+fn remove_visiting(list: &mut ArrayList<TypeId>, tid: TypeId) {
+    var i: usize = 0;
+    while (i < list.len()) {
+        if (list[i] == tid) {
+            discard list.swap_remove(i);
+            return;
+        }
+        i += 1;
+    }
+}
+
+fn has_visiting(list: &ArrayList<TypeId>, tid: TypeId): bool {
+    var i: usize = 0;
+    while (i < list.len()) {
+        if (list[i] == tid) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn find_instance(list: &ArrayList<ScopedBox>, tid: TypeId): usize? {
+    var i: usize = 0;
+    while (i < list.len()) {
+        if (list[i].type_id == tid) {
+            return i;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn ServiceScope.resolve_scoped_ptrs(
+    self: &Self,
+    desc_idx: usize,
+    name: StringView,
+    want_clone: bool
+): (const u8*, u8*?) fails ConfigError {
+    let st = self.provider.inner.get();
+    let desc = &st.descriptors[desc_idx];
+    let tid = desc.type_id;
+
+    {
+        var guard = self.state.lock();
+        let ss = guard.get_mut();
+        if let hit = find_instance(&ss.instances, tid) {
+            let inst = &ss.instances[hit];
+            var cloned: u8*? = null;
+            if (want_clone) {
+                let cf = inst.clone_shared;
+                if let b = inst.boxed {
+                    cloned = cf(b);
+                }
+            }
+            return ok((inst.borrow_ptr, cloned));
+        }
+        if (has_visiting(&ss.visiting, tid)) {
+            return err(
+                ConfigError.of(
+                    .dependency_cycle,
+                    name,
+                    "cycle detected while resolving scoped service"
+                )
+            );
+        }
+        ss.visiting.push(tid);
+    }
+
+    // Unlock mutex before executing scoped factory so nested scoped dependencies do not deadlock.
+    var created: ScopedBox? = null;
+    if let fac = &desc.scoped_factory {
+        match fac(self) {
+            ok(sb) => {
+                created = move sb;
+            },
+            err(e) => {
+                var guard = self.state.lock();
+                remove_visiting(&mut guard.get_mut().visiting, tid);
+                return err(move e);
+            },
+        }
+    } else {
+        var guard = self.state.lock();
+        remove_visiting(&mut guard.get_mut().visiting, tid);
+        return err(
+            ConfigError.of(.service_build_failed, name, "missing scoped factory")
+        );
+    }
+
+    var duplicate_drop: ScopedBox? = null;
+    var out_bp: (const u8*)? = null;
+    var out_cloned: u8*? = null;
+    {
+        var guard = self.state.lock();
+        let ss = guard.get_mut();
+        remove_visiting(&mut ss.visiting, tid);
+        if let hit = find_instance(&ss.instances, tid) {
+            let inst = &ss.instances[hit];
+            out_bp = inst.borrow_ptr;
+            if (want_clone) {
+                let cf = inst.clone_shared;
+                if let b = inst.boxed {
+                    out_cloned = cf(b);
+                }
+            }
+            duplicate_drop = move created;
+        } else if let sb = move created {
+            out_bp = sb.borrow_ptr;
+            if (want_clone) {
+                let cf = sb.clone_shared;
+                if let b = sb.boxed {
+                    out_cloned = cf(b);
+                }
+            }
+            ss.instances.push(move sb);
+        }
+    }
+    discard move duplicate_drop;
+
+    if let bp = out_bp {
+        return ok((bp, out_cloned));
+    }
+    return err(
+        ConfigError.of(.service_build_failed, name, "scoped instance missing after build")
+    );
+}
+
+fn ServiceScope.resolve_borrow_raw(self: &Self, tid: TypeId, name: StringView): const u8* fails ConfigError {
+    let st = self.provider.inner.get();
+    let idx = if let found = st.type_index.get(&tid) {
+        *found
+    } else {
+        return err(
+            ConfigError.of(.missing_dependency, name, "service type is not registered")
+        );
+    };
+    let desc = &st.descriptors[idx];
+    if (desc.is_alias) {
+        return err(
+            ConfigError.of(
+                .service_build_failed,
+                name,
+                "cannot borrow handle alias as &T; borrow T or create AtomicShared<T>"
+            )
+        );
+    }
+    if (desc.lifetime == .singleton) {
+        return self.provider.borrow_raw(tid, name);
+    }
+    if (desc.lifetime == .scoped) {
+        let (bp, _) = try self.resolve_scoped_ptrs(idx, name, false);
+        return ok(bp);
+    }
+    return err(
+        ConfigError.of(
+            .service_build_failed,
+            name,
+            "cannot borrow transient service as &T; use create_service<T>() or inject by value"
+        )
+    );
+}
+
+fn ServiceScope.resolve_boxed_raw(self: &Self, tid: TypeId, name: StringView): u8* fails ConfigError {
+    let st = self.provider.inner.get();
+    let idx = if let found = st.type_index.get(&tid) {
+        *found
+    } else {
+        return err(
+            ConfigError.of(.missing_dependency, name, "service type is not registered")
+        );
+    };
+    let desc = &st.descriptors[idx];
+    if (desc.is_alias) {
+        if (desc.options_wrapper) {
+            if let fac = &desc.transient_factory {
+                return fac(self);
+            }
+        }
+        let target_tid = desc.alias_target;
+        let t_idx = if let tf = st.type_index.get(&target_tid) {
+            *tf
+        } else {
+            return err(
+                ConfigError.of(.missing_dependency, name, "alias target service is not registered")
+            );
+        };
+        let target = &st.descriptors[t_idx];
+        if (target.lifetime == .singleton) {
+            try self.provider.ensure_singleton_built(t_idx);
+            let slot = &st.slots[t_idx];
+            if let boxed = slot.boxed {
+                if let cf = slot.clone_shared {
+                    return ok(cf(boxed));
+                }
+            }
+            return err(
+                ConfigError.of(.service_build_failed, name, "singleton handle missing")
+            );
+        }
+        if (target.lifetime == .scoped) {
+            let (_, cloned_opt) = try self.resolve_scoped_ptrs(t_idx, target.type_name.view(), true);
+            if let cloned = cloned_opt {
+                return ok(cloned);
+            }
+            return err(
+                ConfigError.of(.service_build_failed, name, "scoped handle clone missing")
+            );
+        }
+        return err(
+            ConfigError.of(.service_build_failed, name, "transient service has no shared handle")
+        );
+    }
+
+    if (desc.lifetime == .singleton) {
+        try self.provider.ensure_singleton_built(idx);
+        let slot = &st.slots[idx];
+        if let cfn = slot.clone_copy {
+            if let bp = slot.borrow_ptr {
+                return ok(cfn(bp));
+            }
+        }
+        return err(
+            ConfigError.of(
+                .service_build_failed,
+                name,
+                "singleton is not Copy; inject AtomicShared<T> or borrow via ctx.service<T>()"
+            )
+        );
+    }
+
+    if (desc.lifetime == .scoped) {
+        return err(
+            ConfigError.of(
+                .service_build_failed,
+                name,
+                "scoped service cannot be moved out by value; inject AtomicShared<T> or borrow via ctx.service<T>()"
+            )
+        );
+    }
+
+    if let fac = &desc.transient_factory {
+        return fac(self);
+    }
+    return err(
+        ConfigError.of(.service_build_failed, name, "missing transient factory")
+    );
+}
+
+fn ServiceScope.resolve_owned<T>(self: &Self): T fails ConfigError {
+    let raw = try self.resolve_boxed_raw(reflect::type_id<T>(), reflect::type_name<T>());
+    return ok(unbox_value<T>(raw));
+}
+
+/// Resolves a borrowed reference to a singleton or scoped service `T` inside `self`.
+pub fn ServiceScope.try_resolve<T>(self: &Self): &T fails ConfigError from self {
+    let p = try self.resolve_borrow_raw(reflect::type_id<T>(), reflect::type_name<T>());
+    unsafe {
+        return ok(&*memory::transmute<const T*>(p));
+    }
+}
+
+/// Returns a borrowed reference to singleton or scoped `T` (panics if unregistered or transient).
+pub fn ServiceScope.get<T>(self: &Self): &T from self {
+    match self.try_resolve<T>() {
+        ok(r) => {
+            return r;
+        },
+        err(_) => {
+            assert(false, "missing or invalid scoped service");
+            while (true) {}
+        },
+    }
+}
+
+/// Returns a borrowed reference to singleton or scoped `T`, or `null` on absence or error.
+pub fn ServiceScope.try_get<T>(self: &Self): &T? from self {
+    match self.try_resolve<T>() {
+        ok(r) => {
+            return r;
+        },
+        err(_) => {
+            return null;
+        },
+    }
+}
+
+/// Returns a cloned `AtomicShared<T>` handle for a singleton or scoped service `T`.
+pub fn ServiceScope.shared<T>(self: &Self): AtomicShared<T> fails ConfigError {
+    return self.resolve_owned<AtomicShared<T>>();
+}
+
+/// Constructs a fresh transient `T` (or owned handle) inside `self`.
+pub fn ServiceScope.create<T>(self: &Self): T fails ConfigError {
+    return self.resolve_owned<T>();
+}
+
+fn scope_handle_release(raw: u8*) {
+    release_boxed<ServiceScope>(raw);
+}
+
+fn scope_handle_try_borrow(raw: u8*, tid: TypeId): (const u8*)? {
+    unsafe {
+        let p = memory::transmute<RawBoxPtr<ServiceScope>>(raw);
+        return match (*p).resolve_borrow_raw(tid, "") {
+            ok(bp) => bp,
+            err(_) => null,
+        };
+    }
+}
+
+fn scope_handle_resolve_borrow(raw: u8*, tid: TypeId, name: StringView): Result<const u8*, ConfigError> {
+    unsafe {
+        let p = memory::transmute<RawBoxPtr<ServiceScope>>(raw);
+        return (*p).resolve_borrow_raw(tid, name);
+    }
+}
+
+fn scope_handle_resolve_boxed(raw: u8*, tid: TypeId, name: StringView): Result<u8*, ConfigError> {
+    unsafe {
+        let p = memory::transmute<RawBoxPtr<ServiceScope>>(raw);
+        return (*p).resolve_boxed_raw(tid, name);
+    }
+}
+
+/// Converts `self` into an opaque `DiScopeHandle` attached to `RequestContext`.
+pub fn ServiceScope.into_handle(self: Self): DiScopeHandle {
+    let raw = box_value<ServiceScope>(move self);
+    return DiScopeHandle {
+        scope_raw: raw,
+        release: scope_handle_release,
+        try_borrow: scope_handle_try_borrow,
+        resolve_borrow: scope_handle_resolve_borrow,
+        resolve_boxed: scope_handle_resolve_boxed,
+    };
+}
+
+/// Moves `self` onto `ctx` as its per-request DI scope.
+pub fn ServiceScope.attach_to(self: Self, ctx: &mut RequestContext) {
+    ctx.attach_di_scope((move self).into_handle());
+}
+
+// --- `ServiceCollection` & Fluent Dependency Registration (`ServiceReg`) ---
+
+/// Borrowed registration cursor returned by `ServiceCollection.add_*` for attaching `.depends_on<Dep>()`.
+pub ref struct ServiceReg {
+    col: &mut ServiceCollection;
+    node_idx: usize?;
+}
+
+/// Declares an explicit dependency `Dep` on the just-registered manual service factory so startup
+/// validation checks missing dependencies, cycles, and captive lifetimes on manual closures too.
+pub fn ServiceReg.depends_on<Dep>(self: Self): Self from self {
+    if let idx = self.node_idx {
+        self.col.descriptors[idx].deps.push(
+            DepEdge {
+                field_name: String.from("manual"),
+                dep_id: reflect::type_id<Dep>(),
+                dep_name: String.from(reflect::type_name<Dep>()),
+                optional: false,
+            }
+        );
+    }
+    return move self;
+}
+
+/// Registers an optional explicit dependency `Dep` on the just-registered service.
+pub fn ServiceReg.depends_on_optional<Dep>(self: Self): Self from self {
+    if let idx = self.node_idx {
+        self.col.descriptors[idx].deps.push(
+            DepEdge {
+                field_name: String.from("manual_optional"),
+                dep_id: reflect::type_id<Dep>(),
+                dep_name: String.from(reflect::type_name<Dep>()),
+                optional: true,
+            }
+        );
+    }
+    return move self;
+}
+
+/// Mutable DI service registry validated during `build()` before any socket is bound.
+pub struct ServiceCollection {
+    descriptors: ArrayList<ServiceDescriptor>;
+    type_index: Map<TypeId, usize>;
+    deferred_errors: ArrayList<ConfigError>;
+}
+
+/// Creates an empty `ServiceCollection`.
+pub fn ServiceCollection.new(): Self {
+    return ServiceCollection {
+        descriptors: ArrayList<ServiceDescriptor>.new(),
+        type_index: Map<TypeId, usize>.new(),
+        deferred_errors: ArrayList<ConfigError>.new(),
+    };
+}
+
+/// Returns `true` if `T` is already registered in `self`.
+pub fn ServiceCollection.contains<T>(self: &Self): bool {
+    let tid = reflect::type_id<T>();
+    return self.type_index.get(&tid) != null;
+}
+
+fn ServiceCollection.upsert_descriptor(
+    self: &mut Self,
+    desc: ServiceDescriptor,
+    skip_if_present: bool,
+    overwrite: bool
+): usize? {
+    let tid = desc.type_id;
+    let tname = String.from(desc.type_name.view());
+    var found_idx: usize? = null;
+    if let existing_idx = self.type_index.get(&tid) {
+        found_idx = *existing_idx;
+    }
+    var result: usize? = null;
+    if let idx = found_idx {
+        if (skip_if_present) {
+            discard move desc;
+        } else if (!overwrite) {
+            self.deferred_errors.push(
+                ConfigError.of(
+                    .duplicate_service,
+                    tname.view(),
+                    "duplicate DI service registration (use try_add_* or replace_*)"
+                )
+            );
+            discard move desc;
+        } else {
+            self.descriptors[idx] = move desc;
+            result = idx;
+        }
+    } else {
+        let idx = self.descriptors.len();
+        self.descriptors.push(move desc);
+        discard self.type_index.insert(tid, idx);
+        result = idx;
+    }
+    return result;
+}
+
+fn ServiceCollection.register_shared_aliases<T>(
+    self: &mut Self,
+    lifetime: Lifetime,
+    skip_if_present: bool,
+    overwrite: bool
+) {
+    let target_tid = reflect::type_id<T>();
+    let arc_desc = ServiceDescriptor {
+        type_id: reflect::type_id<AtomicShared<T>>(),
+        type_name: String.from(reflect::type_name<AtomicShared<T>>()),
+        lifetime: lifetime,
+        is_alias: true,
+        alias_target: target_tid,
+        deps: ArrayList<DepEdge>.new(),
+        singleton_factory: null,
+        scoped_factory: null,
+        transient_factory: null,
+        options_wrapper: false,
+    };
+    discard self.upsert_descriptor(move arc_desc, skip_if_present, overwrite);
+
+    let _opt_cap: u8 = 0;
+    let opt_fac: TransientFactoryFn = new fn [move _opt_cap](scope: &ServiceScope): Result<u8*, ConfigError> {
+        discard _opt_cap;
+        let arc_val = try scope.resolve_owned<AtomicShared<T>>();
+        return ok(box_value<Options<T>>(Options<T> { inner: move arc_val }));
+    };
+    let opt_desc = ServiceDescriptor {
+        type_id: reflect::type_id<Options<T>>(),
+        type_name: String.from(reflect::type_name<Options<T>>()),
+        lifetime: lifetime,
+        is_alias: true,
+        alias_target: target_tid,
+        deps: ArrayList<DepEdge>.new(),
+        singleton_factory: null,
+        scoped_factory: null,
+        transient_factory: move opt_fac,
+        options_wrapper: true,
+    };
+    discard self.upsert_descriptor(move opt_desc, skip_if_present, overwrite);
+}
+
+fn ServiceCollection.add_singleton_boxed<T: Share + Transfer>(
+    self: &mut Self,
+    fac: SingletonFactoryFn,
+    deps: ArrayList<DepEdge>,
+    skip_if_present: bool,
+    overwrite: bool
+): ServiceReg from self {
+    let desc = ServiceDescriptor {
+        type_id: reflect::type_id<T>(),
+        type_name: String.from(reflect::type_name<T>()),
+        lifetime: .singleton,
+        is_alias: false,
+        alias_target: reflect::type_id<T>(),
+        deps: move deps,
+        singleton_factory: move fac,
+        scoped_factory: null,
+        transient_factory: null,
+        options_wrapper: false,
+    };
+    if (overwrite) {
+        let arc_tid = reflect::type_id<AtomicShared<T>>();
+        let opt_tid = reflect::type_id<Options<T>>();
+        discard self.type_index.remove(&arc_tid);
+        discard self.type_index.remove(&opt_tid);
+    }
+    let idx_opt = self.upsert_descriptor(move desc, skip_if_present, overwrite);
+    if (idx_opt != null || overwrite) {
+        self.register_shared_aliases<T>(.singleton, skip_if_present, overwrite);
+    }
+    return ServiceReg { col: move self, node_idx: idx_opt };
+}
+
+fn ServiceCollection.add_scoped_boxed<T>(
+    self: &mut Self,
+    fac: ScopedFactoryFn,
+    deps: ArrayList<DepEdge>,
+    skip_if_present: bool,
+    overwrite: bool
+): ServiceReg from self {
+    let desc = ServiceDescriptor {
+        type_id: reflect::type_id<T>(),
+        type_name: String.from(reflect::type_name<T>()),
+        lifetime: .scoped,
+        is_alias: false,
+        alias_target: reflect::type_id<T>(),
+        deps: move deps,
+        singleton_factory: null,
+        scoped_factory: move fac,
+        transient_factory: null,
+        options_wrapper: false,
+    };
+    if (overwrite) {
+        let arc_tid = reflect::type_id<AtomicShared<T>>();
+        let opt_tid = reflect::type_id<Options<T>>();
+        discard self.type_index.remove(&arc_tid);
+        discard self.type_index.remove(&opt_tid);
+    }
+    let idx_opt = self.upsert_descriptor(move desc, skip_if_present, overwrite);
+    if (idx_opt != null || overwrite) {
+        self.register_shared_aliases<T>(.scoped, skip_if_present, overwrite);
+    }
+    return ServiceReg { col: move self, node_idx: idx_opt };
+}
+
+fn ServiceCollection.add_transient_boxed<T>(
+    self: &mut Self,
+    fac: TransientFactoryFn,
+    deps: ArrayList<DepEdge>,
+    skip_if_present: bool,
+    overwrite: bool
+): ServiceReg from self {
+    let desc = ServiceDescriptor {
+        type_id: reflect::type_id<T>(),
+        type_name: String.from(reflect::type_name<T>()),
+        lifetime: .transient,
+        is_alias: false,
+        alias_target: reflect::type_id<T>(),
+        deps: move deps,
+        singleton_factory: null,
+        scoped_factory: null,
+        transient_factory: move fac,
+        options_wrapper: false,
+    };
+    if (overwrite) {
+        let arc_tid = reflect::type_id<AtomicShared<T>>();
+        let opt_tid = reflect::type_id<Options<T>>();
+        discard self.type_index.remove(&arc_tid);
+        discard self.type_index.remove(&opt_tid);
+    }
+    let idx_opt = self.upsert_descriptor(move desc, skip_if_present, overwrite);
+    return ServiceReg { col: move self, node_idx: idx_opt };
+}
+
+fn shared_borrow_ptr<T>(shared: &AtomicShared<T>): const u8* {
+    unsafe {
+        return (&raw *shared.get()).cast<u8>();
+    }
+}
+
+fn make_singleton_box<T: Share + Transfer>(val: T, copy_fn: CloneCopyFn?): SingletonBox {
+    let shared = AtomicShared.new(move val);
+    let bp = shared_borrow_ptr<T>(&shared);
+    let boxed = box_value<AtomicShared<T>>(move shared);
+    return SingletonBox {
+        boxed: boxed,
+        borrow_ptr: bp,
+        clone_shared: clone_shared_erased<T>,
+        clone_copy: copy_fn,
+        release: release_boxed<AtomicShared<T>>,
+    };
+}
+
+fn make_scoped_box<T>(val: T): ScopedBox {
+    let shared = AtomicShared.new(move val);
+    let bp = shared_borrow_ptr<T>(&shared);
+    let boxed = box_value<AtomicShared<T>>(move shared);
+    return ScopedBox {
+        type_id: reflect::type_id<T>(),
+        boxed: boxed,
+        borrow_ptr: bp,
+        clone_shared: clone_shared_erased<T>,
+        release: release_boxed<AtomicShared<T>>,
+    };
+}
+
+fn collect_injected_edges<T: meta::Record>(col: &mut ServiceCollection): ArrayList<DepEdge> {
+    static_assert(
+        !meta::has_hidden<T>(),
+        "weft::di auto-wiring requires all fields pub or @meta::fields(\"all\")"
+    );
+    var edges = ArrayList<DepEdge>.new();
+    let consumer = reflect::type_name<T>();
+    const for <F: InjectField>(f in meta::fields<T>()) {
+        if (f.has<Inject>()) {
+            edges.push(
+                DepEdge {
+                    field_name: String.from(f.name()),
+                    dep_id: F.inject_dep_type_id(),
+                    dep_name: String.from(F.inject_dep_type_name()),
+                    optional: false,
+                }
+            );
+        } else if (f.has<InjectOptional>()) {
+            if (!F.inject_is_optional()) {
+                let path = push_err_path(consumer, f.name());
+                col.deferred_errors.push(
+                    ConfigError.of(
+                        .service_build_failed,
+                        path.view(),
+                        "@weft::InjectOptional requires an Option<...> field type"
+                    )
+                );
+            } else {
+                edges.push(
+                    DepEdge {
+                        field_name: String.from(f.name()),
+                        dep_id: F.inject_dep_type_id(),
+                        dep_name: String.from(F.inject_dep_type_name()),
+                        optional: true,
+                    }
+                );
+            }
+        } else {
+            let path = push_err_path(consumer, f.name());
+            col.deferred_errors.push(
+                ConfigError.of(
+                    .service_build_failed,
+                    path.view(),
+                    "auto-wired struct field is missing @weft::Inject annotation"
+                )
+            );
+        }
+    }
+    return move edges;
+}
+
+// --- Public Singleton Registrations ---
+
+/// Registers a thread-safe singleton `T` constructed from `&ServiceProvider`.
+pub fn ServiceCollection.add_singleton<T: Share + Transfer, F: Fn(&ServiceProvider): T + Share + Transfer>(
+    self: &mut Self,
+    factory: F
+): ServiceReg from self {
+    let fac: SingletonFactoryFn = new fn [move factory](sp: &ServiceProvider): Result<SingletonBox, ConfigError> {
+        return ok(make_singleton_box<T>(factory(sp), null));
+    };
+    return self.add_singleton_boxed<T>(move fac, ArrayList<DepEdge>.new(), false, false);
+}
+
+/// Registers a fallible thread-safe singleton `T` (`Result<T, ConfigError>`).
+pub fn ServiceCollection.add_singleton_err<T: Share + Transfer, F: Fn(&ServiceProvider): Result<T, ConfigError> + Share + Transfer>(
+    self: &mut Self,
+    factory: F
+): ServiceReg from self {
+    let fac: SingletonFactoryFn = new fn [move factory](sp: &ServiceProvider): Result<SingletonBox, ConfigError> {
+        let v = try factory(sp);
+        return ok(make_singleton_box<T>(move v, null));
+    };
+    return self.add_singleton_boxed<T>(move fac, ArrayList<DepEdge>.new(), false, false);
+}
+
+/// Registers an already-constructed singleton `instance: T`.
+pub fn ServiceCollection.add_singleton_instance<T: Share + Transfer>(
+    self: &mut Self,
+    instance: T
+): ServiceReg from self {
+    let shared = AtomicShared.new(move instance);
+    let fac: SingletonFactoryFn = new fn [move shared](sp: &ServiceProvider): Result<SingletonBox, ConfigError> {
+        discard sp;
+        let cloned = shared.clone();
+        let bp = shared_borrow_ptr<T>(&cloned);
+        return ok(
+            SingletonBox {
+                boxed: box_value<AtomicShared<T>>(move cloned),
+                borrow_ptr: bp,
+                clone_shared: clone_shared_erased<T>,
+                clone_copy: null,
+                release: release_boxed<AtomicShared<T>>,
+            }
+        );
+    };
+    return self.add_singleton_boxed<T>(move fac, ArrayList<DepEdge>.new(), false, false);
+}
+
+/// Registers a `Copy` singleton `T` injectable by value, `&T`, or `AtomicShared<T>`.
+pub fn ServiceCollection.add_singleton_copy<T: Copy + Share + Transfer, F: Fn(&ServiceProvider): T + Share + Transfer>(
+    self: &mut Self,
+    factory: F
+): ServiceReg from self {
+    let fac: SingletonFactoryFn = new fn [move factory](sp: &ServiceProvider): Result<SingletonBox, ConfigError> {
+        return ok(make_singleton_box<T>(factory(sp), clone_copy_erased<T>));
+    };
+    return self.add_singleton_boxed<T>(move fac, ArrayList<DepEdge>.new(), false, false);
+}
+
+/// Registers a singleton `T` auto-wired from `@weft::Inject` / `@weft::InjectOptional` fields.
+pub fn ServiceCollection.add_singleton_auto<T: meta::Record + Share + Transfer>(
+    self: &mut Self
+): ServiceReg from self {
+    let edges = collect_injected_edges<T>(self);
+    let _cap: u8 = 0;
+    let fac: SingletonFactoryFn = new fn [move _cap](sp: &ServiceProvider): Result<SingletonBox, ConfigError> {
+        discard _cap;
+        let scope = sp.create_scope();
+        let v = try build_injected<T>(&scope);
+        return ok(make_singleton_box<T>(move v, null));
+    };
+    return self.add_singleton_boxed<T>(move fac, move edges, false, false);
+}
+
+/// First-wins singleton registration (no-op if `T` already registered).
+pub fn ServiceCollection.try_add_singleton<T: Share + Transfer, F: Fn(&ServiceProvider): T + Share + Transfer>(
+    self: &mut Self,
+    factory: F
+): ServiceReg from self {
+    let fac: SingletonFactoryFn = new fn [move factory](sp: &ServiceProvider): Result<SingletonBox, ConfigError> {
+        return ok(make_singleton_box<T>(factory(sp), null));
+    };
+    return self.add_singleton_boxed<T>(move fac, ArrayList<DepEdge>.new(), true, false);
+}
+
+/// First-wins singleton instance registration (no-op if `T` already registered).
+pub fn ServiceCollection.try_add_singleton_instance<T: Share + Transfer>(
+    self: &mut Self,
+    instance: T
+): ServiceReg from self {
+    let shared = AtomicShared.new(move instance);
+    let fac: SingletonFactoryFn = new fn [move shared](sp: &ServiceProvider): Result<SingletonBox, ConfigError> {
+        discard sp;
+        let cloned = shared.clone();
+        let bp = shared_borrow_ptr<T>(&cloned);
+        return ok(
+            SingletonBox {
+                boxed: box_value<AtomicShared<T>>(move cloned),
+                borrow_ptr: bp,
+                clone_shared: clone_shared_erased<T>,
+                clone_copy: null,
+                release: release_boxed<AtomicShared<T>>,
+            }
+        );
+    };
+    return self.add_singleton_boxed<T>(move fac, ArrayList<DepEdge>.new(), true, false);
+}
+
+/// First-wins `@weft::Inject` singleton registration.
+pub fn ServiceCollection.try_add_singleton_auto<T: meta::Record + Share + Transfer>(
+    self: &mut Self
+): ServiceReg from self {
+    if (self.contains<T>()) {
+        return ServiceReg { col: move self, node_idx: null };
+    }
+    let edges = collect_injected_edges<T>(self);
+    let _cap: u8 = 0;
+    let fac: SingletonFactoryFn = new fn [move _cap](sp: &ServiceProvider): Result<SingletonBox, ConfigError> {
+        discard _cap;
+        let scope = sp.create_scope();
+        let v = try build_injected<T>(&scope);
+        return ok(make_singleton_box<T>(move v, null));
+    };
+    return self.add_singleton_boxed<T>(move fac, move edges, true, false);
+}
+
+/// Replaces any existing registration of `T` with a singleton factory.
+pub fn ServiceCollection.replace_singleton<T: Share + Transfer, F: Fn(&ServiceProvider): T + Share + Transfer>(
+    self: &mut Self,
+    factory: F
+): ServiceReg from self {
+    let fac: SingletonFactoryFn = new fn [move factory](sp: &ServiceProvider): Result<SingletonBox, ConfigError> {
+        return ok(make_singleton_box<T>(factory(sp), null));
+    };
+    return self.add_singleton_boxed<T>(move fac, ArrayList<DepEdge>.new(), false, true);
+}
+
+/// Replaces any existing registration of `T` with a pre-built singleton instance.
+pub fn ServiceCollection.replace_singleton_instance<T: Share + Transfer>(
+    self: &mut Self,
+    instance: T
+): ServiceReg from self {
+    let shared = AtomicShared.new(move instance);
+    let fac: SingletonFactoryFn = new fn [move shared](sp: &ServiceProvider): Result<SingletonBox, ConfigError> {
+        discard sp;
+        let cloned = shared.clone();
+        let bp = shared_borrow_ptr<T>(&cloned);
+        return ok(
+            SingletonBox {
+                boxed: box_value<AtomicShared<T>>(move cloned),
+                borrow_ptr: bp,
+                clone_shared: clone_shared_erased<T>,
+                clone_copy: null,
+                release: release_boxed<AtomicShared<T>>,
+            }
+        );
+    };
+    return self.add_singleton_boxed<T>(move fac, ArrayList<DepEdge>.new(), false, true);
+}
+
+// --- Public Scoped Registrations ---
+
+/// Registers a per-request scoped service `T` constructed from `&ServiceScope`.
+pub fn ServiceCollection.add_scoped<T, F: Fn(&ServiceScope): T + Share + Transfer>(
+    self: &mut Self,
+    factory: F
+): ServiceReg from self {
+    let fac: ScopedFactoryFn = new fn [move factory](scope: &ServiceScope): Result<ScopedBox, ConfigError> {
+        return ok(make_scoped_box<T>(factory(scope)));
+    };
+    return self.add_scoped_boxed<T>(move fac, ArrayList<DepEdge>.new(), false, false);
+}
+
+/// Registers a fallible per-request scoped service `T`.
+pub fn ServiceCollection.add_scoped_err<T, F: Fn(&ServiceScope): Result<T, ConfigError> + Share + Transfer>(
+    self: &mut Self,
+    factory: F
+): ServiceReg from self {
+    let fac: ScopedFactoryFn = new fn [move factory](scope: &ServiceScope): Result<ScopedBox, ConfigError> {
+        let v = try factory(scope);
+        return ok(make_scoped_box<T>(move v));
+    };
+    return self.add_scoped_boxed<T>(move fac, ArrayList<DepEdge>.new(), false, false);
+}
+
+/// Registers a scoped service `T` auto-wired from `@weft::Inject` / `@weft::InjectOptional` fields.
+pub fn ServiceCollection.add_scoped_auto<T: meta::Record>(self: &mut Self): ServiceReg from self {
+    let edges = collect_injected_edges<T>(self);
+    let _cap: u8 = 0;
+    let fac: ScopedFactoryFn = new fn [move _cap](scope: &ServiceScope): Result<ScopedBox, ConfigError> {
+        discard _cap;
+        let v = try build_injected<T>(scope);
+        return ok(make_scoped_box<T>(move v));
+    };
+    return self.add_scoped_boxed<T>(move fac, move edges, false, false);
+}
+
+/// First-wins scoped registration.
+pub fn ServiceCollection.try_add_scoped<T, F: Fn(&ServiceScope): T + Share + Transfer>(
+    self: &mut Self,
+    factory: F
+): ServiceReg from self {
+    let fac: ScopedFactoryFn = new fn [move factory](scope: &ServiceScope): Result<ScopedBox, ConfigError> {
+        return ok(make_scoped_box<T>(factory(scope)));
+    };
+    return self.add_scoped_boxed<T>(move fac, ArrayList<DepEdge>.new(), true, false);
+}
+
+/// First-wins `@weft::Inject` scoped registration.
+pub fn ServiceCollection.try_add_scoped_auto<T: meta::Record>(self: &mut Self): ServiceReg from self {
+    if (self.contains<T>()) {
+        return ServiceReg { col: move self, node_idx: null };
+    }
+    let edges = collect_injected_edges<T>(self);
+    let _cap: u8 = 0;
+    let fac: ScopedFactoryFn = new fn [move _cap](scope: &ServiceScope): Result<ScopedBox, ConfigError> {
+        discard _cap;
+        let v = try build_injected<T>(scope);
+        return ok(make_scoped_box<T>(move v));
+    };
+    return self.add_scoped_boxed<T>(move fac, move edges, true, false);
+}
+
+/// Replaces any existing registration of `T` with a scoped factory.
+pub fn ServiceCollection.replace_scoped<T, F: Fn(&ServiceScope): T + Share + Transfer>(
+    self: &mut Self,
+    factory: F
+): ServiceReg from self {
+    let fac: ScopedFactoryFn = new fn [move factory](scope: &ServiceScope): Result<ScopedBox, ConfigError> {
+        return ok(make_scoped_box<T>(factory(scope)));
+    };
+    return self.add_scoped_boxed<T>(move fac, ArrayList<DepEdge>.new(), false, true);
+}
+
+// --- Public Transient Registrations ---
+
+/// Registers a transient service `T` constructed fresh on every resolution.
+pub fn ServiceCollection.add_transient<T, F: Fn(&ServiceScope): T + Share + Transfer>(
+    self: &mut Self,
+    factory: F
+): ServiceReg from self {
+    let fac: TransientFactoryFn = new fn [move factory](scope: &ServiceScope): Result<u8*, ConfigError> {
+        return ok(box_value<T>(factory(scope)));
+    };
+    return self.add_transient_boxed<T>(move fac, ArrayList<DepEdge>.new(), false, false);
+}
+
+/// Registers a fallible transient service `T`.
+pub fn ServiceCollection.add_transient_err<T, F: Fn(&ServiceScope): Result<T, ConfigError> + Share + Transfer>(
+    self: &mut Self,
+    factory: F
+): ServiceReg from self {
+    let fac: TransientFactoryFn = new fn [move factory](scope: &ServiceScope): Result<u8*, ConfigError> {
+        let v = try factory(scope);
+        return ok(box_value<T>(move v));
+    };
+    return self.add_transient_boxed<T>(move fac, ArrayList<DepEdge>.new(), false, false);
+}
+
+/// Registers a transient service `T` auto-wired from `@weft::Inject` / `@weft::InjectOptional` fields.
+pub fn ServiceCollection.add_transient_auto<T: meta::Record>(self: &mut Self): ServiceReg from self {
+    let edges = collect_injected_edges<T>(self);
+    let _cap: u8 = 0;
+    let fac: TransientFactoryFn = new fn [move _cap](scope: &ServiceScope): Result<u8*, ConfigError> {
+        discard _cap;
+        let v = try build_injected<T>(scope);
+        return ok(box_value<T>(move v));
+    };
+    return self.add_transient_boxed<T>(move fac, move edges, false, false);
+}
+
+/// First-wins transient registration.
+pub fn ServiceCollection.try_add_transient<T, F: Fn(&ServiceScope): T + Share + Transfer>(
+    self: &mut Self,
+    factory: F
+): ServiceReg from self {
+    let fac: TransientFactoryFn = new fn [move factory](scope: &ServiceScope): Result<u8*, ConfigError> {
+        return ok(box_value<T>(factory(scope)));
+    };
+    return self.add_transient_boxed<T>(move fac, ArrayList<DepEdge>.new(), true, false);
+}
+
+/// First-wins `@weft::Inject` transient registration.
+pub fn ServiceCollection.try_add_transient_auto<T: meta::Record>(self: &mut Self): ServiceReg from self {
+    if (self.contains<T>()) {
+        return ServiceReg { col: move self, node_idx: null };
+    }
+    let edges = collect_injected_edges<T>(self);
+    let _cap: u8 = 0;
+    let fac: TransientFactoryFn = new fn [move _cap](scope: &ServiceScope): Result<u8*, ConfigError> {
+        discard _cap;
+        let v = try build_injected<T>(scope);
+        return ok(box_value<T>(move v));
+    };
+    return self.add_transient_boxed<T>(move fac, move edges, true, false);
+}
+
+/// Replaces any existing registration of `T` with a transient factory.
+pub fn ServiceCollection.replace_transient<T, F: Fn(&ServiceScope): T + Share + Transfer>(
+    self: &mut Self,
+    factory: F
+): ServiceReg from self {
+    let fac: TransientFactoryFn = new fn [move factory](scope: &ServiceScope): Result<u8*, ConfigError> {
+        return ok(box_value<T>(factory(scope)));
+    };
+    return self.add_transient_boxed<T>(move fac, ArrayList<DepEdge>.new(), false, true);
+}
+
+// --- Whole-Graph Startup Validation & Build ---
+
+fn resolve_canonical_idx(
+    descriptors: &ArrayList<ServiceDescriptor>,
+    type_index: &Map<TypeId, usize>,
+    tid: TypeId
+): usize? {
+    if let found = type_index.get(&tid) {
+        let idx = *found;
+        if (!descriptors[idx].is_alias) {
+            return idx;
+        }
+        if let target = type_index.get(&descriptors[idx].alias_target) {
+            return *target;
+        }
+    }
+    return null;
+}
+
+fn format_cycle_chain(
+    descriptors: &ArrayList<ServiceDescriptor>,
+    stack: &ArrayList<usize>,
+    repeat_idx: usize
+): String {
+    var out = String.new();
+    var pos: usize = 0;
+    while (pos < stack.len()) {
+        if (stack[pos] == repeat_idx) {
+            break;
+        }
+        pos += 1;
+    }
+    var i = pos;
+    while (i < stack.len()) {
+        if (i > pos) {
+            out.push_str(" -> ");
+        }
+        out.push_str(descriptors[stack[i]].type_name.view());
+        i += 1;
+    }
+    out.push_str(" -> ");
+    out.push_str(descriptors[repeat_idx].type_name.view());
+    return move out;
+}
+
+fn dfs_validate_cycles(
+    u: usize,
+    descriptors: &ArrayList<ServiceDescriptor>,
+    adj: &ArrayList<ArrayList<usize>>,
+    color: &mut ArrayList<u8>,
+    stack: &mut ArrayList<usize>,
+    topo: &mut ArrayList<usize>
+): void fails ConfigError {
+    (*color)[u] = 1;
+    (*stack).push(u);
+
+    let nbrs = &(*adj)[u];
+    var i: usize = 0;
+    while (i < nbrs.len()) {
+        let v = nbrs[i];
+        let c = (*color)[v];
+        if (c == 1) {
+            let chain = format_cycle_chain(descriptors, &*stack, v);
+            return err(
+                ConfigError.of(
+                    .dependency_cycle,
+                    descriptors[u].type_name.view(),
+                    chain.view()
+                )
+            );
+        }
+        if (c == 0) {
+            try dfs_validate_cycles(v, descriptors, adj, color, stack, topo);
+        }
+        i += 1;
+    }
+
+    discard (*stack).pop();
+    (*color)[u] = 2;
+    (*topo).push(u);
+    return ok();
+}
+
+/// Validates the entire service dependency graph (missing dependencies, cycles, transitive
+/// captive dependencies, duplicate registrations) and eagerly instantiates all singletons in
+/// topological order (with lazy fallback for undeclared manual dependencies).
+///
+/// @fails Returns `ConfigError` detailing the offending consumer, field, or cycle chain.
+pub fn ServiceCollection.build(self: Self): ServiceProvider fails ConfigError {
+    var me = move self;
+    // Pass 1: deferred registration / annotation errors.
+    if (!me.deferred_errors.is_empty()) {
+        let first = &me.deferred_errors[0];
+        return err(ConfigError.of(first.kind, first.route.view(), first.detail.view()));
+    }
+
+    let n = me.descriptors.len();
+    var adj = ArrayList<ArrayList<usize>>.new();
+    adj.reserve(n);
+    var i: usize = 0;
+    while (i < n) {
+        adj.push(ArrayList<usize>.new());
+        i += 1;
+    }
+
+    // Pass 2: missing dependency validation & canonical adjacency list construction.
+    i = 0;
+    while (i < n) {
+        let d = &me.descriptors[i];
+        if (!d.is_alias) {
+            var ei: usize = 0;
+            while (ei < d.deps.len()) {
+                let edge = &d.deps[ei];
+                if let target_idx = resolve_canonical_idx(&me.descriptors, &me.type_index, edge.dep_id) {
+                    adj[i].push(target_idx);
+                } else if (!edge.optional) {
+                    let consumer_path = push_err_path(d.type_name.view(), edge.field_name.view());
+                    var detail = String.from("missing dependency '");
+                    detail.push_str(edge.dep_name.view());
+                    detail.push_str("' required by '");
+                    detail.push_str(consumer_path.view());
+                    detail.push_str("'");
+                    return err(
+                        ConfigError.of(.missing_dependency, consumer_path.view(), detail.view())
+                    );
+                }
+                ei += 1;
+            }
+        }
+        i += 1;
+    }
+
+    // Pass 3: 3-color DFS cycle detection + topological order (dependencies before dependents).
+    var color = ArrayList<u8>.new();
+    color.reserve(n);
+    i = 0;
+    while (i < n) {
+        color.push(0);
+        i += 1;
+    }
+    var stack = ArrayList<usize>.new();
+    var topo = ArrayList<usize>.new();
+    topo.reserve(n);
+    i = 0;
+    while (i < n) {
+        if (!me.descriptors[i].is_alias && color[i] == 0) {
+            try dfs_validate_cycles(i, &me.descriptors, &adj, &mut color, &mut stack, &mut topo);
+        }
+        i += 1;
+    }
+
+    // Pass 4: transitive captive dependency detection (singleton -> ... -> scoped).
+    var reaches_scoped = ArrayList<bool>.new();
+    var witness = ArrayList<String>.new();
+    reaches_scoped.reserve(n);
+    witness.reserve(n);
+    i = 0;
+    while (i < n) {
+        reaches_scoped.push(false);
+        witness.push(String.new());
+        i += 1;
+    }
+
+    var ti: usize = 0;
+    while (ti < topo.len()) {
+        let u = topo[ti];
+        let lt = me.descriptors[u].lifetime;
+        if (lt == .scoped) {
+            reaches_scoped[u] = true;
+            witness[u] = String.from(me.descriptors[u].type_name.view());
+        } else if (lt == .transient) {
+            var ci: usize = 0;
+            while (ci < adj[u].len()) {
+                let v = adj[u][ci];
+                if (reaches_scoped[v]) {
+                    reaches_scoped[u] = true;
+                    var w = String.from(me.descriptors[u].type_name.view());
+                    w.push_str(" -> ");
+                    w.push_str(witness[v].view());
+                    witness[u] = move w;
+                    break;
+                }
+                ci += 1;
+            }
+        }
+        ti += 1;
+    }
+
+    ti = 0;
+    while (ti < topo.len()) {
+        let u = topo[ti];
+        if (me.descriptors[u].lifetime == .singleton && !me.descriptors[u].is_alias) {
+            var ci: usize = 0;
+            while (ci < adj[u].len()) {
+                let v = adj[u][ci];
+                if (reaches_scoped[v]) {
+                    var detail = String.from("singleton '");
+                    detail.push_str(me.descriptors[u].type_name.view());
+                    detail.push_str("' captures scoped dependency via ");
+                    detail.push_str(witness[v].view());
+                    return err(
+                        ConfigError.of(
+                            .captive_dependency,
+                            me.descriptors[u].type_name.view(),
+                            detail.view()
+                        )
+                    );
+                }
+                ci += 1;
+            }
+        }
+        ti += 1;
+    }
+
+    // Pass 5: build ProviderInner and eagerly initialize all singletons in topological order
+    // (manual factories omitting .depends_on resolve lazily via ensure_singleton_built).
+    var slots = ArrayList<SingletonSlot>.new();
+    slots.reserve(n);
+    i = 0;
+    while (i < n) {
+        slots.push(SingletonSlot.new());
+        i += 1;
+    }
+
+    let provider = ServiceProvider {
+        inner: AtomicShared.new(
+            ProviderInner {
+                descriptors: move me.descriptors,
+                type_index: move me.type_index,
+                slots: move slots,
+                build_mu: Mutex<u8>.new(0),
+                built_order: Mutex<ArrayList<usize>>.new(ArrayList<usize>.new()),
+            }
+        ),
+    };
+
+    ti = 0;
+    while (ti < topo.len()) {
+        let u = topo[ti];
+        let desc = &provider.inner.get().descriptors[u];
+        if (!desc.is_alias && desc.lifetime == .singleton) {
+            try provider.ensure_singleton_built(u);
+        }
+        ti += 1;
+    }
+
+    return ok(move provider);
+}
+

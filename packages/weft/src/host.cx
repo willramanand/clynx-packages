@@ -1,0 +1,827 @@
+/// Application host builder, fail-fast startup validation (D7), paired lifecycle hooks (D1),
+/// DI middleware wiring, and multi-listener graceful serving (`weft::host`).
+module host;
+
+import config::ConfigBind;
+import config::ConfigBuilder;
+import config::ConfigSnapshot;
+import config::register_configured;
+import controller::ControllerGroup;
+import controller::register;
+import controller::register_scoped;
+import di::ServiceCollection;
+import di::ServiceProvider;
+import h3 as weft_h3;
+import router::App;
+import router::ConfigError;
+import router::Next;
+import router::ReloadableTls;
+import router::RequestContext;
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::context::CancelSource;
+import std::context::Context;
+import std::http::types::ServerLimits;
+import std::http::h3 as std_h3;
+import std::http::message::Request;
+import std::http::message::Response;
+import std::memory::core as memory;
+import std::meta;
+import std::net::addr::SocketAddr;
+import std::net::quic;
+import std::net::tcp::TcpListener;
+import std::net::tls::ServerContext;
+import std::os::signal;
+import std::string::String;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+import std::thread;
+import std::time::Duration;
+import std::validate::Validate;
+
+/// Startup callback executed in registration order before network listeners begin serving.
+pub type StartHookFn = own Fn(&ServiceProvider, &Context): Result<void, ConfigError>;
+
+/// Shutdown callback executed in reverse registration order during graceful teardown.
+pub type StopHookFn = own Fn(&ServiceProvider, &Context): void;
+
+/// Paired host lifecycle hook (`start` runs forward; matching `stop` runs in reverse even on rollback).
+///
+/// SAFETY: All callbacks stored inside `LifecycleHook` are constructed from `Share + Transfer`
+/// closures via `HostBuilder.on_start` / `HostBuilder.on_stop` / `LifecycleHook.paired`.
+pub struct LifecycleHook impl unsafe Transfer {
+    pub name: String;
+    pub start: StartHookFn?;
+    pub stop: StopHookFn?;
+}
+
+/// Constructs a paired `LifecycleHook` enforcing `Share + Transfer` on both callbacks.
+pub fn LifecycleHook.paired<
+    S: Fn(&ServiceProvider, &Context): Result<void, ConfigError> + Share + Transfer,
+    T: Fn(&ServiceProvider, &Context): void + Share + Transfer
+>(
+    name: StringView,
+    start: S,
+    stop: T
+): Self {
+    let sb: StartHookFn = new fn [move start](sp: &ServiceProvider, ctx: &Context): void fails ConfigError {
+        return start(sp, ctx);
+    };
+    let tb: StopHookFn = new fn [move stop](sp: &ServiceProvider, ctx: &Context) {
+        stop(sp, ctx);
+    };
+    return LifecycleHook {
+        name: String.from(name),
+        start: move sb,
+        stop: move tb,
+    };
+}
+
+type SectionBinderFn = own Fn(&ConfigSnapshot, &mut ServiceCollection): Result<void, ConfigError>;
+type ControllerMounterFn = own Fn(&mut App, &ServiceProvider): Result<void, ConfigError>;
+
+enum ListenerSpec {
+    http { addr: SocketAddr },
+    https { addr: SocketAddr, tls_ctx: AtomicShared<ServerContext> },
+    https_reloadable { addr: SocketAddr, tls_holder: ReloadableTls },
+    h3 { addr: SocketAddr, identity: quic::Identity },
+}
+
+enum BoundListener {
+    http { listener: TcpListener },
+    https { listener: TcpListener, tls_ctx: AtomicShared<ServerContext> },
+    https_reloadable { listener: TcpListener, tls_holder: ReloadableTls },
+    h3 { endpoint: quic::Endpoint },
+}
+
+/// Fluent application host builder unifying config, DI, routes/controllers, listeners, and lifecycle hooks.
+pub struct HostBuilder {
+    cfg: ConfigBuilder;
+    svcs: ServiceCollection;
+    app_inner: App;
+    limits_override: ServerLimits?;
+    drain: Duration;
+    hooks: ArrayList<LifecycleHook>;
+    section_binders: ArrayList<SectionBinderFn>;
+    controller_mounters: ArrayList<ControllerMounterFn>;
+    listener_specs: ArrayList<ListenerSpec?>;
+    deferred_errors: ArrayList<ConfigError>;
+    built: bool;
+}
+
+/// Runtime host produced by `HostBuilder.build()` after validating config, DI, and routes (D7).
+pub struct Host {
+    cfg_snap: ConfigSnapshot;
+    sp: ServiceProvider;
+    app_shared: AtomicShared<App>;
+    drain: Duration;
+    hooks: ArrayList<LifecycleHook>;
+    bound_http_addrs: ArrayList<SocketAddr>;
+    bound_h3_addrs: ArrayList<SocketAddr>;
+    listeners: ArrayList<BoundListener?>;
+    has_listeners: bool;
+    listeners_consumed: bool;
+    running: Atomic<bool>;
+}
+
+/// Creates a new `HostBuilder` with default `10s` drain timeout.
+pub fn Host.builder(): HostBuilder {
+    return HostBuilder {
+        cfg: ConfigBuilder.new(),
+        svcs: ServiceCollection.new(),
+        app_inner: App.new(),
+        limits_override: null,
+        drain: Duration.from_secs(10),
+        hooks: ArrayList<LifecycleHook>.new(),
+        section_binders: ArrayList<SectionBinderFn>.new(),
+        controller_mounters: ArrayList<ControllerMounterFn>.new(),
+        listener_specs: ArrayList<ListenerSpec?>.new(),
+        deferred_errors: ArrayList<ConfigError>.new(),
+        built: false,
+    };
+}
+
+/// Borrows the underlying `ConfigBuilder`.
+pub fn HostBuilder.config(self: &mut Self): &mut ConfigBuilder from self {
+    return &mut self.cfg;
+}
+
+/// Adds a TOML file layer (`required == false` skips missing files).
+pub fn HostBuilder.add_toml_file(self: &mut Self, path: StringView, required: bool): &mut Self from self {
+    self.cfg.add_toml_file(path, required);
+    return move self;
+}
+
+/// Adds a JSON file layer.
+pub fn HostBuilder.add_json_file(self: &mut Self, path: StringView, required: bool): &mut Self from self {
+    self.cfg.add_json_file(path, required);
+    return move self;
+}
+
+/// Adds a JSONC file layer.
+pub fn HostBuilder.add_jsonc_file(self: &mut Self, path: StringView, required: bool): &mut Self from self {
+    self.cfg.add_jsonc_file(path, required);
+    return move self;
+}
+
+/// Adds an inline TOML configuration layer.
+pub fn HostBuilder.add_toml_str(self: &mut Self, raw: StringView, label: StringView): &mut Self from self {
+    self.cfg.add_toml_str(raw, label);
+    return move self;
+}
+
+/// Adds an inline JSON configuration layer.
+pub fn HostBuilder.add_json_str(self: &mut Self, raw: StringView, label: StringView): &mut Self from self {
+    self.cfg.add_json_str(raw, label);
+    return move self;
+}
+
+/// Adds an inline JSONC configuration layer.
+pub fn HostBuilder.add_jsonc_str(self: &mut Self, raw: StringView, label: StringView): &mut Self from self {
+    self.cfg.add_jsonc_str(raw, label);
+    return move self;
+}
+
+/// Adds process environment variables matching `prefix`.
+pub fn HostBuilder.add_env(self: &mut Self, prefix: StringView): &mut Self from self {
+    self.cfg.add_env(prefix);
+    return move self;
+}
+
+/// Adds deterministic environment key/value pairs matching `prefix`.
+pub fn HostBuilder.add_env_pairs(
+    self: &mut Self,
+    prefix: StringView,
+    pairs: Slice<(String, String)>
+): &mut Self from self {
+    self.cfg.add_env_pairs(prefix, pairs);
+    return move self;
+}
+
+/// Adds explicit CLI arguments (`--key=val`, `--key val`, `--flag`, `--no-flag`, `--`).
+pub fn HostBuilder.add_cli_args(self: &mut Self, args: Slice<String>): &mut Self from self {
+    self.cfg.add_cli_args(args);
+    return move self;
+}
+
+/// Adds process command-line arguments from `std::env::args()`.
+pub fn HostBuilder.add_process_args(self: &mut Self): &mut Self from self {
+    self.cfg.add_process_args();
+    return move self;
+}
+
+/// Registers typed `@weft::Section` struct `T` for binding, field validation, secret registration,
+/// and singleton/options injection (`T`, `AtomicShared<T>`, `Options<T>`).
+pub fn HostBuilder.configure<T: meta::Record + Share + Transfer + ConfigBind>(
+    self: &mut Self
+): &mut Self from self {
+    self.cfg.register_secrets<T>();
+    let _cap: u8 = 0;
+    self.section_binders.push(
+        new fn [move _cap](snap: &ConfigSnapshot, svcs: &mut ServiceCollection): void fails ConfigError {
+            discard _cap;
+            return register_configured<T>(snap, svcs);
+        }
+    );
+    return move self;
+}
+
+/// Registers typed `@weft::Section` struct `T: Validate` with struct-level validation in addition
+/// to `@validate::*` field checks.
+pub fn HostBuilder.configure_validated<T: meta::Record + Share + Transfer + ConfigBind + Validate>(
+    self: &mut Self
+): &mut Self from self {
+    self.cfg.register_secrets<T>();
+    let _cap: u8 = 0;
+    self.section_binders.push(
+        new fn [move _cap](snap: &ConfigSnapshot, svcs: &mut ServiceCollection): void fails ConfigError {
+            discard _cap;
+            let cfg = try snap.bind_validated<T>();
+            discard svcs.replace_singleton_instance<T>(move cfg);
+            return ok();
+        }
+    );
+    return move self;
+}
+
+/// Borrows the underlying DI `ServiceCollection`.
+pub fn HostBuilder.services(self: &mut Self): &mut ServiceCollection from self {
+    return &mut self.svcs;
+}
+
+/// Borrows the underlying `weft::App` router for middleware, routes, and static mounts.
+pub fn HostBuilder.app(self: &mut Self): &mut App from self {
+    return &mut self.app_inner;
+}
+
+/// Applies explicit HTTP/TLS/H3 `ServerLimits` onto the hosted `App`.
+pub fn HostBuilder.with_limits(self: &mut Self, limits: ServerLimits): &mut Self from self {
+    self.limits_override = limits;
+    return move self;
+}
+
+/// Registers singleton controller `C` (auto-wiring via `@weft::Inject` if not manually registered)
+/// and queues controller endpoint discovery for `build()`.
+pub fn HostBuilder.add_controller<C: meta::Record + Share + Transfer>(
+    self: &mut Self
+): &mut Self from self {
+    self.svcs.try_add_singleton_auto<C>();
+    let _cap: u8 = 0;
+    self.controller_mounters.push(
+        new fn [move _cap](app: &mut App, sp: &ServiceProvider): void fails ConfigError {
+            discard _cap;
+            let shared = try sp.shared<C>();
+            return register<C>(app, &shared);
+        }
+    );
+    return move self;
+}
+
+/// Registers scoped controller `C` (instantiated per request via `ServiceScope`) and queues
+/// scoped endpoint mounting for `build()`.
+pub fn HostBuilder.add_scoped_controller<C: meta::Record + Share + Transfer>(
+    self: &mut Self
+): &mut Self from self {
+    self.svcs.try_add_scoped_auto<C>();
+    let _cap: u8 = 0;
+    self.controller_mounters.push(
+        new fn [move _cap](app: &mut App, sp: &ServiceProvider): void fails ConfigError {
+            discard _cap;
+            discard sp;
+            return register_scoped<C>(app);
+        }
+    );
+    return move self;
+}
+
+/// Registers singleton controller `C` mounted under `group`'s prefix and Stage 1 policies.
+pub fn HostBuilder.add_controller_in<C: meta::Record + Share + Transfer>(
+    self: &mut Self,
+    group: &ControllerGroup
+): &mut Self from self {
+    self.svcs.try_add_singleton_auto<C>();
+    let grp = group.clone();
+    self.controller_mounters.push(
+        new fn [move grp](app: &mut App, sp: &ServiceProvider): void fails ConfigError {
+            let shared = try sp.shared<C>();
+            return grp.register<C>(app, &shared);
+        }
+    );
+    return move self;
+}
+
+/// Registers scoped controller `C` mounted under `group`'s prefix and Stage 1 policies.
+pub fn HostBuilder.add_scoped_controller_in<C: meta::Record + Share + Transfer>(
+    self: &mut Self,
+    group: &ControllerGroup
+): &mut Self from self {
+    self.svcs.try_add_scoped_auto<C>();
+    let grp = group.clone();
+    self.controller_mounters.push(
+        new fn [move grp](app: &mut App, sp: &ServiceProvider): void fails ConfigError {
+            discard sp;
+            return grp.register_scoped<C>(app);
+        }
+    );
+    return move self;
+}
+
+/// Adds a plaintext HTTP/1.1 listener parsed from `addr` (deferring parse errors to `build()`).
+pub fn HostBuilder.bind_http(self: &mut Self, addr: StringView): &mut Self from self {
+    match SocketAddr.parse(addr) {
+        ok(parsed) => {
+            self.listener_specs.push(ListenerSpec.http { addr: parsed });
+        },
+        err(e) => {
+            self.deferred_errors.push(
+                ConfigError.of(.host_lifecycle, addr, e.description())
+            );
+        },
+    }
+    return move self;
+}
+
+/// Adds a plaintext HTTP/1.1 listener on `addr`.
+pub fn HostBuilder.bind_http_addr(self: &mut Self, addr: SocketAddr): &mut Self from self {
+    self.listener_specs.push(ListenerSpec.http { addr: addr });
+    return move self;
+}
+
+/// Adds a static TLS HTTPS listener (HTTP/2 ALPN + HTTP/1.1) on `addr`.
+pub fn HostBuilder.bind_https(
+    self: &mut Self,
+    addr: SocketAddr,
+    tls: AtomicShared<ServerContext>
+): &mut Self from self {
+    self.listener_specs.push(ListenerSpec.https { addr: addr, tls_ctx: move tls });
+    return move self;
+}
+
+/// Adds a reloadable-certificate HTTPS listener on `addr`.
+pub fn HostBuilder.bind_https_reloadable(
+    self: &mut Self,
+    addr: SocketAddr,
+    tls: ReloadableTls
+): &mut Self from self {
+    self.listener_specs.push(ListenerSpec.https_reloadable { addr: addr, tls_holder: move tls });
+    return move self;
+}
+
+/// Adds an HTTP/3 QUIC listener on `addr`.
+pub fn HostBuilder.bind_h3(
+    self: &mut Self,
+    addr: SocketAddr,
+    identity: quic::Identity
+): &mut Self from self {
+    self.listener_specs.push(ListenerSpec.h3 { addr: addr, identity: move identity });
+    return move self;
+}
+
+/// Sets the graceful shutdown drain timeout (default `10s`).
+pub fn HostBuilder.with_drain_timeout(self: &mut Self, d: Duration): &mut Self from self {
+    self.drain = d;
+    return move self;
+}
+
+/// Appends a paired startup/shutdown lifecycle hook.
+pub fn HostBuilder.add_lifecycle(self: &mut Self, hook: LifecycleHook): &mut Self from self {
+    self.hooks.push(move hook);
+    return move self;
+}
+
+/// Appends a named startup hook executed forward before listeners serve.
+pub fn HostBuilder.on_start<F: Fn(&ServiceProvider, &Context): Result<void, ConfigError> + Share + Transfer>(
+    self: &mut Self,
+    name: StringView,
+    f: F
+): &mut Self from self {
+    let boxed: StartHookFn = new fn [move f](sp: &ServiceProvider, ctx: &Context): void fails ConfigError {
+        return f(sp, ctx);
+    };
+    self.hooks.push(LifecycleHook { name: String.from(name), start: move boxed, stop: null });
+    return move self;
+}
+
+/// Appends a named shutdown hook executed in reverse order during teardown.
+pub fn HostBuilder.on_stop<F: Fn(&ServiceProvider, &Context): void + Share + Transfer>(
+    self: &mut Self,
+    name: StringView,
+    f: F
+): &mut Self from self {
+    let boxed: StopHookFn = new fn [move f](sp: &ServiceProvider, ctx: &Context) {
+        f(sp, ctx);
+    };
+    self.hooks.push(LifecycleHook { name: String.from(name), start: null, stop: move boxed });
+    return move self;
+}
+
+/// Executes fail-fast startup validation (D7): builds config, binds/validates sections, builds and
+/// checks DI graph, prepends per-request DI scope middleware, mounts controllers, runs
+/// `app.validate_routes()`, and only then binds TCP/UDP listeners.
+///
+/// @fails Returns `ConfigError` on config, DI, route, or socket bind errors without leaking sockets.
+pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
+    if (self.built) {
+        return err(ConfigError.of(.host_lifecycle, "build", "HostBuilder.build has already been called"));
+    }
+    self.built = true;
+    if (!self.deferred_errors.is_empty()) {
+        let first = &self.deferred_errors[0];
+        return err(ConfigError.of(first.kind, first.route.view(), first.detail.view()));
+    }
+
+    // 1. Build immutable configuration snapshot.
+    let snap = try self.cfg.build();
+
+    // 2. Bind and validate configured @Section structs (registers singletons + Options<T>).
+    var bi: usize = 0;
+    while (bi < self.section_binders.len()) {
+        let binder = &self.section_binders[bi];
+        try binder(&snap, &mut self.svcs);
+        bi += 1;
+    }
+
+    // 3. Apply ServerLimits if specified.
+    if let lim = self.limits_override {
+        self.app_inner = memory::replace(&mut self.app_inner, App.new()).with_limits(lim);
+    }
+
+    // 4. Build and validate DI container + eagerly initialize singletons.
+    let provider = try memory::replace(&mut self.svcs, ServiceCollection.new()).build();
+
+    // 5. Prepend per-request DI scope middleware before user middleware and routes.
+    let di_sp = provider.clone();
+    self.app_inner.prepend_middleware(
+        fn [move di_sp](ctx: &mut RequestContext, next: &mut Next): Response {
+            let scope = di_sp.create_scope();
+            ctx.attach_di_scope((move scope).into_handle());
+            return next.run(ctx);
+        }
+    );
+
+    // 6. Mount all registered singleton and scoped controllers.
+    var mi: usize = 0;
+    while (mi < self.controller_mounters.len()) {
+        let mounter = &self.controller_mounters[mi];
+        try mounter(&mut self.app_inner, &provider);
+        mi += 1;
+    }
+
+    // 7. Wrap App and enforce D7 eager route/binding/template validation BEFORE socket binding.
+    let app_shared = AtomicShared.new(memory::replace(&mut self.app_inner, App.new()));
+    try (*app_shared.get()).validate_routes();
+
+    // 8. Bind all configured listeners (dropping previously bound ones cleanly if any bind fails).
+    var bound_listeners = ArrayList<BoundListener?>.new();
+    var bound_http = ArrayList<SocketAddr>.new();
+    var bound_h3 = ArrayList<SocketAddr>.new();
+    bound_listeners.reserve(self.listener_specs.len());
+
+    var li: usize = 0;
+    while (li < self.listener_specs.len()) {
+        if let spec = memory::replace(&mut self.listener_specs[li], null) {
+            match move spec {
+                .http { addr } => {
+                    let listener = match TcpListener.bind(addr) {
+                        ok(l) => move l,
+                        err(e) => {
+                            return err(ConfigError.of(.host_lifecycle, "http", e.description()));
+                        },
+                    };
+                    let la = match listener.local_addr() {
+                        ok(a) => a,
+                        err(e) => {
+                            return err(ConfigError.of(.host_lifecycle, "http", e.description()));
+                        },
+                    };
+                    bound_http.push(la);
+                    bound_listeners.push(BoundListener.http { listener: move listener });
+                },
+                .https { addr, tls_ctx } => {
+                    let listener = match TcpListener.bind(addr) {
+                        ok(l) => move l,
+                        err(e) => {
+                            return err(ConfigError.of(.host_lifecycle, "https", e.description()));
+                        },
+                    };
+                    let la = match listener.local_addr() {
+                        ok(a) => a,
+                        err(e) => {
+                            return err(ConfigError.of(.host_lifecycle, "https", e.description()));
+                        },
+                    };
+                    bound_http.push(la);
+                    bound_listeners.push(
+                        BoundListener.https { listener: move listener, tls_ctx: move tls_ctx }
+                    );
+                },
+                .https_reloadable { addr, tls_holder } => {
+                    let listener = match TcpListener.bind(addr) {
+                        ok(l) => move l,
+                        err(e) => {
+                            return err(
+                                ConfigError.of(.host_lifecycle, "https_reloadable", e.description())
+                            );
+                        },
+                    };
+                    let la = match listener.local_addr() {
+                        ok(a) => a,
+                        err(e) => {
+                            return err(
+                                ConfigError.of(.host_lifecycle, "https_reloadable", e.description())
+                            );
+                        },
+                    };
+                    bound_http.push(la);
+                    bound_listeners.push(
+                        BoundListener.https_reloadable {
+                            listener: move listener,
+                            tls_holder: move tls_holder,
+                        }
+                    );
+                },
+                .h3 { addr, identity } => {
+                    let scfg = match std_h3::server_config(move identity) {
+                        ok(c) => move c,
+                        err(e) => {
+                            return err(ConfigError.of(.host_lifecycle, "h3", e.description()));
+                        },
+                    };
+                    var ep = match quic::Endpoint.server(addr, move scfg) {
+                        ok(e) => move e,
+                        err(e) => {
+                            return err(ConfigError.of(.host_lifecycle, "h3", e.description()));
+                        },
+                    };
+                    let la = match ep.local_addr() {
+                        ok(a) => a,
+                        err(e) => {
+                            return err(ConfigError.of(.host_lifecycle, "h3", e.description()));
+                        },
+                    };
+                    bound_h3.push(la);
+                    bound_listeners.push(BoundListener.h3 { endpoint: move ep });
+                },
+            }
+        }
+        li += 1;
+    }
+
+    let hooks_out = memory::replace(&mut self.hooks, ArrayList<LifecycleHook>.new());
+    let has_any = !bound_listeners.is_empty();
+    return ok(
+        Host {
+            cfg_snap: move snap,
+            sp: move provider,
+            app_shared: move app_shared,
+            drain: self.drain,
+            hooks: move hooks_out,
+            bound_http_addrs: move bound_http,
+            bound_h3_addrs: move bound_h3,
+            listeners: move bound_listeners,
+            has_listeners: has_any,
+            listeners_consumed: false,
+            running: Atomic<bool>.new(false),
+        }
+    );
+}
+
+/// Borrows the validated root `ServiceProvider`.
+pub fn Host.services(self: &Self): &ServiceProvider from self {
+    return &self.sp;
+}
+
+/// Borrows the immutable `ConfigSnapshot`.
+pub fn Host.config(self: &Self): &ConfigSnapshot from self {
+    return &self.cfg_snap;
+}
+
+/// Borrows the underlying `AtomicShared<App>`.
+pub fn Host.app(self: &Self): &AtomicShared<App> from self {
+    return &self.app_shared;
+}
+
+/// Returns the actual bound HTTP/HTTPS listener addresses (with resolved ephemeral ports).
+pub fn Host.http_addrs(self: &Self): Slice<SocketAddr> from self {
+    return self.bound_http_addrs.as_slice();
+}
+
+/// Returns the actual bound HTTP/3 QUIC listener addresses.
+pub fn Host.h3_addrs(self: &Self): Slice<SocketAddr> from self {
+    return self.bound_h3_addrs.as_slice();
+}
+
+/// Dispatches an in-memory HTTP `Request` through the full `App` pipeline including DI scope
+/// creation middleware.
+pub fn Host.dispatch(self: &Self, req: Request): Response {
+    return self.app_shared.get().dispatch(move req);
+}
+
+fn serve_bound_listener(
+    app: &AtomicShared<App>,
+    listener: BoundListener,
+    ctx: &Context,
+    drain: Duration
+): void fails ConfigError {
+    match move listener {
+        .http { listener: tcp } => {
+            discard App.serve_with_drain(app, &tcp, ctx, drain);
+            return ok();
+        },
+        .https { listener: tcp, tls_ctx } => {
+            discard App.serve_tls_with_drain(app, &tcp, &tls_ctx, ctx, drain);
+            return ok();
+        },
+        .https_reloadable { listener: tcp, tls_holder } => {
+            discard App.serve_tls_reloadable(app, &tcp, &tls_holder, ctx, drain);
+            return ok();
+        },
+        .h3 { endpoint } => {
+            var ep = move endpoint;
+            match weft_h3::serve_endpoint_with_drain(app, &mut ep, ctx, drain) {
+                ok(_) => {
+                    return ok();
+                },
+                err(e) => {
+                    return err(ConfigError.of(.host_lifecycle, "h3", e.description()));
+                },
+            }
+        },
+    }
+}
+
+/// Runs forward `on_start` hooks (rolling back `(k-1)..=0` `on_stop` on failure at hook `k`),
+/// serves all bound listeners until `ctx` cancellation/deadline or listener error, cancels
+/// siblings via child `CancelSource`, and runs all `on_stop` hooks in reverse order with a
+/// bounded teardown context.
+///
+/// @fails Returns `ConfigError` on concurrent/re-entrant `run`, exhausted listeners, hook startup
+/// failure, or fatal listener error.
+pub fn Host.run(self: &mut Self, ctx: &Context) fails ConfigError {
+    if (self.running.swap_explicit(true, .acq_rel)) {
+        return err(ConfigError.of(.host_lifecycle, "run", "Host.run is already running"));
+    }
+    if (self.has_listeners && self.listeners_consumed) {
+        self.running.store_explicit(false, .release);
+        return err(
+            ConfigError.of(.host_lifecycle, "run", "Host listeners were already consumed by an earlier run")
+        );
+    }
+    if (ctx.is_done()) {
+        self.running.store_explicit(false, .release);
+        return ok();
+    }
+
+    // 1. Run forward start hooks, rolling back completed hooks in reverse on failure.
+    var hi: usize = 0;
+    while (hi < self.hooks.len()) {
+        if let st = &self.hooks[hi].start {
+            match st(&self.sp, ctx) {
+                ok() => {},
+                err(e) => {
+                    let rb_ctx = Context.timeout(self.drain);
+                    var r = hi;
+                    while (r > 0) {
+                        r -= 1;
+                        if let stop_fn = &self.hooks[r].stop {
+                            stop_fn(&self.sp, &rb_ctx);
+                        }
+                    }
+                    self.running.store_explicit(false, .release);
+                    return err(move e);
+                },
+            }
+        }
+        hi += 1;
+    }
+
+    // 2. Serve bound listeners.
+    var taken = ArrayList<BoundListener>.new();
+    var li: usize = 0;
+    while (li < self.listeners.len()) {
+        if let bl = memory::replace(&mut self.listeners[li], null) {
+            taken.push(move bl);
+        }
+        li += 1;
+    }
+    if (!taken.is_empty()) {
+        self.listeners_consumed = true;
+    }
+
+    var run_err: ConfigError? = null;
+    if (taken.len() == 1) {
+        if let single = taken.pop() {
+            match serve_bound_listener(&self.app_shared, move single, ctx, self.drain) {
+                ok() => {},
+                err(e) => {
+                    run_err = move e;
+                },
+            }
+        }
+    } else if (taken.len() > 1) {
+        let child_src = CancelSource.child_of(ctx);
+        let shared_err = AtomicShared.new(Mutex<ConfigError?>.new(null));
+        var handles = ArrayList<thread::JoinHandle<i32>>.new();
+        var spawn_failed = false;
+
+        while (taken.len() > 1) {
+            if let bl = taken.pop() {
+                let app_c = self.app_shared.clone();
+                let child_ctx = child_src.context();
+                let canceller = child_src.canceller();
+                let err_box = shared_err.clone();
+                let drain = self.drain;
+                match thread::Builder.new().name("weft-listener").start(
+                    fn [move app_c, move bl, move child_ctx, move canceller, move err_box, move drain](): i32 {
+                        match serve_bound_listener(&app_c, move bl, &child_ctx, drain) {
+                            ok() => {},
+                            err(e) => {
+                                {
+                                    var g = err_box.get().lock();
+                                    let slot = g.get_mut();
+                                    if (*slot == null) {
+                                        *slot = move e;
+                                    }
+                                }
+                                canceller.cancel();
+                            },
+                        }
+                        return 0;
+                    }
+                ) {
+                    ok(h) => {
+                        handles.push(move h);
+                    },
+                    err(te) => {
+                        run_err = ConfigError.of(.host_lifecycle, "thread", te.description());
+                        child_src.cancel();
+                        spawn_failed = true;
+                        break;
+                    },
+                }
+            }
+        }
+
+        if (!spawn_failed) {
+            if let last_bl = taken.pop() {
+                let child_ctx = child_src.context();
+                match serve_bound_listener(&self.app_shared, move last_bl, &child_ctx, self.drain) {
+                    ok() => {},
+                    err(e) => {
+                        var g = shared_err.get().lock();
+                        let slot = g.get_mut();
+                        if (*slot == null) {
+                            *slot = move e;
+                        }
+                        child_src.cancel();
+                    },
+                }
+            }
+        }
+
+        while (!handles.is_empty()) {
+            if let h = handles.pop() {
+                discard (move h).join();
+            }
+        }
+
+        if (run_err == null) {
+            var g = shared_err.get().lock();
+            run_err = memory::replace(g.get_mut(), null);
+        }
+    }
+
+    // 3. Run ALL stop hooks in reverse order under a bounded teardown deadline.
+    let stop_ctx = Context.timeout(self.drain);
+    var si = self.hooks.len();
+    while (si > 0) {
+        si -= 1;
+        if let stop_fn = &self.hooks[si].stop {
+            stop_fn(&self.sp, &stop_ctx);
+        }
+    }
+
+    self.running.store_explicit(false, .release);
+    if let err_out = move run_err {
+        return err(move err_out);
+    }
+    return ok();
+}
+
+/// Runs `self.run(&sig_ctx)` wired to `SIGINT` and `SIGTERM` (`std::os::signal::cancel_on`),
+/// dropping the OS signal handler cleanly after teardown hooks complete.
+pub fn Host.run_until_signal(self: &mut Self) fails ConfigError {
+    let src = CancelSource.new();
+    let sigs: signal::Signal[2] = [.interrupt, .terminate];
+    let sig_guard = match signal::cancel_on(&sigs, src.canceller()) {
+        ok(g) => move g,
+        err(e) => {
+            return err(ConfigError.of(.host_lifecycle, "signal", e.description()));
+        },
+    };
+    let sig_ctx = src.context();
+    let res = self.run(&sig_ctx);
+    discard move sig_guard;
+    return move res;
+}

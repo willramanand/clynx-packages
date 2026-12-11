@@ -1,0 +1,2523 @@
+/// Typed layered configuration (`weft::config`): `ConfigBuilder`, `ConfigSnapshot`,
+/// `@weft::Section`, `@weft::Key`, `@weft::Secret`, `@weft::DenyUnknown`, `@weft::Required`,
+/// `@weft::Default*`, recursive deep-merging across TOML, JSON/JSONC, environment variables
+/// (`PREFIX__A__B`), CLI arguments (`--a.b=v`, `--a.b v`, `--flag`, `--no-flag`), programmatic
+/// overrides, `${ENV}` interpolation, secret redaction, and `std::validate` enforcement.
+///
+module config;
+
+import di::ServiceCollection;
+import router::ConfigError;
+import router::ConfigErrorKind;
+import std::collection::ArrayList;
+import std::collection::array_list;
+import std::encoding::toml;
+import std::encoding::toml::Table as TomlTable;
+import std::encoding::toml::Value as TomlValue;
+import std::env;
+import std::fmt;
+import std::fs;
+import std::io;
+import std::json;
+import std::json::error::Options as JsonOptions;
+import std::math;
+import std::memory::core as memory;
+import std::meta;
+import std::net::addr;
+import std::net::addr::IpAddr;
+import std::net::addr::SocketAddr;
+import std::string;
+import std::string::String;
+import std::string::StringView;
+import std::time::Duration;
+import std::time::duration;
+import std::validate as val_mod;
+import std::validate::Validate;
+
+fn eq_sv(a: StringView, b: StringView): bool {
+    return a.byte_len() == b.byte_len() && a.starts_with(b);
+}
+
+fn sv_from_utf8_unchecked(b: Slice<u8>): StringView from b {
+    unsafe {
+        return StringView.from_utf8_unchecked(b);
+    }
+}
+
+fn ascii_lower_byte(b: u8): u8 {
+    if (b >= b'A' && b <= b'Z') {
+        return b + 32;
+    }
+    return b;
+}
+
+fn to_ascii_lower(sv: StringView): String {
+    let bytes = sv.bytes();
+    var buf = ArrayList<u8>.new();
+    buf.reserve(bytes.len());
+    var i: usize = 0;
+    while (i < bytes.len()) {
+        buf.push(ascii_lower_byte(bytes[i]));
+        i += 1;
+    }
+    return match String.from_utf8(move buf) {
+        ok(s) => move s,
+        err(_) => String.new(),
+    };
+}
+
+fn eq_ascii_icase(a: StringView, b: StringView): bool {
+    let ab = a.bytes();
+    let bb = b.bytes();
+    if (ab.len() != bb.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < ab.len()) {
+        if (ascii_lower_byte(ab[i]) != ascii_lower_byte(bb[i])) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn contains_ascii_icase(hay: StringView, needle: StringView): bool {
+    let hb = hay.bytes();
+    let nb = needle.bytes();
+    if (nb.len() == 0) {
+        return true;
+    }
+    if (hb.len() < nb.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i <= hb.len() - nb.len()) {
+        var j: usize = 0;
+        var ok_here = true;
+        while (j < nb.len()) {
+            if (ascii_lower_byte(hb[i + j]) != ascii_lower_byte(nb[j])) {
+                ok_here = false;
+                break;
+            }
+            j += 1;
+        }
+        if (ok_here) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn join_dotted(prefix: StringView, seg: StringView): String {
+    if (prefix.byte_len() == 0) {
+        return String.from(seg);
+    }
+    if (seg.byte_len() == 0) {
+        return String.from(prefix);
+    }
+    var out = String.from(prefix);
+    out.push_str(".");
+    out.push_str(seg);
+    return move out;
+}
+
+fn is_sensitive_leaf(leaf: StringView): bool {
+    return eq_ascii_icase(leaf, "secret") ||
+        eq_ascii_icase(leaf, "password") ||
+        eq_ascii_icase(leaf, "passwd") ||
+        eq_ascii_icase(leaf, "token") ||
+        eq_ascii_icase(leaf, "api_key") ||
+        eq_ascii_icase(leaf, "private_key") ||
+        eq_ascii_icase(leaf, "connection_string") ||
+        contains_ascii_icase(leaf, "_secret") ||
+        contains_ascii_icase(leaf, "_password") ||
+        contains_ascii_icase(leaf, "_token") ||
+        contains_ascii_icase(leaf, "secret_") ||
+        contains_ascii_icase(leaf, "password_");
+}
+
+fn list_has_sv(items: &ArrayList<String>, needle: StringView): bool {
+    var i: usize = 0;
+    while (i < items.len()) {
+        if (eq_sv(items[i].view(), needle)) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn push_unique_str(items: &mut ArrayList<String>, val: StringView) {
+    if (!list_has_sv(&*items, val)) {
+        items.push(String.from(val));
+    }
+}
+
+fn make_bind_err(path: StringView, msg: StringView, redacted: bool): ConfigError {
+    if (redacted) {
+        var detail = String.from("invalid configuration value at '");
+        detail.push_str(path);
+        detail.push_str("' (value redacted)");
+        return ConfigError.of(.config_bind, path, detail.view());
+    }
+    var detail = String.from(path);
+    if (!detail.is_empty()) {
+        detail.push_str(": ");
+    }
+    detail.push_str(msg);
+    return ConfigError.of(.config_bind, path, detail.view());
+}
+
+// --- Public Annotations ---
+
+/// Binds a config struct from a named configuration section (`"server"`, `"db.primary"`, or `""` for root).
+@meta::annotation("struct")
+pub ref struct Section {
+    /// Dotted section path in merged configuration.
+    pub name: StringView;
+}
+
+/// Overrides the config key name for a struct field (defaults to the declared field name).
+@meta::annotation("field")
+pub ref struct Key {
+    /// Wire key name inside the section table.
+    pub name: StringView;
+}
+
+/// Marks a sensitive config field (`password`, `jwt_secret`, `api_key`, ...); masked as `"[REDACTED]"`
+/// in `redacted_summary()` and omitted from `ConfigError` diagnostics even before binding.
+@meta::annotation("field")
+pub struct Secret {}
+
+/// Rejects unknown keys in this section table during typed binding.
+@meta::annotation("struct")
+pub struct DenyUnknown {}
+
+/// Marks a config field as required (fails `.config_bind` if omitted from all merged layers).
+@meta::annotation("field")
+pub struct Required {}
+
+/// Default string override for a `String` config field.
+@meta::annotation("field")
+pub ref struct DefaultStr {
+    /// Default string literal.
+    pub value: StringView;
+}
+
+/// Default integer override for an integer or millisecond `Duration` config field.
+@meta::annotation("field")
+pub struct DefaultInt {
+    /// Default integer literal.
+    pub value: i64;
+}
+
+/// Default boolean override for a `bool` config field.
+@meta::annotation("field")
+pub struct DefaultBool {
+    /// Default boolean value.
+    pub value: bool;
+}
+
+/// Default floating-point override for an `f32`/`f64` config field.
+@meta::annotation("field")
+pub struct DefaultFloat {
+    /// Default floating-point value.
+    pub value: f64;
+}
+
+// --- Unified Configuration AST & Deep Merge ---
+
+/// Origin of a resolved configuration node, used to enforce strict typing on structured files
+/// while permitting controlled string coercion for env vars and CLI arguments.
+pub enum ValueOrigin: u8 impl fmt::Describe {
+    default_layer = 0,
+    file_toml,
+    file_json,
+    env_var,
+    cli_arg,
+    override_layer,
+}
+
+/// Human-readable label for `ValueOrigin`.
+pub fn ValueOrigin.description(self: &Self): StringView {
+    return match *self {
+        .default_layer => "default",
+        .file_toml => "toml",
+        .file_json => "json",
+        .env_var => "env",
+        .cli_arg => "cli",
+        .override_layer => "override",
+    };
+}
+
+/// Key/value member inside a `ConfigValue.table_val`.
+pub struct ConfigEntry {
+    /// Member key.
+    pub key: String;
+    /// Member value with provenance metadata.
+    pub node: ConfigNode;
+}
+
+/// Unified deep-mergeable configuration value node.
+pub enum ConfigValue {
+    null_val,
+    bool_val { pub value: bool },
+    int_val { pub value: i64 },
+    uint_val { pub value: u64 },
+    float_val { pub value: f64 },
+    str_val { pub value: String },
+    list_val { pub items: ArrayList<ConfigNode> },
+    table_val { pub entries: ArrayList<ConfigEntry> },
+}
+
+/// Configuration value paired with layer provenance.
+pub struct ConfigNode {
+    /// Resolved value variant.
+    pub value: ConfigValue;
+    /// Originating layer.
+    pub origin: ValueOrigin;
+    /// Human-readable source label (file path, env var name, CLI flag, or `"override"`).
+    pub source: String;
+}
+
+fn empty_table_node(origin: ValueOrigin, source: StringView): ConfigNode {
+    return ConfigNode {
+        value: ConfigValue.table_val { entries: ArrayList<ConfigEntry>.new() },
+        origin: origin,
+        source: String.from(source),
+    };
+}
+
+fn clone_config_list(items: &ArrayList<ConfigNode>): ConfigValue {
+    var out = ArrayList<ConfigNode>.new();
+    out.reserve((*items).len());
+    var i: usize = 0;
+    while (i < (*items).len()) {
+        out.push(clone_config_node(&(*items)[i]));
+        i += 1;
+    }
+    return ConfigValue.list_val { items: move out };
+}
+
+fn clone_config_table(entries: &ArrayList<ConfigEntry>): ConfigValue {
+    var out = ArrayList<ConfigEntry>.new();
+    out.reserve((*entries).len());
+    var i: usize = 0;
+    while (i < (*entries).len()) {
+        out.push(
+            ConfigEntry {
+                key: String.from((*entries)[i].key.view()),
+                node: clone_config_node(&(*entries)[i].node),
+            }
+        );
+        i += 1;
+    }
+    return ConfigValue.table_val { entries: move out };
+}
+
+fn clone_config_node(src: &ConfigNode): ConfigNode {
+    let v = match &src.value {
+        .null_val => ConfigValue.null_val,
+        .bool_val { value } => ConfigValue.bool_val { value: *value },
+        .int_val { value } => ConfigValue.int_val { value: *value },
+        .uint_val { value } => ConfigValue.uint_val { value: *value },
+        .float_val { value } => ConfigValue.float_val { value: *value },
+        .str_val { value } => ConfigValue.str_val { value: String.from((*value).view()) },
+        .list_val { items } => clone_config_list(items),
+        .table_val { entries } => clone_config_table(entries),
+    };
+    return ConfigNode {
+        value: move v,
+        origin: src.origin,
+        source: String.from(src.source.view()),
+    };
+}
+
+fn find_table_entry_mut(entries: &mut ArrayList<ConfigEntry>, key: StringView): usize? {
+    var i: usize = 0;
+    while (i < entries.len()) {
+        if (eq_sv(entries[i].key.view(), key)) {
+            return i;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn find_table_entry(entries: &ArrayList<ConfigEntry>, key: StringView): &ConfigNode? from entries {
+    var i: usize = 0;
+    while (i < entries.len()) {
+        if (eq_sv(entries[i].key.view(), key)) {
+            return &entries[i].node;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn is_table_node(n: &ConfigNode): bool {
+    return match &n.value {
+        .table_val { entries: _ } => true,
+        _ => false,
+    };
+}
+
+/// Recursively deep-merges `overlay` onto `base` (`table_val + table_val` merges by key;
+/// all scalars, lists, and mismatched kinds replace `base`).
+fn deep_merge_node(base: &mut ConfigNode, overlay: ConfigNode) {
+    if (!is_table_node(&*base) || !is_table_node(&overlay)) {
+        *base = move overlay;
+        return;
+    }
+    var over = move overlay;
+    match &mut base.value {
+        .table_val { entries: base_entries } => {
+            match move over.value {
+                .table_val { entries: over_entries } => {
+                    var ov = move over_entries;
+                    var i: usize = 0;
+                    while (i < ov.len()) {
+                        var e = ConfigEntry {
+                            key: String.from(ov[i].key.view()),
+                            node: memory::replace(
+                                &mut ov[i].node,
+                                ConfigNode {
+                                    value: ConfigValue.null_val,
+                                    origin: .default_layer,
+                                    source: String.new(),
+                                }
+                            ),
+                        };
+                        if let hit = find_table_entry_mut(base_entries, e.key.view()) {
+                            deep_merge_node(&mut (*base_entries)[hit].node, move e.node);
+                        } else {
+                            (*base_entries).push(move e);
+                        }
+                        i += 1;
+                    }
+                    base.origin = over.origin;
+                    base.source = move over.source;
+                },
+                _ => {},
+            }
+        },
+        _ => {},
+    }
+}
+
+fn ensure_table_node(cur: &mut ConfigNode, origin: ValueOrigin, source: StringView) {
+    let is_tbl = match &cur.value {
+        .table_val { entries: _ } => true,
+        _ => false,
+    };
+    if (!is_tbl) {
+        *cur = empty_table_node(origin, source);
+    }
+}
+
+fn set_path_node_at(
+    cur: &mut ConfigNode,
+    segments: Slice<String>,
+    idx: usize,
+    leaf: ConfigNode
+) fails ConfigError {
+    ensure_table_node(cur, leaf.origin, leaf.source.view());
+    let seg = segments[idx].view();
+    if (idx + 1 == segments.len()) {
+        match &mut cur.value {
+            .table_val { entries } => {
+                if let hit = find_table_entry_mut(entries, seg) {
+                    deep_merge_node(&mut (*entries)[hit].node, move leaf);
+                } else {
+                    (*entries).push(
+                        ConfigEntry {
+                            key: String.from(seg),
+                            node: move leaf,
+                        }
+                    );
+                }
+            },
+            _ => {},
+        }
+        return ok();
+    }
+    match &mut cur.value {
+        .table_val { entries } => {
+            var target_idx: usize = 0;
+            if let hit = find_table_entry_mut(entries, seg) {
+                target_idx = hit;
+            } else {
+                (*entries).push(
+                    ConfigEntry {
+                        key: String.from(seg),
+                        node: empty_table_node(leaf.origin, leaf.source.view()),
+                    }
+                );
+                target_idx = (*entries).len() - 1;
+            }
+            return set_path_node_at(&mut (*entries)[target_idx].node, segments, idx + 1, move leaf);
+        },
+        _ => {
+            return ok();
+        },
+    }
+}
+
+fn set_path_node(
+    root: &mut ConfigNode,
+    segments: Slice<String>,
+    leaf: ConfigNode
+) fails ConfigError {
+    if (segments.len() == 0) {
+        *root = move leaf;
+        return ok();
+    }
+    return set_path_node_at(root, segments, 0, move leaf);
+}
+
+// --- Format Converters (TOML & JSON/JSONC) ---
+
+fn toml_str_node_cv(v: &TomlValue, source: StringView): ConfigValue fails ConfigError {
+    match toml::value_to_string(v) {
+        ok(s) => {
+            return ok(ConfigValue.str_val { value: move s });
+        },
+        err(e) => {
+            var msg = String.from("TOML value error in '");
+            msg.push_str(source);
+            msg.push_str("': ");
+            msg.push_str(e.description());
+            return err(ConfigError.of(.config_load, source, msg.view()));
+        },
+    }
+}
+
+fn toml_value_to_node(v: &TomlValue, source: StringView): ConfigNode fails ConfigError {
+    var cv = ConfigValue.null_val;
+    match v {
+        .string { value } => { cv = ConfigValue.str_val { value: String.from((*value).view()) }; },
+        .integer { value } => { cv = ConfigValue.int_val { value: *value }; },
+        .float { value } => { cv = ConfigValue.float_val { value: *value }; },
+        .boolean { value } => { cv = ConfigValue.bool_val { value: *value }; },
+        .offset_datetime { value: _ } => { cv = try toml_str_node_cv(v, source); },
+        .local_datetime { value: _ } => { cv = try toml_str_node_cv(v, source); },
+        .local_date { value: _ } => { cv = try toml_str_node_cv(v, source); },
+        .local_time { value: _ } => { cv = try toml_str_node_cv(v, source); },
+        .array { items } => {
+            var out = ArrayList<ConfigNode>.new();
+            out.reserve((*items).len());
+            var i: usize = 0;
+            while (i < (*items).len()) {
+                out.push(try toml_value_to_node(&(*items)[i], source));
+                i += 1;
+            }
+            cv = ConfigValue.list_val { items: move out };
+        },
+        .table { entries: _ } => {
+            if let tbl = v.as_table() {
+                return toml_table_to_node(tbl, source);
+            }
+            cv = ConfigValue.table_val { entries: ArrayList<ConfigEntry>.new() };
+        },
+    }
+    return ok(
+        ConfigNode { value: move cv, origin: .file_toml, source: String.from(source) }
+    );
+}
+
+fn toml_table_to_node(tbl: &TomlTable, source: StringView): ConfigNode fails ConfigError {
+    var out = ArrayList<ConfigEntry>.new();
+    var it = tbl.iter();
+    while (true) {
+        if let entry = it.next() {
+            let val_node = try toml_value_to_node(&entry.value, source);
+            out.push(ConfigEntry { key: String.from(entry.key.view()), node: move val_node });
+        } else {
+            break;
+        }
+    }
+    return ok(
+        ConfigNode {
+            value: ConfigValue.table_val { entries: move out },
+            origin: .file_toml,
+            source: String.from(source),
+        }
+    );
+}
+
+fn parse_toml_layer(raw: StringView, source: StringView): ConfigNode fails ConfigError {
+    match toml::parse(raw) {
+        ok(doc) => {
+            return toml_table_to_node(doc.root(), source);
+        },
+        err(e) => {
+            var msg = String.from("TOML parse error in '");
+            msg.push_str(source);
+            msg.push_str("': ");
+            msg.push_str(e.description());
+            return err(ConfigError.of(.config_load, source, msg.view()));
+        },
+    }
+}
+
+fn json_value_to_node(v: json::Value, source: StringView): ConfigNode fails ConfigError {
+    let k = v.kind();
+    var cv = ConfigValue.null_val;
+    match k {
+        .null_value => { cv = ConfigValue.null_val; },
+        .boolean => {
+            if let b = v.as_bool() {
+                cv = ConfigValue.bool_val { value: b };
+            }
+        },
+        .number => {
+            if let iv = v.as_i64() {
+                cv = ConfigValue.int_val { value: iv };
+            } else if let uv = v.as_u64() {
+                cv = ConfigValue.uint_val { value: uv };
+            } else if let fv = v.as_f64() {
+                cv = ConfigValue.float_val { value: fv };
+            } else {
+                return err(
+                    ConfigError.of(.config_load, source, "JSON number outside 64-bit numeric range")
+                );
+            }
+        },
+        .string => {
+            if let s = v.as_str() {
+                cv = ConfigValue.str_val { value: String.from(s) };
+            } else {
+                cv = ConfigValue.str_val { value: String.new() };
+            }
+        },
+        .array => {
+            var out = ArrayList<ConfigNode>.new();
+            var it = v.items();
+            while (true) {
+                if let item = it.next() {
+                    out.push(try json_value_to_node(item, source));
+                } else {
+                    break;
+                }
+            }
+            cv = ConfigValue.list_val { items: move out };
+        },
+        .object => {
+            var out = ArrayList<ConfigEntry>.new();
+            var it = v.members();
+            while (true) {
+                if let m = it.next() {
+                    let child = try json_value_to_node(m.value, source);
+                    out.push(ConfigEntry { key: String.from(m.key), node: move child });
+                } else {
+                    break;
+                }
+            }
+            cv = ConfigValue.table_val { entries: move out };
+        },
+        .missing => {
+            return err(ConfigError.of(.config_load, source, "missing JSON root value"));
+        },
+    }
+    return ok(
+        ConfigNode { value: move cv, origin: .file_json, source: String.from(source) }
+    );
+}
+
+fn parse_json_layer(raw: StringView, source: StringView, jsonc: bool): ConfigNode fails ConfigError {
+    let opts = if (jsonc) { JsonOptions.jsonc() } else { JsonOptions.new() };
+    match json::parse_bytes(raw.bytes(), &opts) {
+        ok(doc) => {
+            let root = doc.root();
+            match root.kind() {
+                .object => {
+                    return json_value_to_node(root, source);
+                },
+                _ => {
+                    return err(
+                        ConfigError.of(
+                            .config_load,
+                            source,
+                            "top-level JSON configuration must be a JSON object"
+                        )
+                    );
+                },
+            }
+        },
+        err(e) => {
+            var msg = String.from("JSON parse error in '");
+            msg.push_str(source);
+            msg.push_str("': ");
+            msg.push_str(e.description());
+            return err(ConfigError.of(.config_load, source, msg.view()));
+        },
+    }
+}
+
+// --- Environment & CLI Layers ---
+
+fn parse_strict_index(s: StringView): usize? {
+    let b = s.bytes();
+    if (b.len() == 0) {
+        return null;
+    }
+    if (b.len() > 1 && b[0] == b'0') {
+        return null;
+    }
+    var acc: usize = 0;
+    var i: usize = 0;
+    while (i < b.len()) {
+        if (b[i] < b'0' || b[i] > b'9') {
+            return null;
+        }
+        let d = (b[i] - b'0') as usize;
+        if (acc > (~(0 as usize) - d) / 10) {
+            return null;
+        }
+        acc = acc * 10 + d;
+        i += 1;
+    }
+    return acc;
+}
+
+/// Converts dense zero-based numeric env tables (`PREFIX__ITEMS__0`, `__1`, ...) into `list_val`,
+/// rejecting sparse gaps (`0, 2`) or mixed numeric + non-numeric keys cleanly.
+fn finalize_env_arrays(node: &mut ConfigNode, path: StringView) fails ConfigError {
+    var should_convert = false;
+    var expected_len: usize = 0;
+    match &mut node.value {
+        .table_val { entries } => {
+            var i: usize = 0;
+            var num_count: usize = 0;
+            var str_count: usize = 0;
+            while (i < (*entries).len()) {
+                let child_path = join_dotted(path, (*entries)[i].key.view());
+                try finalize_env_arrays(&mut (*entries)[i].node, child_path.view());
+                if (parse_strict_index((*entries)[i].key.view()) != null) {
+                    num_count += 1;
+                } else {
+                    str_count += 1;
+                }
+                i += 1;
+            }
+            if (num_count > 0 && str_count > 0) {
+                var detail = String.from("mixed array index and named keys under env path '");
+                detail.push_str(path);
+                detail.push_str("'");
+                return err(ConfigError.of(.config_load, path, detail.view()));
+            }
+            if (num_count > 0) {
+                var max_idx: usize = 0;
+                i = 0;
+                while (i < (*entries).len()) {
+                    if let idx = parse_strict_index((*entries)[i].key.view()) {
+                        if (idx > max_idx) {
+                            max_idx = idx;
+                        }
+                    }
+                    i += 1;
+                }
+                if (max_idx + 1 != num_count) {
+                    var detail = String.from("sparse env array indices under '");
+                    detail.push_str(path);
+                    detail.push_str("' (must be contiguous 0..N-1)");
+                    return err(ConfigError.of(.config_load, path, detail.view()));
+                }
+                should_convert = true;
+                expected_len = num_count;
+            }
+        },
+        _ => {},
+    }
+
+    if (should_convert) {
+        var ordered = ArrayList<ConfigNode?>.new();
+        ordered.reserve(expected_len);
+        var k: usize = 0;
+        while (k < expected_len) {
+            ordered.push(null);
+            k += 1;
+        }
+        var old_val = memory::replace(&mut node.value, ConfigValue.null_val);
+        match move old_val {
+            .table_val { entries } => {
+                var list = move entries;
+                var i: usize = 0;
+                while (i < list.len()) {
+                    if let idx = parse_strict_index(list[i].key.view()) {
+                        ordered[idx] = memory::replace(
+                            &mut list[i].node,
+                            ConfigNode {
+                                value: ConfigValue.null_val,
+                                origin: .default_layer,
+                                source: String.new(),
+                            }
+                        );
+                    }
+                    i += 1;
+                }
+            },
+            _ => {},
+        }
+        var items = ArrayList<ConfigNode>.new();
+        items.reserve(expected_len);
+        k = 0;
+        while (k < expected_len) {
+            if let elem = memory::replace(&mut ordered[k], null) {
+                items.push(move elem);
+            }
+            k += 1;
+        }
+        node.value = ConfigValue.list_val { items: move items };
+    }
+    return ok();
+}
+
+fn split_nonempty(raw: StringView, sep: StringView, lower_segments: bool, source: StringView): ArrayList<String> fails ConfigError {
+    var out = ArrayList<String>.new();
+    let rb = raw.bytes();
+    let sb = sep.bytes();
+    var start: usize = 0;
+    var i: usize = 0;
+    while (i <= rb.len()) {
+        var at_sep = i == rb.len();
+        if (!at_sep && sb.len() > 0 && i + sb.len() <= rb.len()) {
+            var m = true;
+            var j: usize = 0;
+            while (j < sb.len()) {
+                if (rb[i + j] != sb[j]) {
+                    m = false;
+                    break;
+                }
+                j += 1;
+            }
+            if (m) {
+                at_sep = true;
+            }
+        }
+        if (at_sep) {
+            if (i == start) {
+                var msg = String.from("malformed empty key segment in '");
+                msg.push_str(source);
+                msg.push_str("'");
+                return err(ConfigError.of(.config_load, source, msg.view()));
+            }
+            let seg = sv_from_utf8_unchecked(rb[start..i]);
+            if (lower_segments) {
+                out.push(to_ascii_lower(seg));
+            } else {
+                out.push(String.from(seg));
+            }
+            if (i == rb.len()) {
+                break;
+            }
+            i += sb.len();
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    return ok(move out);
+}
+
+fn slice_starts_with(hay: Slice<u8>, prefix: Slice<u8>): bool {
+    if (hay.len() < prefix.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < prefix.len()) {
+        if (hay[i] != prefix[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn parse_env_pairs_into(prefix: StringView, pairs: Slice<(String, String)>, root: &mut ConfigNode) fails ConfigError {
+    var env_tree = empty_table_node(.env_var, prefix);
+    var i: usize = 0;
+    while (i < pairs.len()) {
+        let k = pairs[i].0.view();
+        if (slice_starts_with(k.bytes(), prefix.bytes()) && k.byte_len() > prefix.byte_len()) {
+            let tail = sv_from_utf8_unchecked(k.bytes()[prefix.byte_len()..k.byte_len()]);
+            let segs = try split_nonempty(tail, "__", true, k);
+            let leaf = ConfigNode {
+                value: ConfigValue.str_val { value: String.from(pairs[i].1.view()) },
+                origin: .env_var,
+                source: String.from(k),
+            };
+            try set_path_node(&mut env_tree, segs.as_slice(), move leaf);
+        }
+        i += 1;
+    }
+    try finalize_env_arrays(&mut env_tree, "");
+    deep_merge_node(root, move env_tree);
+    return ok();
+}
+
+fn parse_process_env_into(prefix: StringView, root: &mut ConfigNode) fails ConfigError {
+    let vars = match env::vars() {
+        ok(v) => move v,
+        err(e) => {
+            return err(ConfigError.of(.config_load, prefix, e.description()));
+        },
+    };
+    var matched = ArrayList<(String, String)>.new();
+    var i: usize = 0;
+    while (i < vars.len()) {
+        if (slice_starts_with(vars[i].key.as_bytes(), prefix.bytes())) {
+            let ks = match vars[i].key.to_str() {
+                ok(s) => String.from(s),
+                err(_) => {
+                    return err(
+                        ConfigError.of(.config_load, prefix, "environment variable key is not valid UTF-8")
+                    );
+                },
+            };
+            let vs = match vars[i].value.to_str() {
+                ok(s) => String.from(s),
+                err(_) => {
+                    return err(
+                        ConfigError.of(
+                            .config_load,
+                            ks.view(),
+                            "environment variable value is not valid UTF-8 (value redacted)"
+                        )
+                    );
+                },
+            };
+            matched.push((move ks, move vs));
+        }
+        i += 1;
+    }
+    return parse_env_pairs_into(prefix, matched.as_slice(), root);
+}
+
+fn is_cli_flag_token(tok: StringView): bool {
+    let b = tok.bytes();
+    return b.len() >= 2 && b[0] == b'-' && b[1] == b'-';
+}
+
+fn parse_cli_into(args: Slice<String>, root: &mut ConfigNode) fails ConfigError {
+    var i: usize = 0;
+    while (i < args.len()) {
+        let arg = args[i].view();
+        if (eq_sv(arg, "--")) {
+            break;
+        }
+        if (!is_cli_flag_token(arg)) {
+            i += 1;
+            continue;
+        }
+        let body = sv_from_utf8_unchecked(arg.bytes()[2..arg.byte_len()]);
+        let bytes = body.bytes();
+        var eq_pos: usize? = null;
+        var bi: usize = 0;
+        while (bi < bytes.len()) {
+            if (bytes[bi] == b'=') {
+                eq_pos = bi;
+                break;
+            }
+            bi += 1;
+        }
+
+        if let ep = eq_pos {
+            if (ep == 0) {
+                return err(
+                    ConfigError.of(.config_load, arg, "empty CLI flag key before '='")
+                );
+            }
+            let key_raw = sv_from_utf8_unchecked(bytes[0..ep]);
+            let val_raw = sv_from_utf8_unchecked(bytes[ep + 1..bytes.len()]);
+            let segs = try split_nonempty(key_raw, ".", true, arg);
+            let leaf = ConfigNode {
+                value: ConfigValue.str_val { value: String.from(val_raw) },
+                origin: .cli_arg,
+                source: String.from(arg),
+            };
+            try set_path_node(root, segs.as_slice(), move leaf);
+            i += 1;
+            continue;
+        }
+
+        // `--key val` vs `--flag` / `--no-flag`.
+        var raw_key = body;
+        var val_str = String.from("true");
+        var consumed_next = false;
+
+        if (raw_key.starts_with("no-") && raw_key.byte_len() > 3) {
+            raw_key = sv_from_utf8_unchecked(bytes[3..bytes.len()]);
+            val_str = String.from("false");
+        } else if (i + 1 < args.len()) {
+            let nxt = args[i + 1].view();
+            let looks_like_value = if (eq_sv(nxt, "--")) {
+                false
+            } else if (is_cli_flag_token(nxt)) {
+                false
+            } else {
+                true
+            };
+            if (looks_like_value) {
+                val_str = String.from(nxt);
+                consumed_next = true;
+            }
+        }
+
+        let segs = try split_nonempty(raw_key, ".", true, arg);
+        let leaf = ConfigNode {
+            value: ConfigValue.str_val { value: move val_str },
+            origin: .cli_arg,
+            source: String.from(arg),
+        };
+        try set_path_node(root, segs.as_slice(), move leaf);
+        i += if (consumed_next) { 2 as usize } else { 1 as usize };
+    }
+    return ok();
+}
+
+// --- `${ENV}` Interpolation ---
+
+fn is_secret_or_sensitive(path: StringView, secrets: &ArrayList<String>): bool {
+    if (list_has_sv(secrets, path)) {
+        return true;
+    }
+    let pb = path.bytes();
+    var last_dot: usize = 0;
+    var i: usize = 0;
+    while (i < pb.len()) {
+        if (pb[i] == b'.') {
+            last_dot = i + 1;
+        }
+        i += 1;
+    }
+    let leaf = sv_from_utf8_unchecked(pb[last_dot..pb.len()]);
+    return is_sensitive_leaf(leaf);
+}
+
+fn expand_env_once(
+    input: StringView,
+    path: StringView,
+    is_secret: bool
+): (String, bool) fails ConfigError {
+    let b = input.bytes();
+    var out = ArrayList<u8>.new();
+    var changed = false;
+    var i: usize = 0;
+    while (i < b.len()) {
+        if (b[i] == b'$' && i + 1 < b.len() && b[i + 1] == b'$') {
+            out.push(b'$');
+            i += 2;
+            continue;
+        }
+        if (b[i] == b'$' && i + 1 < b.len() && b[i + 1] == b'{') {
+            var close: usize? = null;
+            var j = i + 2;
+            while (j < b.len()) {
+                if (b[j] == b'}') {
+                    close = j;
+                    break;
+                }
+                j += 1;
+            }
+            if let end_pos = close {
+                let expr = b[i + 2..end_pos];
+                var sep_pos: usize? = null;
+                var k: usize = 0;
+                while (k + 1 < expr.len()) {
+                    if (expr[k] == b':' && expr[k + 1] == b'-') {
+                        sep_pos = k;
+                        break;
+                    }
+                    k += 1;
+                }
+                var var_slice = expr;
+                if let sp = sep_pos {
+                    var_slice = expr[0..sp];
+                }
+                let var_name = sv_from_utf8_unchecked(var_slice);
+                if (var_name.byte_len() == 0) {
+                    return err(
+                        ConfigError.of(.config_load, path, "empty ${} placeholder in config")
+                    );
+                }
+                match env::var_str(var_name) {
+                    ok(val_opt) => {
+                        if let v = move val_opt {
+                            if (!v.is_empty() || sep_pos == null) {
+                                let vb = v.view().bytes();
+                                var vi: usize = 0;
+                                while (vi < vb.len()) {
+                                    out.push(vb[vi]);
+                                    vi += 1;
+                                }
+                                changed = true;
+                                i = end_pos + 1;
+                                continue;
+                            }
+                        }
+                        if let sp = sep_pos {
+                            let def_bytes = expr[sp + 2..expr.len()];
+                            var di: usize = 0;
+                            while (di < def_bytes.len()) {
+                                out.push(def_bytes[di]);
+                                di += 1;
+                            }
+                            changed = true;
+                        } else {
+                            var detail = String.from("unresolved environment variable '${");
+                            detail.push_str(var_name);
+                            detail.push_str("}' at '");
+                            detail.push_str(path);
+                            detail.push_str("'");
+                            return err(ConfigError.of(.config_load, path, detail.view()));
+                        }
+                    },
+                    err(_) => {
+                        var detail = String.from("invalid UTF-8 in environment variable '${");
+                        detail.push_str(var_name);
+                        detail.push_str("}' at '");
+                        detail.push_str(path);
+                        detail.push_str("'");
+                        if (is_secret) {
+                            detail.push_str(" (value redacted)");
+                        }
+                        return err(ConfigError.of(.config_load, path, detail.view()));
+                    },
+                }
+                i = end_pos + 1;
+                continue;
+            }
+            return err(
+                ConfigError.of(.config_load, path, "unterminated ${...} placeholder in config")
+            );
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    let txt = String.from_utf8_lossy(out.as_slice());
+    return ok((move txt, changed));
+}
+
+fn interpolate_tree(
+    node: &mut ConfigNode,
+    path: StringView,
+    secrets: &ArrayList<String>
+) fails ConfigError {
+    match &mut node.value {
+        .str_val { value } => {
+            let is_sec = is_secret_or_sensitive(path, secrets);
+            let (next, _changed) = try expand_env_once((*value).view(), path, is_sec);
+            *value = move next;
+            return ok();
+        },
+        .list_val { items } => {
+            var i: usize = 0;
+            while (i < (*items).len()) {
+                try interpolate_tree(&mut (*items)[i], path, secrets);
+                i += 1;
+            }
+        },
+        .table_val { entries } => {
+            var i: usize = 0;
+            while (i < (*entries).len()) {
+                let child_path = join_dotted(path, (*entries)[i].key.view());
+                try interpolate_tree(&mut (*entries)[i].node, child_path.view(), secrets);
+                i += 1;
+            }
+        },
+        _ => {},
+    }
+    return ok();
+}
+
+// --- Typed Binding (`ConfigBind`) & Primitives ---
+
+fn parse_bool_strict(s: StringView): bool? {
+    if (eq_ascii_icase(s, "true") || eq_sv(s, "1") || eq_ascii_icase(s, "yes") || eq_ascii_icase(s, "on")) {
+        return true;
+    }
+    if (eq_ascii_icase(s, "false") || eq_sv(s, "0") || eq_ascii_icase(s, "no") || eq_ascii_icase(s, "off")) {
+        return false;
+    }
+    return null;
+}
+
+fn is_string_origin(origin: ValueOrigin): bool {
+    return match origin {
+        .env_var => true,
+        .cli_arg => true,
+        .override_layer => true,
+        _ => false,
+    };
+}
+
+fn parse_duration_str(raw: StringView): Duration? {
+    let b = raw.bytes();
+    if (b.len() < 2) {
+        return null;
+    }
+    var unit_start: usize = 0;
+    while (unit_start < b.len() && b[unit_start] >= b'0' && b[unit_start] <= b'9') {
+        unit_start += 1;
+    }
+    if (unit_start == 0 || unit_start == b.len()) {
+        return null;
+    }
+    let digits = sv_from_utf8_unchecked(b[0..unit_start]);
+    let unit = sv_from_utf8_unchecked(b[unit_start..b.len()]);
+    let num = match digits.parse<u64>() {
+        ok(v) => v,
+        err(_) => {
+            return null;
+        },
+    };
+    if (eq_sv(unit, "ns")) {
+        return Duration.from_nanos(num);
+    }
+    if (eq_sv(unit, "us")) {
+        return Duration.from_micros(num);
+    }
+    if (eq_sv(unit, "ms")) {
+        return Duration.from_millis(num);
+    }
+    if (eq_sv(unit, "s")) {
+        return Duration.from_secs(num);
+    }
+    if (eq_sv(unit, "m")) {
+        if (num > 18446744073709551615 / 60) {
+            return null;
+        }
+        return Duration.from_secs(num * 60);
+    }
+    if (eq_sv(unit, "h")) {
+        if (num > 18446744073709551615 / 3600) {
+            return null;
+        }
+        return Duration.from_secs(num * 3600);
+    }
+    return null;
+}
+
+/// Typed configuration binder implemented for primitives, `Duration`, `SocketAddr`, `IpAddr`,
+/// `Option<T>`, `ArrayList<T>`, and auto-derived for user `@weft::Section` structs (`MyCfg impl ConfigBind;`).
+pub interface ConfigBind {
+    /// Returns the baseline struct/value before applying configuration layers.
+    fn default_config(): Self {
+        return default_config_record<Self>();
+    }
+    /// Binds a `Self` from `node` at diagnostic `path` (carrying `redacted` on secret paths).
+    fn bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+        return bind_config_record<Self>(node, path, redacted);
+    }
+    /// Binds an omitted field when absent from layers and lacking `@Default*`/`@Required`.
+    /// Records validate inner `@Required`/`@Default*` against an empty table; primitives and
+    /// containers return `default_config()`.
+    fn bind_missing(path: StringView, redacted: bool): Self fails ConfigError {
+        let empty = empty_table_node(.default_layer, "");
+        return bind_config_record<Self>(&empty, path, redacted);
+    }
+    /// Collects `@weft::Secret` dotted field paths recursively for `ConfigBuilder` pre-registration.
+    fn collect_secrets(prefix: StringView, out: &mut ArrayList<String>) {
+        collect_record_secrets<Self>(prefix, out);
+    }
+}
+
+/// Synthesizes defaults for any `T: meta::Record` whose fields implement `ConfigBind`.
+pub fn default_config_record<T: meta::Record>(): T {
+    static_assert(
+        !meta::has_hidden<T>(),
+        "weft::config requires every field pub or @meta::fields(\"all\")"
+    );
+    var slot = memory::Uninit<T>.new();
+    const for <F: ConfigBind>(f in meta::fields<T>()) {
+        unsafe {
+            let base = memory::transmute<u8*>(slot.as_mut_ptr());
+            let fp = memory::transmute<F*>(base.add(f.offset()));
+            fp.write(F.default_config());
+        }
+    }
+    unsafe {
+        return slot.assume_init();
+    }
+}
+
+/// Recursively collects `@weft::Secret` dotted field paths on `T: meta::Record`.
+pub fn collect_record_secrets<T: meta::Record>(prefix: StringView, out: &mut ArrayList<String>) {
+    static_assert(
+        !meta::has_hidden<T>(),
+        "weft::config requires every field pub or @meta::fields(\"all\")"
+    );
+    const for <F: ConfigBind>(f in meta::fields<T>()) {
+        let key = if let ka = f.annotation<Key>() { ka.name } else { f.name() };
+        let child = join_dotted(prefix, key);
+        if (f.has<Secret>() || is_sensitive_leaf(key)) {
+            push_unique_str(out, child.view());
+        }
+        F.collect_secrets(child.view(), out);
+    }
+}
+
+fn apply_field_default<F: ConfigBind>(dst: &mut F, s: StringView?, i: i64?, b: bool?, fl: f64?) {
+    // Specialized typed setters handled directly inside bind_config_record via field annotations.
+    discard &*dst;
+    discard s;
+    discard i;
+    discard b;
+    discard fl;
+}
+
+/// Binds a `T: meta::Record` from a `ConfigNode.table_val`, checking `@Required`, `@DenyUnknown`,
+/// `@Default*`, `@Key`, and `@Secret` annotations.
+pub fn bind_config_record<T: meta::Record>(
+    node: &ConfigNode,
+    path: StringView,
+    redacted: bool
+): T fails ConfigError {
+    let tbl_entries = match &node.value {
+        .table_val { entries } => entries,
+        _ => {
+            return err(make_bind_err(path, "expected configuration object/table", redacted));
+        },
+    };
+
+    if (meta::of<T>().has<DenyUnknown>()) {
+        var ei: usize = 0;
+        while (ei < (*tbl_entries).len()) {
+            let ek = (*tbl_entries)[ei].key.view();
+            var known = false;
+            const for <F: ConfigBind>(f in meta::fields<T>()) {
+                let fk = if let ka = f.annotation<Key>() { ka.name } else { f.name() };
+                if (eq_sv(ek, fk)) {
+                    known = true;
+                }
+            }
+            if (!known) {
+                let bad_path = join_dotted(path, ek);
+                return err(make_bind_err(bad_path.view(), "unknown configuration key", false));
+            }
+            ei += 1;
+        }
+    }
+
+    var out = default_config_record<T>();
+    const for <F: ConfigBind>(f in meta::fields<T>()) {
+        let key = if let ka = f.annotation<Key>() { ka.name } else { f.name() };
+        let fpath = join_dotted(path, key);
+        let f_secret = redacted || f.has<Secret>() || is_sensitive_leaf(key);
+
+        if let entry_node = find_table_entry(tbl_entries, key) {
+            *f.get_mut(&mut out) = try F.bind_config(entry_node, fpath.view(), f_secret);
+        } else {
+            var applied_default = false;
+            if let ds = f.annotation<DefaultStr>() {
+                let syn = ConfigNode {
+                    value: ConfigValue.str_val { value: String.from(ds.value) },
+                    origin: .default_layer,
+                    source: String.from("default"),
+                };
+                *f.get_mut(&mut out) = try F.bind_config(&syn, fpath.view(), f_secret);
+                applied_default = true;
+            } else if let di = f.annotation<DefaultInt>() {
+                let syn = ConfigNode {
+                    value: ConfigValue.int_val { value: di.value },
+                    origin: .default_layer,
+                    source: String.from("default"),
+                };
+                *f.get_mut(&mut out) = try F.bind_config(&syn, fpath.view(), f_secret);
+                applied_default = true;
+            } else if let db = f.annotation<DefaultBool>() {
+                let syn = ConfigNode {
+                    value: ConfigValue.bool_val { value: db.value },
+                    origin: .default_layer,
+                    source: String.from("default"),
+                };
+                *f.get_mut(&mut out) = try F.bind_config(&syn, fpath.view(), f_secret);
+                applied_default = true;
+            } else if let df = f.annotation<DefaultFloat>() {
+                let syn = ConfigNode {
+                    value: ConfigValue.float_val { value: df.value },
+                    origin: .default_layer,
+                    source: String.from("default"),
+                };
+                *f.get_mut(&mut out) = try F.bind_config(&syn, fpath.view(), f_secret);
+                applied_default = true;
+            }
+            if (!applied_default) {
+                if (f.has<Required>()) {
+                    return err(make_bind_err(fpath.view(), "missing required configuration key", false));
+                }
+                *f.get_mut(&mut out) = try F.bind_missing(fpath.view(), f_secret);
+            }
+        }
+    }
+    return ok(move out);
+}
+
+fn node_as_i64(node: &ConfigNode, path: StringView, redacted: bool): i64 fails ConfigError {
+    match &node.value {
+        .int_val { value } => {
+            return ok(*value);
+        },
+        .uint_val { value } => {
+            if (*value <= 9223372036854775807) {
+                return ok((*value) as i64);
+            }
+            return err(make_bind_err(path, "integer overflows signed 64-bit range", redacted));
+        },
+        .str_val { value } => {
+            if (!is_string_origin(node.origin)) {
+                return err(make_bind_err(path, "expected integer, found string", redacted));
+            }
+            return match (*value).view().parse<i64>() {
+                ok(v) => ok(v),
+                err(_) => err(make_bind_err(path, "invalid signed integer value", redacted)),
+            };
+        },
+        _ => {
+            return err(make_bind_err(path, "expected integer", redacted));
+        },
+    }
+}
+
+fn node_as_u64(node: &ConfigNode, path: StringView, redacted: bool): u64 fails ConfigError {
+    match &node.value {
+        .uint_val { value } => {
+            return ok(*value);
+        },
+        .int_val { value } => {
+            if (*value < 0) {
+                return err(make_bind_err(path, "expected non-negative integer", redacted));
+            }
+            return ok((*value) as u64);
+        },
+        .str_val { value } => {
+            if (!is_string_origin(node.origin)) {
+                return err(make_bind_err(path, "expected unsigned integer, found string", redacted));
+            }
+            return match (*value).view().parse<u64>() {
+                ok(v) => ok(v),
+                err(_) => err(make_bind_err(path, "invalid unsigned integer value", redacted)),
+            };
+        },
+        _ => {
+            return err(make_bind_err(path, "expected unsigned integer", redacted));
+        },
+    }
+}
+
+bool impl ConfigBind;
+pub fn bool.default_config(): Self { return false; }
+pub fn bool.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(false); }
+pub fn bool.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn bool.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    match &node.value {
+        .bool_val { value } => {
+            return ok(*value);
+        },
+        .str_val { value } => {
+            if (!is_string_origin(node.origin)) {
+                return err(make_bind_err(path, "expected boolean, found string", redacted));
+            }
+            if let b = parse_bool_strict((*value).view()) {
+                return ok(b);
+            }
+            return err(make_bind_err(path, "invalid boolean value", redacted));
+        },
+        _ => {
+            return err(make_bind_err(path, "expected boolean", redacted));
+        },
+    }
+}
+
+i8 impl ConfigBind;
+pub fn i8.default_config(): Self { return 0; }
+pub fn i8.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
+pub fn i8.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn i8.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    let v = try node_as_i64(node, path, redacted);
+    if (v < -128 || v > 127) {
+        return err(make_bind_err(path, "integer out of i8 range [-128, 127]", redacted));
+    }
+    return ok(v as i8);
+}
+
+i16 impl ConfigBind;
+pub fn i16.default_config(): Self { return 0; }
+pub fn i16.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
+pub fn i16.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn i16.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    let v = try node_as_i64(node, path, redacted);
+    if (v < -32768 || v > 32767) {
+        return err(make_bind_err(path, "integer out of i16 range [-32768, 32767]", redacted));
+    }
+    return ok(v as i16);
+}
+
+i32 impl ConfigBind;
+pub fn i32.default_config(): Self { return 0; }
+pub fn i32.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
+pub fn i32.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn i32.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    let v = try node_as_i64(node, path, redacted);
+    if (v < -2147483648 || v > 2147483647) {
+        return err(make_bind_err(path, "integer out of i32 range", redacted));
+    }
+    return ok(v as i32);
+}
+
+i64 impl ConfigBind;
+pub fn i64.default_config(): Self { return 0; }
+pub fn i64.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
+pub fn i64.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn i64.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    return node_as_i64(node, path, redacted);
+}
+
+isize impl ConfigBind;
+pub fn isize.default_config(): Self { return 0; }
+pub fn isize.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
+pub fn isize.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn isize.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    let v = try node_as_i64(node, path, redacted);
+    return ok(v as isize);
+}
+
+u8 impl ConfigBind;
+pub fn u8.default_config(): Self { return 0; }
+pub fn u8.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
+pub fn u8.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn u8.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    let v = try node_as_u64(node, path, redacted);
+    if (v > 255) {
+        return err(make_bind_err(path, "integer out of u8 range [0, 255]", redacted));
+    }
+    return ok(v as u8);
+}
+
+u16 impl ConfigBind;
+pub fn u16.default_config(): Self { return 0; }
+pub fn u16.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
+pub fn u16.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn u16.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    let v = try node_as_u64(node, path, redacted);
+    if (v > 65535) {
+        return err(make_bind_err(path, "integer out of u16 range [0, 65535]", redacted));
+    }
+    return ok(v as u16);
+}
+
+u32 impl ConfigBind;
+pub fn u32.default_config(): Self { return 0; }
+pub fn u32.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
+pub fn u32.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn u32.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    let v = try node_as_u64(node, path, redacted);
+    if (v > 4294967295) {
+        return err(make_bind_err(path, "integer out of u32 range", redacted));
+    }
+    return ok(v as u32);
+}
+
+u64 impl ConfigBind;
+pub fn u64.default_config(): Self { return 0; }
+pub fn u64.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
+pub fn u64.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn u64.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    return node_as_u64(node, path, redacted);
+}
+
+usize impl ConfigBind;
+pub fn usize.default_config(): Self { return 0; }
+pub fn usize.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
+pub fn usize.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn usize.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    let v = try node_as_u64(node, path, redacted);
+    return ok(v as usize);
+}
+
+f64 impl ConfigBind;
+pub fn f64.default_config(): Self { return 0.0; }
+pub fn f64.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0.0); }
+pub fn f64.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn f64.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    var v: f64 = 0.0;
+    match &node.value {
+        .float_val { value } => { v = *value; },
+        .int_val { value } => { v = (*value) as f64; },
+        .uint_val { value } => { v = (*value) as f64; },
+        .str_val { value } => {
+            if (!is_string_origin(node.origin)) {
+                return err(make_bind_err(path, "expected number, found string", redacted));
+            }
+            match (*value).view().parse<f64>() {
+                ok(fv) => { v = fv; },
+                err(_) => {
+                    return err(make_bind_err(path, "invalid floating-point value", redacted));
+                },
+            }
+        },
+        _ => {
+            return err(make_bind_err(path, "expected floating-point number", redacted));
+        },
+    }
+    if (!v.is_finite()) {
+        return err(make_bind_err(path, "floating-point value must be finite", redacted));
+    }
+    return ok(v);
+}
+
+f32 impl ConfigBind;
+pub fn f32.default_config(): Self { return 0.0; }
+pub fn f32.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0.0); }
+pub fn f32.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn f32.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    let v = try f64.bind_config(node, path, redacted);
+    if (v > 3.4028234663852886e+38 || v < -3.4028234663852886e+38) {
+        return err(make_bind_err(path, "floating-point value overflows f32", redacted));
+    }
+    let fv = v as f32;
+    if (!fv.is_finite()) {
+        return err(make_bind_err(path, "floating-point value overflows f32", redacted));
+    }
+    return ok(fv);
+}
+
+fn fmt_i64_str(v: i64): String {
+    var storage: u8[64] = [0; 64];
+    var buf = fmt::Buffer.over(&mut storage);
+    discard buf.try_write($"{v}");
+    return String.from_utf8_lossy(buf.as_bytes());
+}
+
+fn fmt_u64_str(v: u64): String {
+    var storage: u8[64] = [0; 64];
+    var buf = fmt::Buffer.over(&mut storage);
+    discard buf.try_write($"{v}");
+    return String.from_utf8_lossy(buf.as_bytes());
+}
+
+fn fmt_f64_str(v: f64): String {
+    var storage: u8[64] = [0; 64];
+    var buf = fmt::Buffer.over(&mut storage);
+    discard buf.try_write($"{v}");
+    return String.from_utf8_lossy(buf.as_bytes());
+}
+
+fn sv_less(a: StringView, b: StringView): bool {
+    let ab = a.bytes();
+    let bb = b.bytes();
+    let n = if (ab.len() < bb.len()) { ab.len() } else { bb.len() };
+    var i: usize = 0;
+    while (i < n) {
+        if (ab[i] != bb[i]) {
+            return ab[i] < bb[i];
+        }
+        i += 1;
+    }
+    return ab.len() < bb.len();
+}
+
+std::string::String impl ConfigBind;
+pub fn std::string::String.default_config(): Self { return String.new(); }
+pub fn std::string::String.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(String.new()); }
+pub fn std::string::String.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn std::string::String.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    match &node.value {
+        .str_val { value } => {
+            return ok(String.from((*value).view()));
+        },
+        .int_val { value } => {
+            if (is_string_origin(node.origin) || node.origin == .default_layer) {
+                return ok(fmt_i64_str(*value));
+            }
+            return err(make_bind_err(path, "expected string, found integer", redacted));
+        },
+        .uint_val { value } => {
+            if (is_string_origin(node.origin) || node.origin == .default_layer) {
+                return ok(fmt_u64_str(*value));
+            }
+            return err(make_bind_err(path, "expected string, found unsigned integer", redacted));
+        },
+        .bool_val { value } => {
+            if (is_string_origin(node.origin)) {
+                return ok(String.from(if (*value) { "true" } else { "false" }));
+            }
+            return err(make_bind_err(path, "expected string, found boolean", redacted));
+        },
+        _ => {
+            return err(make_bind_err(path, "expected string", redacted));
+        },
+    }
+}
+
+duration::Duration impl ConfigBind;
+pub fn duration::Duration.default_config(): Self { return Duration.from_secs(0); }
+pub fn duration::Duration.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(Duration.from_secs(0)); }
+pub fn duration::Duration.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn duration::Duration.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    match &node.value {
+        .int_val { value } => {
+            if (*value < 0) {
+                return err(make_bind_err(path, "duration milliseconds cannot be negative", redacted));
+            }
+            return ok(Duration.from_millis((*value) as u64));
+        },
+        .uint_val { value } => {
+            return ok(Duration.from_millis(*value));
+        },
+        .str_val { value } => {
+            let sv = (*value).view();
+            if let d = parse_duration_str(sv) {
+                return ok(d);
+            }
+            if (is_string_origin(node.origin)) {
+                match sv.parse<u64>() {
+                    ok(ms) => {
+                        return ok(Duration.from_millis(ms));
+                    },
+                    err(_) => {},
+                }
+            }
+            return err(make_bind_err(path, "invalid duration (use ms/s/m/h or integer ms)", redacted));
+        },
+        _ => {
+            return err(make_bind_err(path, "expected duration string or integer milliseconds", redacted));
+        },
+    }
+}
+
+addr::SocketAddr impl ConfigBind;
+pub fn addr::SocketAddr.default_config(): Self { return SocketAddr.v4(127, 0, 0, 1, 0); }
+pub fn addr::SocketAddr.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(SocketAddr.v4(127, 0, 0, 1, 0)); }
+pub fn addr::SocketAddr.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn addr::SocketAddr.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    let s = try std::string::String.bind_config(node, path, redacted);
+    return match SocketAddr.parse(s.view()) {
+        ok(addr) => ok(addr),
+        err(e) => err(make_bind_err(path, e.description(), redacted)),
+    };
+}
+
+addr::IpAddr impl ConfigBind;
+pub fn addr::IpAddr.default_config(): Self { return IpAddr.v4 { addr: addr::Ipv4Addr.localhost() }; }
+pub fn addr::IpAddr.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(IpAddr.v4 { addr: addr::Ipv4Addr.localhost() }); }
+pub fn addr::IpAddr.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn addr::IpAddr.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    let s = try std::string::String.bind_config(node, path, redacted);
+    return match IpAddr.parse(s.view()) {
+        ok(ip) => ok(ip),
+        err(e) => err(make_bind_err(path, e.description(), redacted)),
+    };
+}
+
+Option<T: ConfigBind> impl ConfigBind;
+pub fn Option<T: ConfigBind>.default_config(): Self { return null; }
+pub fn Option<T: ConfigBind>.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(null); }
+pub fn Option<T: ConfigBind>.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) {
+    T.collect_secrets(prefix, out);
+}
+pub fn Option<T: ConfigBind>.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    match &node.value {
+        .null_val => {
+            return ok(null);
+        },
+        _ => {
+            let v = try T.bind_config(node, path, redacted);
+            return ok(move v);
+        },
+    }
+}
+
+fn format_index_path(prefix: StringView, idx: usize): String {
+    var out = String.from(prefix);
+    out.push_str("[");
+    let num = fmt_u64_str(idx as u64);
+    out.push_str(num.view());
+    out.push_str("]");
+    return move out;
+}
+
+fn bind_array_list<T: ConfigBind>(
+    node: &ConfigNode,
+    path: StringView,
+    redacted: bool
+): ArrayList<T> fails ConfigError {
+    match &node.value {
+        .list_val { items } => {
+            var out = ArrayList<T>.new();
+            out.reserve((*items).len());
+            var i: usize = 0;
+            while (i < (*items).len()) {
+                let ep = format_index_path(path, i);
+                out.push(try T.bind_config(&(*items)[i], ep.view(), redacted));
+                i += 1;
+            }
+            return ok(move out);
+        },
+        .str_val { value } => {
+            if (!is_string_origin(node.origin)) {
+                return err(make_bind_err(path, "expected array, found string", redacted));
+            }
+            let raw = (*value).view();
+            let b = raw.bytes();
+            if (b.len() >= 2 && b[0] == b'[') {
+                let opts = JsonOptions.new();
+                match json::parse_bytes(b, &opts) {
+                    ok(doc) => {
+                        let root = doc.root();
+                        match root.kind() {
+                            .array => {
+                                let arr_node = try json_value_to_node(root, node.source.view());
+                                return bind_array_list<T>(&arr_node, path, redacted);
+                            },
+                            _ => {
+                                return err(make_bind_err(path, "expected JSON array literal", redacted));
+                            },
+                        }
+                    },
+                    err(e) => {
+                        return err(make_bind_err(path, e.description(), redacted));
+                    },
+                }
+            }
+            // Comma-separated scalar list for env/CLI convenience (empty string -> empty list).
+            var out = ArrayList<T>.new();
+            if (b.len() == 0) {
+                return ok(move out);
+            }
+            var start: usize = 0;
+            var i: usize = 0;
+            while (i <= b.len()) {
+                if (i == b.len() || b[i] == b',') {
+                    let elem_sv = sv_from_utf8_unchecked(b[start..i]).trim();
+                    let syn = ConfigNode {
+                        value: ConfigValue.str_val { value: String.from(elem_sv) },
+                        origin: node.origin,
+                        source: String.from(node.source.view()),
+                    };
+                    let ep = format_index_path(path, out.len());
+                    out.push(try T.bind_config(&syn, ep.view(), redacted));
+                    start = i + 1;
+                }
+                i += 1;
+            }
+            return ok(move out);
+        },
+        _ => {
+            return err(make_bind_err(path, "expected array", redacted));
+        },
+    }
+}
+
+array_list::ArrayList<T: ConfigBind> impl ConfigBind;
+pub fn array_list::ArrayList<T: ConfigBind>.default_config(): Self { return ArrayList<T>.new(); }
+pub fn array_list::ArrayList<T: ConfigBind>.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(ArrayList<T>.new()); }
+pub fn array_list::ArrayList<T: ConfigBind>.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) {
+    discard prefix;
+    discard &*out;
+}
+pub fn array_list::ArrayList<T: ConfigBind>.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
+    return bind_array_list<T>(node, path, redacted);
+}
+
+// --- `ConfigSnapshot` & `ConfigBuilder` ---
+
+/// Immutable merged configuration tree with pre-registered secret paths and typed section binding.
+pub struct ConfigSnapshot {
+    root: ConfigNode;
+    secret_paths: ArrayList<String>;
+}
+
+/// Returns `true` if `path` matches a pre-registered `@weft::Secret` path or sensitive suffix.
+pub fn ConfigSnapshot.is_secret_path(self: &Self, path: StringView): bool {
+    return is_secret_or_sensitive(path, &self.secret_paths);
+}
+
+fn lookup_path_from(node: &ConfigNode, path: StringView): &ConfigNode? from node {
+    if (path.byte_len() == 0) {
+        return node;
+    }
+    let b = path.bytes();
+    var dot: usize? = null;
+    var i: usize = 0;
+    while (i < b.len()) {
+        if (b[i] == b'.') {
+            dot = i;
+            break;
+        }
+        i += 1;
+    }
+    let seg = if let d = dot {
+        sv_from_utf8_unchecked(b[0..d])
+    } else {
+        path
+    };
+    let next_opt: &ConfigNode? = match &node.value {
+        .table_val { entries } => find_table_entry(entries, seg),
+        _ => null,
+    };
+    if let next = next_opt {
+        if let d = dot {
+            let rest = sv_from_utf8_unchecked(b[d + 1..b.len()]);
+            return lookup_path_from(next, rest);
+        }
+        return next;
+    }
+    return null;
+}
+
+fn ConfigSnapshot.lookup_path(self: &Self, path: StringView): &ConfigNode? from self {
+    return lookup_path_from(&self.root, path);
+}
+
+/// Returns a redacted summary of every resolved scalar/list path (secret values masked as `"[REDACTED]"`).
+pub fn ConfigSnapshot.redacted_summary(self: &Self): String {
+    var lines = ArrayList<String>.new();
+    collect_summary_lines(&self.root, "", &self.secret_paths, &mut lines);
+    // Insertion sort lines alphabetically for deterministic output.
+    var i: usize = 1;
+    while (i < lines.len()) {
+        var j = i;
+        while (j > 0 && sv_less(lines[j].view(), lines[j - 1].view())) {
+            let a = (&raw lines[j]).cast_mut();
+            let b = (&raw lines[j - 1]).cast_mut();
+            unsafe {
+                memory::swap(&mut *a, &mut *b);
+            }
+            j -= 1;
+        }
+        i += 1;
+    }
+    var out = String.new();
+    i = 0;
+    while (i < lines.len()) {
+        if (i > 0) {
+            out.push_str("\n");
+        }
+        out.push_str(lines[i].view());
+        i += 1;
+    }
+    return move out;
+}
+
+fn format_scalar_node(node: &ConfigNode): String {
+    return match &node.value {
+        .null_val => String.from("null"),
+        .bool_val { value } => String.from(if (*value) { "true" } else { "false" }),
+        .int_val { value } => fmt_i64_str(*value),
+        .uint_val { value } => fmt_u64_str(*value),
+        .float_val { value } => fmt_f64_str(*value),
+        .str_val { value } => {
+            var s = String.from("\"");
+            s.push_str((*value).view());
+            s.push_str("\"");
+            return move s;
+        },
+        _ => String.from("<complex>"),
+    };
+}
+
+fn collect_summary_lines(
+    node: &ConfigNode,
+    prefix: StringView,
+    secrets: &ArrayList<String>,
+    out: &mut ArrayList<String>
+) {
+    match &node.value {
+        .table_val { entries } => {
+            var i: usize = 0;
+            while (i < (*entries).len()) {
+                let child = join_dotted(prefix, (*entries)[i].key.view());
+                collect_summary_lines(&(*entries)[i].node, child.view(), secrets, out);
+                i += 1;
+            }
+        },
+        .list_val { items } => {
+            let is_sec = is_secret_or_sensitive(prefix, secrets);
+            var line = String.from(prefix);
+            line.push_str(" = ");
+            if (is_sec) {
+                line.push_str("[REDACTED]");
+            } else {
+                line.push_str("[");
+                var i: usize = 0;
+                while (i < (*items).len()) {
+                    if (i > 0) {
+                        line.push_str(", ");
+                    }
+                    let fv = format_scalar_node(&(*items)[i]);
+                    line.push_str(fv.view());
+                    i += 1;
+                }
+                line.push_str("]");
+            }
+            out.push(move line);
+        },
+        _ => {
+            let is_sec = is_secret_or_sensitive(prefix, secrets);
+            var line = String.from(prefix);
+            line.push_str(" = ");
+            if (is_sec) {
+                line.push_str("\"[REDACTED]\"");
+            } else {
+                let fv = format_scalar_node(node);
+                line.push_str(fv.view());
+            }
+            out.push(move line);
+        },
+    }
+}
+
+/// Resolves a single string key along `dotted_path`, or `null` if missing/non-string.
+pub fn ConfigSnapshot.get_str(self: &Self, dotted_path: StringView): StringView? from self {
+    if let n = self.lookup_path(dotted_path) {
+        return match &n.value {
+            .str_val { value } => (*value).view(),
+            _ => null,
+        };
+    }
+    return null;
+}
+
+/// Resolves a section struct `T` annotated with `@weft::Section { name = "..." }` (or root if
+/// omitted), binds fields via `ConfigBind`, and enforces `std::validate` constraints.
+///
+/// @fails Returns `ConfigError` (`.config_bind` or `.config_validation`), redacting secret paths.
+pub fn ConfigSnapshot.bind<T: meta::Record + ConfigBind>(self: &Self): T fails ConfigError {
+    let sec_name = if let sa = meta::of<T>().annotation<Section>() {
+        sa.name
+    } else {
+        ""
+    };
+    return self.bind_section<T>(sec_name);
+}
+
+fn join_validation_field(section: StringView, field: StringView): String {
+    if (section.byte_len() == 0) {
+        return String.from(field);
+    }
+    if (field.byte_len() == 0) {
+        return String.from(section);
+    }
+    if (eq_sv(field, section)) {
+        return String.from(field);
+    }
+    if (field.byte_len() > section.byte_len() && field.starts_with(section) && field.bytes()[section.byte_len()] == b'.') {
+        return String.from(field);
+    }
+    return join_dotted(section, field);
+}
+
+fn validation_field_is_secret<T: meta::Record>(
+    snap: &ConfigSnapshot,
+    section: StringView,
+    raw_field: StringView,
+    full_field: StringView
+): bool {
+    if (snap.is_secret_path(section) || snap.is_secret_path(full_field)) {
+        return true;
+    }
+    var sec_secrets = ArrayList<String>.new();
+    collect_record_secrets<T>(section, &mut sec_secrets);
+    if (is_secret_or_sensitive(full_field, &sec_secrets)) {
+        return true;
+    }
+    let rel = if (section.byte_len() > 0 && raw_field.byte_len() > section.byte_len() && raw_field.starts_with(section) && raw_field.bytes()[section.byte_len()] == b'.') {
+        sv_from_utf8_unchecked(raw_field.bytes()[section.byte_len() + 1..raw_field.byte_len()])
+    } else {
+        raw_field
+    };
+    var matched_secret = false;
+    const for <F: ConfigBind>(f in meta::fields<T>()) {
+        let key = if let ka = f.annotation<Key>() { ka.name } else { f.name() };
+        if (eq_sv(rel, f.name()) || eq_sv(rel, key)) {
+            if (f.has<Secret>() || is_sensitive_leaf(f.name()) || is_sensitive_leaf(key)) {
+                matched_secret = true;
+            } else {
+                let keyed_path = join_dotted(section, key);
+                if (snap.is_secret_path(keyed_path.view()) || is_secret_or_sensitive(keyed_path.view(), &sec_secrets)) {
+                    matched_secret = true;
+                }
+            }
+        }
+    }
+    return matched_secret;
+}
+
+/// Binds a typed struct `T` from an explicit section `section_path` (`""` for root) and checks
+/// `std::validate::validate_fields<T>`.
+pub fn ConfigSnapshot.bind_section<T: meta::Record + ConfigBind>(
+    self: &Self,
+    section_path: StringView
+): T fails ConfigError {
+    var empty = empty_table_node(.default_layer, "");
+    var sec_node: &ConfigNode = &empty;
+    if (section_path.byte_len() > 0) {
+        if let found = self.lookup_path(section_path) {
+            sec_node = found;
+        }
+    } else {
+        sec_node = &self.root;
+    }
+
+    let bound = try T.bind_config(sec_node, section_path, self.is_secret_path(section_path));
+    let errs = val_mod::validate_fields<T>(&bound);
+    if (!errs.is_empty()) {
+        let first = &errs.items[0];
+        let full_field = join_validation_field(section_path, first.field.view());
+        if (validation_field_is_secret<T>(self, section_path, first.field.view(), full_field.view())) {
+            var msg = String.from(full_field.view());
+            msg.push_str(": validation failed (value redacted)");
+            return err(
+                ConfigError.of(.config_validation, full_field.view(), msg.view())
+            );
+        }
+        var msg = String.from(full_field.view());
+        msg.push_str(": ");
+        msg.push_str(first.message.view());
+        return err(ConfigError.of(.config_validation, full_field.view(), msg.view()));
+    }
+    return ok(move bound);
+}
+
+/// Binds a typed section `T: Validate` and additionally runs `T.validate()` struct-level checks.
+pub fn ConfigSnapshot.bind_validated<T: meta::Record + ConfigBind + Validate>(
+    self: &Self
+): T fails ConfigError {
+    let bound = try self.bind<T>();
+    let sec_name = if let sa = meta::of<T>().annotation<Section>() {
+        sa.name
+    } else {
+        ""
+    };
+    let errs = val_mod::validate<T>(&bound);
+    if (!errs.is_empty()) {
+        let first = &errs.items[0];
+        let full_field = join_validation_field(sec_name, first.field.view());
+        if (validation_field_is_secret<T>(self, sec_name, first.field.view(), full_field.view())) {
+            var msg = String.from(full_field.view());
+            msg.push_str(": validation failed (value redacted)");
+            return err(
+                ConfigError.of(.config_validation, full_field.view(), msg.view())
+            );
+        }
+        var msg = String.from(full_field.view());
+        msg.push_str(": ");
+        msg.push_str(first.message.view());
+        return err(ConfigError.of(.config_validation, full_field.view(), msg.view()));
+    }
+    return ok(move bound);
+}
+
+// --- `ConfigBuilder` ---
+
+enum FileLayerKind: u8 {
+    toml_file = 0,
+    json_file,
+    jsonc_file,
+    toml_inline,
+    json_inline,
+    jsonc_inline,
+}
+
+struct FileLayer {
+    kind: FileLayerKind;
+    path_or_raw: String;
+    label: String;
+    required: bool;
+}
+
+enum EnvLayerKind: u8 {
+    process_env = 0,
+    explicit_pairs,
+}
+
+struct EnvLayer {
+    kind: EnvLayerKind;
+    prefix: String;
+    pairs: ArrayList<(String, String)>;
+}
+
+enum CliLayerKind: u8 {
+    process_args = 0,
+    explicit_args,
+}
+
+struct CliLayer {
+    kind: CliLayerKind;
+    args: ArrayList<String>;
+}
+
+struct OverrideEntry {
+    path: String;
+    node: ConfigNode;
+}
+
+/// Layered configuration builder merging files (`TOML` / `JSON` / `JSONC`), environment variables
+/// (`PREFIX__A__B`), CLI arguments (`--a.b=v`, `--a.b v`, `--flag`), and programmatic overrides,
+/// evaluating `${ENV}` interpolation and pre-registered secret paths in `build()`.
+pub struct ConfigBuilder {
+    files: ArrayList<FileLayer>;
+    envs: ArrayList<EnvLayer>;
+    clis: ArrayList<CliLayer>;
+    overrides: ArrayList<OverrideEntry>;
+    secret_paths: ArrayList<String>;
+}
+
+/// Creates an empty `ConfigBuilder`.
+pub fn ConfigBuilder.new(): Self {
+    return ConfigBuilder {
+        files: ArrayList<FileLayer>.new(),
+        envs: ArrayList<EnvLayer>.new(),
+        clis: ArrayList<CliLayer>.new(),
+        overrides: ArrayList<OverrideEntry>.new(),
+        secret_paths: ArrayList<String>.new(),
+    };
+}
+
+/// Pre-registers all `@weft::Secret` and sensitive field paths of config struct `T` so
+/// `redacted_summary()` masks them even before `bind<T>()` runs.
+pub fn ConfigBuilder.register_secrets<T: meta::Record + ConfigBind>(self: &mut Self) {
+    let sec_name = if let sa = meta::of<T>().annotation<Section>() {
+        sa.name
+    } else {
+        ""
+    };
+    T.collect_secrets(sec_name, &mut self.secret_paths);
+}
+
+/// Explicitly marks `dotted_path` as a secret path redacted from summaries and diagnostics.
+pub fn ConfigBuilder.mark_secret(self: &mut Self, dotted_path: StringView) {
+    push_unique_str(&mut self.secret_paths, dotted_path);
+}
+
+/// Appends a TOML file layer (when `required == false`, missing files are skipped).
+pub fn ConfigBuilder.add_toml_file(self: &mut Self, path: StringView, required: bool) {
+    self.files.push(
+        FileLayer {
+            kind: .toml_file,
+            path_or_raw: String.from(path),
+            label: String.from(path),
+            required: required,
+        }
+    );
+}
+
+/// Appends a JSON file layer.
+pub fn ConfigBuilder.add_json_file(self: &mut Self, path: StringView, required: bool) {
+    self.files.push(
+        FileLayer {
+            kind: .json_file,
+            path_or_raw: String.from(path),
+            label: String.from(path),
+            required: required,
+        }
+    );
+}
+
+/// Appends a JSONC (comments + trailing commas) file layer.
+pub fn ConfigBuilder.add_jsonc_file(self: &mut Self, path: StringView, required: bool) {
+    self.files.push(
+        FileLayer {
+            kind: .jsonc_file,
+            path_or_raw: String.from(path),
+            label: String.from(path),
+            required: required,
+        }
+    );
+}
+
+/// Appends an inline TOML configuration layer (useful in deterministic tests).
+pub fn ConfigBuilder.add_toml_str(self: &mut Self, raw: StringView, label: StringView) {
+    self.files.push(
+        FileLayer {
+            kind: .toml_inline,
+            path_or_raw: String.from(raw),
+            label: String.from(label),
+            required: true,
+        }
+    );
+}
+
+/// Appends an inline JSON configuration layer.
+pub fn ConfigBuilder.add_json_str(self: &mut Self, raw: StringView, label: StringView) {
+    self.files.push(
+        FileLayer {
+            kind: .json_inline,
+            path_or_raw: String.from(raw),
+            label: String.from(label),
+            required: true,
+        }
+    );
+}
+
+/// Appends an inline JSONC configuration layer.
+pub fn ConfigBuilder.add_jsonc_str(self: &mut Self, raw: StringView, label: StringView) {
+    self.files.push(
+        FileLayer {
+            kind: .jsonc_inline,
+            path_or_raw: String.from(raw),
+            label: String.from(label),
+            required: true,
+        }
+    );
+}
+
+/// Appends process environment variables matching `prefix` (`APP__SERVER__PORT` -> `server.port`).
+pub fn ConfigBuilder.add_env(self: &mut Self, prefix: StringView) {
+    self.envs.push(
+        EnvLayer {
+            kind: .process_env,
+            prefix: String.from(prefix),
+            pairs: ArrayList<(String, String)>.new(),
+        }
+    );
+}
+
+/// Appends an explicit `(key, value)` environment slice layer (for deterministic unit tests).
+pub fn ConfigBuilder.add_env_pairs(self: &mut Self, prefix: StringView, pairs: Slice<(String, String)>) {
+    var cloned = ArrayList<(String, String)>.new();
+    cloned.reserve(pairs.len());
+    var i: usize = 0;
+    while (i < pairs.len()) {
+        cloned.push((String.from(pairs[i].0.view()), String.from(pairs[i].1.view())));
+        i += 1;
+    }
+    self.envs.push(
+        EnvLayer {
+            kind: .explicit_pairs,
+            prefix: String.from(prefix),
+            pairs: move cloned,
+        }
+    );
+}
+
+/// Appends CLI arguments (`--key=val`, `--key val`, `--flag`, `--no-flag`, stopping at `--`).
+pub fn ConfigBuilder.add_cli_args(self: &mut Self, args: Slice<String>) {
+    var cloned = ArrayList<String>.new();
+    cloned.reserve(args.len());
+    var i: usize = 0;
+    while (i < args.len()) {
+        cloned.push(String.from(args[i].view()));
+        i += 1;
+    }
+    self.clis.push(CliLayer { kind: .explicit_args, args: move cloned });
+}
+
+/// Appends process command-line arguments from `std::env::args()` (skipping `argv[0]`).
+pub fn ConfigBuilder.add_process_args(self: &mut Self) {
+    self.clis.push(CliLayer { kind: .process_args, args: ArrayList<String>.new() });
+}
+
+/// Sets a programmatic string override at `dotted_path` (highest precedence).
+pub fn ConfigBuilder.set_str(self: &mut Self, dotted_path: StringView, value: StringView) {
+    self.overrides.push(
+        OverrideEntry {
+            path: String.from(dotted_path),
+            node: ConfigNode {
+                value: ConfigValue.str_val { value: String.from(value) },
+                origin: .override_layer,
+                source: String.from("override"),
+            },
+        }
+    );
+}
+
+/// Sets a programmatic integer override at `dotted_path`.
+pub fn ConfigBuilder.set_int(self: &mut Self, dotted_path: StringView, value: i64) {
+    self.overrides.push(
+        OverrideEntry {
+            path: String.from(dotted_path),
+            node: ConfigNode {
+                value: ConfigValue.int_val { value: value },
+                origin: .override_layer,
+                source: String.from("override"),
+            },
+        }
+    );
+}
+
+/// Sets a programmatic boolean override at `dotted_path`.
+pub fn ConfigBuilder.set_bool(self: &mut Self, dotted_path: StringView, value: bool) {
+    self.overrides.push(
+        OverrideEntry {
+            path: String.from(dotted_path),
+            node: ConfigNode {
+                value: ConfigValue.bool_val { value: value },
+                origin: .override_layer,
+                source: String.from("override"),
+            },
+        }
+    );
+}
+
+/// Sets a programmatic floating-point override at `dotted_path`.
+pub fn ConfigBuilder.set_float(self: &mut Self, dotted_path: StringView, value: f64) {
+    self.overrides.push(
+        OverrideEntry {
+            path: String.from(dotted_path),
+            node: ConfigNode {
+                value: ConfigValue.float_val { value: value },
+                origin: .override_layer,
+                source: String.from("override"),
+            },
+        }
+    );
+}
+
+fn read_config_file(path: StringView, required: bool): String? fails ConfigError {
+    match fs::read_to_string(path) {
+        ok(txt) => {
+            return ok(move txt);
+        },
+        err(e) => {
+            match e.kind {
+                .not_found => {
+                    if (!required) {
+                        return ok(null);
+                    }
+                },
+                _ => {},
+            }
+            var msg = String.from("failed to read configuration file '");
+            msg.push_str(path);
+            msg.push_str("': ");
+            msg.push_str(e.description());
+            return err(ConfigError.of(.config_load, path, msg.view()));
+        },
+    }
+}
+
+/// Loads, deep-merges, and interpolates `${ENV}` across all layers (`Files < Env < CLI < Overrides`),
+/// producing an immutable `ConfigSnapshot`.
+///
+/// @fails Returns `ConfigError` (`config_load`) on missing required files, malformed TOML/JSON,
+/// sparse env arrays, invalid UTF-8, or unresolved `${ENV}` placeholders.
+pub fn ConfigBuilder.build(self: &Self): ConfigSnapshot fails ConfigError {
+    var root = empty_table_node(.default_layer, "");
+
+    // Layer 1: Files (in registration order).
+    var fi: usize = 0;
+    while (fi < self.files.len()) {
+        let fl = &self.files[fi];
+        match fl.kind {
+            .toml_file => {
+                if let raw = try read_config_file(fl.path_or_raw.view(), fl.required) {
+                    let layer = try parse_toml_layer(raw.view(), fl.label.view());
+                    deep_merge_node(&mut root, move layer);
+                }
+            },
+            .json_file => {
+                if let raw = try read_config_file(fl.path_or_raw.view(), fl.required) {
+                    let layer = try parse_json_layer(raw.view(), fl.label.view(), false);
+                    deep_merge_node(&mut root, move layer);
+                }
+            },
+            .jsonc_file => {
+                if let raw = try read_config_file(fl.path_or_raw.view(), fl.required) {
+                    let layer = try parse_json_layer(raw.view(), fl.label.view(), true);
+                    deep_merge_node(&mut root, move layer);
+                }
+            },
+            .toml_inline => {
+                let layer = try parse_toml_layer(fl.path_or_raw.view(), fl.label.view());
+                deep_merge_node(&mut root, move layer);
+            },
+            .json_inline => {
+                let layer = try parse_json_layer(fl.path_or_raw.view(), fl.label.view(), false);
+                deep_merge_node(&mut root, move layer);
+            },
+            .jsonc_inline => {
+                let layer = try parse_json_layer(fl.path_or_raw.view(), fl.label.view(), true);
+                deep_merge_node(&mut root, move layer);
+            },
+        }
+        fi += 1;
+    }
+
+    // Layer 2: Environment variables.
+    var ei: usize = 0;
+    while (ei < self.envs.len()) {
+        let el = &self.envs[ei];
+        match el.kind {
+            .process_env => {
+                try parse_process_env_into(el.prefix.view(), &mut root);
+            },
+            .explicit_pairs => {
+                try parse_env_pairs_into(el.prefix.view(), el.pairs.as_slice(), &mut root);
+            },
+        }
+        ei += 1;
+    }
+
+    // Layer 3: CLI flags.
+    var ci: usize = 0;
+    while (ci < self.clis.len()) {
+        let cl = &self.clis[ci];
+        match cl.kind {
+            .explicit_args => {
+                try parse_cli_into(cl.args.as_slice(), &mut root);
+            },
+            .process_args => {
+                let raw_args = env::args();
+                var str_args = ArrayList<String>.new();
+                var ai: usize = 1;
+                while (ai < raw_args.len()) {
+                    match raw_args[ai].to_str() {
+                        ok(sv) => {
+                            str_args.push(String.from(sv));
+                        },
+                        err(_) => {
+                            return err(
+                                ConfigError.of(
+                                    .config_load,
+                                    "cli",
+                                    "command-line argument is not valid UTF-8"
+                                )
+                            );
+                        },
+                    }
+                    ai += 1;
+                }
+                try parse_cli_into(str_args.as_slice(), &mut root);
+            },
+        }
+        ci += 1;
+    }
+
+    // Layer 4: Programmatic overrides.
+    var oi: usize = 0;
+    while (oi < self.overrides.len()) {
+        let ov = &self.overrides[oi];
+        let segs = try split_nonempty(ov.path.view(), ".", false, ov.path.view());
+        try set_path_node(&mut root, segs.as_slice(), clone_config_node(&ov.node));
+        oi += 1;
+    }
+
+    // Expand ${ENV} placeholders on resolved string leaves.
+    try interpolate_tree(&mut root, "", &self.secret_paths);
+
+    var secrets_copy = ArrayList<String>.new();
+    secrets_copy.reserve(self.secret_paths.len());
+    var si: usize = 0;
+    while (si < self.secret_paths.len()) {
+        secrets_copy.push(String.from(self.secret_paths[si].view()));
+        si += 1;
+    }
+
+    return ok(ConfigSnapshot { root: move root, secret_paths: move secrets_copy });
+}
+
+/// Binds config section `T` from `snapshot` and registers `T` (alongside `AtomicShared<T>` and
+/// `Options<T>`) as an immutable singleton inside `services`.
+pub fn register_configured<T: meta::Record + Share + Transfer + ConfigBind>(
+    snapshot: &ConfigSnapshot,
+    services: &mut ServiceCollection
+) fails ConfigError {
+    let cfg = try snapshot.bind<T>();
+    discard services.replace_singleton_instance<T>(move cfg);
+    return ok();
+}

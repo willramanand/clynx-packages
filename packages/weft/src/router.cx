@@ -54,7 +54,7 @@ fn eq_sv(a: StringView, b: StringView): bool {
     return true;
 }
 
-/// Categories of route or controller configuration errors reported before listening.
+/// Categories of route, DI, configuration, or host lifecycle errors reported before listening.
 pub enum ConfigErrorKind: u8 impl fmt::Describe {
     invalid_route = 0,
     duplicate_path_param,
@@ -62,6 +62,15 @@ pub enum ConfigErrorKind: u8 impl fmt::Describe {
     unknown_path_param,
     missing_path_binding,
     policy_violation,
+    missing_dependency,
+    dependency_cycle,
+    captive_dependency,
+    duplicate_service,
+    service_build_failed,
+    config_load,
+    config_bind,
+    config_validation,
+    host_lifecycle,
 }
 
 /// Human-readable description for `ConfigErrorKind`.
@@ -73,6 +82,15 @@ pub fn ConfigErrorKind.description(self: &Self): StringView {
         .unknown_path_param => "input @Path field does not match any route template parameter",
         .missing_path_binding => "route template parameter is missing an input @Path field",
         .policy_violation => "route violated a registered mount-time policy check",
+        .missing_dependency => "required DI service dependency is not registered",
+        .dependency_cycle => "cycle detected in DI service dependency graph",
+        .captive_dependency => "singleton DI service captures a scoped dependency",
+        .duplicate_service => "service type is already registered in DI container",
+        .service_build_failed => "failed to construct DI service instance",
+        .config_load => "failed to load or parse configuration layer",
+        .config_bind => "failed to bind typed configuration section",
+        .config_validation => "configuration section failed validation",
+        .host_lifecycle => "host lifecycle startup or listener bind failed",
     };
 }
 
@@ -622,6 +640,20 @@ fn ext_unbox_value<T>(raw: u8*): T {
     }
 }
 
+/// Type-erased DI scope callbacks installed on `RequestContext` by `weft::di` / `weft::host`.
+pub struct DiScopeHandle {
+    /// Opaque boxed `ServiceScope*` pointer.
+    pub scope_raw: u8*;
+    /// Releases `scope_raw` when `RequestContext` drops.
+    pub release: fn(u8*);
+    /// Borrows an immutable singleton/scoped `&T` pointer, or `null` if absent/error.
+    pub try_borrow: fn(u8*, reflect::TypeId): (const u8*)?;
+    /// Resolves a singleton/scoped `&T` pointer or returns `ConfigError`.
+    pub resolve_borrow: fn(u8*, reflect::TypeId, StringView): Result<const u8*, ConfigError>;
+    /// Constructs/clones an owned boxed `T` (`ext_unbox_value<T>`) or returns `ConfigError`.
+    pub resolve_boxed: fn(u8*, reflect::TypeId, StringView): Result<u8*, ConfigError>;
+}
+
 /// Per-request mutable execution state passed through middleware, Stage 1 policies, handlers, and after-hooks.
 ///
 /// A `ref struct`: it borrows the connection's body state for the request, so it lives only in
@@ -642,6 +674,7 @@ pub ref struct RequestContext {
     /// Request-scoped key/value strings populated by middleware, policies, or handlers.
     pub items: ArrayList<QueryParam>;
     extensions: ArrayList<ExtensionEntry>;
+    di_scope: DiScopeHandle?;
     body: BodySource;
 }
 
@@ -656,6 +689,9 @@ drop fn RequestContext(self: &mut RequestContext) {
         i += 1;
     }
     self.extensions.clear();
+    if let h = memory::replace(&mut self.di_scope, null) {
+        (h.release)(h.scope_raw);
+    }
 }
 
 /// Creates a `RequestContext` from an already-populated `Request` (used by `app.dispatch`).
@@ -673,6 +709,7 @@ fn RequestContext.with_body(req: Request, body: BodySource): Self {
         route_tags: ArrayList<QueryParam>.new(),
         items: ArrayList<QueryParam>.new(),
         extensions: ArrayList<ExtensionEntry>.new(),
+        di_scope: null,
         body: move body,
     };
 }
@@ -804,6 +841,91 @@ pub fn RequestContext.remove<T>(self: &mut Self): T? {
         i += 1;
     }
     return null;
+}
+
+/// Attaches a per-request `DiScopeHandle` (releasing any previously attached handle).
+pub fn RequestContext.attach_di_scope(self: &mut Self, handle: DiScopeHandle) {
+    if let old = memory::replace(&mut self.di_scope, move handle) {
+        (old.release)(old.scope_raw);
+    }
+}
+
+/// Returns `true` if a DI scope is attached to `self`.
+pub fn RequestContext.has_di_scope(self: &Self): bool {
+    return self.di_scope != null;
+}
+
+/// Returns a borrowed reference to a singleton or scoped service `T`, or `null` if no scope
+/// is attached, `T` is unregistered, or resolution fails.
+pub fn RequestContext.try_service<T>(self: &Self): &T? from self {
+    if let h = &self.di_scope {
+        if let p = (h.try_borrow)(h.scope_raw, reflect::type_id<T>()) {
+            unsafe {
+                return &*memory::transmute<const T*>(p);
+            }
+        }
+    }
+    return null;
+}
+
+/// Resolves a borrowed reference to a singleton or scoped service `T`, returning `ConfigError`
+/// if no scope is attached, `T` is unregistered/transient, or construction fails.
+pub fn RequestContext.resolve_service<T>(self: &Self): &T fails ConfigError from self {
+    if let h = &self.di_scope {
+        let p = try (h.resolve_borrow)(
+            h.scope_raw,
+            reflect::type_id<T>(),
+            reflect::type_name<T>()
+        );
+        unsafe {
+            return ok(&*memory::transmute<const T*>(p));
+        }
+    }
+    return err(
+        ConfigError.of(
+            .missing_dependency,
+            reflect::type_name<T>(),
+            "no DI service scope attached to RequestContext"
+        )
+    );
+}
+
+/// Returns a borrowed reference to a required singleton or scoped service `T` (panics with
+/// diagnostic message if missing or failed; use `resolve_service` / `try_service` when fallible).
+pub fn RequestContext.service<T>(self: &Self): &T from self {
+    match self.resolve_service<T>() {
+        ok(r) => {
+            return r;
+        },
+        err(_) => {
+            assert(false, "missing or invalid DI service");
+            while (true) {}
+        },
+    }
+}
+
+/// Returns an owned `AtomicShared<T>` handle for a registered singleton or scoped service `T`.
+pub fn RequestContext.shared_service<T>(self: &Self): AtomicShared<T> fails ConfigError {
+    return self.create_service<AtomicShared<T>>();
+}
+
+/// Resolves or constructs an owned service `T` (ideal for `transient` services or handles) within `self`'s scope.
+pub fn RequestContext.create_service<T>(self: &Self): T fails ConfigError {
+    if let h = &self.di_scope {
+        let boxed = try (h.resolve_boxed)(
+            h.scope_raw,
+            reflect::type_id<T>(),
+            reflect::type_name<T>()
+        );
+        return ok(ext_unbox_value<T>(boxed));
+    }
+    return err(
+        ConfigError.of(
+            .missing_dependency,
+            reflect::type_name<T>(),
+            "no DI service scope attached to RequestContext"
+        )
+    );
 }
 
 /// Generic route-level metadata tags, route onion middleware, Stage 1 policy hooks, and Stage 5 after-hooks.
@@ -1022,6 +1144,26 @@ pub fn App.use_middleware<F: Fn(&mut RequestContext, &mut Next): Response + Shar
         return mw(ctx, next);
     };
     self.middlewares.push(move boxed);
+}
+
+/// Prepends an application-wide composable onion middleware ahead of existing middlewares.
+pub fn App.prepend_middleware<F: Fn(&mut RequestContext, &mut Next): Response + Share + Transfer>(
+    self: &mut Self,
+    mw: F
+) {
+    let boxed: MiddlewareFn = new fn [move mw](ctx: &mut RequestContext, next: &mut Next): Response {
+        return mw(ctx, next);
+    };
+    self.middlewares.push(move boxed);
+    var i = self.middlewares.len();
+    while (i > 1) {
+        i -= 1;
+        let a = (&raw self.middlewares[i]).cast_mut();
+        let b = (&raw self.middlewares[i - 1]).cast_mut();
+        unsafe {
+            memory::swap(&mut *a, &mut *b);
+        }
+    }
 }
 
 /// Registers an application-wide after-hook observed after every request outcome (2xx, 400, 403, 415, ...).
