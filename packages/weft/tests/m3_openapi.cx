@@ -6,6 +6,7 @@ module test_m3_openapi;
 // (audit #9), pre-built spec bytes + ETag (audit #15) and typed response shapes (audit #24).
 
 import std::collection::ArrayList;
+import std::fmt;
 import std::http::message::Response;
 import std::io;
 import std::io::stream::Write;
@@ -17,9 +18,16 @@ import std::string::StringView;
 import std::sync::AtomicShared;
 import std::validate;
 import weft;
+import weft::advice;
 import weft::auth;
+import weft::auth::CookieSessionConfig;
+import weft::auth::CookieSessionManager;
+import weft::auth::JwtVerifyConfig;
+import weft::auth::JwtVerifyKey;
 import weft::auth::Principal;
+import weft::binding;
 import weft::controller as ctrl;
+import weft::di;
 import weft::host::HostBuilder;
 import weft::openapi;
 import weft::openapi::DocsUi;
@@ -179,7 +187,505 @@ fn test_spec_endpoint_bytes_etag() {
     srv.shutdown();
 }
 
+// --- Catalog fixture: constraints, $ref recursion, hidden inputs, security, response shapes ---
+
+const JWT_FILL: u8 = 0x5a;
+const COOKIE_FILL: u8 = 0x6b;
+
+fn bytes_of(fill: u8, n: usize): ArrayList<u8> {
+    var out = ArrayList<u8>.with_capacity(n);
+    var i: usize = 0;
+    while (i < n) {
+        out.push(fill);
+        i += 1;
+    }
+    return move out;
+}
+
+fn jwt_cfg(): JwtVerifyConfig {
+    let raw = bytes_of(JWT_FILL, 32);
+    match JwtVerifyKey.hs256(raw.as_slice()) {
+        ok(k) => { return JwtVerifyConfig.new().with_key(null, move k); },
+        err(_) => {
+            fail("hs256 key construction");
+            return JwtVerifyConfig.new();
+        },
+    }
+}
+
+fn session_mgr(): CookieSessionManager {
+    let key = bytes_of(COOKIE_FILL, 32);
+    match CookieSessionManager.new(
+        CookieSessionConfig.new().with_cookie_name("weft_session").with_allow_insecure_http(true),
+        "k1",
+        key.as_slice()
+    ) {
+        ok(m) => { return move m; },
+        err(_) => {
+            fail("CookieSessionManager.new");
+            return session_mgr();
+        },
+    }
+}
+
+/// Custom scheme documented as an `apiKey` in the query string (ApiKeyAuth itself documents its
+/// header form only).
+struct QueryKeyScheme impl auth::AuthScheme, unsafe Share, unsafe Transfer {
+    unused: bool;
+}
+
+fn QueryKeyScheme.scheme_name(self: &Self): StringView {
+    discard self;
+    return "QueryKey";
+}
+
+fn QueryKeyScheme.challenge_header(self: &Self): StringView {
+    discard self;
+    return "QueryKey";
+}
+
+fn QueryKeyScheme.security_info(self: &Self): auth::AuthSchemeInfo {
+    discard self;
+    return auth::AuthSchemeInfo {
+        kind: .api_key_query,
+        name: String.from("QueryKey"),
+        param_name: String.from("key"),
+        bearer_format: String.new(),
+        ambient: false,
+    };
+}
+
+fn QueryKeyScheme.authenticate(self: &Self, ctx: &RequestContext): auth::AuthResult {
+    discard self;
+    discard ctx;
+    return .absent;
+}
+
+struct CatalogSvc impl di::InjectField {
+    pub label: String;
+}
+
+struct Item impl Decode, Encode, fmt::Describe {
+    pub id: i64;
+    pub name: String;
+}
+
+fn Item.description(self: &Self): StringView {
+    return self.name.view();
+}
+
+struct CreateItem impl Decode, Encode, validate::Validate {
+    @validate::Length { min: 2, max: 32 }
+    pub name: String;
+    @validate::Range { min: 1, max: 100 }
+    pub qty: i64;
+    @validate::Positive
+    pub price: i64;
+    @validate::OneOf { values: "red|green" }
+    pub color: String;
+    @binding::Pattern { regex: "^[a-z0-9-]+$", message: "must be slug" }
+    pub slug: String;
+    pub note: String?;
+}
+
+fn CreateItem.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
+    discard self;
+    discard &*out;
+}
+
+struct TreeNode impl Decode, Encode, validate::Validate {
+    pub label: String;
+    pub children: ArrayList<TreeNode>;
+}
+
+fn TreeNode.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
+    discard self;
+    discard &*out;
+}
+
+struct ShowInput impl binding::BindFromRequest {
+    @binding::FromRoute
+    pub id: i64;
+    @binding::FromServices
+    pub svc: AtomicShared<CatalogSvc>;
+    @binding::FromPrincipal
+    pub me: Principal?;
+}
+
+struct FileInput impl binding::BindFromRequest {
+    @binding::FromRoute
+    pub rest: String;
+}
+
+@ctrl::Controller { prefix: "/items" }
+@auth::Authorize { schemes: "" }
+struct CatalogCtrl {}
+
+@ctrl::Get { path: "/{id}" }
+@auth::AllowAnonymous
+pub fn CatalogCtrl.show(self: &Self, ctx: &mut RequestContext, input: ShowInput): ctrl::Json<Item> {
+    discard self;
+    discard &*ctx;
+    return ctrl::Json<Item>.ok(Item { id: input.id, name: String.from(input.svc.get().label.view()) });
+}
+
+@ctrl::Post { path: "" }
+pub fn CatalogCtrl.create(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput, body: CreateItem): ctrl::Created<Item> {
+    discard self;
+    discard &*ctx;
+    discard _q;
+    return ctrl::Created<Item>.new("/items/1", Item { id: 1, name: move body.name });
+}
+
+@ctrl::Delete { path: "/{id}" }
+@auth::RequireRole { roles: "admin" }
+pub fn CatalogCtrl.remove(self: &Self, ctx: &mut RequestContext, input: ShowInput): ctrl::NoContent {
+    discard self;
+    discard &*ctx;
+    discard move input;
+    return ctrl::NoContent {};
+}
+
+@ctrl::Get { path: "/{id}/maybe" }
+@auth::AllowAnonymous
+pub fn CatalogCtrl.maybe(self: &Self, ctx: &mut RequestContext, input: ShowInput): Result<ctrl::Json<Item>, advice::HttpProblem> {
+    discard self;
+    discard &*ctx;
+    return ok(ctrl::Json<Item>.ok(Item { id: input.id, name: String.from("m") }));
+}
+
+@ctrl::Get { path: "/hello" }
+@auth::AllowAnonymous
+pub fn CatalogCtrl.hello(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput): String {
+    discard self;
+    discard &*ctx;
+    discard _q;
+    return String.from("hi");
+}
+
+@ctrl::Get { path: "/{id}/neg" }
+@auth::AllowAnonymous
+pub fn CatalogCtrl.neg(self: &Self, ctx: &mut RequestContext, input: ShowInput): weft::Negotiated<weft::NegotiatedJson<Item>> {
+    discard self;
+    discard &*ctx;
+    return weft::Negotiated<weft::NegotiatedJson<Item>>.ok(
+        weft::NegotiatedJson<Item>.new(Item { id: input.id, name: String.from("n") })
+    );
+}
+
+@ctrl::Post { path: "/tree" }
+@auth::AllowAnonymous
+pub fn CatalogCtrl.tree(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput, body: TreeNode): Response {
+    discard self;
+    discard &*ctx;
+    discard _q;
+    discard move body;
+    return Response.text(200, "ok");
+}
+
+@ctrl::Get { path: "/files/{*rest}" }
+@auth::AllowAnonymous
+pub fn CatalogCtrl.file(self: &Self, ctx: &mut RequestContext, input: FileInput): Response {
+    discard self;
+    discard &*ctx;
+    return Response.text(200, input.rest.view());
+}
+
+@ctrl::Get { path: "/{id}/secret" }
+@openapi::HideFromDocs
+pub fn CatalogCtrl.secret(self: &Self, ctx: &mut RequestContext, input: ShowInput): Response {
+    discard self;
+    discard &*ctx;
+    discard move input;
+    return Response.text(200, "s");
+}
+
+@ctrl::Controller { prefix: "/internal" }
+@openapi::HideFromDocs
+@auth::AllowAnonymous
+struct InternalCtrl {}
+
+@ctrl::Get { path: "/x" }
+pub fn InternalCtrl.x(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput): Response {
+    discard self;
+    discard &*ctx;
+    discard _q;
+    return Response.text(200, "x");
+}
+
+fn configure_catalog(hb: &mut HostBuilder, require_by_default: bool) {
+    var reg = auth::AuthRegistry.new();
+    reg.require_auth_by_default = require_by_default;
+    reg.add_scheme(QueryKeyScheme { unused: false });
+    discard hb.enable_auth(move reg);
+    discard hb.add_jwt_auth(jwt_cfg());
+    discard hb.add_api_key_auth(auth::ApiKeyAuth.new());
+    match auth::BasicAuth.new("weft", fn(u: StringView, p: Slice<u8>): Principal? {
+        discard u;
+        discard p;
+        return null;
+    }) {
+        ok(b) => { discard hb.add_basic_auth(move b); },
+        err(_) => { fail("BasicAuth.new"); },
+    }
+    discard hb.add_cookie_session(session_mgr());
+    discard hb.services().add_singleton_instance<CatalogSvc>(CatalogSvc { label: String.from("svc") });
+    discard hb.enable_openapi(OpenApiConfig.new("Catalog", "1.2.3").with_docs_path("/docs"));
+    discard hb.openapi_register_record<Item>();
+    discard hb.add_controller<CatalogCtrl>();
+    discard hb.add_controller<InternalCtrl>();
+}
+
+fn catalog_server(require_by_default: bool): TestServer {
+    match TestServer.configure(fn [move require_by_default](hb: &mut HostBuilder) {
+        configure_catalog(hb, require_by_default);
+    }).start() {
+        ok(s) => { return move s; },
+        err(ce) => {
+            discard io::stderr().write_str(ce.detail.view());
+            fail("catalog server start");
+            return catalog_server(require_by_default);
+        },
+    }
+}
+
+fn fetch_spec(srv: &mut TestServer): String {
+    var cli = srv.client();
+    let r = cli.get("/openapi.json").send();
+    discard r.assert_ok();
+    return String.from(r.text());
+}
+
+fn sec_has(reqs: document::Value, key: StringView): bool {
+    var i: usize = 0;
+    while (i < reqs.len()) {
+        if (!is_missing(reqs.at(i).get(key))) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn check_str(v: document::Value, want: StringView, label: StringView) {
+    if let s = v.as_str() {
+        if (!sv_eq(s, want)) {
+            discard io::stderr().write_str("  got: ");
+            discard io::stderr().write_str(s);
+            discard io::stderr().write_str("\n");
+            fail(label);
+        }
+    } else {
+        fail(label);
+    }
+}
+
+fn check_i64(v: document::Value, want: i64, label: StringView) {
+    if let n = v.as_i64() {
+        check(n == want, label);
+    } else {
+        fail(label);
+    }
+}
+
+fn is_missing(v: document::Value): bool {
+    return v.kind() == .missing;
+}
+
+fn has_param(params: document::Value, name: StringView): bool {
+    var i: usize = 0;
+    while (i < params.len()) {
+        if let n = params.at(i).get("name").as_str() {
+            if (sv_eq(n, name)) {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn test_spec_validity_and_schemas() {
+    var srv = catalog_server(false);
+    let text = fetch_spec(&mut srv);
+    srv.shutdown();
+    match document::parse(text.view()) {
+        ok(doc) => {
+            let root = doc.root();
+            // Top-level validity (OpenAPI 3.1.0 + JSON Schema 2020-12 dialect).
+            check_str(root.get("openapi"), "3.1.0", "openapi = 3.1.0");
+            check_str(root.get("jsonSchemaDialect"), "https://spec.openapis.org/oas/3.1/dialect/base", "jsonSchemaDialect");
+            check_str(root.get("info").get("title"), "Catalog", "info.title");
+            check_str(root.get("info").get("version"), "1.2.3", "info.version");
+            let paths = root.get("paths");
+            check(!is_missing(paths.get("/items/{id}")), "paths has /items/{id}");
+            // Catch-all route documented with an OpenAPI template, not `{*rest}`.
+            check(!is_missing(paths.get("/items/files/{rest}").get("get")), "wildcard path key -> {rest}");
+            check(!contains(text.view(), "{*"), "no {* in spec");
+            check(has_param(paths.get("/items/files/{rest}").get("get").get("parameters"), "rest"), "wildcard path param documented");
+            // Body constraints.
+            let ci = root.get("components").get("schemas").get("CreateItem");
+            let props = ci.get("properties");
+            check_i64(props.get("name").get("minLength"), 2, "@Length -> minLength");
+            check_i64(props.get("name").get("maxLength"), 32, "@Length -> maxLength");
+            check_i64(props.get("qty").get("minimum"), 1, "@Range -> minimum");
+            check_i64(props.get("qty").get("maximum"), 100, "@Range -> maximum");
+            check_i64(props.get("price").get("exclusiveMinimum"), 0, "@Positive -> exclusiveMinimum 0");
+            check_str(props.get("color").get("enum").at(0), "red", "@OneOf -> enum[0]");
+            check_str(props.get("color").get("enum").at(1), "green", "@OneOf -> enum[1]");
+            check_str(props.get("slug").get("pattern"), "^[a-z0-9-]+$", "@Pattern -> pattern");
+            var req_name = false;
+            var req_note = false;
+            let req = ci.get("required");
+            var ri: usize = 0;
+            while (ri < req.len()) {
+                if let r = req.at(ri).as_str() {
+                    if (sv_eq(r, "name")) { req_name = true; }
+                    if (sv_eq(r, "note")) { req_note = true; }
+                }
+                ri += 1;
+            }
+            check(req_name && !req_note, "required: name yes, optional note no");
+            // Recursive record: self-reference is a $ref, generation terminates.
+            check_str(
+                root.get("components").get("schemas").get("TreeNode").get("properties").get("children").get("items").get("$ref"),
+                "#/components/schemas/TreeNode",
+                "recursive TreeNode.children -> $ref TreeNode"
+            );
+            // @FromServices / @FromPrincipal never documented; @HideFromDocs method + controller omitted.
+            let show = paths.get("/items/{id}").get("get");
+            check(has_param(show.get("parameters"), "id"), "show: id path param");
+            check(!has_param(show.get("parameters"), "svc"), "@FromServices omitted");
+            check(!has_param(show.get("parameters"), "me"), "@FromPrincipal omitted");
+            check(!contains(text.view(), "CatalogSvc"), "service type not in spec");
+            check(is_missing(paths.get("/items/{id}/secret")), "@HideFromDocs method omitted");
+            check(is_missing(paths.get("/internal/x")), "@HideFromDocs controller omitted");
+            check(is_missing(paths.get("/openapi.json")) && is_missing(paths.get("/docs")), "spec + docs endpoints not self-documented");
+        },
+        err(_) => { fail("spec parse"); },
+    }
+}
+
+fn test_spec_security_emission() {
+    var srv = catalog_server(false);
+    let text = fetch_spec(&mut srv);
+    srv.shutdown();
+    match document::parse(text.view()) {
+        ok(doc) => {
+            let root = doc.root();
+            let ss =root.get("components").get("securitySchemes");
+            check_str(ss.get("bearerAuth").get("type"), "http", "jwt: type http");
+            check_str(ss.get("bearerAuth").get("scheme"), "bearer", "jwt: scheme bearer");
+            check_str(ss.get("bearerAuth").get("bearerFormat"), "JWT", "jwt: bearerFormat JWT");
+            check_str(ss.get("apiKeyAuth").get("type"), "apiKey", "apiKey header: type");
+            check_str(ss.get("apiKeyAuth").get("in"), "header", "apiKey header: in header");
+            check_str(ss.get("apiKeyAuth").get("name"), "X-API-Key", "apiKey header: name");
+            check_str(ss.get("QueryKey").get("type"), "apiKey", "apiKey query: type");
+            check_str(ss.get("QueryKey").get("in"), "query", "apiKey query: in query");
+            check_str(ss.get("QueryKey").get("name"), "key", "apiKey query: name");
+            check_str(ss.get("basicAuth").get("type"), "http", "basic: type http");
+            check_str(ss.get("basicAuth").get("scheme"), "basic", "basic: scheme basic");
+            check_str(ss.get("cookieAuth").get("type"), "apiKey", "cookie: type apiKey");
+            check_str(ss.get("cookieAuth").get("in"), "cookie", "cookie: in cookie");
+            check_str(ss.get("cookieAuth").get("name"), "weft_session", "cookie: cookie name");
+            let paths = root.get("paths");
+            // @AllowAnonymous: no security requirement, no 401.
+            let show = paths.get("/items/{id}").get("get");
+            check(is_missing(show.get("security")), "@AllowAnonymous: no security");
+            check(is_missing(show.get("responses").get("401")), "@AllowAnonymous: no 401");
+            // @Authorize (controller-level): every scheme listed, 401, no 403.
+            let create = paths.get("/items").get("post");
+            check(create.get("security").len() == 5, "@Authorize: one requirement per scheme");
+            let creq = create.get("security");
+            check(
+                sec_has(creq, "bearerAuth") && sec_has(creq, "apiKeyAuth") && sec_has(creq, "QueryKey")
+                    && sec_has(creq, "basicAuth") && sec_has(creq, "cookieAuth"),
+                "@Authorize: requirement per registered scheme"
+            );
+            check_str(create.get("responses").get("401").get("content").get("application/problem+json").get("schema").get("$ref"), "#/components/schemas/ProblemDetails", "@Authorize: 401 problem");
+            check(is_missing(create.get("responses").get("403")), "@Authorize without roles: no 403");
+            // Roles: 403 too.
+            let remove = paths.get("/items/{id}").get("delete");
+            check(!is_missing(remove.get("security")), "@RequireRole: security");
+            check(!is_missing(remove.get("responses").get("401")), "@RequireRole: 401");
+            check(!is_missing(remove.get("responses").get("403")), "@RequireRole: 403");
+        },
+        err(_) => { fail("spec parse"); },
+    }
+}
+
+fn test_spec_response_shapes() {
+    var srv = catalog_server(false);
+    let text = fetch_spec(&mut srv);
+    srv.shutdown();
+    match document::parse(text.view()) {
+        ok(doc) => {
+            let paths = doc.root().get("paths");
+            // Json<Item>: 200 typed $ref (Item registered via openapi_register_record).
+            let show = paths.get("/items/{id}").get("get").get("responses");
+            check_str(show.get("200").get("content").get("application/json").get("schema").get("$ref"), "#/components/schemas/Item", "Json<Item> -> 200 $ref Item");
+            check(!is_missing(show.get("400")), "path param -> 400 problem");
+            check(is_missing(show.get("422")), "no body -> no 422");
+            // Created<Item>: 201 + Location header; body -> 400 + 422.
+            let create = paths.get("/items").get("post").get("responses");
+            check_str(create.get("201").get("content").get("application/json").get("schema").get("$ref"), "#/components/schemas/Item", "Created<Item> -> 201 $ref Item");
+            check_str(create.get("201").get("headers").get("Location").get("schema").get("type"), "string", "Created -> Location header");
+            check(is_missing(create.get("200")), "Created: no 200");
+            check(!is_missing(create.get("400")) && !is_missing(create.get("422")), "body -> 400 + 422");
+            check_str(paths.get("/items").get("post").get("requestBody").get("content").get("application/json").get("schema").get("$ref"), "#/components/schemas/CreateItem", "requestBody $ref CreateItem");
+            // NoContent: 204 only.
+            let remove = paths.get("/items/{id}").get("delete").get("responses");
+            check(!is_missing(remove.get("204")) && is_missing(remove.get("200")), "NoContent -> 204, no 200");
+            check(is_missing(remove.get("204").get("content")), "204 has no content");
+            // Result<Json<Item>, E>: 200 typed + default problem.
+            let maybe = paths.get("/items/{id}/maybe").get("get").get("responses");
+            check_str(maybe.get("200").get("content").get("application/json").get("schema").get("$ref"), "#/components/schemas/Item", "Result ok -> 200 $ref Item");
+            check_str(maybe.get("default").get("content").get("application/problem+json").get("schema").get("$ref"), "#/components/schemas/ProblemDetails", "Result err -> default problem");
+            // String: text/plain string.
+            let hello = paths.get("/items/hello").get("get").get("responses");
+            check_str(hello.get("200").get("content").get("text/plain").get("schema").get("type"), "string", "String -> text/plain string");
+            // Negotiated<NegotiatedJson<Item>>: JSON typed + text + 406.
+            let neg = paths.get("/items/{id}/neg").get("get").get("responses");
+            check_str(neg.get("200").get("content").get("application/json").get("schema").get("$ref"), "#/components/schemas/Item", "Negotiated json -> $ref Item");
+            check(!is_missing(neg.get("200").get("content").get("text/plain")), "Negotiated -> text/plain");
+            check(!is_missing(neg.get("406")), "Negotiated -> 406");
+            // Plain Response: undescribed 200.
+            let tree = paths.get("/items/tree").get("post").get("responses");
+            check(!is_missing(tree.get("200")), "Response -> 200");
+            check_str(doc.root().get("components").get("schemas").get("ProblemDetails").get("type"), "object", "ProblemDetails schema present");
+        },
+        err(_) => { fail("spec parse"); },
+    }
+}
+
+fn test_spec_deterministic() {
+    var a = catalog_server(false);
+    let ta = fetch_spec(&mut a);
+    a.shutdown();
+    var b = catalog_server(false);
+    let tb = fetch_spec(&mut b);
+    b.shutdown();
+    check(sv_eq(ta.view(), tb.view()), "spec bytes identical across runs");
+}
+
+fn test_docs_anonymous_under_require_auth_by_default() {
+    var srv = catalog_server(true);
+    var cli = srv.client();
+    discard cli.get("/openapi.json").send().assert_ok().assert_header("Content-Type", "application/json");
+    discard cli.get("/docs").send().assert_ok().assert_content_type("text/html");
+    discard cli.get("/items/7").send().assert_ok();
+    discard cli.get("/internal/x").send().assert_ok();
+    discard cli.get("/items/7/secret").send().assert_status(401);
+    srv.shutdown();
+}
+
+
 fn main() {
+    test_spec_validity_and_schemas();
+    test_spec_security_emission();
+    test_spec_response_shapes();
+    test_spec_deterministic();
+    test_docs_anonymous_under_require_auth_by_default();
     test_docs_html_escapes_title_keeps_utf8();
     test_js_string_escape();
     test_swagger_docs_csp_hashes_inline_script();

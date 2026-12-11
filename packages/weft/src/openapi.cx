@@ -8,6 +8,7 @@ import auth::AllowAnonymous;
 import auth::AuthRegistry;
 import auth::AuthSchemeInfo;
 import auth::AuthSchemeKind;
+import auth::InstalledAuthRegistry;
 import auth::Authorize;
 import auth::Principal;
 import auth::RequireAnyRole;
@@ -2463,6 +2464,32 @@ fn security_key_for_info(info: &AuthSchemeInfo): String {
     }
 }
 
+/// `base`, or `base_2`, `base_3`, ... when a custom scheme name collides with an earlier
+/// `components.securitySchemes` key (keys must be unique; `resolve_security_key` maps by scheme name).
+fn unique_security_key(schemes: &ArrayList<OpenApiSecurityScheme>, base: String): String {
+    var candidate = String.from(base.view());
+    var n: usize = 2;
+    while (true) {
+        var taken = false;
+        var i: usize = 0;
+        while (i < schemes.len()) {
+            if (eq_sv(schemes[i].key.view(), candidate.view())) {
+                taken = true;
+                break;
+            }
+            i += 1;
+        }
+        if (!taken) {
+            return move candidate;
+        }
+        candidate = String.from(base.view());
+        candidate.push_str("_");
+        append_usize_dec(&mut candidate, n);
+        n += 1;
+    }
+    return move candidate;
+}
+
 fn resolve_security_key(schemes: &ArrayList<OpenApiSecurityScheme>, raw_name: StringView): String? {
     var i: usize = 0;
     while (i < schemes.len()) {
@@ -2707,13 +2734,21 @@ fn build_openapi_doc_from(app: &App, oa: &OpenApiRegistry): OpenApiDoc? {
     // Discover security schemes from AuthRegistry
     var sec_schemes = ArrayList<OpenApiSecurityScheme>.new();
     var auth_by_default = false;
-    if let areg = app.get_extension<AuthRegistry>() {
+    // HostBuilder installs the registry shared (`InstalledAuthRegistry`); bare Apps may hold it
+    // directly. Read whichever `AuthFilter` enforces, so documented security matches enforcement.
+    var active_reg: &AuthRegistry? = null;
+    if let sr = app.get_extension<InstalledAuthRegistry>() {
+        active_reg = sr.shared.get();
+    } else if let direct = app.get_extension<AuthRegistry>() {
+        active_reg = direct;
+    }
+    if let areg = active_reg {
         auth_by_default = areg.require_auth_by_default;
         let infos = areg.scheme_infos();
         var ii: usize = 0;
         while (ii < infos.len()) {
             let info = &infos[ii];
-            let key = security_key_for_info(info);
+            let key = unique_security_key(&sec_schemes, security_key_for_info(info));
             match info.kind {
                 .bearer => {
                     sec_schemes.push(
@@ -3167,10 +3202,35 @@ fn write_operation_json(w: &mut Writer, op: &OpenApiOperation) fails WriteError<
     return ok();
 }
 
+/// OpenAPI 3.1 base dialect (JSON Schema 2020-12 + OAS vocabulary) for every schema in the document.
+const OAS_31_DIALECT: StringView = "https://spec.openapis.org/oas/3.1/dialect/base";
+
+/// OpenAPI path-template key for a weft route pattern: catch-all `{*rest}` -> `{rest}`
+/// (OpenAPI has no wildcard syntax; the parameter is still documented as a `path` parameter).
+fn openapi_path_key(pattern: StringView): String {
+    let b = pattern.bytes();
+    var out = String.new();
+    var run: usize = 0;
+    var i: usize = 0;
+    while (i < b.len()) {
+        if (b[i] == b'{' && i + 1 < b.len() && b[i + 1] == b'*') {
+            out.push_str(slice_sv(pattern, run, i + 1));
+            i += 2;
+            run = i;
+            continue;
+        }
+        i += 1;
+    }
+    out.push_str(slice_sv(pattern, run, b.len()));
+    return move out;
+}
+
 fn write_openapi_doc(w: &mut Writer, doc: &OpenApiDoc) fails WriteError<IoError> {
     try w.begin_object();
     try w.key_view("openapi");
     try w.string_view("3.1.0");
+    try w.key_view("jsonSchemaDialect");
+    try w.string_view(OAS_31_DIALECT);
 
     try w.key_view("info");
     try w.begin_object();
@@ -3225,7 +3285,8 @@ fn write_openapi_doc(w: &mut Writer, doc: &OpenApiDoc) fails WriteError<IoError>
     var i: usize = 0;
     while (i < doc.operations.len()) {
         let p = doc.operations[i].path.view();
-        try w.key_view(p);
+        let key = openapi_path_key(p);
+        try w.key_view(key.view());
         try w.begin_object();
         while (i < doc.operations.len() && eq_sv(doc.operations[i].path.view(), p)) {
             try w.key_view(method_lower(doc.operations[i].method));
