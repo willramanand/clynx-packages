@@ -55,6 +55,12 @@ fn scale_pct(): u64 {
     return 100;
 }
 
+/// Server drain grace: 3x the scaled cancel bound, so a session that ends right at the bound
+/// still drains with margin (a fixed 2000 ms equalled the bound at CRUX_TEST_SCALE_PCT=200).
+fn drain_grace_ms(): u64 {
+    return scaled_ms(CANCEL_BOUND_MS) * 3;
+}
+
 fn scaled_ms(base: u64): u64 {
     return (base * scale_pct() + 99) / 100;
 }
@@ -226,7 +232,7 @@ fn check_h1_read_cancel(): bool {
     let srv_tok = srv_stop.context();
     let h_srv = thread::start(
         fn [move sa, move lst, move srv_tok](): bool {
-            return weft::App.serve_with_drain(&sa, &lst, &srv_tok, ms(2000));
+            return weft::App.serve_with_drain(&sa, &lst, &srv_tok, ms(drain_grace_ms()));
         }
     );
 
@@ -302,7 +308,7 @@ fn check_h2_read_cancel(): bool {
     let srv_tok = srv_stop.context();
     let h_srv = thread::start(
         fn [move sa, move lst, move sctx, move srv_tok](): bool {
-            return weft::App.serve_tls_with_drain(&sa, &lst, &sctx, &srv_tok, ms(2000));
+            return weft::App.serve_tls_with_drain(&sa, &lst, &sctx, &srv_tok, ms(drain_grace_ms()));
         }
     );
 
@@ -391,7 +397,7 @@ fn check_server_shutdown_cancels_ws_ctx(): bool {
     let tok1 = stop1.context();
     let th1 = thread::start(
         fn [move sa1, move lst1, move tok1](): bool {
-            return weft::App.serve_with_drain(&sa1, &lst1, &tok1, ms(2000));
+            return weft::App.serve_with_drain(&sa1, &lst1, &tok1, ms(drain_grace_ms()));
         }
     );
 
@@ -468,7 +474,7 @@ fn check_server_shutdown_cancels_ws_ctx(): bool {
     let tok2 = stop2.context();
     let th2 = thread::start(
         fn [move sa2, move lst2, move sctx2, move tok2](): bool {
-            return weft::App.serve_tls_with_drain(&sa2, &lst2, &sctx2, &tok2, ms(2000));
+            return weft::App.serve_tls_with_drain(&sa2, &lst2, &sctx2, &tok2, ms(drain_grace_ms()));
         }
     );
 
