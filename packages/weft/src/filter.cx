@@ -523,7 +523,14 @@ pub fn parse_filter_specs(specs: StringView): ArrayList<ParsedFilterSpec> fails 
     return ok(move out);
 }
 
+/// True for tag keys reserved to the framework (`auth.*`, written only by the D11 auth
+/// annotations / `auth::skip_csrf`): an app tag must not grant anonymous access or replace roles.
+pub fn is_reserved_tag_key(key: StringView): bool {
+    return key.starts_with_ignore_ascii_case("auth.");
+}
+
 /// Parses `@Tags { entries: "k1=v1,k2=v2" }` into `QueryParam` entries.
+/// Keys with the reserved `auth.` prefix are a `ConfigError`.
 pub fn parse_tag_entries(entries: StringView): ArrayList<QueryParam> fails ConfigError {
     var out = ArrayList<QueryParam>.new();
     let trimmed = entries.trim();
@@ -554,6 +561,15 @@ pub fn parse_tag_entries(entries: StringView): ArrayList<QueryParam> fails Confi
                 let v = item.slice(ep + 1, ib.len()).trim();
                 if (k.byte_len() == 0) {
                     return err(ConfigError.of(.invalid_route, entries, "empty key in @Tags"));
+                }
+                if (is_reserved_tag_key(k)) {
+                    return err(
+                        ConfigError.of(
+                            .invalid_route,
+                            entries,
+                            "@Tags key prefix 'auth.' is reserved for D11 auth annotations"
+                        )
+                    );
                 }
                 out.push(QueryParam { key: String.from(k), value: String.from(v) });
             } else {

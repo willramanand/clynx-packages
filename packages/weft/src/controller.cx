@@ -69,6 +69,7 @@ import filter::execute_filtered_pipeline;
 import filter::make_filter_entry;
 import filter::make_scoped_filter_entry;
 import filter::parse_filter_specs;
+import filter::is_reserved_tag_key;
 import filter::parse_tag_entries;
 import negotiate::Negotiable;
 import openapi;
@@ -474,8 +475,14 @@ pub fn EndpointSpec.of(route: Route?): Self fails ConfigError {
 }
 
 /// Attaches an application-defined metadata tag `(key, value)` (visible to route checks, policies, and after-hooks).
+/// The `auth.` key prefix is reserved: such a tag marks the route as a configuration conflict
+/// (`ConfigError` at build, 500 if it ever runs) instead of changing its auth requirements.
 pub fn EndpointSpec.with_tag(self: Self, key: StringView, value: StringView): Self {
     var next = move self;
+    if (is_reserved_tag_key(key)) {
+        next.meta.set_tag("auth.conflict", "tag key prefix 'auth.' is reserved for D11 auth annotations");
+        return move next;
+    }
     next.meta.set_tag(key, value);
     return move next;
 }
