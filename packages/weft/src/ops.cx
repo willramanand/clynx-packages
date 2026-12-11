@@ -437,13 +437,25 @@ fn run_ops_middleware(
     };
 
     var active_sc = *span.context();
-    if (!active_sc.is_valid() && cfg.trace_requests) {
-        active_sc = trace::SpanContext.new(
-            trace::TraceId.random(),
-            trace::SpanId.random(),
-            trace::TRACE_FLAG_SAMPLED,
-            false
-        );
+    if (cfg.trace_requests && !span.is_recording()) {
+        // No trace listener: the inert span just carries the parent context. The server hop
+        // still gets its own span id (same trace) so the echoed traceparent and the access
+        // log never claim the caller's span as ours.
+        if (active_sc.is_valid()) {
+            active_sc = trace::SpanContext.new(
+                active_sc.trace_id,
+                trace::SpanId.random(),
+                active_sc.trace_flags,
+                false
+            );
+        } else {
+            active_sc = trace::SpanContext.new(
+                trace::TraceId.random(),
+                trace::SpanId.random(),
+                trace::TRACE_FLAG_SAMPLED,
+                false
+            );
+        }
     }
     if (active_sc.is_valid()) {
         ctx.set(active_sc);
