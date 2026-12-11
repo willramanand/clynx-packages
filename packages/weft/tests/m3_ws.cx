@@ -384,6 +384,90 @@ fn test_origin_null_allowlist_with_ambient_auth_config_error() {
     }
 }
 
+/// Custom scheme whose credential the browser replays on its own (e.g. HTTP Negotiate / NTLM).
+struct NegotiateLikeScheme impl auth::AuthScheme, unsafe Share, unsafe Transfer {
+    ambient: bool;
+}
+
+fn NegotiateLikeScheme.scheme_name(self: &Self): StringView {
+    discard self;
+    return "Negotiate";
+}
+
+fn NegotiateLikeScheme.challenge_header(self: &Self): StringView {
+    discard self;
+    return "Negotiate";
+}
+
+fn NegotiateLikeScheme.authenticate(self: &Self, ctx: &weft::RequestContext): auth::AuthResult {
+    discard self;
+    discard ctx;
+    return .absent;
+}
+
+fn NegotiateLikeScheme.security_info(self: &Self): auth::AuthSchemeInfo {
+    return auth::AuthSchemeInfo {
+        kind: .bearer,
+        name: String.from("Negotiate"),
+        param_name: String.from("Authorization"),
+        bearer_format: String.new(),
+        ambient: self.ambient,
+    };
+}
+
+/// Plain custom scheme relying on the default `security_info` (not ambient).
+struct HeaderTokenScheme impl auth::AuthScheme, unsafe Share, unsafe Transfer {
+    unused: bool;
+}
+
+fn HeaderTokenScheme.scheme_name(self: &Self): StringView {
+    discard self;
+    return "HeaderToken";
+}
+
+fn HeaderTokenScheme.challenge_header(self: &Self): StringView {
+    discard self;
+    return "HeaderToken";
+}
+
+fn HeaderTokenScheme.authenticate(self: &Self, ctx: &weft::RequestContext): auth::AuthResult {
+    discard self;
+    discard ctx;
+    return .absent;
+}
+
+/// S4 follow-up: a custom scheme flagged `ambient` (security_info kind not cookie / basic) is
+/// treated like cookies: any-origin / null without the ack -> ConfigError. Default custom
+/// schemes stay non-ambient.
+fn test_origin_any_with_custom_ambient_scheme_config_error() {
+    var reg = auth::AuthRegistry.new();
+    reg.add_scheme(NegotiateLikeScheme { ambient: true });
+    check(reg.has_ambient_credential_scheme(), "custom ambient scheme -> has_ambient_credential_scheme");
+    var a = weft::App.new();
+    auth::install_auth_registry(&mut a, move reg);
+    match ws::ws_route(&mut a, "/w", WsRouteConfig.new().allow_any_origin(), noop_handler) {
+        ok() => { fail("any-origin + custom ambient scheme accepted at mount"); },
+        err(ce) => { check(ce.kind == .policy_violation, "any-origin + custom ambient -> policy_violation"); },
+    }
+    var reg2 = auth::AuthRegistry.new();
+    reg2.add_scheme(NegotiateLikeScheme { ambient: false });
+    reg2.add_scheme(HeaderTokenScheme { unused: false });
+    check(!reg2.has_ambient_credential_scheme(), "non-ambient custom schemes -> not ambient");
+    var b = weft::App.new();
+    auth::install_auth_registry(&mut b, move reg2);
+    match ws::ws_route(&mut b, "/w", WsRouteConfig.new().allow_any_origin(), noop_handler) {
+        ok() => {},
+        err(_) => { fail("any-origin + non-ambient custom schemes rejected"); },
+    }
+    var reg3 = auth::AuthRegistry.new();
+    reg3.add_scheme(HeaderTokenScheme { unused: false });
+    let infos = reg3.scheme_infos();
+    check(infos.len() == 1 && !infos[0].ambient, "default security_info: ambient false");
+    check(cookie_registry().scheme_infos()[0].ambient, "cookie session info: ambient true");
+    check(basic_registry().scheme_infos()[0].ambient, "basic info: ambient true");
+    check(!jwt_registry().scheme_infos()[0].ambient, "jwt info: ambient false");
+}
+
 /// `require_secure_origin()` (bare App over serve_tls): plaintext same-host Origin -> 403.
 fn test_origin_require_secure_origin_knob() {
     let app = ws_app(WsRouteConfig.new().require_secure_origin());
@@ -1108,6 +1192,7 @@ fn main(): i32 {
     test_origin_any_with_cookie_auth_config_error();
     test_origin_any_with_basic_auth_config_error();
     test_origin_null_allowlist_with_ambient_auth_config_error();
+    test_origin_any_with_custom_ambient_scheme_config_error();
     test_origin_duplicate_host();
     test_origin_require_secure_origin_knob();
     test_origin_tls_only_host_rejects_plain_http_origin();
