@@ -59,6 +59,8 @@ import ops::install_ops;
 import ops::install_ops_with_logger;
 import ops::mount_health_endpoints;
 import ops::mount_metrics_endpoint;
+import proxy::TrustedProxyConfig;
+import proxy::install_trusted_proxies;
 import router::App;
 import router::ConfigError;
 import router::ConfigErrorKind;
@@ -174,6 +176,7 @@ pub struct HostBuilder {
     cookie_session_mgr: AtomicShared<CookieSessionManager>?;
     ops_cfg: OpsConfig?;
     ops_logger: jlog::JsonLogger?;
+    trusted_proxies: TrustedProxyConfig?;
     health_reg: HealthRegistry;
     openapi_cfg: OpenApiConfig?;
     openapi_schema_hooks: ArrayList<OpenApiSchemaHookFn>;
@@ -221,6 +224,7 @@ pub fn Host.builder(): HostBuilder {
         cookie_session_mgr: null,
         ops_cfg: null,
         ops_logger: null,
+        trusted_proxies: null,
         health_reg: HealthRegistry.new(),
         openapi_cfg: null,
         openapi_schema_hooks: ArrayList<OpenApiSchemaHookFn>.new(),
@@ -554,6 +558,14 @@ pub fn HostBuilder.enable_ops(self: &mut Self, cfg: OpsConfig): &mut Self from s
 /// stderr at `OpsConfig.log_min_level`). Ignored unless `enable_ops` is called.
 pub fn HostBuilder.with_logger(self: &mut Self, logger: jlog::JsonLogger): &mut Self from self {
     self.ops_logger = move logger;
+    return move self;
+}
+
+/// Opts in to trusted reverse-proxy client addresses: requests whose transport peer is inside
+/// `cfg` get `ctx.req.remote_addr` from `Forwarded` / `X-Forwarded-For` (rightmost untrusted
+/// hop). Installed outermost, so access logs, auth, and rate limits all see the client address.
+pub fn HostBuilder.with_trusted_proxies(self: &mut Self, cfg: TrustedProxyConfig): &mut Self from self {
+    self.trusted_proxies = move cfg;
     return move self;
 }
 
@@ -1089,6 +1101,10 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
         } else {
             install_ops(&mut self.app_inner, oc.clone());
         }
+    }
+    // Prepended after ops so it runs first: every later stage sees the resolved client address.
+    if let tp = memory::replace(&mut self.trusted_proxies, null) {
+        install_trusted_proxies(&mut self.app_inner, move tp);
     }
 
     // 5.7. Initialize OpenApiRegistry extension & pre-registered custom schemas BEFORE controllers mount.
