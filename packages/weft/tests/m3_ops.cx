@@ -26,6 +26,7 @@ import std::thread;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
 import weft;
+import weft::auth;
 import weft::host::HostBuilder;
 import weft::ops;
 import weft::ops::HealthCheckResult;
@@ -864,6 +865,55 @@ fn test_health_join_past_deadline() {
     check(r2.entries.len() == 1 && contains(r2.entries[0].detail.view(), "timed out"), "overdue run reports timed out");
 }
 
+// --- ops endpoints under the S1 auth gate ---
+
+fn configure_default_auth(hb: &mut HostBuilder, metrics_require_auth: bool) {
+    var reg = auth::AuthRegistry.new();
+    reg.add_scheme(auth::ApiKeyAuth.new().add_key("k-123", weft::Principal.new("svc", "ApiKey")));
+    reg.require_auth_by_default = true;
+    auth::install_auth_registry(hb.app(), move reg);
+    var cfg = quiet_cfg();
+    cfg.expose_metrics_endpoint = true;
+    cfg.metrics_require_auth = metrics_require_auth;
+    discard hb.enable_ops(move cfg);
+    hb.app().get("/p", fn(_ctx: &mut RequestContext): Response {
+        return Response.text(200, "open");
+    });
+}
+
+/// With an auth registry that requires auth by default, the ops probes and /metrics stay
+/// anonymous (never 401 / gate 500); `metrics_require_auth` puts /metrics behind auth.
+fn test_ops_endpoints_under_default_auth() {
+    var srv = match TestServer.configure(fn(hb: &mut HostBuilder) { configure_default_auth(hb, false); }).start() {
+        ok(s) => move s,
+        err(ce) => {
+            discard io::stderr().write_str(ce.detail.view());
+            fail("default-auth ops server start");
+            return;
+        },
+    };
+    var cli = srv.client();
+    discard cli.get("/health/live").send().assert_status(200);
+    discard cli.get("/health/ready").send().assert_status(200);
+    discard cli.get("/metrics").send().assert_status(200);
+    discard cli.get("/p").send().assert_status(401);
+    srv.shutdown();
+
+    var srv2 = match TestServer.configure(fn(hb: &mut HostBuilder) { configure_default_auth(hb, true); }).start() {
+        ok(s) => move s,
+        err(ce) => {
+            discard io::stderr().write_str(ce.detail.view());
+            fail("metrics-auth ops server start");
+            return;
+        },
+    };
+    var cli2 = srv2.client();
+    discard cli2.get("/health/live").send().assert_status(200);
+    discard cli2.get("/metrics").send().assert_status(401);
+    discard cli2.get("/metrics").header("X-API-Key", "k-123").send().assert_status(200);
+    srv2.shutdown();
+}
+
 // --- drain_grace ---
 
 fn configure_grace(hb: &mut HostBuilder) {
@@ -1292,6 +1342,7 @@ fn main(): i32 {
     test_health_join_past_deadline();
     test_drain_grace_window();
     test_host_logger_and_ws_logs();
+    test_ops_endpoints_under_default_auth();
     test_trusted_proxy_rules();
     test_trusted_proxy_header_source();
     test_forwarded_quoted_strings();
