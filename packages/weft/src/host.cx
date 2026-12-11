@@ -18,6 +18,7 @@ import auth::JwtVerifyConfig;
 import auth::Principal;
 import auth::install_cookie_session_refresh_middleware;
 import auth::install_shared_auth_registry;
+import auth::register_auth_route_checks;
 import binding::BindingError;
 import config::ConfigBind;
 import config::ConfigBuilder;
@@ -997,6 +998,11 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
     if let sa = move shared_auth_opt {
         install_shared_auth_registry(&mut self.app_inner, move sa);
         self.filter_reg.add_global<AuthFilter>(AuthFilter {});
+    } else if (self.app_inner.get_extension<AtomicShared<AuthRegistry>>() == null
+        && self.app_inner.get_extension<AuthRegistry>() == null) {
+        // No auth configured: without a check, an @Authorize / @Require* route would start and
+        // serve unprotected (no AuthFilter). Validate against an empty registry so D7 rejects it.
+        register_auth_route_checks(&mut self.app_inner, AtomicShared.new(AuthRegistry.new()));
     }
     install_error_advice(
         &mut self.app_inner,
