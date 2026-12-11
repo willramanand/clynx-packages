@@ -443,6 +443,18 @@ pub fn TestHostBuilder.start(self: Self): TestServer fails ConfigError {
     );
 }
 
+/// Starts shutdown without waiting: cancels the host's run context (if `.live_http`) and returns
+/// at once, so tests can observe the `drain_grace` window (readiness `503` while listeners
+/// still serve). `shutdown()` (or drop) finishes the stop.
+pub fn TestServer.begin_shutdown(self: &Self) {
+    if (!self.started || self.stopped) {
+        return;
+    }
+    if let cs = &self.cancel_src {
+        cs.cancel();
+    }
+}
+
 /// Cancels listeners (if `.live_http`), joins the server thread cleanly, and runs reverse `on_stop`
 /// hooks idempotently. Invoked automatically on `drop`.
 pub fn TestServer.shutdown(self: &mut Self) {
