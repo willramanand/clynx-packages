@@ -10,7 +10,15 @@ import std::fmt;
 import std::http::message;
 import std::http::message::Request;
 import std::http::message::Response;
+pub import binding::Body;
+pub import binding::Header;
+pub import binding::Path;
+pub import binding::PathAs;
+pub import binding::Query;
+pub import binding::QueryAs;
 import advice::ErrorAdviceRegistry;
+import describe::ResponseShape;
+import describe::ResponseShapes;
 pub import advice::HttpProblem;
 import advice::IntoActionResult;
 pub import advice::IntoHttpError;
@@ -18,6 +26,7 @@ import advice::ProblemDetails;
 import advice::dispatch_error;
 import advice::resolve_trace_id;
 import advice::respond_problem;
+import auth;
 import binding;
 import binding::BindFromRequest;
 import binding::BindingError;
@@ -58,11 +67,15 @@ import filter::Tags;
 import filter::UseFilter;
 import filter::UseFilters;
 import filter::build_phase_plan;
+import filter::entries_have_type;
 import filter::execute_filtered_pipeline;
 import filter::make_filter_entry;
 import filter::make_scoped_filter_entry;
 import filter::parse_filter_specs;
+import filter::is_reserved_tag_key;
 import filter::parse_tag_entries;
+import negotiate::Negotiable;
+import openapi;
 import router::App;
 import router::ConfigError;
 import router::ConfigErrorKind;
@@ -166,39 +179,6 @@ pub ref struct Delete {
     /// Endpoint sub-path relative to `@Controller.prefix`.
     pub path: StringView;
 }
-
-/// Binds an input struct field from the URL route parameter matching the field's name.
-@meta::annotation("field")
-pub struct Path {}
-
-/// Binds an input struct field from an explicitly named URL route parameter `{name}`.
-@meta::annotation("field")
-pub ref struct PathAs {
-    /// Explicit route parameter name.
-    pub name: StringView;
-}
-
-/// Binds an input struct field from a query string parameter matching the field's name.
-@meta::annotation("field")
-pub struct Query {}
-
-/// Binds an input struct field from an explicitly named query string parameter `name`.
-@meta::annotation("field")
-pub ref struct QueryAs {
-    /// Explicit query parameter key.
-    pub name: StringView;
-}
-
-/// Binds an input struct field (`String` or `String?`) from an HTTP request header `name` (case-insensitive).
-@meta::annotation("field")
-pub ref struct Header {
-    /// HTTP header name.
-    pub name: StringView;
-}
-
-/// Marks an input struct field as an explicit request body placeholder (at most one permitted per input struct).
-@meta::annotation("field")
-pub struct Body {}
 
 // --- Input, Response & Error Abstractions ---
 
@@ -353,6 +333,12 @@ pub struct EmptyInput impl Bindable, BindFromRequest {}
 pub interface IntoResponse {
     /// Converts `self` into an HTTP `Response`.
     fn into_response(self: Self): Response;
+
+    /// Appends the responses this type produces to `out` (OpenAPI documentation, audit #24).
+    /// Default: an untyped `200 OK`. Override on wrappers whose status / body type is static.
+    fn describe_response(out: &mut ResponseShapes) {
+        out.add(ResponseShape.new(200, "OK"));
+    }
 }
 
 message::Response impl IntoResponse;
@@ -375,6 +361,16 @@ pub fn NoContent.into_response(self: Self): Response {
 pub fn NoContent.into_action_result(self: Self, ctx: &mut RequestContext): Response {
     discard &*ctx;
     return (move self).into_response();
+}
+
+/// Documents `204 No Content`.
+pub fn NoContent.describe_response(out: &mut ResponseShapes) {
+    out.add(ResponseShape.new(204, "No Content"));
+}
+
+/// Documents `204 No Content`.
+pub fn NoContent.describe_action_result(out: &mut ResponseShapes) {
+    NoContent.describe_response(out);
 }
 
 /// JSON response wrapper with explicit HTTP status code (defaults to `200 OK` via `Json.ok`).
@@ -406,6 +402,17 @@ pub fn Json.into_action_result(self: Self, ctx: &mut RequestContext): Response {
     return (move self).into_response();
 }
 
+/// Documents `200 OK` with an `application/json` body of `T` (the status is a runtime value;
+/// non-200 statuses can be documented with `@openapi::ResponseDoc`).
+pub fn Json.describe_response(out: &mut ResponseShapes) {
+    out.add(ResponseShape.new(200, "OK").with_json<T>());
+}
+
+/// Documents `200 OK` with an `application/json` body of `T`.
+pub fn Json.describe_action_result(out: &mut ResponseShapes) {
+    Json<T>.describe_response(out);
+}
+
 /// `201 Created` JSON response wrapper setting the `Location` header.
 pub struct Created<T: Encode> impl IntoResponse, IntoActionResult {
     /// Safe relative or absolute resource URI for the `Location` header.
@@ -430,6 +437,16 @@ pub fn Created.into_action_result(self: Self, ctx: &mut RequestContext): Respons
     return (move self).into_response();
 }
 
+/// Documents `201 Created` with a `Location` header and an `application/json` body of `T`.
+pub fn Created.describe_response(out: &mut ResponseShapes) {
+    out.add(ResponseShape.new(201, "Created").with_json<T>().with_location());
+}
+
+/// Documents `201 Created` with a `Location` header and an `application/json` body of `T`.
+pub fn Created.describe_action_result(out: &mut ResponseShapes) {
+    Created<T>.describe_response(out);
+}
+
 /// Converts `Result<T, E>` from a handler or service into a concrete `Response`.
 pub fn result_to_response<T: IntoResponse, E: IntoHttpError>(res: Result<T, E>): Response {
     return match move res {
@@ -446,6 +463,12 @@ Result<T: IntoResponse, E: IntoHttpError> impl IntoResponse;
 /// Converts `Result<T, E>` into an HTTP `Response` via `IntoResponse` and `IntoHttpError`.
 pub fn Result<T: IntoResponse, E: IntoHttpError>.into_response(self: Self): Response {
     return result_to_response<T, E>(move self);
+}
+
+/// Documents `T`'s responses plus a `default` RFC 9457 problem response for `err(e)`.
+pub fn Result<T: IntoResponse, E: IntoHttpError>.describe_response(out: &mut ResponseShapes) {
+    T.describe_response(out);
+    out.add_default_problem();
 }
 
 // --- Endpoint Registration Descriptor ---
@@ -498,8 +521,14 @@ pub fn EndpointSpec.of(route: Route?): Self fails ConfigError {
 }
 
 /// Attaches an application-defined metadata tag `(key, value)` (visible to route checks, policies, and after-hooks).
+/// The `auth.` key prefix is reserved: such a tag marks the route as a configuration conflict
+/// (`ConfigError` at build, 500 if it ever runs) instead of changing its auth requirements.
 pub fn EndpointSpec.with_tag(self: Self, key: StringView, value: StringView): Self {
     var next = move self;
+    if (is_reserved_tag_key(key)) {
+        next.meta.set_tag("auth.conflict", "tag key prefix 'auth.' is reserved for D11 auth annotations");
+        return move next;
+    }
     next.meta.set_tag(key, value);
     return move next;
 }
@@ -1498,6 +1527,20 @@ fn conv_act<R: IntoActionResult>(r: R, c: &mut RequestContext): Response {
     return (move r).into_action_result(c);
 }
 
+/// Static OpenAPI response description of an `IntoResponse` action return type (audit #24).
+fn describe_res<R: IntoResponse>(): ResponseShapes {
+    var out = ResponseShapes.new();
+    R.describe_response(&mut out);
+    return move out;
+}
+
+/// Static OpenAPI response description of an `IntoActionResult` action return type (audit #24).
+fn describe_act<R: IntoActionResult>(): ResponseShapes {
+    var out = ResponseShapes.new();
+    R.describe_action_result(&mut out);
+    return move out;
+}
+
 fn prepare_m2_endpoint_plan<C: meta::Record>(
     app: &App,
     method: Method,
@@ -1506,6 +1549,12 @@ fn prepare_m2_endpoint_plan<C: meta::Record>(
     ep_use_f: UseFilter?,
     ep_use_fs: UseFilters?,
     ep_tags: Tags?,
+    ep_anon: auth::AllowAnonymous?,
+    ep_auth: auth::Authorize?,
+    ep_role: auth::RequireRole?,
+    ep_any_role: auth::RequireAnyRole?,
+    ep_scope: auth::RequireScope?,
+    ep_policy: auth::RequirePolicy?,
     group_filters: &ArrayList<FilterEntry>,
     group_named: &ArrayList<GroupNamedFilter>,
     rmeta_out: &mut RouteMeta
@@ -1515,6 +1564,62 @@ fn prepare_m2_endpoint_plan<C: meta::Record>(
     rmeta_out.controller_id = reflect::type_id<C>();
     rmeta_out.action_name = String.from(method_name);
     rmeta_out.uses_filter_pipeline = true;
+
+    // D11 Auth annotations (controller-level + method-level precedence & conflict detection)
+    let ctrl_has_anon = meta::of<C>().has<auth::AllowAnonymous>();
+    let ctrl_auth = meta::of<C>().annotation<auth::Authorize>();
+    let ctrl_role = meta::of<C>().annotation<auth::RequireRole>();
+    let ctrl_any_role = meta::of<C>().annotation<auth::RequireAnyRole>();
+    let ctrl_scope = meta::of<C>().annotation<auth::RequireScope>();
+    let ctrl_policy = meta::of<C>().annotation<auth::RequirePolicy>();
+    let ctrl_has_auth = ctrl_auth != null || ctrl_role != null || ctrl_any_role != null || ctrl_scope != null || ctrl_policy != null;
+
+    let meth_has_anon = ep_anon != null;
+    let meth_has_auth = ep_auth != null || ep_role != null || ep_any_role != null || ep_scope != null || ep_policy != null;
+
+    if ((ctrl_has_anon && ctrl_has_auth) || (meth_has_anon && meth_has_auth)) {
+        rmeta_out.set_tag(
+            "auth.conflict",
+            "cannot combine @AllowAnonymous and @Authorize/@Require* on the same target"
+        );
+    } else if (meth_has_anon) {
+        auth::allow_anonymous(rmeta_out);
+    } else {
+        if (ctrl_has_auth || meth_has_auth) {
+            if let ca = ctrl_auth {
+                auth::require_auth(rmeta_out, ca.schemes);
+            }
+            if let cr = ctrl_role {
+                auth::require_role(rmeta_out, cr.roles);
+            }
+            if let car = ctrl_any_role {
+                auth::require_any_role(rmeta_out, car.roles);
+            }
+            if let cs = ctrl_scope {
+                auth::require_scope(rmeta_out, cs.scopes);
+            }
+            if let cp = ctrl_policy {
+                auth::require_policy(rmeta_out, cp.name);
+            }
+            if let ma = ep_auth {
+                auth::require_auth(rmeta_out, ma.schemes);
+            }
+            if let mr = ep_role {
+                auth::require_role(rmeta_out, mr.roles);
+            }
+            if let mar = ep_any_role {
+                auth::require_any_role(rmeta_out, mar.roles);
+            }
+            if let ms = ep_scope {
+                auth::require_scope(rmeta_out, ms.scopes);
+            }
+            if let mp = ep_policy {
+                auth::require_policy(rmeta_out, mp.name);
+            }
+        } else if (ctrl_has_anon) {
+            auth::allow_anonymous(rmeta_out);
+        }
+    }
 
     if let ctags = meta::of<C>().annotation<Tags>() {
         let parsed = try parse_tag_entries(ctags.entries);
@@ -1569,9 +1674,32 @@ fn prepare_m2_endpoint_plan<C: meta::Record>(
     var act_seq: usize = 1;
     try collect_attr_filters(ep_use_f, ep_use_fs, .action, &mut act_seq, reg_opt, &mut entries);
 
+    // Fail closed: an auth-annotated route whose plan lacks AuthFilter would serve unauthenticated.
+    if (entries_have_type<auth::AuthFilter>(&entries)) {
+        rmeta_out.set_tag(auth::AUTH_FILTER_TAG, "installed");
+    } else if (auth::route_has_explicit_auth(&*rmeta_out)) {
+        return err(
+            ConfigError.of(
+                .policy_violation,
+                pattern,
+                "route requires authentication but AuthFilter is not installed; configure auth before registering controllers"
+            )
+        );
+    }
+
     let plan = build_phase_plan(&entries);
     let rmeta = RouteMetadata.from_route(method, pattern, &*rmeta_out);
     return ok(EndpointFilterBundle { route: move rmeta, plan: move plan });
+}
+
+fn snapshot_meta_tags(src: &RouteMeta): RouteMeta {
+    var out = RouteMeta.new();
+    var i: usize = 0;
+    while (i < src.tags.len()) {
+        out.set_tag(src.tags[i].key.view(), src.tags[i].value.view());
+        i += 1;
+    }
+    return move out;
 }
 
 fn input_has_body_consumer<Input: meta::Record>(): bool {
@@ -3575,10 +3703,18 @@ fn register_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, End
                 m.annotation<UseFilter>(),
                 m.annotation<UseFilters>(),
                 m.annotation<Tags>(),
+                m.annotation<auth::AllowAnonymous>(),
+                m.annotation<auth::Authorize>(),
+                m.annotation<auth::RequireRole>(),
+                m.annotation<auth::RequireAnyRole>(),
+                m.annotation<auth::RequireScope>(),
+                m.annotation<auth::RequirePolicy>(),
                 group_filters,
                 group_named,
                 &mut spec.meta
             );
+            let oa_meta = snapshot_meta_tags(&spec.meta);
+            let oa_method = spec.method;
             var spec_opt: EndpointSpec? = move spec;
             var bundle_opt: EndpointFilterBundle? = move bundle;
             var matched = false;
@@ -3597,6 +3733,13 @@ fn register_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, End
                                 move sp,
                                 f
                             );
+                            openapi::record_controller_action<C, EmptyInput>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), false, describe_res<R>()
+                            );
                         }
                     }
                 }
@@ -3614,6 +3757,13 @@ fn register_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, End
                                 move sp,
                                 f
                             );
+                            openapi::record_controller_action<C, Input>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), false, describe_res<R>()
+                            );
                         }
                     }
                 }
@@ -3629,6 +3779,13 @@ fn register_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, End
                                 Input,
                                 B
                             ): R>(app, ctrl, &tmpl, move bd, move sp, f, conv_res<R>);
+                            openapi::record_controller_action_with_body<C, Input, B>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), describe_res<R>()
+                            );
                         }
                     }
                 }
@@ -3919,10 +4076,18 @@ fn register_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(StringVi
                 m.annotation<UseFilter>(),
                 m.annotation<UseFilters>(),
                 m.annotation<Tags>(),
+                m.annotation<auth::AllowAnonymous>(),
+                m.annotation<auth::Authorize>(),
+                m.annotation<auth::RequireRole>(),
+                m.annotation<auth::RequireAnyRole>(),
+                m.annotation<auth::RequireScope>(),
+                m.annotation<auth::RequirePolicy>(),
                 group_filters,
                 group_named,
                 &mut spec.meta
             );
+            let oa_meta = snapshot_meta_tags(&spec.meta);
+            let oa_method = spec.method;
             var spec_opt: EndpointSpec? = move spec;
             var bundle_opt: EndpointFilterBundle? = move bundle;
             var matched = false;
@@ -3940,6 +4105,13 @@ fn register_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(StringVi
                                 move sp,
                                 f
                             );
+                            openapi::record_controller_action<C, EmptyInput>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), false, describe_res<R>()
+                            );
                         }
                     }
                 }
@@ -3956,6 +4128,13 @@ fn register_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(StringVi
                                 move sp,
                                 f
                             );
+                            openapi::record_controller_action<C, Input>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), false, describe_res<R>()
+                            );
                         }
                     }
                 }
@@ -3971,6 +4150,13 @@ fn register_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(StringVi
                                 Input,
                                 B
                             ): R>(app, &tmpl, move bd, move sp, f, conv_res<R>);
+                            openapi::record_controller_action_with_body<C, Input, B>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), describe_res<R>()
+                            );
                         }
                     }
                 }
@@ -4111,8 +4297,13 @@ fn register_v2_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, 
             let bundle = try prepare_m2_endpoint_plan<C>(
                 &*app, spec.method, tmpl.pattern(), m.name(),
                 m.annotation<UseFilter>(), m.annotation<UseFilters>(), m.annotation<Tags>(),
+                m.annotation<auth::AllowAnonymous>(), m.annotation<auth::Authorize>(),
+                m.annotation<auth::RequireRole>(), m.annotation<auth::RequireAnyRole>(),
+                m.annotation<auth::RequireScope>(), m.annotation<auth::RequirePolicy>(),
                 group_filters, group_named, &mut spec.meta
             );
+            let oa_meta = snapshot_meta_tags(&spec.meta);
+            let oa_method = spec.method;
             var spec_opt: EndpointSpec? = move spec;
             var bundle_opt: EndpointFilterBundle? = move bundle;
             var matched = false;
@@ -4124,6 +4315,13 @@ fn register_v2_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, 
                             matched = true;
                             try validate_input_bindings<EmptyInput>(&tmpl, tmpl.pattern());
                             try mount_filtered_ctx_conv<C, R, fn(&C, &mut RequestContext): R>(app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>);
+                            openapi::record_controller_action<C, EmptyInput>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), false, describe_act<R>()
+                            );
                         }
                     }
                 }
@@ -4133,6 +4331,13 @@ fn register_v2_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, 
                         if let bd = memory::replace(&mut bundle_opt, null) {
                             matched = true;
                             try mount_filtered_v2_conv<C, Input, R, fn(&C, &mut RequestContext, Input): R>(app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>);
+                            openapi::record_controller_action<C, Input>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), false, describe_act<R>()
+                            );
                         }
                     }
                 }
@@ -4143,6 +4348,13 @@ fn register_v2_with_group<C: meta::Record + Share + Transfer, H: Fn(StringView, 
                             matched = true;
                             try mount_filtered_v2_json_noval<C, Input, B, R, fn(&C, &mut RequestContext, Input, B): R>(
                                 app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>
+                            );
+                            openapi::record_controller_action_with_body<C, Input, B>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), describe_act<R>()
                             );
                         }
                     }
@@ -4209,8 +4421,13 @@ fn register_v2_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(Strin
             let bundle = try prepare_m2_endpoint_plan<C>(
                 &*app, spec.method, tmpl.pattern(), m.name(),
                 m.annotation<UseFilter>(), m.annotation<UseFilters>(), m.annotation<Tags>(),
+                m.annotation<auth::AllowAnonymous>(), m.annotation<auth::Authorize>(),
+                m.annotation<auth::RequireRole>(), m.annotation<auth::RequireAnyRole>(),
+                m.annotation<auth::RequireScope>(), m.annotation<auth::RequirePolicy>(),
                 group_filters, group_named, &mut spec.meta
             );
+            let oa_meta = snapshot_meta_tags(&spec.meta);
+            let oa_method = spec.method;
             var spec_opt: EndpointSpec? = move spec;
             var bundle_opt: EndpointFilterBundle? = move bundle;
             var matched = false;
@@ -4222,6 +4439,13 @@ fn register_v2_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(Strin
                             matched = true;
                             try validate_input_bindings<EmptyInput>(&tmpl, tmpl.pattern());
                             try mount_filtered_ctx_scoped_conv<C, R, fn(&C, &mut RequestContext): R>(app, &tmpl, move bd, move sp, f, conv_act<R>);
+                            openapi::record_controller_action<C, EmptyInput>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), false, describe_act<R>()
+                            );
                         }
                     }
                 }
@@ -4231,6 +4455,13 @@ fn register_v2_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(Strin
                         if let bd = memory::replace(&mut bundle_opt, null) {
                             matched = true;
                             try mount_filtered_v2_scoped_conv<C, Input, R, fn(&C, &mut RequestContext, Input): R>(app, &tmpl, move bd, move sp, f, conv_act<R>);
+                            openapi::record_controller_action<C, Input>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), false, describe_act<R>()
+                            );
                         }
                     }
                 }
@@ -4241,6 +4472,13 @@ fn register_v2_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(Strin
                             matched = true;
                             try mount_filtered_v2_json_scoped_noval<C, Input, B, R, fn(&C, &mut RequestContext, Input, B): R>(
                                 app, &tmpl, move bd, move sp, f, conv_act<R>
+                            );
+                            openapi::record_controller_action_with_body<C, Input, B>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), describe_act<R>()
                             );
                         }
                     }
@@ -4376,8 +4614,13 @@ fn register_unified_with_group<C: meta::Record + Share + Transfer, H: Fn(StringV
             let bundle = try prepare_m2_endpoint_plan<C>(
                 &*app, spec.method, tmpl.pattern(), m.name(),
                 m.annotation<UseFilter>(), m.annotation<UseFilters>(), m.annotation<Tags>(),
+                m.annotation<auth::AllowAnonymous>(), m.annotation<auth::Authorize>(),
+                m.annotation<auth::RequireRole>(), m.annotation<auth::RequireAnyRole>(),
+                m.annotation<auth::RequireScope>(), m.annotation<auth::RequirePolicy>(),
                 group_filters, group_named, &mut spec.meta
             );
+            let oa_meta = snapshot_meta_tags(&spec.meta);
+            let oa_method = spec.method;
             var spec_opt: EndpointSpec? = move spec;
             var bundle_opt: EndpointFilterBundle? = move bundle;
             var matched = false;
@@ -4389,6 +4632,13 @@ fn register_unified_with_group<C: meta::Record + Share + Transfer, H: Fn(StringV
                             matched = true;
                             try validate_input_bindings<EmptyInput>(&tmpl, tmpl.pattern());
                             try mount_filtered_ctx_conv<C, R, fn(&C, &mut RequestContext): R>(app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>);
+                            openapi::record_controller_action<C, EmptyInput>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), false, describe_act<R>()
+                            );
                         }
                     }
                 }
@@ -4400,6 +4650,13 @@ fn register_unified_with_group<C: meta::Record + Share + Transfer, H: Fn(StringV
                             try mount_filtered_unified_conv<C, Input, R, fn(&C, &mut RequestContext, Input): R>(
                                 app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>
                             );
+                            openapi::record_controller_action<C, Input>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), false, describe_act<R>()
+                            );
                         }
                     }
                 }
@@ -4410,6 +4667,13 @@ fn register_unified_with_group<C: meta::Record + Share + Transfer, H: Fn(StringV
                             matched = true;
                             try mount_filtered_unified_json_conv<C, Input, B, R, fn(&C, &mut RequestContext, Input, B): R>(
                                 app, ctrl, &tmpl, move bd, move sp, f, conv_act<R>
+                            );
+                            openapi::record_controller_action_with_body<C, Input, B>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), describe_act<R>()
                             );
                         }
                     }
@@ -4476,8 +4740,13 @@ fn register_unified_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(
             let bundle = try prepare_m2_endpoint_plan<C>(
                 &*app, spec.method, tmpl.pattern(), m.name(),
                 m.annotation<UseFilter>(), m.annotation<UseFilters>(), m.annotation<Tags>(),
+                m.annotation<auth::AllowAnonymous>(), m.annotation<auth::Authorize>(),
+                m.annotation<auth::RequireRole>(), m.annotation<auth::RequireAnyRole>(),
+                m.annotation<auth::RequireScope>(), m.annotation<auth::RequirePolicy>(),
                 group_filters, group_named, &mut spec.meta
             );
+            let oa_meta = snapshot_meta_tags(&spec.meta);
+            let oa_method = spec.method;
             var spec_opt: EndpointSpec? = move spec;
             var bundle_opt: EndpointFilterBundle? = move bundle;
             var matched = false;
@@ -4489,6 +4758,13 @@ fn register_unified_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(
                             matched = true;
                             try validate_input_bindings<EmptyInput>(&tmpl, tmpl.pattern());
                             try mount_filtered_ctx_scoped_conv<C, R, fn(&C, &mut RequestContext): R>(app, &tmpl, move bd, move sp, f, conv_act<R>);
+                            openapi::record_controller_action<C, EmptyInput>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), false, describe_act<R>()
+                            );
                         }
                     }
                 }
@@ -4500,6 +4776,13 @@ fn register_unified_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(
                             try mount_filtered_unified_scoped_conv<C, Input, R, fn(&C, &mut RequestContext, Input): R>(
                                 app, &tmpl, move bd, move sp, f, conv_act<R>
                             );
+                            openapi::record_controller_action<C, Input>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), false, describe_act<R>()
+                            );
                         }
                     }
                 }
@@ -4510,6 +4793,13 @@ fn register_unified_scoped_with_group<C: meta::Record + Share + Transfer, H: Fn(
                             matched = true;
                             try mount_filtered_unified_json_scoped_conv<C, Input, B, R, fn(&C, &mut RequestContext, Input, B): R>(
                                 app, &tmpl, move bd, move sp, f, conv_act<R>
+                            );
+                            openapi::record_controller_action_with_body<C, Input, B>(
+                                app, oa_method, tmpl.pattern(), m.name(), &oa_meta,
+                                m.annotation<openapi::Summary>(), m.annotation<openapi::Description>(),
+                                m.annotation<openapi::Deprecated>(), m.annotation<openapi::OperationId>(),
+                                m.annotation<openapi::HideFromDocs>(), m.annotation<openapi::ResponseDoc>(),
+                                m.annotation<openapi::OpenApiTag>(), describe_act<R>()
                             );
                         }
                     }

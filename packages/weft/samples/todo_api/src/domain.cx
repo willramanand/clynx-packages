@@ -16,7 +16,6 @@ import weft::negotiate;
 pub enum TodoError impl fmt::Describe {
     not_found { pub id: i64 },
     conflict { pub slug: String },
-    unauthorized { pub detail: String },
     validation { pub detail: String },
 }
 
@@ -24,7 +23,6 @@ pub fn TodoError.description(self: &Self): StringView {
     return match self {
         .not_found { id: _ } => "todo item not found",
         .conflict { slug: _ } => "todo slug already exists",
-        .unauthorized { detail } => detail.view(),
         .validation { detail } => detail.view(),
     };
 }
@@ -129,17 +127,19 @@ pub struct AttachmentInfo impl Encode, Decode {
     pub note: String?;
 }
 
-pub struct SessionLoginDto impl Decode, Encode, validate::Validate {
-    @validate::NonBlank
-    pub role: String;
+/// One todo change, as sent on the `/ws/todos` feed. `seq` grows by one per change.
+pub struct ChangeEvent impl Encode, Decode {
+    pub seq: i64;
+    pub kind: String;
+    pub id: i64;
 }
 
-pub fn SessionLoginDto.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
-    discard self;
-    discard &*out;
+pub fn ChangeEvent.clone(self: &Self): Self {
+    return ChangeEvent { seq: self.seq, kind: String.from(self.kind.view()), id: self.id };
 }
 
-pub struct SessionInfo impl Encode, Decode {
-    pub role: String;
-    pub status: String;
+/// Feed reply: changes since the session's previous reply; `cursor` = last `seq` sent.
+pub struct ChangeBatch impl Encode, Decode {
+    pub cursor: i64;
+    pub events: ArrayList<ChangeEvent>;
 }

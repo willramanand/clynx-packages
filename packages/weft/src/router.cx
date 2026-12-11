@@ -29,6 +29,7 @@ import std::http::types::ServerLimits;
 import std::io;
 import std::io::error::Error as IoError;
 import std::memory::core as memory;
+import std::meta;
 import std::net::tcp::TcpListener;
 import std::net::tls::ServerContext;
 import std::net::tls::TlsError;
@@ -73,6 +74,7 @@ pub enum ConfigErrorKind: u8 impl fmt::Describe {
     host_lifecycle,
     invalid_binding,
     invalid_filter,
+    ambiguous_route,
 }
 
 /// Human-readable description for `ConfigErrorKind`.
@@ -95,6 +97,7 @@ pub fn ConfigErrorKind.description(self: &Self): StringView {
         .host_lifecycle => "host lifecycle startup or listener bind failed",
         .invalid_binding => "request input binding annotation or type is invalid",
         .invalid_filter => "controller or route filter registration is invalid",
+        .ambiguous_route => "route has the same method and shape as another route",
     };
 }
 
@@ -209,6 +212,17 @@ struct Segment {
     is_param: bool;
     is_wildcard: bool;
     text: String;
+}
+
+/// Match precedence of one segment: static (0) > `{param}` (1) > `{*wildcard}` (2).
+fn Segment.rank(self: &Self): u8 {
+    if (self.is_wildcard) {
+        return 2;
+    }
+    if (self.is_param) {
+        return 1;
+    }
+    return 0;
 }
 
 // Splits a normalized request path (`Uri.path`) into route segments, unescaping the `%2F` /
@@ -457,6 +471,51 @@ pub fn RouteTemplate.has_param(self: &Self, name: StringView): bool {
     return false;
 }
 
+/// Order-independent route precedence: compares segment ranks left to right (static >
+/// `{param}` > `{*wildcard}`); the first differing segment decides. When every shared segment
+/// ties, a template without a catch-all beats one with it (`/a` over `/a/{*rest}`). Returns
+/// `< 0` when `self` is more specific, `> 0` when `other` is, `0` for the same shape.
+fn RouteTemplate.cmp_specificity(self: &Self, other: &Self): i32 {
+    let a = self.segments.as_slice();
+    let b = other.segments.as_slice();
+    var i: usize = 0;
+    while (i < a.len() && i < b.len()) {
+        let ra = a[i].rank();
+        let rb = b[i].rank();
+        if (ra != rb) {
+            return if (ra < rb) { -1 } else { 1 };
+        }
+        i += 1;
+    }
+    let aw = self.is_wildcard_route();
+    let bw = other.is_wildcard_route();
+    if (aw != bw) {
+        return if (aw) { 1 } else { -1 };
+    }
+    return 0;
+}
+
+/// Same shape: equal length, same segment kinds, equal static text (parameter names ignored).
+/// Two same-method routes of one shape match exactly the same paths, so neither could win.
+fn RouteTemplate.same_shape(self: &Self, other: &Self): bool {
+    if (self.segments.len() != other.segments.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < self.segments.len()) {
+        let a = &self.segments[i];
+        let b = &other.segments[i];
+        if (a.rank() != b.rank()) {
+            return false;
+        }
+        if (a.rank() == 0 && !eq_sv(a.text.view(), b.text.view())) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
 fn hash_static_tmpl(segments: Slice<Segment>): u64 {
     var st = SipHash13.new();
     if (segments.is_empty()) {
@@ -615,7 +674,14 @@ struct ExtensionEntry {
     type_id: reflect::TypeId;
     raw: u8*?;
     release: ExtReleaseFn;
+    /// True when the stored type carries `@router::AuthGate` (an installed auth registry).
+    auth_gate: bool;
 }
+
+/// Marks an `App` extension type whose presence makes every matched route require an auth
+/// enforcer (`AuthFilter`) to run before its handler (`RequestContext.auth_gate`).
+@meta::annotation("struct")
+pub ref struct AuthGate {}
 
 /// SAFETY: Extensions inside `AppExtBag` are mutated only during `&mut App` setup before
 /// serving and require `Share + Transfer` at `App.set_extension` registration.
@@ -712,6 +778,7 @@ pub ref struct RequestContext {
     di_scope: DiScopeHandle?;
     app_ptr: (const App*)?;
     body: BodySource;
+    auth_ran: bool;
 }
 
 drop fn RequestContext(self: &mut RequestContext) {
@@ -751,7 +818,71 @@ fn RequestContext.with_body(req: Request, body: BodySource): Self {
         di_scope: null,
         app_ptr: null,
         body: move body,
+        auth_ran: false,
     };
+}
+
+/// Records that an auth enforcer (`AuthFilter`, or custom middleware enforcing the route's
+/// `auth.*` tags) ran for this request; the handler auth gate requires it on auth routes.
+pub fn RequestContext.mark_auth_ran(self: &mut Self) {
+    self.auth_ran = true;
+}
+
+/// True once `mark_auth_ran()` was called for this request.
+pub fn RequestContext.auth_enforced(self: &Self): bool {
+    return self.auth_ran;
+}
+
+/// Fail-closed handler gate: when the matched route's tags demand authentication and no auth
+/// enforcer ran, returns a `500` `ProblemDetails` (configuration error) instead of the handler.
+/// Called at every point that invokes a route handler.
+pub fn RequestContext.auth_gate(self: &Self): Response? {
+    if (self.auth_ran) {
+        return null;
+    }
+    if (self.app_has_auth_registry() || route_tags_demand_auth(&self.route_tags)) {
+        return auth_gate_denied();
+    }
+    return null;
+}
+
+/// True when the dispatching `App` has an auth registry extension (`@router::AuthGate` type):
+/// then every matched route requires an auth enforcer, incl. `require_auth_by_default` routes
+/// that carry no `auth.*` tags.
+fn RequestContext.app_has_auth_registry(self: &Self): bool {
+    if let ap = self.app_ptr {
+        unsafe {
+            return (*ap).has_auth_gate_extension();
+        }
+    }
+    return false;
+}
+
+/// True when `tags` carry a D11 auth requirement (plain tag strings; `auth.anonymous=true` and
+/// no requirement -> false). A conflict tag counts as a requirement (fail closed).
+pub fn route_tags_demand_auth(tags: &ArrayList<QueryParam>): bool {
+    if (find_tag(tags, "auth.conflict") != null) {
+        return true;
+    }
+    if let a = find_tag(tags, "auth.anonymous") {
+        if (a.byte_len() == 4 && a.starts_with("true")) {
+            return false;
+        }
+    }
+    return find_tag(tags, "auth.required") != null
+        || find_tag(tags, "auth.schemes") != null
+        || find_tag(tags, "auth.roles_all") != null
+        || find_tag(tags, "auth.roles_any") != null
+        || find_tag(tags, "auth.scopes") != null
+        || find_tag(tags, "auth.policy") != null;
+}
+
+fn auth_gate_denied(): Response {
+    return Response.problem(
+        500,
+        "Configuration Error",
+        "route requires authentication but no AuthFilter ran; configure an AuthRegistry (install_auth_registry / HostBuilder auth)"
+    );
 }
 
 /// True once `read_body()` or `body_stream*()` succeeded for this request (read-only: the
@@ -825,7 +956,7 @@ pub fn RequestContext.set<T>(self: &mut Self, val: T) {
         i += 1;
     }
     self.extensions.push(
-        ExtensionEntry { type_id: tid, raw: boxed, release: ext_release_boxed<T>, }
+        ExtensionEntry { type_id: tid, raw: boxed, release: ext_release_boxed<T>, auth_gate: false, }
     );
 }
 
@@ -1135,13 +1266,14 @@ pub fn App.set_extension<T: Share + Transfer>(self: &mut Self, val: T) {
             }
             self.app_extensions.entries[i].raw = boxed;
             self.app_extensions.entries[i].release = ext_release_boxed<T>;
+            self.app_extensions.entries[i].auth_gate = meta::of<T>().has<AuthGate>();
             return;
         }
         i += 1;
     }
     let rel_fn: ExtReleaseFn = ext_release_boxed<T>;
     self.app_extensions.entries.push(
-        ExtensionEntry { type_id: tid, raw: boxed, release: rel_fn, }
+        ExtensionEntry { type_id: tid, raw: boxed, release: rel_fn, auth_gate: meta::of<T>().has<AuthGate>(), }
     );
 }
 
@@ -1299,10 +1431,18 @@ pub fn Next.run(self: &mut Self, ctx: &mut RequestContext): Response {
         // Stage 2..4: Run through global D4 filter runner if installed and route doesn't manage filters itself.
         ctx.last_stage = .handler;
         var resp: Response? = null;
-        if (!route.meta.uses_filter_pipeline) {
-            if let runner = &(*app_ptr).global_filter_runner {
-                resp = runner(ctx, &route.meta, &route.handler);
+        if (route.meta.uses_filter_pipeline) {
+            // A pipeline handler runs AuthFilter itself (mount tags `auth.filter`); a closure with a
+            // hand-set flag never would, so an auth route (or any route once a registry is
+            // installed) without that tag fails closed here.
+            if (route.meta.get_tag("auth.filter") == null
+                && ((*app_ptr).has_auth_gate_extension() || route_tags_demand_auth(&route.meta.tags))) {
+                resp = auth_gate_denied();
             }
+        } else if let runner = &(*app_ptr).global_filter_runner {
+            resp = runner(ctx, &route.meta, &route.handler);
+        } else {
+            resp = ctx.auth_gate();
         }
         var final_resp = Response.no_content();
         if let r = move resp {
@@ -1445,7 +1585,10 @@ fn insert_indexed_route(
 
 /// Registers a route with explicit `RouteMeta`, failing immediately on invalid, duplicate, or check-rejected templates.
 ///
-/// @fails Returns `ConfigError` if `pattern` is invalid, has duplicate parameters, duplicates an existing `(method, pattern)`, or fails a registered route check.
+/// @fails Returns `ConfigError` if `pattern` is invalid, has duplicate parameters, duplicates an
+/// existing `(method, pattern)` (`.invalid_route`), has the same method and shape as an existing
+/// route with other parameter names (`.ambiguous_route`, e.g. `/items/{id}` + `/items/{name}`),
+/// or fails a registered route check.
 pub fn App.route_with_meta<F: Fn(&mut RequestContext): Response + Share + Transfer>(
     self: &mut Self,
     method: Method,
@@ -1456,17 +1599,19 @@ pub fn App.route_with_meta<F: Fn(&mut RequestContext): Response + Share + Transf
     let tmpl = try RouteTemplate.parse(pattern);
     var i: usize = 0;
     while (i < self.routes.len()) {
-        if (self.routes[i].method == method && eq_sv(
-            self.routes[i].template.pattern(),
-            tmpl.pattern()
-        )) {
-            return err(
-                ConfigError.of(
-                    .invalid_route,
-                    tmpl.pattern(),
-                    "duplicate route registration"
-                )
-            );
+        if (self.routes[i].method == method && self.routes[i].template.same_shape(&tmpl)) {
+            if (eq_sv(self.routes[i].template.pattern(), tmpl.pattern())) {
+                return err(
+                    ConfigError.of(
+                        .invalid_route,
+                        tmpl.pattern(),
+                        "duplicate route registration"
+                    )
+                );
+            }
+            var detail = String.from("ambiguous route: same method and shape as ");
+            detail.push_str(self.routes[i].template.pattern());
+            return err(ConfigError.of(.ambiguous_route, tmpl.pattern(), detail.view()));
         }
         i += 1;
     }
@@ -1614,6 +1759,16 @@ pub fn App.validate_routes(self: &Self) fails ConfigError {
     return ok();
 }
 
+/// Visits every registered route on `self` in registration order (`method`, `pattern`, `&RouteMeta`).
+pub fn App.visit_routes<F: Fn(Method, StringView, &RouteMeta): void>(self: &Self, cb: F) {
+    var ri: usize = 0;
+    while (ri < self.routes.len()) {
+        let r = &self.routes[ri];
+        cb(r.method, r.template.pattern(), &r.meta);
+        ri += 1;
+    }
+}
+
 fn App.run_after_hooks(
     self: &Self,
     matched_idx: usize?,
@@ -1644,16 +1799,27 @@ fn App.run_after_hooks(
 }
 
 struct RouteMatchAcc {
-    exact_idx: usize?;
-    exact_captured: ArrayList<QueryParam>?;
-    wild_idx: usize?;
-    wild_captured: ArrayList<QueryParam>?;
+    best_idx: usize?;
+    best_captured: ArrayList<QueryParam>?;
     exact_allow: ArrayList<(usize, Method)>;
     wild_allow: ArrayList<(usize, Method)>;
 }
 
-fn is_better_candidate(best: usize?, cand: usize): bool {
+/// True when route `cand` should replace `best` for a request with `req_method`: more specific
+/// template first (`RouteTemplate.cmp_specificity`, independent of registration order); on equal
+/// shape (only possible across methods) an exact method match beats the `HEAD` -> `GET`
+/// fallback; registration order is the last tiebreak.
+fn App.is_better_candidate(self: &Self, best: usize?, cand: usize, req_method: Method): bool {
     if let cur = best {
+        let c = self.routes[cand].template.cmp_specificity(&self.routes[cur].template);
+        if (c != 0) {
+            return c < 0;
+        }
+        let cand_exact = self.routes[cand].method == req_method;
+        let cur_exact = self.routes[cur].method == req_method;
+        if (cand_exact != cur_exact) {
+            return cand_exact;
+        }
         return cand < cur;
     }
     return true;
@@ -1678,16 +1844,9 @@ fn App.probe_bucket(
                 (*acc).exact_allow.push((ri, route.method));
             }
             let is_match = (route.method == req_method) || (req_method == Method.head && route.method == Method.get);
-            if (is_match) {
-                if (!is_wild) {
-                    if (is_better_candidate((*acc).exact_idx, ri)) {
-                        (*acc).exact_idx = ri;
-                        (*acc).exact_captured = move captured;
-                    }
-                } else if (is_better_candidate((*acc).wild_idx, ri)) {
-                    (*acc).wild_idx = ri;
-                    (*acc).wild_captured = move captured;
-                }
+            if (is_match && self.is_better_candidate((*acc).best_idx, ri, req_method)) {
+                (*acc).best_idx = ri;
+                (*acc).best_captured = move captured;
             }
         }
         bi += 1;
@@ -1710,17 +1869,17 @@ fn sort_allow_methods(items: &mut ArrayList<(usize, Method)>) {
 
 /// Dispatches an initialized `RequestContext` through the fixed pipeline:
 /// `match -> middleware -> Stage 1 PreAuth -> Handler -> Stage 5 AfterHook`.
-/// Exact/parameterized routes always take precedence over catch-all `{*wildcard}` routes.
+/// Among routes matching the path and method, the most specific wins regardless of
+/// registration order: segment by segment left to right, static > `{param}` > `{*wildcard}`
+/// (`/items/hello` beats `/items/{id}`, which beats `/items/{*rest}`).
 pub fn App.dispatch_ctx(self: &Self, ctx: &mut RequestContext): Response {
     let req_path = ctx.req.uri.path.view();
     let segs = split_request_segments(req_path);
     let static_key = hash_static_incoming(segs.as_slice());
 
     var acc = RouteMatchAcc {
-        exact_idx: null,
-        exact_captured: null,
-        wild_idx: null,
-        wild_captured: null,
+        best_idx: null,
+        best_captured: null,
         exact_allow: ArrayList<(usize, Method)>.new(),
         wild_allow: ArrayList<(usize, Method)>.new(),
     };
@@ -1760,16 +1919,9 @@ pub fn App.dispatch_ctx(self: &Self, ctx: &mut RequestContext): Response {
         );
     }
 
-    var matched_idx: usize? = acc.exact_idx;
-    if (matched_idx != null) {
-        if let mc = move acc.exact_captured {
-            ctx.req.path_params = move mc;
-        }
-    } else if let wi = acc.wild_idx {
-        matched_idx = wi;
-        if let wc = move acc.wild_captured {
-            ctx.req.path_params = move wc;
-        }
+    let matched_idx: usize? = acc.best_idx;
+    if let mc = move acc.best_captured {
+        ctx.req.path_params = move mc;
     }
 
     var path_matched = false;
@@ -1836,6 +1988,25 @@ pub fn App.handle(self: &Self, ex: Exchange): Response {
     let (req, body) = (move ex).into_parts();
     var ctx = RequestContext.with_body(move req, move body);
     return self.dispatch_ctx(&mut ctx);
+}
+
+/// Records a setup `ConfigError` that `validate_routes()` (and so `HostBuilder.build` / `serve`)
+/// reports, for setup helpers that cannot fail themselves.
+pub fn App.add_config_error(self: &mut Self, e: ConfigError) {
+    self.deferred_errors.push(move e);
+}
+
+/// True when an extension whose type carries `@router::AuthGate` (an auth registry) is installed.
+/// Read per request by the handler auth gate, so a raw `set_extension` is covered too.
+pub fn App.has_auth_gate_extension(self: &Self): bool {
+    var i: usize = 0;
+    while (i < self.app_extensions.entries.len()) {
+        if (self.app_extensions.entries[i].auth_gate && self.app_extensions.entries[i].raw != null) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
 }
 
 /// True when at least one `on_server_event` callback is registered.

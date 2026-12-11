@@ -18,6 +18,7 @@ import std::http::types::Method;
 import std::http::types::QueryParam;
 import std::memory::core as memory;
 import std::ops;
+import std::reflect;
 import std::reflect::TypeId;
 import std::string::String;
 import std::string::StringView;
@@ -197,6 +198,8 @@ pub struct FilterEntry impl unsafe Share, unsafe Transfer {
     pub order: i32;
     pub seq: usize;
     pub argument: String;
+    /// Concrete `ActionFilter` type for typed entries (`make_filter_entry` / scoped); null for closures.
+    pub filter_type: TypeId?;
     around: AtomicShared<FilterAroundFn>;
 }
 
@@ -209,6 +212,7 @@ pub fn FilterEntry.clone(self: &Self): Self {
         order: self.order,
         seq: self.seq,
         argument: String.from(self.argument.view()),
+        filter_type: self.filter_type,
         around: self.around.clone(),
     };
 }
@@ -234,6 +238,7 @@ pub fn FilterEntry.instantiated(
         order: eff_order,
         seq: seq,
         argument: move eff_arg,
+        filter_type: self.filter_type,
         around: self.around.clone(),
     };
 }
@@ -335,6 +340,7 @@ pub fn make_filter_entry<F: ActionFilter + Share + Transfer>(
         order: order,
         seq: seq,
         argument: String.new(),
+        filter_type: reflect::type_id<F>(),
         around: AtomicShared.new(move boxed),
     };
 }
@@ -369,6 +375,7 @@ pub fn make_scoped_filter_entry<F: ActionFilter>(
         order: order,
         seq: seq,
         argument: String.new(),
+        filter_type: reflect::type_id<F>(),
         around: AtomicShared.new(move boxed),
     };
 }
@@ -401,6 +408,7 @@ pub fn make_before_filter_entry<F: Fn(&mut RequestContext, &FilterContext): Resp
         order: order,
         seq: seq,
         argument: String.new(),
+        filter_type: null,
         around: AtomicShared.new(move boxed),
     };
 }
@@ -523,7 +531,14 @@ pub fn parse_filter_specs(specs: StringView): ArrayList<ParsedFilterSpec> fails 
     return ok(move out);
 }
 
+/// True for tag keys reserved to the framework (`auth.*`, written only by the D11 auth
+/// annotations / `auth::skip_csrf`): an app tag must not grant anonymous access or replace roles.
+pub fn is_reserved_tag_key(key: StringView): bool {
+    return key.starts_with_ignore_ascii_case("auth.");
+}
+
 /// Parses `@Tags { entries: "k1=v1,k2=v2" }` into `QueryParam` entries.
+/// Keys with the reserved `auth.` prefix are a `ConfigError`.
 pub fn parse_tag_entries(entries: StringView): ArrayList<QueryParam> fails ConfigError {
     var out = ArrayList<QueryParam>.new();
     let trimmed = entries.trim();
@@ -554,6 +569,15 @@ pub fn parse_tag_entries(entries: StringView): ArrayList<QueryParam> fails Confi
                 let v = item.slice(ep + 1, ib.len()).trim();
                 if (k.byte_len() == 0) {
                     return err(ConfigError.of(.invalid_route, entries, "empty key in @Tags"));
+                }
+                if (is_reserved_tag_key(k)) {
+                    return err(
+                        ConfigError.of(
+                            .invalid_route,
+                            entries,
+                            "@Tags key prefix 'auth.' is reserved for D11 auth annotations"
+                        )
+                    );
                 }
                 out.push(QueryParam { key: String.from(k), value: String.from(v) });
             } else {
@@ -597,6 +621,39 @@ pub fn FilterRegistry.alloc_seq(self: &mut Self): usize {
 pub fn FilterRegistry.add_global<F: ActionFilter + Share + Transfer>(self: &mut Self, filter: F) {
     let seq = self.alloc_seq();
     self.global_filters.push(make_filter_entry<F>("", .global, seq, move filter));
+}
+
+/// Returns true when a global entry of filter type `F` (singleton or DI-scoped) is registered.
+pub fn FilterRegistry.has_global<F>(self: &Self): bool {
+    return entries_have_type<F>(&self.global_filters);
+}
+
+/// Adds global `filter` unless an entry of type `F` is already registered; returns true when added.
+pub fn FilterRegistry.ensure_global<F: ActionFilter + Share + Transfer>(self: &mut Self, filter: F): bool {
+    if (self.has_global<F>()) {
+        return false;
+    }
+    self.add_global<F>(move filter);
+    return true;
+}
+
+/// Returns true when any entry in `entries` wraps filter type `F`.
+pub fn entries_have_type<F>(entries: &ArrayList<FilterEntry>): bool {
+    return entries_have_type_id(entries, reflect::type_id<F>());
+}
+
+/// Returns true when any entry in `entries` wraps the filter type `tid`.
+pub fn entries_have_type_id(entries: &ArrayList<FilterEntry>, tid: TypeId): bool {
+    var i: usize = 0;
+    while (i < entries.len()) {
+        if let t = entries[i].filter_type {
+            if (t == tid) {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    return false;
 }
 
 /// Adds a global DI-scoped `ActionFilter` resolved per request via `fctx.shared_service<F>()`.
@@ -816,6 +873,10 @@ fn call_action_phase<ref B, ref H: Fn(&mut RequestContext): Response>(
     data: u8*,
     ctx: &mut RequestContext
 ): Response {
+    // Shared choke point for every filtered handler: no AuthFilter ran on an auth route -> 500.
+    if let deny = ctx.auth_gate() {
+        return move deny;
+    }
     unsafe {
         let env_ptr = memory::transmute<const PipelineEnv<B, H>*>(data);
         return invoke_handler_ref(&*(*env_ptr).handler_ptr, ctx);
@@ -891,14 +952,36 @@ pub fn execute_filtered_pipeline<
 
 /// Installs global filter execution onto `app` for plain closure routes (`app.get`, etc.)
 /// and stores `reg` as an `App` extension for controller registration and runtime inspection.
+///
+/// Replacing an already-installed registry keeps its typed global filters (e.g. the `AuthFilter`
+/// wired by `install_auth_registry`) whose type `reg` lacks, so a later install cannot silently
+/// drop a security filter.
 pub fn install_filter_registry(app: &mut App, reg: FilterRegistry) {
-    app.set_extension<FilterRegistry>(move reg);
+    var merged = move reg;
+    if let old = app.get_extension<FilterRegistry>() {
+        var oi: usize = 0;
+        while (oi < old.global_filters.len()) {
+            if let t = old.global_filters[oi].filter_type {
+                if (!entries_have_type_id(&merged.global_filters, t)) {
+                    let seq = merged.alloc_seq();
+                    var e = old.global_filters[oi].clone();
+                    e.seq = seq;
+                    merged.global_filters.push(move e);
+                }
+            }
+            oi += 1;
+        }
+    }
+    app.set_extension<FilterRegistry>(move merged);
     let _cap: u8 = 0;
     app.set_global_filter_runner(
         fn [move _cap](ctx: &mut RequestContext, meta: &RouteMeta, handler: &HandlerFn): Response {
             discard _cap;
             if let reg_ref = ctx.app_extension<FilterRegistry>() {
                 if (reg_ref.global_filters.is_empty()) {
+                    if let deny = ctx.auth_gate() {
+                        return move deny;
+                    }
                     return (*handler)(ctx);
                 }
                 let plan = build_phase_plan(&reg_ref.global_filters);
@@ -915,6 +998,9 @@ pub fn install_filter_registry(app: &mut App, reg: FilterRegistry) {
                         }
                     }
                 );
+            }
+            if let deny = ctx.auth_gate() {
+                return move deny;
             }
             return (*handler)(ctx);
         }

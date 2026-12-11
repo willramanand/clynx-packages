@@ -1,0 +1,196 @@
+// Route match precedence (M3 S4 review S7): the most specific route wins regardless of
+// registration order, segment by segment left to right (static > `{param}` > `{*wildcard}`);
+// two same-method routes of one shape are an ambiguity `ConfigError`.
+module test_route_precedence;
+
+import std::http;
+import std::io;
+import std::io::stream::Write;
+import std::string::String;
+import std::string::StringView;
+import weft;
+import weft::router::RouteMeta;
+
+fn sv_eq(a: StringView, b: StringView): bool {
+    return a.byte_len() == b.byte_len() && a.starts_with(b);
+}
+
+fn fail(label: StringView) {
+    discard io::stderr().write_str("route_precedence failure: ");
+    discard io::stderr().write_str(label);
+    discard io::stderr().write_str("\n");
+    assert(false, "route_precedence assertion failed");
+}
+
+fn check(cond: bool, label: StringView) {
+    if (!cond) {
+        fail(label);
+    }
+}
+
+fn send(app: &weft::App, method: http::Method, target: StringView): http::Response {
+    match http::Request.new(method, target) {
+        ok(r) => { return (*app).dispatch(move r); },
+        err(_) => {
+            fail("Request.new");
+            return http::Response.text(599, "");
+        },
+    }
+}
+
+fn body_of(app: &weft::App, target: StringView): String {
+    let resp = send(app, .get, target);
+    if (resp.status.code != 200) {
+        return String.from("<none>");
+    }
+    return String.from_utf8_lossy(resp.body_bytes());
+}
+
+fn expect_body(app: &weft::App, target: StringView, want: StringView, label: StringView) {
+    let got = body_of(app, target);
+    if (!sv_eq(got.view(), want)) {
+        discard io::stderr().write_str("  got: ");
+        discard io::stderr().write_str(got.view());
+        discard io::stderr().write_str("\n");
+        fail(label);
+    }
+}
+
+/// GET route answering `tag:<first path param or ->`.
+fn add_tagged(app: &mut weft::App, pattern: StringView, tag: StringView) {
+    let t = String.from(tag);
+    app.get(pattern, fn [move t](ctx: &mut weft::RequestContext): http::Response {
+        var out = String.from(t.view());
+        out.push_str(":");
+        if (!ctx.req.path_params.is_empty()) {
+            out.push_str(ctx.req.path_params[0].value.view());
+        } else {
+            out.push_str("-");
+        }
+        return http::Response.text(200, out.view());
+    });
+}
+
+fn validated(app: &weft::App, label: StringView) {
+    match (*app).validate_routes() {
+        ok() => {},
+        err(ce) => {
+            discard io::stderr().write_str(ce.detail.view());
+            fail(label);
+        },
+    }
+}
+
+fn test_static_beats_param_either_order() {
+    var a = weft::App.new();
+    add_tagged(&mut a, "/items/{id}", "id");
+    add_tagged(&mut a, "/items/hello", "hello");
+    validated(&a, "param then static: valid");
+    expect_body(&a, "/items/hello", "hello:-", "param first: /items/hello -> static route");
+    expect_body(&a, "/items/7", "id:7", "param first: /items/7 -> param route");
+
+    var b = weft::App.new();
+    add_tagged(&mut b, "/items/hello", "hello");
+    add_tagged(&mut b, "/items/{id}", "id");
+    expect_body(&b, "/items/hello", "hello:-", "static first: /items/hello -> static route");
+    expect_body(&b, "/items/7", "id:7", "static first: /items/7 -> param route");
+}
+
+fn test_leftmost_difference_decides() {
+    // /a/b/c matches both; segment 1 is static in the second -> it wins, either order.
+    var a = weft::App.new();
+    add_tagged(&mut a, "/a/{x}/c", "xc");
+    add_tagged(&mut a, "/a/b/{y}", "by");
+    expect_body(&a, "/a/b/c", "by:c", "leftmost static segment wins (order 1)");
+    expect_body(&a, "/a/z/c", "xc:z", "only /a/{x}/c matches");
+    var b = weft::App.new();
+    add_tagged(&mut b, "/a/b/{y}", "by");
+    add_tagged(&mut b, "/a/{x}/c", "xc");
+    expect_body(&b, "/a/b/c", "by:c", "leftmost static segment wins (order 2)");
+}
+
+fn test_wildcard_ranks_last_per_segment() {
+    var a = weft::App.new();
+    add_tagged(&mut a, "/files/{*rest}", "wild");
+    add_tagged(&mut a, "/files/{name}", "name");
+    add_tagged(&mut a, "/files/readme", "readme");
+    add_tagged(&mut a, "/files", "root");
+    validated(&a, "files routes: valid");
+    expect_body(&a, "/files/readme", "readme:-", "static beats param + wildcard");
+    expect_body(&a, "/files/x", "name:x", "param beats wildcard");
+    expect_body(&a, "/files/x/y", "wild:x/y", "wildcard takes the rest");
+    expect_body(&a, "/files", "root:-", "exact route beats empty wildcard tail");
+    // Segment rule applies before route kind: a static first segment beats a param one even
+    // when the static route ends in a catch-all.
+    var b = weft::App.new();
+    add_tagged(&mut b, "/{x}/b", "xb");
+    add_tagged(&mut b, "/a/{*rest}", "arest");
+    expect_body(&b, "/a/b", "arest:b", "static /a beats {x} at segment 0");
+    expect_body(&b, "/z/b", "xb:z", "only /{x}/b matches");
+}
+
+fn test_same_shape_same_method_is_ambiguous() {
+    var a = weft::App.new();
+    match a.route_with_meta(.get, "/items/{id}", RouteMeta.new(), fn(ctx: &mut weft::RequestContext): http::Response {
+        discard &*ctx;
+        return http::Response.text(200, "id");
+    }) {
+        ok() => {},
+        err(_) => { fail("first /items/{id}"); },
+    }
+    match a.route_with_meta(.get, "/items/{name}", RouteMeta.new(), fn(ctx: &mut weft::RequestContext): http::Response {
+        discard &*ctx;
+        return http::Response.text(200, "name");
+    }) {
+        ok() => { fail("same-shape GET route accepted"); },
+        err(ce) => {
+            check(ce.kind == .ambiguous_route, "same shape -> ambiguous_route");
+            check(ce.detail.view().starts_with("ambiguous route"), "ambiguity detail");
+        },
+    }
+    // Shorthand registration defers the error to validate_routes.
+    var b = weft::App.new();
+    add_tagged(&mut b, "/w/{*a}", "a");
+    add_tagged(&mut b, "/w/{*b}", "b");
+    match b.validate_routes() {
+        ok() => { fail("same-shape wildcard routes validated"); },
+        err(ce) => { check(ce.kind == .ambiguous_route, "wildcards: ambiguous_route"); },
+    }
+    // Exact duplicate keeps its own error.
+    var c = weft::App.new();
+    add_tagged(&mut c, "/d/{id}", "1");
+    add_tagged(&mut c, "/d/{id}", "2");
+    match c.validate_routes() {
+        ok() => { fail("duplicate route validated"); },
+        err(ce) => { check(ce.kind == .invalid_route, "duplicate -> invalid_route"); },
+    }
+    // Same shape, different methods: not ambiguous.
+    var d = weft::App.new();
+    add_tagged(&mut d, "/m/{id}", "get");
+    d.delete("/m/{name}", fn(ctx: &mut weft::RequestContext): http::Response {
+        discard &*ctx;
+        return http::Response.text(200, "del");
+    });
+    validated(&d, "same shape, different methods");
+}
+
+fn test_head_prefers_explicit_head_route() {
+    var a = weft::App.new();
+    add_tagged(&mut a, "/h/{x}", "get");
+    a.route(.head, "/h/{y}", fn(ctx: &mut weft::RequestContext): http::Response {
+        discard &*ctx;
+        return http::Response.text(204, "");
+    });
+    validated(&a, "GET + HEAD same shape");
+    check(send(&a, .head, "/h/1").status.code == 204, "HEAD -> explicit HEAD route over GET fallback");
+    check(send(&a, .get, "/h/1").status.code == 200, "GET -> GET route");
+}
+
+fn main(): i32 {
+    test_static_beats_param_either_order();
+    test_leftmost_difference_decides();
+    test_wildcard_ranks_last_per_segment();
+    test_same_shape_same_method_is_ambiguous();
+    test_head_prefers_explicit_head_route();
+    return 0;
+}

@@ -1557,6 +1557,14 @@ pub fn ServiceCollection.try_add_singleton_instance<T: Share + Transfer>(
     instance: T
 ): ServiceReg from self {
     let shared = AtomicShared.new(move instance);
+    return self.try_add_singleton_shared<T>(move shared);
+}
+
+/// First-wins singleton registration backed by an existing `AtomicShared<T>` handle.
+pub fn ServiceCollection.try_add_singleton_shared<T: Share + Transfer>(
+    self: &mut Self,
+    shared: AtomicShared<T>
+): ServiceReg from self {
     let fac: SingletonFactoryFn = new fn [move shared](sp: &ServiceProvider): Result<SingletonBox, ConfigError> {
         discard sp;
         let cloned = shared.clone();

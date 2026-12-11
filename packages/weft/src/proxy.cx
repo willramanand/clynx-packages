@@ -1,0 +1,623 @@
+/// Opt-in trusted reverse-proxy support (`weft::proxy`, audit #27):
+/// - `IpNet` CIDR ranges, `TrustedProxyConfig` (which peers may speak for the client),
+/// - `resolve_client_ip` (one configured header, `X-Forwarded-For` or RFC 7239 `Forwarded`;
+///   rightmost-untrusted rule),
+/// - `install_trusted_proxies` middleware rewriting `ctx.req.remote_addr` (original peer kept as
+///   the `PeerAddr` request extension).
+///
+/// Forwarding headers are attacker-controlled unless the immediate peer is a proxy you run, so
+/// nothing is read from them unless the TCP peer is inside a configured trusted range, and the
+/// chain is walked right to left: the first hop that is not itself a trusted proxy is the client.
+module proxy;
+
+import router::App;
+import router::ConfigError;
+import router::Next;
+import router::RequestContext;
+import std::collection::ArrayList;
+import std::http::message::Response;
+import std::http::types::Headers;
+import std::net::addr::IpAddr;
+import std::net::addr::Ipv6Addr;
+import std::net::addr::SocketAddr;
+import std::ops::Eq;
+import std::string::String;
+import std::string::StringView;
+import std::sync::AtomicShared;
+
+/// Default cap on forwarding hops examined per request (bounds work on hostile header chains).
+pub const DEFAULT_MAX_PROXY_HOPS: usize = 32;
+
+/// An IP network in CIDR form (`10.0.0.0/8`, `fd00::/8`, or a bare address = single host).
+/// IPv4 networks also match IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`).
+pub struct IpNet impl unsafe Share, unsafe Transfer {
+    bytes: u8[16];
+    v4: bool;
+    prefix: u8;
+}
+
+fn ip_octets(ip: &IpAddr, out: &mut u8[16]): bool {
+    match *ip {
+        .v4 { addr } => {
+            let o = addr.octets();
+            var i: usize = 0;
+            while (i < 4) {
+                out[i] = o[i];
+                i += 1;
+            }
+            return true;
+        },
+        .v6 { addr } => {
+            if let m = addr.to_ipv4_mapped() {
+                let o = m.octets();
+                var i: usize = 0;
+                while (i < 4) {
+                    out[i] = o[i];
+                    i += 1;
+                }
+                return true;
+            }
+            *out = addr.octets();
+            return false;
+        },
+    }
+}
+
+/// Parses `addr/prefix` or a bare address (full-length prefix).
+pub fn IpNet.parse(text: StringView): IpNet fails ConfigError {
+    let t = text.trim();
+    var addr_part = t;
+    var prefix_part: StringView? = null;
+    if let pair = t.split_once("/") {
+        addr_part = pair.0;
+        prefix_part = pair.1;
+    }
+    let ip = match IpAddr.parse(addr_part) {
+        ok(v) => v,
+        err(_) => {
+            return err(ConfigError.of(.config_validation, "trusted_proxies", "invalid proxy address"));
+        },
+    };
+    var bytes: u8[16] = [0; 16];
+    var v4 = false;
+    var mapped = false;
+    var mapped_octets: u8[4] = [0; 4];
+    match ip {
+        .v4 { addr } => {
+            let o = addr.octets();
+            var i: usize = 0;
+            while (i < 4) {
+                bytes[i] = o[i];
+                i += 1;
+            }
+            v4 = true;
+        },
+        .v6 { addr } => {
+            bytes = addr.octets();
+            if let m = addr.to_ipv4_mapped() {
+                mapped = true;
+                mapped_octets = m.octets();
+            }
+        },
+    }
+    let max: u32 = if (v4) { 32 } else { 128 };
+    var prefix = max;
+    if let p = prefix_part {
+        let pb = p.bytes();
+        if (pb.len() == 0 || pb.len() > 3) {
+            return err(ConfigError.of(.config_validation, "trusted_proxies", "invalid CIDR prefix"));
+        }
+        var v: u32 = 0;
+        var i: usize = 0;
+        while (i < pb.len()) {
+            let ch = pb[i];
+            if (ch < 0x30 || ch > 0x39) {
+                return err(ConfigError.of(.config_validation, "trusted_proxies", "invalid CIDR prefix"));
+            }
+            v = v * 10 + ((ch - 0x30) as u32);
+            i += 1;
+        }
+        if (v > max) {
+            return err(ConfigError.of(.config_validation, "trusted_proxies", "CIDR prefix out of range"));
+        }
+        prefix = v;
+    }
+    if (mapped) {
+        // `contains` matches IPv4-mapped addresses as IPv4, so an IPv4-mapped network
+        // (`::ffff:10.0.0.0/104`) is stored as the IPv4 network it names (`10.0.0.0/8`).
+        if (prefix < 96) {
+            return err(ConfigError.of(.config_validation, "trusted_proxies", "IPv4-mapped network needs a prefix of at least 96"));
+        }
+        bytes = [0; 16];
+        var i: usize = 0;
+        while (i < 4) {
+            bytes[i] = mapped_octets[i];
+            i += 1;
+        }
+        v4 = true;
+        prefix -= 96;
+    }
+    return ok(IpNet { bytes: bytes, v4: v4, prefix: prefix as u8 });
+}
+
+/// True if `ip` lies inside this network.
+pub fn IpNet.contains(self: &Self, ip: &IpAddr): bool {
+    var o: u8[16] = [0; 16];
+    let is_v4 = ip_octets(ip, &mut o);
+    if (is_v4 != self.v4) {
+        return false;
+    }
+    var bits = self.prefix as usize;
+    var i: usize = 0;
+    while (bits >= 8) {
+        if (o[i] != self.bytes[i]) {
+            return false;
+        }
+        bits -= 8;
+        i += 1;
+    }
+    if (bits > 0) {
+        // High `bits` bits set (bits in 1..=7), computed in u32 so nothing overflows.
+        let mask = (((0xFF00 as u32) >> (bits as u32)) & 0xFF) as u8;
+        if ((o[i] & mask) != (self.bytes[i] & mask)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The one forwarding header the client address is read from.
+///
+/// Exactly one header is ever read, with no preference or fallback between them: a client can
+/// always send the header your proxy does not write, so reading (or falling back to) a second
+/// header lets it choose its own address. Pick the header your proxy appends to.
+pub enum ForwardedHeader: u8 impl Eq {
+    /// `X-Forwarded-For: client, proxy1, ...` (default; what most proxies append).
+    x_forwarded_for = 0,
+    /// RFC 7239 `Forwarded: for=client, for=proxy1` (only the `for=` parameter is used).
+    forwarded = 1,
+}
+
+/// Structural equality for `ForwardedHeader`.
+pub fn ForwardedHeader.eq(self: &Self, other: &Self): bool {
+    return self.raw() == other.raw();
+}
+
+/// Which peers may report the client address, and through which header.
+///
+/// SAFETY: Owned list of plain-data `IpNet` and scalars.
+pub struct TrustedProxyConfig impl unsafe Share, unsafe Transfer {
+    pub proxies: ArrayList<IpNet>;
+    /// Header carrying the client address (default `.x_forwarded_for`).
+    pub header: ForwardedHeader;
+    /// Hops examined per request, right to left (default `DEFAULT_MAX_PROXY_HOPS`).
+    pub max_hops: usize;
+}
+
+/// Empty config (trusts no one until `trust` is called; reads `X-Forwarded-For`).
+pub fn TrustedProxyConfig.new(): Self {
+    return TrustedProxyConfig {
+        proxies: ArrayList<IpNet>.new(),
+        header: .x_forwarded_for,
+        max_hops: DEFAULT_MAX_PROXY_HOPS,
+    };
+}
+
+/// Adds a trusted proxy address or CIDR range.
+pub fn TrustedProxyConfig.trust(self: &mut Self, cidr: StringView): void fails ConfigError {
+    let net = try IpNet.parse(cidr);
+    self.proxies.push(net);
+    return ok();
+}
+
+/// True if `ip` is a configured trusted proxy.
+pub fn TrustedProxyConfig.is_trusted(self: &Self, ip: &IpAddr): bool {
+    var i: usize = 0;
+    while (i < self.proxies.len()) {
+        if (self.proxies[i].contains(ip)) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn TrustedProxyConfig.clone(self: &Self): Self {
+    var out = TrustedProxyConfig.new();
+    var i: usize = 0;
+    while (i < self.proxies.len()) {
+        let n = &self.proxies[i];
+        out.proxies.push(IpNet { bytes: n.bytes, v4: n.v4, prefix: n.prefix });
+        i += 1;
+    }
+    out.header = self.header;
+    out.max_hops = self.max_hops;
+    return move out;
+}
+
+/// The transport peer before `install_trusted_proxies` rewrote `ctx.req.remote_addr`
+/// (request extension; present only when a forwarded client address was applied).
+pub struct PeerAddr impl unsafe Share, unsafe Transfer {
+    pub addr: String;
+}
+
+/// Parses a transport peer string (`ip:port`, `[v6]:port`, or a bare IP).
+fn parse_peer_ip(raw: StringView): IpAddr? {
+    match SocketAddr.parse(raw) {
+        ok(sa) => {
+            return sa.ip;
+        },
+        err(_) => {},
+    }
+    match IpAddr.parse(raw) {
+        ok(ip) => {
+            return ip;
+        },
+        err(_) => {},
+    }
+    return null;
+}
+
+/// Parses one forwarded node (`for=` value or XFF entry): `ip`, `ip:port`, `[v6]`, `[v6]:port`.
+/// `unknown`, obfuscated (`_x`) and malformed nodes return null.
+fn parse_node_ip(raw: StringView): IpAddr? {
+    let t = raw.trim();
+    let b = t.bytes();
+    if (b.len() == 0) {
+        return null;
+    }
+    if (b[0] == 0x5B) {
+        // "[v6]" or "[v6]:port": after `]` only the end or `:` + 1..5 digits may follow.
+        if let close = t.find("]") {
+            let rest = b.len() - close - 1;
+            if (rest > 0) {
+                if (b[close + 1] != 0x3A || rest < 2 || rest > 6) {
+                    return null;
+                }
+                var k = close + 2;
+                while (k < b.len()) {
+                    if (b[k] < 0x30 || b[k] > 0x39) {
+                        return null;
+                    }
+                    k += 1;
+                }
+            }
+            let inner = t.slice(1, close);
+            match Ipv6Addr.parse(inner) {
+                ok(v6) => {
+                    return IpAddr.v6 { addr: v6 };
+                },
+                err(_) => {
+                    return null;
+                },
+            }
+        }
+        return null;
+    }
+    match IpAddr.parse(t) {
+        ok(ip) => {
+            return ip;
+        },
+        err(_) => {},
+    }
+    // IPv4 with port ("a.b.c.d:port"); bare IPv6 parsed above.
+    match SocketAddr.parse(t) {
+        ok(sa) => {
+            return sa.ip;
+        },
+        err(_) => {},
+    }
+    return null;
+}
+
+/// Unquotes an RFC 7230 quoted-string (handles `\"` escapes); a token is returned as is.
+fn unquote(v: StringView, out: &mut String): bool {
+    let b = v.bytes();
+    if (b.len() == 0 || b[0] != 0x22) {
+        out.push_str(v);
+        return true;
+    }
+    if (b.len() < 2 || b[b.len() - 1] != 0x22) {
+        return false;
+    }
+    var i: usize = 1;
+    while (i + 1 < b.len()) {
+        var ch = b[i];
+        if (ch == 0x5C) {
+            i += 1;
+            if (i + 1 >= b.len()) {
+                return false;
+            }
+            ch = b[i];
+        }
+        let one: u8[1] = [ch];
+        out.push_utf8_lossy(one[..]);
+        i += 1;
+    }
+    return true;
+}
+
+/// One list element of a forwarding header: byte range `start..end` of header line `line`.
+/// For `Forwarded` the strict tokenizer (`scan_forwarded_element`) also records whether the
+/// element is well-formed and where its `for=` value lies, so splitting and parsing can never
+/// disagree; only the IP parse is left to the right-to-left walk (at most `max_hops` of them).
+struct ElemSpan {
+    line: usize;
+    start: usize;
+    end: usize;
+    ok: bool;
+    for_count: usize;
+    for_start: usize;
+    for_end: usize;
+}
+
+fn push_span(spans: &mut ArrayList<ElemSpan>, value: StringView, sp: ElemSpan) {
+    // Empty list elements ("a, , b") are not hops (RFC 9110 section 5.6.1 list syntax); a
+    // malformed element always is one.
+    if (!sp.ok || value.slice(sp.start, sp.end).trim().byte_len() > 0) {
+        spans.push(sp);
+    }
+}
+
+/// Splits one `X-Forwarded-For` line at every `,` (no quoting in that header).
+fn split_xff_line(spans: &mut ArrayList<ElemSpan>, line: usize, value: StringView) {
+    let b = value.bytes();
+    let len = b.len();
+    var start: usize = 0;
+    var i: usize = 0;
+    while (i <= len) {
+        if (i == len || b[i] == 0x2C) {
+            push_span(spans, value, ElemSpan { line: line, start: start, end: i, ok: true, for_count: 0, for_start: 0, for_end: 0 });
+            start = i + 1;
+        }
+        i += 1;
+    }
+}
+
+/// RFC 9110 `tchar`.
+fn is_tchar(c: u8): bool {
+    if ((c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A)) {
+        return true;
+    }
+    return c == 0x21 || c == 0x23 || c == 0x24 || c == 0x25 || c == 0x26 || c == 0x27 || c == 0x2A
+        || c == 0x2B || c == 0x2D || c == 0x2E || c == 0x5E || c == 0x5F || c == 0x60 || c == 0x7C || c == 0x7E;
+}
+
+fn is_ows(c: u8): bool {
+    return c == 0x20 || c == 0x09;
+}
+
+/// RFC 9110 `qdtext` (no unescaped `"` or `\`, no CTL other than HTAB).
+fn is_qdtext(c: u8): bool {
+    return c == 0x09 || c == 0x20 || c == 0x21 || (c >= 0x23 && c <= 0x5B) || (c >= 0x5D && c <= 0x7E) || c >= 0x80;
+}
+
+/// Byte allowed after `\` in an RFC 9110 `quoted-pair`.
+fn is_qpair_char(c: u8): bool {
+    return c == 0x09 || (c >= 0x20 && c <= 0x7E) || c >= 0x80;
+}
+
+/// One scanned `Forwarded` element: `end` = index of its terminating `,` (or the line length).
+struct FwdElem {
+    end: usize;
+    ok: bool;
+    for_count: usize;
+    for_start: usize;
+    for_end: usize;
+}
+
+/// A grammar error at `p` in the element that starts at `from`. The element is malformed (an
+/// unknown hop). Its extent is only trusted when no `"` is involved: an error inside a
+/// quoted-string, or a `"` anywhere in the element, means the element boundaries are attacker
+/// controlled (a dangling quote can swallow an element a proxy appended to the same line), so
+/// the rest of the line becomes one malformed element and the walk stops there.
+fn fwd_fail(text: StringView, from: usize, p: usize, in_quote: bool): FwdElem {
+    let b = text.bytes();
+    let len = b.len();
+    let bad = FwdElem { end: len, ok: false, for_count: 0, for_start: 0, for_end: 0 };
+    if (in_quote) {
+        return bad;
+    }
+    var i = from;
+    while (i < len) {
+        let c = b[i];
+        if (c == 0x22) {
+            return bad;
+        }
+        if (i >= p && c == 0x2C) {
+            return FwdElem { end: i, ok: false, for_count: 0, for_start: 0, for_end: 0 };
+        }
+        i += 1;
+    }
+    return bad;
+}
+
+/// Strict RFC 7239 tokenizer for one element starting at `from`:
+/// `element = [pair] *( OWS ";" OWS [pair] )`, `pair = token "=" ( token / quoted-string )`,
+/// with `quoted-string = DQUOTE *( qdtext / quoted-pair ) DQUOTE`. After a value only OWS and
+/// then `;`, `,` or the end may follow. Shared by the splitter and the element parser.
+fn scan_forwarded_element(text: StringView, from: usize): FwdElem {
+    let b = text.bytes();
+    let len = b.len();
+    var r = FwdElem { end: len, ok: true, for_count: 0, for_start: 0, for_end: 0 };
+    var i = from;
+    while (true) {
+        while (i < len && is_ows(b[i])) {
+            i += 1;
+        }
+        if (i == len || b[i] == 0x2C) {
+            r.end = i;
+            return r;
+        }
+        if (b[i] == 0x3B) {
+            i += 1;
+            continue;
+        }
+        let ks = i;
+        while (i < len && is_tchar(b[i])) {
+            i += 1;
+        }
+        if (i == ks || i == len || b[i] != 0x3D) {
+            return fwd_fail(text, from, i, false);
+        }
+        let is_for = text.slice(ks, i).eq_ignore_ascii_case("for");
+        i += 1;
+        let vs = i;
+        if (i < len && b[i] == 0x22) {
+            i += 1;
+            var closed = false;
+            while (!closed) {
+                if (i >= len) {
+                    return fwd_fail(text, from, i, true);
+                }
+                let c = b[i];
+                if (c == 0x22) {
+                    closed = true;
+                } else if (c == 0x5C) {
+                    if (i + 1 >= len || !is_qpair_char(b[i + 1])) {
+                        return fwd_fail(text, from, i, true);
+                    }
+                    i += 1;
+                } else if (!is_qdtext(c)) {
+                    return fwd_fail(text, from, i, true);
+                }
+                i += 1;
+            }
+        } else {
+            while (i < len && is_tchar(b[i])) {
+                i += 1;
+            }
+            if (i == vs) {
+                return fwd_fail(text, from, i, false);
+            }
+        }
+        if (is_for) {
+            r.for_count += 1;
+            r.for_start = vs;
+            r.for_end = i;
+        }
+        while (i < len && is_ows(b[i])) {
+            i += 1;
+        }
+        if (i == len || b[i] == 0x2C) {
+            r.end = i;
+            return r;
+        }
+        if (b[i] != 0x3B) {
+            return fwd_fail(text, from, i, false);
+        }
+        i += 1;
+    }
+    return r;
+}
+
+/// Splits one `Forwarded` line into elements with the strict tokenizer.
+fn split_forwarded_line(spans: &mut ArrayList<ElemSpan>, line: usize, value: StringView) {
+    let len = value.byte_len();
+    var start: usize = 0;
+    while (true) {
+        let e = scan_forwarded_element(value, start);
+        push_span(spans, value, ElemSpan {
+            line: line, start: start, end: e.end, ok: e.ok,
+            for_count: e.for_count, for_start: e.for_start, for_end: e.for_end
+        });
+        if (e.end >= len) {
+            break;
+        }
+        start = e.end + 1;
+    }
+}
+
+/// The `for=` node of one scanned `Forwarded` element of header line `text`, or null when the
+/// element is malformed, has no or a repeated `for=` (RFC 7239 section 4: at most once), or
+/// names an `unknown` / obfuscated node (each of these is an unknown hop).
+fn forwarded_element_ip(text: StringView, sp: &ElemSpan): IpAddr? {
+    if (!sp.ok || sp.for_count != 1) {
+        return null;
+    }
+    let v = text.slice(sp.for_start, sp.for_end);
+    if (v.bytes()[0] == 0x22) {
+        var s = String.new();
+        if (!unquote(v, &mut s)) {
+            return null;
+        }
+        return parse_node_ip(s.view());
+    }
+    return parse_node_ip(v);
+}
+
+/// Walks the elements right to left (at most `max_hops`): skips trusted proxies; the first
+/// untrusted hop is the client. An unknown / malformed hop stops the walk at the last trusted
+/// hop (null = keep the peer). If every examined hop is trusted, the leftmost examined one is
+/// the client.
+fn walk_spans(cfg: &TrustedProxyConfig, headers: &Headers, spans: &ArrayList<ElemSpan>, forwarded: bool): IpAddr? {
+    let all = headers.as_slice();
+    var last: IpAddr? = null;
+    var n: usize = 0;
+    var i = spans.len();
+    while (i > 0 && n < cfg.max_hops) {
+        i -= 1;
+        n += 1;
+        let sp = &spans[i];
+        let line = all[sp.line].value.view();
+        let hop = if (forwarded) { forwarded_element_ip(line, sp) } else { parse_node_ip(line.slice(sp.start, sp.end)) };
+        if let ip = hop {
+            if (!cfg.is_trusted(&ip)) {
+                return ip;
+            }
+            last = ip;
+        } else {
+            return last;
+        }
+    }
+    return last;
+}
+
+/// Client address for a request from transport peer `peer` with `headers`, or null to keep the
+/// peer. The configured forwarding header is read only when `peer` is a trusted proxy (a
+/// spoofed header from any other peer is ignored); the other forwarding header is never read.
+pub fn resolve_client_ip(cfg: &TrustedProxyConfig, peer: StringView, headers: &Headers): IpAddr? {
+    let peer_ip = if let p = parse_peer_ip(peer) { p } else { return null; };
+    if (cfg.max_hops == 0 || !cfg.is_trusted(&peer_ip)) {
+        return null;
+    }
+    let forwarded = cfg.header == ForwardedHeader.forwarded;
+    let name: StringView = if (forwarded) { "forwarded" } else { "x-forwarded-for" };
+    var spans = ArrayList<ElemSpan>.new();
+    let all = headers.as_slice();
+    var li: usize = 0;
+    while (li < all.len()) {
+        if (all[li].name.view().eq_ignore_ascii_case(name)) {
+            if (forwarded) {
+                split_forwarded_line(&mut spans, li, all[li].value.view());
+            } else {
+                split_xff_line(&mut spans, li, all[li].value.view());
+            }
+        }
+        li += 1;
+    }
+    if (spans.is_empty()) {
+        return null;
+    }
+    return walk_spans(cfg, headers, &spans, forwarded);
+}
+
+/// Installs the trusted-proxy middleware outermost on `app` (prepended): when the peer is a
+/// trusted proxy, `ctx.req.remote_addr` becomes the resolved client IP (no port) and the
+/// original peer is kept as the `PeerAddr` request extension.
+pub fn install_trusted_proxies(app: &mut App, cfg: TrustedProxyConfig) {
+    let shared = AtomicShared.new(move cfg);
+    app.prepend_middleware(fn [move shared](ctx: &mut RequestContext, next: &mut Next): Response {
+        if let client = resolve_client_ip(shared.get(), ctx.req.remote_addr.view(), &ctx.req.headers) {
+            let peer = String.from(ctx.req.remote_addr.view());
+            ctx.req.remote_addr = client.to_string();
+            ctx.set(PeerAddr { addr: move peer });
+        }
+        return next.run(ctx);
+    });
+}
+
+/// Clones a `TrustedProxyConfig` (host wiring).
+pub fn clone_trusted_proxy_config(cfg: &TrustedProxyConfig): TrustedProxyConfig {
+    return cfg.clone();
+}

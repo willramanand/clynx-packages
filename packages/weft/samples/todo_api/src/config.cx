@@ -14,13 +14,27 @@ pub struct TodoSettings impl wcfg::ConfigBind, validate::Validate {
     @validate::Range { min: 1, max: 500 }
     pub page_limit: i32;
 
-    @wcfg::Secret
-    @wcfg::DefaultStr { value: "dev-key" }
-    pub api_key: String;
+    /// JSON access log on stderr (D12). Tests turn it off to keep their output readable.
+    @wcfg::DefaultBool { value: true }
+    pub access_log: bool;
 }
 
 pub fn TodoSettings.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
     if (self.default_page_size > self.page_limit) {
         out.push("todo.default_page_size", "default_page_size cannot exceed page_limit");
     }
+}
+
+@wcfg::Section { name: "auth" }
+pub struct AuthSettings impl wcfg::ConfigBind, validate::Validate {
+    /// API key for write routes. No default: a missing or short key fails the build. Set it in
+    /// `config.toml` (demo value only) or the env var `TODO_AUTH__API_KEY`.
+    @wcfg::Secret
+    @validate::Length { min: 16, max: 256 }
+    pub api_key: String;
+}
+
+pub fn AuthSettings.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
+    discard self;
+    discard &*out;
 }

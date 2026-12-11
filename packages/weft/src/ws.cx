@@ -1,0 +1,1286 @@
+/// High-level WebSocket Route Helpers (`weft::ws`):
+/// - `WsHandshakeInfo`, `WsSession`, `WsSessionError` (`advice::IntoHttpError`)
+/// - `WsRouteConfig`, `ws_route`, `ws_route_with_sp`
+/// - Bridges pre-upgrade HTTP dispatch (D11 auth, D12 trace/metrics, DI `ServiceScope`) across `Response.upgrade`.
+module ws;
+
+import advice;
+import auth;
+import di;
+import ops;
+import router::App;
+import router::ConfigError;
+import router::ConfigErrorKind;
+import router::RequestContext;
+import router::RouteMeta;
+import std::collection::ArrayList;
+import std::context::Context;
+import std::diag::trace;
+import std::fmt;
+import std::http::message::Request;
+import std::http::message::Response;
+import std::http::types::Headers;
+import std::http::types::Method;
+import std::http::types::QueryParam;
+import std::http::types::is_valid_header_name;
+import std::http::types::is_valid_header_value;
+import std::http::websocket::conn::CloseFrame;
+import std::http::websocket::conn::Message;
+import std::http::websocket::conn::WebSocket;
+import std::http::websocket::error::WsError;
+import std::http::websocket::server as ws_srv;
+import std::http::websocket::server::WsServerConfig;
+import std::json::error::Error as JsonError;
+import std::json::typed as jtyped;
+import std::json::writer::Format;
+import std::log::json_logger as jlog;
+import std::ops::Eq;
+import std::reflect;
+import std::string::String;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::time::duration::Duration;
+
+fn eq_sv(a: StringView, b: StringView): bool {
+    let ab = a.bytes();
+    let bb = b.bytes();
+    if (ab.len() != bb.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < ab.len()) {
+        if (ab[i] != bb[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn clone_params(src: &ArrayList<QueryParam>): ArrayList<QueryParam> {
+    var out = ArrayList<QueryParam>.new();
+    out.reserve(src.len());
+    var i: usize = 0;
+    while (i < src.len()) {
+        out.push(
+            QueryParam {
+                key: String.from(src[i].key.view()),
+                value: String.from(src[i].value.view()),
+            }
+        );
+        i += 1;
+    }
+    return move out;
+}
+
+fn find_param(items: &ArrayList<QueryParam>, name: StringView): StringView? from items {
+    var i: usize = 0;
+    while (i < items.len()) {
+        if (eq_sv(items[i].key.view(), name)) {
+            return items[i].value.view();
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn clone_principal(src: &auth::Principal): auth::Principal {
+    var roles = ArrayList<String>.new();
+    var i: usize = 0;
+    while (i < src.roles.len()) {
+        roles.push(String.from(src.roles[i].view()));
+        i += 1;
+    }
+    var scopes = ArrayList<String>.new();
+    i = 0;
+    while (i < src.scopes.len()) {
+        scopes.push(String.from(src.scopes[i].view()));
+        i += 1;
+    }
+    var claims = ArrayList<auth::AuthClaim>.new();
+    i = 0;
+    while (i < src.claims.len()) {
+        claims.push(
+            auth::AuthClaim {
+                key: String.from(src.claims[i].key.view()),
+                value: String.from(src.claims[i].value.view()),
+            }
+        );
+        i += 1;
+    }
+    var audiences = ArrayList<String>.new();
+    i = 0;
+    while (i < src.audiences.len()) {
+        audiences.push(String.from(src.audiences[i].view()));
+        i += 1;
+    }
+    let tid: String? = if let s = &src.token_id { String.from(s.view()) } else { null };
+    let iss: String? = if let s = &src.issuer { String.from(s.view()) } else { null };
+    return auth::Principal {
+        subject: String.from(src.subject.view()),
+        scheme: String.from(src.scheme.view()),
+        token_id: move tid,
+        issuer: move iss,
+        audiences: move audiences,
+        roles: move roles,
+        scopes: move scopes,
+        claims: move claims,
+        issued_at: src.issued_at,
+        expires_at: src.expires_at,
+    };
+}
+
+fn sanitize_log_text(raw: StringView): String {
+    var out = ArrayList<u8>.with_capacity(raw.byte_len());
+    let b = raw.bytes();
+    var i: usize = 0;
+    while (i < b.len() && out.len() < 128) {
+        let ch = b[i];
+        if (ch >= 0x20 && ch <= 0x7E) {
+            out.push(ch);
+        } else {
+            out.push(b'?');
+        }
+        i += 1;
+    }
+    return String.from_utf8_lossy(out.as_slice());
+}
+
+fn push_u16_dec(dst: &mut String, v: u16) {
+    if (v == 0) {
+        dst.push_str("0");
+        return;
+    }
+    var buf: u8[8] = [0; 8];
+    var len: usize = 0;
+    var n = v;
+    while (n > 0) {
+        buf[len] = b'0' + ((n % 10) as u8);
+        n /= 10;
+        len += 1;
+    }
+    var rev = ArrayList<u8>.with_capacity(len);
+    while (len > 0) {
+        len -= 1;
+        rev.push(buf[len]);
+    }
+    dst.push_str(String.from_utf8_lossy(rev.as_slice()).view());
+}
+
+/// Owned request metadata captured during HTTP dispatch prior to protocol switch.
+///
+/// SAFETY: Contains only owned `String` / `ArrayList` / `Principal` / `SpanContext` scalars.
+pub struct WsHandshakeInfo impl unsafe Share, unsafe Transfer {
+    pub route_pattern: String;
+    pub remote_addr: String;
+    pub trace_id: String;
+    pub span_context: trace::SpanContext?;
+    pub path_params: ArrayList<QueryParam>;
+    pub query_params: ArrayList<QueryParam>;
+    pub principal: auth::Principal?;
+}
+
+/// Looks up a matched route path parameter on this WebSocket handshake.
+pub fn WsHandshakeInfo.path_param(self: &Self, name: StringView): StringView? from self {
+    return find_param(&self.path_params, name);
+}
+
+/// Looks up a decoded query parameter on this WebSocket handshake.
+pub fn WsHandshakeInfo.query_param(self: &Self, name: StringView): StringView? from self {
+    return find_param(&self.query_params, name);
+}
+
+/// Returns a reference to the authenticated `Principal`, or `AuthError.unauthorized`.
+pub fn WsHandshakeInfo.require_principal(self: &Self): &auth::Principal fails auth::AuthError from self {
+    if let p = &self.principal {
+        return ok(p);
+    }
+    return err(auth::AuthError.unauthorized(.missing_credentials, "Authentication required", ""));
+}
+
+/// Explicit error union for `WsSession` operations separating transport/protocol `WsError` from JSON errors.
+///
+/// SAFETY: Only wraps owned `WsError` / `String`.
+pub enum WsSessionError impl fmt::Describe, advice::IntoHttpError, unsafe Share, unsafe Transfer {
+    ws { inner: WsError },
+    json { detail: String },
+}
+
+/// Human-readable description for `WsSessionError`.
+pub fn WsSessionError.description(self: &Self): StringView {
+    return match self {
+        .ws { inner } => inner.description(),
+        .json { detail } => detail.view(),
+    };
+}
+
+/// Converts `WsSessionError` into RFC 7807 `HttpProblem`.
+pub fn WsSessionError.into_http_problem(self: Self): advice::HttpProblem {
+    match move self {
+        .ws { inner } => {
+            var code: u16 = 400;
+            if (inner.status_code >= 400 && inner.status_code < 600) {
+                code = inner.status_code;
+            } else if (inner.kind == .timeout) {
+                code = 408;
+            } else if (inner.kind == .message_too_large) {
+                code = 413;
+            } else if (inner.kind == .io || inner.kind == .tls || inner.kind == .http2) {
+                code = 502;
+            }
+            return advice::HttpProblem.with_detail(code, "WebSocket Error", inner.description());
+        },
+        .json { detail } => {
+            return advice::HttpProblem.with_detail(400, "WebSocket JSON Error", detail.view());
+        },
+    }
+}
+
+/// Converts `WsSessionError` into RFC 9457 `ProblemDetails`.
+pub fn WsSessionError.to_problem(self: &Self): advice::ProblemDetails {
+    match self {
+        .ws { inner } => {
+            var code: u16 = 400;
+            if (inner.status_code >= 400 && inner.status_code < 600) {
+                code = inner.status_code;
+            } else if (inner.kind == .timeout) {
+                code = 408;
+            } else if (inner.kind == .message_too_large) {
+                code = 413;
+            } else if (inner.kind == .io || inner.kind == .tls || inner.kind == .http2) {
+                code = 502;
+            }
+            return advice::ProblemDetails.new(code, "WebSocket Error")
+                .with_detail(inner.description());
+        },
+        .json { detail } => {
+            return advice::ProblemDetails.new(400, "WebSocket JSON Error")
+                .with_detail(detail.view());
+        },
+    }
+}
+
+/// Per-connection WebSocket session passed to `weft` WS route handlers.
+/// Holds the active `WebSocket`, captured handshake metadata, and optional DI `ServiceScope`.
+pub ref struct WsSession {
+    conn: &mut WebSocket;
+    info: &WsHandshakeInfo;
+    scope: di::ServiceScope?;
+}
+
+/// Borrows the captured handshake metadata.
+pub fn WsSession.handshake(self: &Self): &WsHandshakeInfo from self {
+    return self.info;
+}
+
+/// Returns the authenticated `Principal`, if any.
+pub fn WsSession.principal(self: &Self): &auth::Principal? from self {
+    if let p = &self.handshake().principal {
+        return p;
+    }
+    return null;
+}
+
+/// Looks up a matched path parameter on the upgrade request.
+pub fn WsSession.path_param(self: &Self, name: StringView): StringView? from self {
+    return self.handshake().path_param(name);
+}
+
+/// Looks up a decoded query parameter on the upgrade request.
+pub fn WsSession.query_param(self: &Self, name: StringView): StringView? from self {
+    return self.handshake().query_param(name);
+}
+
+/// Returns the negotiated WebSocket subprotocol, or `null`.
+pub fn WsSession.subprotocol(self: &Self): StringView? from self {
+    return self.conn.subprotocol();
+}
+
+/// Returns true if a Close frame has been sent/received or a fatal protocol error occurred.
+pub fn WsSession.is_closed(self: &Self): bool {
+    return self.conn.is_closed();
+}
+
+/// Returns the peer's Close frame if received.
+pub fn WsSession.received_close(self: &Self): (&CloseFrame)? from self {
+    return self.conn.received_close();
+}
+
+/// Resolves a fresh transient service or owned handle inside this connection's DI scope.
+pub fn WsSession.create<T>(self: &Self): T fails ConfigError {
+    if let sc = &self.scope {
+        return sc.create<T>();
+    }
+    return err(
+        ConfigError.of(
+            .missing_dependency,
+            reflect::type_name<T>(),
+            "no DI ServiceScope attached to WsSession"
+        )
+    );
+}
+
+/// Resolves an `AtomicShared<T>` singleton or scoped service inside this connection's DI scope.
+pub fn WsSession.shared<T>(self: &Self): AtomicShared<T> fails ConfigError {
+    if let sc = &self.scope {
+        return sc.shared<T>();
+    }
+    return err(
+        ConfigError.of(
+            .missing_dependency,
+            reflect::type_name<T>(),
+            "no DI ServiceScope attached to WsSession"
+        )
+    );
+}
+
+/// Borrows a singleton or scoped service `&T` inside this connection's DI scope.
+pub fn WsSession.try_resolve<T>(self: &Self): &T fails ConfigError from self {
+    if let sc = &self.scope {
+        return sc.try_resolve<T>();
+    }
+    return err(
+        ConfigError.of(
+            .missing_dependency,
+            reflect::type_name<T>(),
+            "no DI ServiceScope attached to WsSession"
+        )
+    );
+}
+
+/// Reads the next complete WebSocket `Message` (Text or Binary), or `ok(null)` on clean peer Close.
+pub fn WsSession.recv(self: &mut Self, ctx: &Context): Message? fails WsSessionError {
+    let conn = &mut *self.conn;
+    return match conn.read_message(ctx) {
+        ok(msg) => ok(move msg),
+        err(e) => err(WsSessionError.ws { inner: move e }),
+    };
+}
+
+/// Reads the next complete WebSocket `Message` bounded by `idle` timeout overlaid onto `ctx`.
+pub fn WsSession.recv_idle(self: &mut Self, ctx: &Context, idle: Duration): Message? fails WsSessionError {
+    let idle_ctx = ctx.with_timeout(idle);
+    let conn = &mut *self.conn;
+    return match conn.read_message(&idle_ctx) {
+        ok(msg) => ok(move msg),
+        err(e) => err(WsSessionError.ws { inner: move e }),
+    };
+}
+
+/// Sends a UTF-8 WebSocket text message.
+pub fn WsSession.send_text(self: &mut Self, ctx: &Context, text: StringView) fails WsSessionError {
+    let conn = &mut *self.conn;
+    return match conn.send_text(ctx, text) {
+        ok() => ok(),
+        err(e) => err(WsSessionError.ws { inner: move e }),
+    };
+}
+
+/// Sends a binary WebSocket message.
+pub fn WsSession.send_binary(self: &mut Self, ctx: &Context, data: Slice<u8>) fails WsSessionError {
+    let conn = &mut *self.conn;
+    return match conn.send_binary(ctx, data) {
+        ok() => ok(),
+        err(e) => err(WsSessionError.ws { inner: move e }),
+    };
+}
+
+/// Encodes `value` as compact JSON and sends it as a UTF-8 WebSocket text frame.
+pub fn WsSession.send_json<T: jtyped::Encode>(self: &mut Self, ctx: &Context, value: &T) fails WsSessionError {
+    let text = match jtyped::try_encode<T>(value, Format.compact()) {
+        ok(s) => move s,
+        err(e) => {
+            return err(WsSessionError.json { detail: String.from(e.description()) });
+        },
+    };
+    return self.send_text(ctx, text.view());
+}
+
+/// Receives a WebSocket text frame and decodes it via `std::json::typed::decode<T>`, returning `ok(null)` on Close.
+pub fn WsSession.recv_json<T: jtyped::Decode>(self: &mut Self, ctx: &Context): T? fails WsSessionError {
+    let msg_opt = try self.recv(ctx);
+    let msg = if let m = move msg_opt {
+        move m
+    } else {
+        return ok(null);
+    };
+    match move msg {
+        .text { data } => {
+            return match jtyped::decode<T>(data.view()) {
+                ok(v) => ok(move v),
+                err(je) => err(WsSessionError.json { detail: String.from(je.description()) }),
+            };
+        },
+        .binary { data: _ } => {
+            return err(
+                WsSessionError.json {
+                    detail: String.from("expected UTF-8 text WebSocket frame for JSON message"),
+                }
+            );
+        },
+    }
+}
+
+/// Sends a WebSocket Ping control frame.
+pub fn WsSession.ping(self: &mut Self, ctx: &Context, payload: Slice<u8>) fails WsSessionError {
+    let conn = &mut *self.conn;
+    return match conn.ping(ctx, payload) {
+        ok() => ok(),
+        err(e) => err(WsSessionError.ws { inner: move e }),
+    };
+}
+
+/// Sends a WebSocket Pong control frame.
+pub fn WsSession.pong(self: &mut Self, ctx: &Context, payload: Slice<u8>) fails WsSessionError {
+    let conn = &mut *self.conn;
+    return match conn.pong(ctx, payload) {
+        ok() => ok(),
+        err(e) => err(WsSessionError.ws { inner: move e }),
+    };
+}
+
+/// Sends a WebSocket Close frame with `code` and `reason` and drains peer Close handshake bounded by `ctx`.
+pub fn WsSession.close(
+    self: &mut Self,
+    ctx: &Context,
+    code: u16,
+    reason: StringView
+) fails WsSessionError {
+    let conn = &mut *self.conn;
+    return match conn.close(ctx, code, reason) {
+        ok() => ok(),
+        err(e) => err(WsSessionError.ws { inner: move e }),
+    };
+}
+
+// ----------------------------------------------------------------------------
+// WsRouteConfig & Route Registration
+// ----------------------------------------------------------------------------
+
+/// Handler closure signature boxed for WebSocket route handlers.
+pub type WsRouteHandlerFn = own Fn(&mut WsSession, &Context): void;
+
+/// Route-level configuration for WebSocket endpoints (`ws_route` / `HostBuilder.ws*`).
+///
+/// Origin policy (CSWSH defense, checked before `101`, rejected with `403`):
+/// - default: same-origin. The `Origin` (RFC 6454 serialization) must name the request's own
+///   host and port (`Host` header, or HTTP/2 `:authority`), compared case-insensitively with
+///   default ports (`http`/`ws` 80, `https`/`wss` 443) filled in. The request scheme is not
+///   visible to weft, so a same-host, same-port Origin with the other scheme also passes,
+///   unless `require_secure_origin()` limits same-origin to `https` / `wss` Origins. `HostBuilder`
+///   applies it to every WebSocket route on the App when every listener is TLS
+///   (`WsHostOriginPolicy`), however the route was mounted.
+/// - `ws.allowed_origins` (`with_allowed_origin`): extra origins accepted besides same-origin,
+///   compared in normalized form; the entry `null` accepts the opaque `null` Origin.
+/// - no `Origin` header (non-browser client): accepted unless `require_origin_header()`.
+/// - `Origin: null`, several `Origin` / `Host` headers, or an unparsable Origin: rejected.
+/// - `allow_any_origin()`: no check.
+/// - With an ambient-credential auth scheme registered (cookie session, Basic), any-origin and an
+///   allowlisted `null` are a `ConfigError` unless acknowledged
+///   (`allow_any_origin_with_ambient_auth()` / `ack_ambient_auth_cross_origin()`).
+///
+/// SAFETY: All fields are owned scalars, strings, and `WsServerConfig` (no aliasing/locks).
+pub struct WsRouteConfig impl unsafe Share, unsafe Transfer {
+    pub ws: WsServerConfig;
+    pub is_anonymous: bool;
+    pub auth_required: bool;
+    pub required_schemes: String;
+    pub required_roles: String;
+    pub required_policy: String;
+    pub close_on_shutdown: bool;
+    pub shutdown_close_grace: Duration;
+    pub summary: String;
+    /// Skip the Origin check entirely (opt-out of the same-origin default).
+    pub any_origin: bool;
+    /// Acknowledges an any-origin route (`any_origin` or an allowlisted `null`) on an app with
+    /// ambient-credential auth (cross-site WebSocket hijacking risk).
+    pub ambient_auth_ack: bool;
+    /// Reject upgrades that carry no `Origin` header.
+    pub origin_required: bool;
+    /// Same-origin only for `https` / `wss` Origins (TLS-only deployments).
+    pub secure_origin_required: bool;
+}
+
+/// Creates a default `WsRouteConfig` (inherits default auth policy, same-origin Origin check,
+/// closes with 1001 on shutdown, 2s grace).
+pub fn WsRouteConfig.new(): Self {
+    return WsRouteConfig {
+        ws: WsServerConfig.new(),
+        is_anonymous: false,
+        auth_required: false,
+        required_schemes: String.new(),
+        required_roles: String.new(),
+        required_policy: String.new(),
+        close_on_shutdown: true,
+        shutdown_close_grace: Duration.from_secs(2),
+        summary: String.new(),
+        any_origin: false,
+        ambient_auth_ack: false,
+        origin_required: false,
+        secure_origin_required: false,
+    };
+}
+
+/// Returns a deep copy of this configuration.
+pub fn WsRouteConfig.clone(self: &Self): Self {
+    return clone_ws_route_config(self);
+}
+
+/// Disables the Origin check: any (or no) `Origin` is accepted. Build fails with `ConfigError`
+/// when an ambient-credential auth scheme (cookie session, Basic) is registered; use
+/// `allow_any_origin_with_ambient_auth` there.
+pub fn WsRouteConfig.allow_any_origin(self: Self): Self {
+    var next = move self;
+    next.any_origin = true;
+    return move next;
+}
+
+/// Disables the Origin check even though ambient-credential auth (cookie session, Basic) is
+/// registered. Browsers attach those credentials to cross-site WebSocket handshakes, so any site
+/// can then open an authenticated session (cross-site WebSocket hijacking); use only with
+/// another CSRF defense on the WS protocol.
+pub fn WsRouteConfig.allow_any_origin_with_ambient_auth(self: Self): Self {
+    var next = move self;
+    next.any_origin = true;
+    next.ambient_auth_ack = true;
+    return move next;
+}
+
+/// Acknowledges that an allowlisted opaque `null` Origin (any sandboxed iframe / data: page)
+/// is accepted under ambient-credential auth; same risk as `allow_any_origin_with_ambient_auth`.
+pub fn WsRouteConfig.ack_ambient_auth_cross_origin(self: Self): Self {
+    var next = move self;
+    next.ambient_auth_ack = true;
+    return move next;
+}
+
+/// Counts only `https` / `wss` Origins as same-origin. Use when every listener serving the route
+/// is TLS (`HostBuilder` sets it automatically then): a plaintext page on the same host and
+/// port can only be a network attacker's injection, and would receive `Secure` cookies.
+pub fn WsRouteConfig.require_secure_origin(self: Self): Self {
+    var next = move self;
+    next.secure_origin_required = true;
+    return move next;
+}
+
+/// Rejects upgrades without an `Origin` header (browser-only endpoints).
+pub fn WsRouteConfig.require_origin_header(self: Self): Self {
+    var next = move self;
+    next.origin_required = true;
+    return move next;
+}
+
+/// Appends a supported WebSocket subprotocol token.
+pub fn WsRouteConfig.with_subprotocol(self: Self, proto: StringView): Self fails WsError {
+    var next = move self;
+    next.ws = try (move next.ws).with_subprotocol(proto);
+    return ok(move next);
+}
+
+/// Accepts upgrades whose `Origin` matches `origin` (RFC 6454 serialization, e.g.
+/// `https://app.example.com`), in addition to same-origin requests. `null` accepts the opaque
+/// `null` Origin. Entries are validated at route registration (`ConfigError`).
+pub fn WsRouteConfig.with_allowed_origin(self: Self, origin: StringView): Self fails WsError {
+    var next = move self;
+    next.ws = try (move next.ws).with_allowed_origin(origin);
+    return ok(move next);
+}
+
+/// Sets the maximum accepted incoming single-frame payload size in bytes.
+pub fn WsRouteConfig.with_max_frame_bytes(self: Self, n: usize): Self {
+    var next = move self;
+    next.ws = (move next.ws).with_max_frame_bytes(n);
+    return move next;
+}
+
+/// Sets the maximum accepted reassembled incoming message size in bytes.
+pub fn WsRouteConfig.with_max_message_bytes(self: Self, n: usize): Self {
+    var next = move self;
+    next.ws = (move next.ws).with_max_message_bytes(n);
+    return move next;
+}
+
+/// Marks this WebSocket route as requiring authentication (D11).
+pub fn WsRouteConfig.require_auth(self: Self): Self {
+    var next = move self;
+    next.auth_required = true;
+    next.is_anonymous = false;
+    return move next;
+}
+
+/// Restricts this WebSocket route to specific D11 scheme names (CSV).
+pub fn WsRouteConfig.require_schemes(self: Self, schemes: StringView): Self {
+    var next = move self;
+    next.auth_required = true;
+    next.is_anonymous = false;
+    next.required_schemes = String.from(schemes);
+    return move next;
+}
+
+/// Marks this WebSocket route as requiring all listed roles (CSV).
+pub fn WsRouteConfig.require_role(self: Self, roles: StringView): Self {
+    var next = move self;
+    next.auth_required = true;
+    next.is_anonymous = false;
+    next.required_roles = String.from(roles);
+    return move next;
+}
+
+/// Marks this WebSocket route as requiring the named D11 authorization policy.
+pub fn WsRouteConfig.require_policy(self: Self, policy: StringView): Self {
+    var next = move self;
+    next.auth_required = true;
+    next.is_anonymous = false;
+    next.required_policy = String.from(policy);
+    return move next;
+}
+
+/// Explicitly opts this WebSocket route in/out of anonymous access.
+pub fn WsRouteConfig.allow_anonymous(self: Self, allow: bool): Self {
+    var next = move self;
+    next.is_anonymous = allow;
+    if (allow) {
+        next.auth_required = false;
+    }
+    return move next;
+}
+
+/// Sets the OpenAPI summary for this WebSocket endpoint.
+pub fn WsRouteConfig.with_summary(self: Self, summary: StringView): Self {
+    var next = move self;
+    next.summary = String.from(summary);
+    return move next;
+}
+
+/// Enables/disables sending Close(1001, "server shutting down") when the server Context cancels.
+pub fn WsRouteConfig.with_close_on_shutdown(self: Self, enabled: bool): Self {
+    var next = move self;
+    next.close_on_shutdown = enabled;
+    return move next;
+}
+
+/// Sets the close handshake grace deadline used during server shutdown.
+pub fn WsRouteConfig.with_shutdown_close_grace(self: Self, grace: Duration): Self {
+    var next = move self;
+    next.shutdown_close_grace = grace;
+    return move next;
+}
+
+fn clone_ws_server_config(src: &WsServerConfig): WsServerConfig {
+    var cfg = WsServerConfig.new();
+    var i: usize = 0;
+    while (i < src.subprotocols.len()) {
+        cfg.subprotocols.push(String.from(src.subprotocols[i].view()));
+        i += 1;
+    }
+    i = 0;
+    while (i < src.allowed_origins.len()) {
+        cfg.allowed_origins.push(String.from(src.allowed_origins[i].view()));
+        i += 1;
+    }
+    let eh = src.extra_headers.as_slice();
+    i = 0;
+    while (i < eh.len()) {
+        discard cfg.extra_headers.append(eh[i].name.view(), eh[i].value.view());
+        i += 1;
+    }
+    cfg.max_frame_bytes = src.max_frame_bytes;
+    cfg.max_message_bytes = src.max_message_bytes;
+    cfg.max_fragments = src.max_fragments;
+    return move cfg;
+}
+
+fn clone_ws_route_config(src: &WsRouteConfig): WsRouteConfig {
+    return WsRouteConfig {
+        ws: clone_ws_server_config(&src.ws),
+        is_anonymous: src.is_anonymous,
+        auth_required: src.auth_required,
+        required_schemes: String.from(src.required_schemes.view()),
+        required_roles: String.from(src.required_roles.view()),
+        required_policy: String.from(src.required_policy.view()),
+        close_on_shutdown: src.close_on_shutdown,
+        shutdown_close_grace: src.shutdown_close_grace,
+        summary: String.from(src.summary.view()),
+        any_origin: src.any_origin,
+        ambient_auth_ack: src.ambient_auth_ack,
+        origin_required: src.origin_required,
+        secure_origin_required: src.secure_origin_required,
+    };
+}
+
+fn is_rfc_token_local(s: StringView): bool {
+    let b = s.bytes();
+    if (b.len() == 0) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < b.len()) {
+        let ch = b[i];
+        let is_alnum = (ch >= b'a' && ch <= b'z') || (ch >= b'A' && ch <= b'Z') || (ch >= b'0' && ch <= b'9');
+        let is_sym = ch == b'!' || ch == b'#' || ch == b'$' || ch == b'%' || ch == b'&' || ch == b'\'' || ch == b'*' || ch == b'+' || ch == b'-' || ch == b'.' || ch == b'^' || ch == b'_' || ch == b'`' || ch == b'|' || ch == b'~';
+        if (!is_alnum && !is_sym) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn validate_ws_route_config(pattern: StringView, cfg: &WsRouteConfig): ArrayList<String> fails ConfigError {
+    var i: usize = 0;
+    while (i < cfg.ws.subprotocols.len()) {
+        if (!is_rfc_token_local(cfg.ws.subprotocols[i].view())) {
+            return err(
+                ConfigError.of(
+                    .invalid_route,
+                    pattern,
+                    "invalid WebSocket subprotocol token in WsRouteConfig"
+                )
+            );
+        }
+        i += 1;
+    }
+    var allowed = ArrayList<String>.new();
+    i = 0;
+    while (i < cfg.ws.allowed_origins.len()) {
+        let ov = cfg.ws.allowed_origins[i].view();
+        if (eq_sv(ov, "*")) {
+            return err(
+                ConfigError.of(
+                    .invalid_route,
+                    pattern,
+                    "allowed_origins entry '*' is not an origin; use WsRouteConfig.allow_any_origin()"
+                )
+            );
+        }
+        if (eq_sv(ov, "null")) {
+            allowed.push(String.from("null"));
+            i += 1;
+            continue;
+        }
+        if let norm = normalize_origin(ov) {
+            allowed.push(move norm);
+        } else {
+            return err(
+                ConfigError.of(
+                    .invalid_route,
+                    pattern,
+                    "invalid allowed_origins entry in WsRouteConfig (expected scheme://host[:port])"
+                )
+            );
+        }
+        i += 1;
+    }
+    let eh = cfg.ws.extra_headers.as_slice();
+    i = 0;
+    while (i < eh.len()) {
+        if (!is_valid_header_name(eh[i].name.view()) || !is_valid_header_value(eh[i].value.view())) {
+            return err(
+                ConfigError.of(
+                    .invalid_route,
+                    pattern,
+                    "invalid extra header in WsRouteConfig"
+                )
+            );
+        }
+        i += 1;
+    }
+    return ok(move allowed);
+}
+
+fn has_null_origin_entry(entries: &ArrayList<String>): bool {
+    var i: usize = 0;
+    while (i < entries.len()) {
+        if (eq_sv(entries[i].view(), "null")) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn build_ws_route_meta(cfg: &WsRouteConfig): RouteMeta {
+    var meta = RouteMeta.new();
+    let has_req_auth = cfg.auth_required || !cfg.required_schemes.is_empty() || !cfg.required_roles.is_empty() || !cfg.required_policy.is_empty();
+    if (cfg.is_anonymous && has_req_auth) {
+        meta.set_tag(
+            "auth.conflict",
+            "WsRouteConfig specifies both allow_anonymous and auth requirement"
+        );
+    }
+    if (cfg.is_anonymous) {
+        auth::allow_anonymous(&mut meta);
+    }
+    if (cfg.auth_required || !cfg.required_schemes.is_empty()) {
+        auth::require_auth(&mut meta, cfg.required_schemes.view());
+    }
+    if (!cfg.required_roles.is_empty()) {
+        auth::require_role(&mut meta, cfg.required_roles.view());
+    }
+    if (!cfg.required_policy.is_empty()) {
+        auth::require_policy(&mut meta, cfg.required_policy.view());
+    }
+    meta.set_tag("openapi.ws", "true");
+    if (cfg.any_origin) {
+        meta.set_tag(auth::WS_ANY_ORIGIN_TAG, "any");
+    } else if (has_null_origin_entry(&cfg.ws.allowed_origins)) {
+        meta.set_tag(auth::WS_ANY_ORIGIN_TAG, "null");
+    }
+    if (cfg.ambient_auth_ack) {
+        meta.set_tag(auth::WS_AMBIENT_AUTH_ACK_TAG, "true");
+    }
+    if (!cfg.summary.is_empty()) {
+        meta.set_tag("openapi.summary", cfg.summary.view());
+    }
+    return move meta;
+}
+
+// ----------------------------------------------------------------------------
+// Origin policy (audit #2, CSWSH)
+// ----------------------------------------------------------------------------
+
+/// Host + optional explicit port of an authority (`Host` header or Origin tail), host lowercased.
+struct AuthorityParts {
+    host: String;
+    port: u16?;
+}
+
+fn is_reg_name_byte(ch: u8): bool {
+    let is_alnum = (ch >= b'a' && ch <= b'z') || (ch >= b'A' && ch <= b'Z') || (ch >= b'0' && ch <= b'9');
+    // RFC 3986 reg-name: unreserved / pct-encoded / sub-delims.
+    return is_alnum || ch == b'-' || ch == b'.' || ch == b'_' || ch == b'~' || ch == b'%'
+        || ch == b'!' || ch == b'$' || ch == b'&' || ch == b'\'' || ch == b'(' || ch == b')'
+        || ch == b'*' || ch == b'+' || ch == b',' || ch == b';' || ch == b'=';
+}
+
+fn is_ip_literal_byte(ch: u8): bool {
+    let is_hex = (ch >= b'a' && ch <= b'f') || (ch >= b'A' && ch <= b'F') || (ch >= b'0' && ch <= b'9');
+    return is_hex || ch == b':' || ch == b'.';
+}
+
+fn parse_port(raw: StringView): u16? {
+    let b = raw.bytes();
+    if (b.len() == 0 || b.len() > 5) {
+        return null;
+    }
+    var v: u32 = 0;
+    var i: usize = 0;
+    while (i < b.len()) {
+        if (b[i] < b'0' || b[i] > b'9') {
+            return null;
+        }
+        v = v * 10 + ((b[i] - b'0') as u32);
+        i += 1;
+    }
+    if (v == 0 || v > 65535) {
+        return null;
+    }
+    return v as u16;
+}
+
+/// Parses `host[:port]` (`[v6]` literal allowed). No userinfo, path, query or fragment.
+fn parse_authority(raw: StringView): AuthorityParts? {
+    let b = raw.bytes();
+    if (b.len() == 0) {
+        return null;
+    }
+    var host_end: usize = 0;
+    if (b[0] == b'[') {
+        var j: usize = 1;
+        while (j < b.len() && b[j] != b']') {
+            if (!is_ip_literal_byte(b[j])) {
+                return null;
+            }
+            j += 1;
+        }
+        if (j >= b.len() || j == 1) {
+            return null;
+        }
+        host_end = j + 1;
+    } else {
+        while (host_end < b.len() && b[host_end] != b':') {
+            if (!is_reg_name_byte(b[host_end])) {
+                return null;
+            }
+            host_end += 1;
+        }
+        if (host_end == 0) {
+            return null;
+        }
+    }
+    var port: u16? = null;
+    if (host_end < b.len()) {
+        if (b[host_end] != b':') {
+            return null;
+        }
+        if let p = parse_port(raw.slice(host_end + 1, b.len())) {
+            port = p;
+        } else {
+            return null;
+        }
+    }
+    return AuthorityParts { host: raw.slice(0, host_end).to_ascii_lowercase(), port: port };
+}
+
+fn default_port_for_scheme(scheme: StringView): u16? {
+    if (eq_sv(scheme, "http") || eq_sv(scheme, "ws")) {
+        return 80;
+    }
+    if (eq_sv(scheme, "https") || eq_sv(scheme, "wss")) {
+        return 443;
+    }
+    return null;
+}
+
+/// A parsed tuple origin: lowercased scheme + host, effective port (explicit, else the scheme default).
+struct TupleOrigin {
+    scheme: String;
+    host: String;
+    port: u16?;
+}
+
+fn parse_tuple_origin(raw: StringView): TupleOrigin? {
+    let parts = if let p = raw.split_once("://") { p } else { return null; };
+    let sb = parts.0.bytes();
+    if (sb.len() == 0) {
+        return null;
+    }
+    var i: usize = 0;
+    while (i < sb.len()) {
+        let ch = sb[i];
+        let is_alpha = (ch >= b'a' && ch <= b'z') || (ch >= b'A' && ch <= b'Z');
+        let ok_ch = is_alpha || (i > 0 && ((ch >= b'0' && ch <= b'9') || ch == b'+' || ch == b'-' || ch == b'.'));
+        if (!ok_ch) {
+            return null;
+        }
+        i += 1;
+    }
+    let scheme = parts.0.to_ascii_lowercase();
+    let auth = if let a = parse_authority(parts.1) { move a } else { return null; };
+    var port = auth.port;
+    if (port == null) {
+        port = default_port_for_scheme(scheme.view());
+    }
+    return TupleOrigin { scheme: move scheme, host: move auth.host, port: port };
+}
+
+/// RFC 6454 §6.2 ASCII serialization of `raw` (lowercase scheme / host, default port dropped),
+/// or `null` when `raw` is not a `scheme://host[:port]` origin.
+fn normalize_origin(raw: StringView): String? {
+    let o = if let t = parse_tuple_origin(raw) { move t } else { return null; };
+    var out = String.from(o.scheme.view());
+    out.push_str("://");
+    out.push_str(o.host.view());
+    if let p = o.port {
+        var is_default = false;
+        if let d = default_port_for_scheme(o.scheme.view()) {
+            is_default = d == p;
+        }
+        if (!is_default) {
+            out.push_str(":");
+            push_u16_dec(&mut out, p);
+        }
+    }
+    return move out;
+}
+
+/// Same-origin: the Origin names this request's own authority (single `Host` header; HTTP/2 and
+/// HTTP/3 copy `:authority` into it). The request scheme is not visible here, so the Origin's
+/// scheme only selects the default port when `Host` omits one.
+fn is_same_origin(req: &Request, origin: &TupleOrigin): bool {
+    let hosts = req.headers.get_all("Host");
+    if (hosts.len() != 1) {
+        return false;
+    }
+    let ha = if let a = parse_authority(hosts[0].view()) { move a } else { return false; };
+    if (!eq_sv(ha.host.view(), origin.host.view())) {
+        return false;
+    }
+    var host_port = ha.port;
+    if (host_port == null) {
+        host_port = default_port_for_scheme(origin.scheme.view());
+    }
+    if let op = origin.port {
+        if let hp = host_port {
+            return op == hp;
+        }
+    }
+    return false;
+}
+
+/// Applies the route's Origin policy; returns the rejection reason, or `null` to accept.
+fn check_ws_origin(
+    req: &Request,
+    cfg: &WsRouteConfig,
+    allowed: &ArrayList<String>,
+    host_secure_only: bool
+): String? {
+    if (cfg.any_origin) {
+        return null;
+    }
+    let vals = req.headers.get_all("Origin");
+    if (vals.len() == 0) {
+        if (cfg.origin_required) {
+            return String.from("WebSocket upgrade requires an Origin header");
+        }
+        return null;
+    }
+    if (vals.len() != 1) {
+        return String.from("multiple Origin headers");
+    }
+    let raw = vals[0].view();
+    if (eq_sv(raw, "null")) {
+        if (contains_str(allowed, "null")) {
+            return null;
+        }
+        return String.from("opaque (null) Origin not allowed");
+    }
+    let origin = if let o = parse_tuple_origin(raw) { move o } else { return String.from("malformed Origin header"); };
+    let scheme_ok = !(cfg.secure_origin_required || host_secure_only)
+        || eq_sv(origin.scheme.view(), "https") || eq_sv(origin.scheme.view(), "wss");
+    if (scheme_ok && is_same_origin(req, &origin)) {
+        return null;
+    }
+    if let norm = normalize_origin(raw) {
+        if (contains_str(allowed, norm.view())) {
+            return null;
+        }
+    }
+    return String.from("cross-origin WebSocket upgrade not allowed");
+}
+
+fn contains_str(items: &ArrayList<String>, s: StringView): bool {
+    var i: usize = 0;
+    while (i < items.len()) {
+        if (eq_sv(items[i].view(), s)) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+/// App-wide WebSocket Origin policy, installed as an `App` extension by `HostBuilder.build()`.
+///
+/// `require_secure_origin` (set when every listener is TLS) applies `WsRouteConfig.require_secure_origin()`
+/// to every WebSocket route on the App, however it was mounted (`hb.ws*`, or `ws::ws_route` on
+/// `hb.app()`), checked per upgrade in `dispatch_ws_upgrade`.
+///
+/// SAFETY: Plain `bool`.
+pub struct WsHostOriginPolicy impl unsafe Share, unsafe Transfer {
+    pub require_secure_origin: bool;
+}
+
+/// Per-route state shared by the GET / CONNECT closures: config + normalized origin allowlist.
+///
+/// SAFETY: Owned config and strings only.
+struct WsRouteState impl unsafe Share, unsafe Transfer {
+    cfg: WsRouteConfig;
+    allowed_origins: ArrayList<String>;
+}
+
+/// Helper boxing the route handler + `Share + Transfer` metadata.
+///
+/// SAFETY: Constructed only from `F: Fn(&mut WsSession, &Context): void + Share + Transfer` and `AtomicShared`.
+struct WsHandlerBox impl unsafe Share, unsafe Transfer {
+    call: WsRouteHandlerFn;
+}
+
+fn dispatch_ws_upgrade(
+    ctx: &mut RequestContext,
+    state: &WsRouteState,
+    handler_box: &AtomicShared<WsHandlerBox>,
+    sp_opt: &di::ServiceProvider?
+): Response {
+    ctx.last_stage = .handler;
+    ctx.handler_ran = true;
+    let cfg = &state.cfg;
+
+    // Audit #2 (CSWSH): Origin policy before any upgrade work; rejection never reaches `101`.
+    var host_secure_only = false;
+    if let hp = ctx.app_extension<WsHostOriginPolicy>() {
+        host_secure_only = hp.require_secure_origin;
+    }
+    if let reason = check_ws_origin(&ctx.req, cfg, &state.allowed_origins, host_secure_only) {
+        return Response.problem(403, "Forbidden", reason.view());
+    }
+
+    var sc_opt: trace::SpanContext? = null;
+    if let sc = ops::span_context(&*ctx) {
+        sc_opt = *sc;
+    }
+    var p_opt: auth::Principal? = null;
+    if let p = auth::principal(&*ctx) {
+        p_opt = clone_principal(p);
+    }
+    var info = WsHandshakeInfo {
+        route_pattern: String.from(ctx.route_pattern.view()),
+        remote_addr: String.from(ctx.req.remote_addr.view()),
+        trace_id: String.from(ctx.trace_id.view()),
+        span_context: sc_opt,
+        path_params: clone_params(&ctx.req.path_params),
+        query_params: clone_params(&ctx.req.uri.query),
+        principal: move p_opt,
+    };
+
+    var metrics_opt: ops::OpsMetrics? = null;
+    var svc_version = String.from("0.1.0");
+    if let om = ctx.app_extension<ops::OpsMetrics>() {
+        metrics_opt = om.clone();
+    }
+    if let oc = ctx.app_extension<ops::OpsConfig>() {
+        svc_version = String.from(oc.service_version.view());
+    }
+    // Audit #25: log through the logger installed with ops (one sink, one level), never a
+    // per-connection stderr logger.
+    var logger_opt: jlog::JsonLogger? = null;
+    if let oc = ctx.app_extension<ops::OpsConfig>() {
+        if (oc.log_requests) {
+            logger_opt = ops::installed_logger(&*ctx);
+        }
+    }
+
+    var sp_clone: di::ServiceProvider? = null;
+    if let sp = sp_opt {
+        sp_clone = sp.clone();
+    }
+
+    let close_on_shutdown = cfg.close_on_shutdown;
+    let shutdown_grace = cfg.shutdown_close_grace;
+    let h_ref = handler_box.clone();
+    // weft owns the Origin decision above; std's exact-match allowlist would reject same-origin
+    // and Origin-less clients, so hand std an empty list.
+    var ws_srv_cfg = clone_ws_server_config(&cfg.ws);
+    ws_srv_cfg.allowed_origins.clear();
+
+    return ws_srv::upgrade_or_reject(
+        &ctx.req,
+        move ws_srv_cfg,
+        fn [move info, move h_ref, move sp_clone, move metrics_opt, move svc_version, move logger_opt, move close_on_shutdown, move shutdown_grace](
+            ws_conn: &mut WebSocket,
+            ws_ctx: &Context
+        ) {
+            if let m = &metrics_opt {
+                m.ws_opened();
+            }
+            var span_name = String.from("WS ");
+            span_name.push_str(info.route_pattern.view());
+            let tracer = trace::Tracer.new("weft.http.server", svc_version.view());
+            let parent_ref: &trace::SpanContext? = if let span_ctx = &info.span_context {
+                span_ctx
+            } else {
+                null
+            };
+            var span = tracer.start_span(span_name.view(), parent_ref, .server);
+
+            if let lg = &logger_opt {
+                var fields: jlog::Field[3] = [
+                    jlog::Field.of("route", info.route_pattern.view()),
+                    jlog::Field.of("trace_id", info.trace_id.view()),
+                    jlog::Field.of("remote_addr", info.remote_addr.view()),
+                ];
+                lg.info("ws.open", fields[..]);
+            }
+
+            var scope_opt: di::ServiceScope? = null;
+            if let sp_ref = &sp_clone {
+                scope_opt = sp_ref.create_scope();
+            }
+
+            {
+                var session = WsSession {
+                    conn: &mut *ws_conn,
+                    info: &info,
+                    scope: move scope_opt,
+                };
+                (h_ref.get().call)(&mut session, ws_ctx);
+                if (close_on_shutdown && ws_ctx.is_done() && !session.is_closed()) {
+                    let close_ctx = Context.timeout(shutdown_grace);
+                    discard session.close(&close_ctx, 1001, "server shutting down");
+                }
+            }
+
+            if let m = &metrics_opt {
+                m.ws_closed();
+            }
+
+            var code_str = String.new();
+            var clean_reason = String.new();
+            if let cf = ws_conn.received_close() {
+                if let c = cf.code {
+                    push_u16_dec(&mut code_str, c);
+                }
+                clean_reason = sanitize_log_text(cf.reason.view());
+            }
+            if let lg = &logger_opt {
+                var fields: jlog::Field[4] = [
+                    jlog::Field.of("route", info.route_pattern.view()),
+                    jlog::Field.of("trace_id", info.trace_id.view()),
+                    jlog::Field.of("close_code", code_str.view()),
+                    jlog::Field.of("close_reason", clean_reason.view()),
+                ];
+                lg.info("ws.close", fields[..]);
+            }
+
+            span.set_ok();
+            (move span).end();
+        }
+    );
+}
+
+/// Registers a WebSocket route on `app` accepting both HTTP/1.1 `GET` upgrades and HTTP/2 Extended
+/// `CONNECT` (`RFC 8441`) upgrades with D11 pre-upgrade auth, D12 observability, and DI scope support.
+pub fn ws_route<F: Fn(&mut WsSession, &Context): void + Share + Transfer>(
+    app: &mut App,
+    pattern: StringView,
+    cfg: WsRouteConfig,
+    handler: F
+) fails ConfigError {
+    return ws_route_with_sp<F>(app, pattern, move cfg, null, move handler);
+}
+
+/// Registers a WebSocket route on `app` with an explicit `ServiceProvider` for connection DI scopes.
+pub fn ws_route_with_sp<F: Fn(&mut WsSession, &Context): void + Share + Transfer>(
+    app: &mut App,
+    pattern: StringView,
+    cfg: WsRouteConfig,
+    sp: di::ServiceProvider?,
+    handler: F
+) fails ConfigError {
+    let allowed_origins = try validate_ws_route_config(pattern, &cfg);
+    let boxed_fn: WsRouteHandlerFn = new fn [move handler](s: &mut WsSession, c: &Context) {
+        handler(s, c);
+    };
+    let h_box = AtomicShared.new(WsHandlerBox { call: move boxed_fn });
+    let cfg_get = AtomicShared.new(
+        WsRouteState { cfg: clone_ws_route_config(&cfg), allowed_origins: move allowed_origins }
+    );
+    let cfg_conn = cfg_get.clone();
+    let h_get = h_box.clone();
+    let h_conn = move h_box;
+    let sp_get: di::ServiceProvider? = if let s = &sp { s.clone() } else { null };
+    let sp_conn: di::ServiceProvider? = move sp;
+
+    let meta_get = build_ws_route_meta(&cfg);
+    let meta_conn = build_ws_route_meta(&cfg);
+
+    try app.route_with_meta(
+        .get,
+        pattern,
+        move meta_get,
+        fn [move cfg_get, move h_get, move sp_get](ctx: &mut RequestContext): Response {
+            let sp_ref: &di::ServiceProvider? = if let s = &sp_get { s } else { null };
+            return dispatch_ws_upgrade(ctx, cfg_get.get(), &h_get, sp_ref);
+        }
+    );
+    try app.route_with_meta(
+        .connect,
+        pattern,
+        move meta_conn,
+        fn [move cfg_conn, move h_conn, move sp_conn](ctx: &mut RequestContext): Response {
+            let sp_ref: &di::ServiceProvider? = if let s = &sp_conn { s } else { null };
+            return dispatch_ws_upgrade(ctx, cfg_conn.get(), &h_conn, sp_ref);
+        }
+    );
+    return ok();
+}

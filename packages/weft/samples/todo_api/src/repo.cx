@@ -102,6 +102,11 @@ pub fn TodoRepoState.seed_defaults(self: &Self) {
     );
 }
 
+pub fn TodoRepoState.count(self: &Self): usize {
+    var g = self.inner.lock();
+    return g.get().items.len();
+}
+
 pub fn TodoRepoState.list(self: &Self, page: i32, limit: i32): (usize, ArrayList<Todo>) {
     var g = self.inner.lock();
     let st = g.get();

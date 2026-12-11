@@ -6,6 +6,21 @@ import advice::ErrorAdviceRegistry;
 import advice::ProblemConfig;
 import advice::ProblemDetails;
 import advice::install_error_advice;
+import auth::ApiKeyAuth;
+import auth::AuthError;
+import auth::AuthFilter;
+import auth::AuthRegistry;
+import auth::AuthSchemeBox;
+import auth::BasicAuth;
+import auth::CookieSessionManager;
+import auth::JwtVerifier;
+import auth::JwtVerifyConfig;
+import auth::Principal;
+import auth::install_cookie_session_refresh_middleware;
+import auth::InstalledAuthRegistry;
+import auth::check_auth_registry_extensions;
+import auth::install_shared_auth_registry;
+import auth::register_auth_route_checks;
 import binding::BindingError;
 import config::ConfigBind;
 import config::ConfigBuilder;
@@ -27,6 +42,25 @@ import h3 as weft_h3;
 import negotiate::CodecRegistry;
 import negotiate::NegotiationError;
 import negotiate::install_codec_registry;
+import openapi::OpenApiConfig;
+import openapi::OpenApiRegistry;
+import openapi::OpenApiSchema;
+import openapi::SchemaRegistry;
+import openapi::install_openapi;
+import openapi::mount_openapi_endpoints;
+import ops::HealthCheck;
+import ops::HealthCheckResult;
+import ops::HealthRegistry;
+import ops::OpsConfig;
+import ops::OpsMetricsListenerState;
+import ops::PrometheusMetricStore;
+import ops::OpsMetrics;
+import ops::install_ops;
+import ops::install_ops_with_logger;
+import ops::mount_health_endpoints;
+import ops::mount_metrics_endpoint;
+import proxy::TrustedProxyConfig;
+import proxy::install_trusted_proxies;
 import router::App;
 import router::ConfigError;
 import router::ConfigErrorKind;
@@ -37,11 +71,18 @@ import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::context::CancelSource;
 import std::context::Context;
+import std::context::Reason as ContextReason;
+import ws::WsHostOriginPolicy;
+import ws::WsRouteConfig;
+import ws::WsSession;
+import ws::WsSessionError;
+import ws::ws_route_with_sp;
 import std::http::types::ServerLimits;
 import std::http::h3 as std_h3;
 import std::http::message::Request;
 import std::http::message::Response;
 import std::memory::core as memory;
+import std::log::json_logger as jlog;
 import std::meta;
 import std::net::addr::SocketAddr;
 import std::net::quic;
@@ -97,6 +138,9 @@ pub fn LifecycleHook.paired<
 
 type SectionBinderFn = own Fn(&ConfigSnapshot, &mut ServiceCollection): Result<void, ConfigError>;
 type ControllerMounterFn = own Fn(&mut App, &ServiceProvider): Result<void, ConfigError>;
+type OpenApiSchemaHookFn = own Fn(&mut SchemaRegistry): void;
+/// Third argument: every configured listener is TLS (HTTPS / HTTP/3).
+type WsMounterFn = own Fn(&mut App, &ServiceProvider, bool): Result<void, ConfigError>;
 
 enum ListenerSpec {
     http { addr: SocketAddr },
@@ -123,11 +167,21 @@ pub struct HostBuilder {
     codec_reg: CodecRegistry;
     limits_override: ServerLimits?;
     drain: Duration;
+    drain_grace: Duration;
     hooks: ArrayList<LifecycleHook>;
     section_binders: ArrayList<SectionBinderFn>;
     controller_mounters: ArrayList<ControllerMounterFn>;
+    ws_mounters: ArrayList<WsMounterFn>;
     listener_specs: ArrayList<ListenerSpec?>;
     deferred_errors: ArrayList<ConfigError>;
+    auth_reg: AuthRegistry?;
+    cookie_session_mgr: AtomicShared<CookieSessionManager>?;
+    ops_cfg: OpsConfig?;
+    ops_logger: jlog::JsonLogger?;
+    trusted_proxies: TrustedProxyConfig?;
+    health_reg: HealthRegistry;
+    openapi_cfg: OpenApiConfig?;
+    openapi_schema_hooks: ArrayList<OpenApiSchemaHookFn>;
     built: bool;
 }
 
@@ -136,7 +190,9 @@ pub struct Host {
     cfg_snap: ConfigSnapshot;
     sp: ServiceProvider;
     app_shared: AtomicShared<App>;
+    health_reg: AtomicShared<HealthRegistry>?;
     drain: Duration;
+    drain_grace: Duration;
     hooks: ArrayList<LifecycleHook>;
     bound_http_addrs: ArrayList<SocketAddr>;
     bound_h3_addrs: ArrayList<SocketAddr>;
@@ -159,11 +215,21 @@ pub fn Host.builder(): HostBuilder {
         codec_reg: CodecRegistry.new(),
         limits_override: null,
         drain: Duration.from_secs(10),
+        drain_grace: Duration.from_secs(0),
         hooks: ArrayList<LifecycleHook>.new(),
         section_binders: ArrayList<SectionBinderFn>.new(),
         controller_mounters: ArrayList<ControllerMounterFn>.new(),
+        ws_mounters: ArrayList<WsMounterFn>.new(),
         listener_specs: ArrayList<ListenerSpec?>.new(),
         deferred_errors: ArrayList<ConfigError>.new(),
+        auth_reg: null,
+        cookie_session_mgr: null,
+        ops_cfg: null,
+        ops_logger: null,
+        trusted_proxies: null,
+        health_reg: HealthRegistry.new(),
+        openapi_cfg: null,
+        openapi_schema_hooks: ArrayList<OpenApiSchemaHookFn>.new(),
         built: false,
     };
 }
@@ -412,6 +478,211 @@ pub fn HostBuilder.codecs(self: &mut Self): &mut CodecRegistry from self {
     return &mut self.codec_reg;
 }
 
+// --- M3 Platform Builders (D11 Auth, D12 Ops, D10 OpenAPI, WebSocket) ---
+
+fn with_auth_reg<F: FnOnce(&mut AuthRegistry): void>(hb: &mut HostBuilder, f: F) {
+    if (hb.auth_reg == null) {
+        hb.auth_reg = AuthRegistry.new();
+    }
+    if let r = &mut hb.auth_reg {
+        f(r);
+    }
+}
+
+/// Enables D11 authentication/authorization with the given configured `AuthRegistry`.
+pub fn HostBuilder.enable_auth(self: &mut Self, reg: AuthRegistry): &mut Self from self {
+    self.auth_reg = move reg;
+    return move self;
+}
+
+/// Adds a JWT Bearer verifier scheme (`JwtVerifier`) to the host's D11 `AuthRegistry`.
+pub fn HostBuilder.add_jwt_auth(self: &mut Self, cfg: JwtVerifyConfig): &mut Self from self {
+    match JwtVerifier.new(move cfg) {
+        ok(verifier) => {
+            with_auth_reg(self, fn [move verifier](r: &mut AuthRegistry) {
+                r.add_scheme(move verifier);
+            });
+        },
+        err(e) => {
+            self.deferred_errors.push(move e);
+        },
+    }
+    return move self;
+}
+
+/// Adds an `ApiKeyAuth` scheme to the host's D11 `AuthRegistry`.
+pub fn HostBuilder.add_api_key_auth(self: &mut Self, auth: ApiKeyAuth): &mut Self from self {
+    with_auth_reg(self, fn [move auth](r: &mut AuthRegistry) {
+        r.add_scheme(move auth);
+    });
+    return move self;
+}
+
+/// Adds a `BasicAuth` scheme to the host's D11 `AuthRegistry`.
+pub fn HostBuilder.add_basic_auth(self: &mut Self, auth: BasicAuth): &mut Self from self {
+    with_auth_reg(self, fn [move auth](r: &mut AuthRegistry) {
+        r.add_scheme(move auth);
+    });
+    return move self;
+}
+
+/// Adds an AEAD `CookieSessionManager` to the D11 `AuthRegistry`, injects `AtomicShared<CookieSessionManager>`
+/// in DI, and installs Stage 0 rolling session refresh middleware.
+pub fn HostBuilder.add_cookie_session(self: &mut Self, mgr: CookieSessionManager): &mut Self from self {
+    let shared = AtomicShared.new(move mgr);
+    self.cookie_session_mgr = shared.clone();
+    with_auth_reg(self, fn [move shared](r: &mut AuthRegistry) {
+        r.add_scheme_shared(AuthSchemeBox.from_shared<CookieSessionManager>(move shared));
+    });
+    return move self;
+}
+
+/// Registers a named D11 authorization policy checked by `@RequirePolicy` and validated fail-fast (D7).
+pub fn HostBuilder.add_auth_policy<F: Fn(&Principal, &RequestContext): bool + Share + Transfer>(
+    self: &mut Self,
+    name: StringView,
+    policy: F
+): &mut Self from self {
+    let owned_name = String.from(name);
+    with_auth_reg(self, fn [move owned_name, move policy](r: &mut AuthRegistry) {
+        r.add_policy<F>(owned_name.view(), move policy);
+    });
+    return move self;
+}
+
+/// Enables D12 observability (`OpsMiddleware`, tracing, metrics store, `/health/live`, `/health/ready`, optional `/metrics`).
+pub fn HostBuilder.enable_ops(self: &mut Self, cfg: OpsConfig): &mut Self from self {
+    self.ops_cfg = move cfg;
+    return move self;
+}
+
+/// Sets the logger used for D12 access logs and WebSocket open/close logs (default: JSON to
+/// stderr at `OpsConfig.log_min_level`). Ignored unless `enable_ops` is called.
+pub fn HostBuilder.with_logger(self: &mut Self, logger: jlog::JsonLogger): &mut Self from self {
+    self.ops_logger = move logger;
+    return move self;
+}
+
+/// Opts in to trusted reverse-proxy client addresses: requests whose transport peer is inside
+/// `cfg` get `ctx.req.remote_addr` from the configured forwarding header (`cfg.header`,
+/// rightmost untrusted hop). Installed outermost, so access logs, auth, and rate limits all see the client address.
+pub fn HostBuilder.with_trusted_proxies(self: &mut Self, cfg: TrustedProxyConfig): &mut Self from self {
+    self.trusted_proxies = move cfg;
+    return move self;
+}
+
+/// Registers a typed D12 `HealthCheck` (readiness, liveness, or both).
+pub fn HostBuilder.add_health_check<C: HealthCheck + Share + Transfer>(
+    self: &mut Self,
+    chk: C
+): &mut Self from self {
+    self.health_reg.add_check<C>(move chk);
+    return move self;
+}
+
+/// Registers a functional readiness health check evaluated under bounded `timeout`.
+pub fn HostBuilder.add_ready_check<F: Fn(&Context): HealthCheckResult + Share + Transfer>(
+    self: &mut Self,
+    name: StringView,
+    timeout: Duration,
+    f: F
+): &mut Self from self {
+    self.health_reg.add_ready_fn<F>(name, timeout, move f);
+    return move self;
+}
+
+/// Registers a functional liveness health check evaluated under bounded `timeout`.
+pub fn HostBuilder.add_live_check<F: Fn(&Context): HealthCheckResult + Share + Transfer>(
+    self: &mut Self,
+    name: StringView,
+    timeout: Duration,
+    f: F
+): &mut Self from self {
+    self.health_reg.add_live_fn<F>(name, timeout, move f);
+    return move self;
+}
+
+/// Enables D10 OpenAPI 3.1 document generation and `/openapi.json` (+ optional `/docs` explorer).
+pub fn HostBuilder.enable_openapi(self: &mut Self, cfg: OpenApiConfig): &mut Self from self {
+    self.openapi_cfg = move cfg;
+    return move self;
+}
+
+/// Pre-registers a model schema `T: meta::Record + OpenApiSchema` into `components.schemas`.
+pub fn HostBuilder.openapi_register_schema<T: meta::Record + OpenApiSchema>(
+    self: &mut Self
+): &mut Self from self {
+    let _cap: u8 = 0;
+    self.openapi_schema_hooks.push(
+        new fn [move _cap](reg: &mut SchemaRegistry) {
+            discard _cap;
+            discard reg.register_schema<T>();
+        }
+    );
+    return move self;
+}
+
+/// Pre-registers record `T` (reflected schema) into `components.schemas`, so response bodies of
+/// type `T` (`Json<T>`, `Created<T>`, `NegotiatedJson<T>`) and nested DTO fields resolve to a
+/// `$ref`. Request DTOs and bodies are registered automatically.
+pub fn HostBuilder.openapi_register_record<T: meta::Record>(self: &mut Self): &mut Self from self {
+    let _cap: u8 = 0;
+    self.openapi_schema_hooks.push(
+        new fn [move _cap](reg: &mut SchemaRegistry) {
+            discard _cap;
+            discard reg.register_record<T>();
+        }
+    );
+    return move self;
+}
+
+/// Registers a WebSocket route with default `WsRouteConfig` and per-connection DI `ServiceScope`.
+pub fn HostBuilder.ws<F: Fn(&mut WsSession, &Context): void + Share + Transfer>(
+    self: &mut Self,
+    pattern: StringView,
+    handler: F
+): &mut Self from self {
+    return self.ws_with<F>(pattern, WsRouteConfig.new(), move handler);
+}
+
+/// Registers a WebSocket route with explicit `WsRouteConfig` (subprotocols, origins, auth, shutdown close).
+pub fn HostBuilder.ws_with<F: Fn(&mut WsSession, &Context): void + Share + Transfer>(
+    self: &mut Self,
+    pattern: StringView,
+    cfg: WsRouteConfig,
+    handler: F
+): &mut Self from self {
+    let pat = String.from(pattern);
+    let box_cfg = AtomicShared.new(move cfg);
+    let shared_h = AtomicShared.new(move handler);
+    self.ws_mounters.push(
+        new fn [move pat, move box_cfg, move shared_h](
+            app: &mut App,
+            sp: &ServiceProvider,
+            tls_only: bool
+        ): void fails ConfigError {
+            // Deep copy (every field, incl. the Origin policy); ws_route_with_sp validates it.
+            var cfg_copy = box_cfg.get().clone();
+            // Review S3 #3: with only TLS listeners a plaintext same-host Origin is a network
+            // attacker's injected page, never the app.
+            if (tls_only) {
+                cfg_copy.secure_origin_required = true;
+            }
+            let h_c = shared_h.clone();
+            return ws_route_with_sp(
+                app,
+                pat.view(),
+                move cfg_copy,
+                sp.clone(),
+                fn [move h_c](sess: &mut WsSession, ctx: &Context) {
+                    (h_c.get())(sess, ctx);
+                }
+            );
+        }
+    );
+    return move self;
+}
+
 /// Registers singleton controller `C` (auto-wiring via `@weft::Inject` if not manually registered)
 /// and queues controller endpoint discovery for `build()`.
 pub fn HostBuilder.add_controller<C: meta::Record + Share + Transfer>(
@@ -593,6 +864,24 @@ pub fn HostBuilder.bind_h3(
     return move self;
 }
 
+/// True when at least one listener is configured and none is plaintext HTTP.
+fn HostBuilder.all_listeners_tls(self: &Self): bool {
+    if (self.listener_specs.is_empty()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < self.listener_specs.len()) {
+        if let spec = &self.listener_specs[i] {
+            match spec {
+                .http { addr: _ } => { return false; },
+                _ => {},
+            }
+        }
+        i += 1;
+    }
+    return true;
+}
+
 /// Returns `true` if at least one HTTP/HTTPS/H3 listener has been configured on `self`.
 pub fn HostBuilder.has_listeners(self: &Self): bool {
     return !self.listener_specs.is_empty();
@@ -601,6 +890,15 @@ pub fn HostBuilder.has_listeners(self: &Self): bool {
 /// Sets the graceful shutdown drain timeout (default `10s`).
 pub fn HostBuilder.with_drain_timeout(self: &mut Self, d: Duration): &mut Self from self {
     self.drain = d;
+    return move self;
+}
+
+/// Sets the shutdown grace window (default `0`): once the run context is done, readiness flips
+/// to `503` at once while listeners keep accepting and serving for `d`, so load balancers see
+/// the failing probe and stop routing before the listeners close. The drain timeout
+/// (`with_drain_timeout`) starts after the grace window.
+pub fn HostBuilder.with_drain_grace(self: &mut Self, d: Duration): &mut Self from self {
+    self.drain_grace = d;
     return move self;
 }
 
@@ -667,6 +965,37 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
         self.app_inner = memory::replace(&mut self.app_inner, App.new()).with_limits(lim);
     }
 
+    // 3.5. Prepare M3 singletons in DI before ServiceProvider.build().
+    var health_raw = memory::replace(&mut self.health_reg, HealthRegistry.new());
+    if let oc = &self.ops_cfg {
+        health_raw.set_probe_budget(oc.max_probe_budget);
+        health_raw.set_cache_ttl(oc.health_cache_ttl);
+    }
+    let shared_health = AtomicShared.new(move health_raw);
+    discard self.svcs.try_add_singleton_shared<HealthRegistry>(shared_health.clone());
+
+    let csm_opt = memory::replace(&mut self.cookie_session_mgr, null);
+    if let csm = &csm_opt {
+        discard self.svcs.try_add_singleton_shared<CookieSessionManager>(csm.clone());
+    }
+
+    var shared_auth_opt: AtomicShared<AuthRegistry>? = null;
+    if let ar = memory::replace(&mut self.auth_reg, null) {
+        let sa = AtomicShared.new(move ar);
+        discard self.svcs.try_add_singleton_shared<AuthRegistry>(sa.clone());
+        shared_auth_opt = move sa;
+    }
+
+    var prom_store_opt: AtomicShared<PrometheusMetricStore>? = null;
+    if let oc = &self.ops_cfg {
+        discard self.svcs.try_add_singleton_instance<OpsConfig>(oc.clone());
+        if (oc.metrics_enabled) {
+            let store = AtomicShared.new(PrometheusMetricStore.new(oc.max_metric_series));
+            discard self.svcs.try_add_singleton_shared<PrometheusMetricStore>(store.clone());
+            prom_store_opt = move store;
+        }
+    }
+
     // 4. Build and validate DI container + eagerly initialize singletons.
     let provider = try memory::replace(&mut self.svcs, ServiceCollection.new()).build();
 
@@ -680,8 +1009,9 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
         }
     );
 
-    // 5.5. Register default BindingError & NegotiationError advice if not overridden and install
-    // D5 ErrorAdviceRegistry, D4 FilterRegistry, and D8 CodecRegistry BEFORE controller mounting.
+    // 5.5. Register default BindingError, NegotiationError, AuthError, and WsSessionError advice
+    // if not overridden, wire AuthFilter + AuthRegistry when enabled, and install registries BEFORE
+    // controller mounting.
     if (!self.advice_reg.has<BindingError>()) {
         self.advice_reg.handle<BindingError>(
             fn(e: &BindingError, _ctx: &RequestContext): ProblemDetails {
@@ -696,6 +1026,35 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
             }
         );
     }
+    if (!self.advice_reg.has<AuthError>()) {
+        self.advice_reg.handle_response<AuthError>(
+            fn(e: &AuthError, ctx: &RequestContext): Response {
+                return e.to_response(ctx);
+            }
+        );
+    }
+    if (!self.advice_reg.has<WsSessionError>()) {
+        self.advice_reg.handle<WsSessionError>(
+            fn(e: &WsSessionError, _ctx: &RequestContext): ProblemDetails {
+                return e.to_problem();
+            }
+        );
+    }
+    if let sa = move shared_auth_opt {
+        install_shared_auth_registry(&mut self.app_inner, move sa);
+    }
+    // A raw AtomicShared<AuthRegistry> (or a second registry) set via hb.app() is not enforced.
+    try check_auth_registry_extensions(&self.app_inner);
+    if (self.app_inner.get_extension<InstalledAuthRegistry>() != null
+        || self.app_inner.get_extension<AuthRegistry>() != null) {
+        // Any registry (add_*_auth, or install_auth_registry / set_extension via hb.app()) gets
+        // exactly one global AuthFilter; a registry without the filter would serve @Authorize open.
+        discard self.filter_reg.ensure_global<AuthFilter>(AuthFilter {});
+    } else {
+        // No auth configured: without a check, an @Authorize / @Require* route would start and
+        // serve unprotected (no AuthFilter). Validate against an empty registry so D7 rejects it.
+        register_auth_route_checks(&mut self.app_inner, AtomicShared.new(AuthRegistry.new()));
+    }
     install_error_advice(
         &mut self.app_inner,
         memory::replace(&mut self.advice_reg, ErrorAdviceRegistry.new(ProblemConfig.default()))
@@ -708,6 +1067,65 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
         &mut self.app_inner,
         memory::replace(&mut self.codec_reg, CodecRegistry.new())
     );
+    if let csm = move csm_opt {
+        install_cookie_session_refresh_middleware(&mut self.app_inner, move csm);
+    }
+
+    // 5.6. Install D12 OpsMiddleware outermost (prepended after DI scope middleware) and attach
+    // PrometheusMetricStore ListenerGuard lifecycle hooks when metrics are enabled.
+    let ops_cfg_opt = memory::replace(&mut self.ops_cfg, null);
+    var prom_endpoint_store: AtomicShared<PrometheusMetricStore>? = null;
+    if let st = &prom_store_opt {
+        prom_endpoint_store = st.clone();
+    }
+    var combined_hooks = ArrayList<LifecycleHook>.new();
+    if let store = move prom_store_opt {
+        let lst_start = AtomicShared.new(OpsMetricsListenerState.new(move store));
+        let lst_stop = lst_start.clone();
+        combined_hooks.push(
+            LifecycleHook.paired(
+                "weft-ops-metrics",
+                fn [move lst_start](_sp: &ServiceProvider, _ctx: &Context): void fails ConfigError {
+                    lst_start.get().start();
+                    return ok();
+                },
+                fn [move lst_stop](_sp: &ServiceProvider, _ctx: &Context) {
+                    lst_stop.get().stop();
+                }
+            )
+        );
+    }
+    if let oc = &ops_cfg_opt {
+        if let lg = memory::replace(&mut self.ops_logger, null) {
+            let logger_opt: jlog::JsonLogger? = if (oc.log_requests) { move lg } else { null };
+            install_ops_with_logger(
+                &mut self.app_inner,
+                oc.clone(),
+                OpsMetrics.new(oc.service_version.view()),
+                move logger_opt
+            );
+        } else {
+            install_ops(&mut self.app_inner, oc.clone());
+        }
+    }
+    // Prepended after ops so it runs first: every later stage sees the resolved client address.
+    if let tp = memory::replace(&mut self.trusted_proxies, null) {
+        install_trusted_proxies(&mut self.app_inner, move tp);
+    }
+
+    // 5.7. Initialize OpenApiRegistry extension & pre-registered custom schemas BEFORE controllers mount.
+    let oa_cfg_opt = memory::replace(&mut self.openapi_cfg, null);
+    if let oac = move oa_cfg_opt {
+        install_openapi(&mut self.app_inner, move oac);
+        if let oa_reg = self.app_inner.get_extension_mut<OpenApiRegistry>() {
+            var si: usize = 0;
+            while (si < self.openapi_schema_hooks.len()) {
+                let hook = &self.openapi_schema_hooks[si];
+                hook(&mut oa_reg.schemas);
+                si += 1;
+            }
+        }
+    }
 
     // 6. Mount all registered singleton and scoped controllers.
     var mi: usize = 0;
@@ -715,6 +1133,32 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
         let mounter = &self.controller_mounters[mi];
         try mounter(&mut self.app_inner, &provider);
         mi += 1;
+    }
+
+    // 6.1. Mount WebSocket routes.
+    let tls_only = self.all_listeners_tls();
+    if (tls_only) {
+        // App-wide: also covers routes mounted on `hb.app()` via `ws::ws_route`.
+        self.app_inner.set_extension<WsHostOriginPolicy>(WsHostOriginPolicy { require_secure_origin: true });
+    }
+    var wi: usize = 0;
+    while (wi < self.ws_mounters.len()) {
+        let wm = &self.ws_mounters[wi];
+        try wm(&mut self.app_inner, &provider, tls_only);
+        wi += 1;
+    }
+
+    // 6.2. Mount D12 health and metrics endpoints.
+    if let oc = &ops_cfg_opt {
+        try mount_health_endpoints(&mut self.app_inner, shared_health.clone(), oc);
+        if let store = move prom_endpoint_store {
+            try mount_metrics_endpoint(&mut self.app_inner, move store, oc);
+        }
+    }
+
+    // 6.3. Mount D10 OpenAPI spec and optional /docs UI AFTER all routes are registered.
+    if (self.app_inner.get_extension<OpenApiRegistry>() != null) {
+        try mount_openapi_endpoints(&mut self.app_inner);
     }
 
     // 7. Wrap App and enforce D7 eager route/binding/template validation BEFORE socket binding.
@@ -817,14 +1261,29 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
         li += 1;
     }
 
-    let hooks_out = memory::replace(&mut self.hooks, ArrayList<LifecycleHook>.new());
+    var hooks_out = move combined_hooks;
+    var user_hooks = memory::replace(&mut self.hooks, ArrayList<LifecycleHook>.new());
+    // Preserve registration order when appending user hooks after M3 ops hooks.
+    var rev_tmp = ArrayList<LifecycleHook>.new();
+    while (!user_hooks.is_empty()) {
+        if let hk = user_hooks.pop() {
+            rev_tmp.push(move hk);
+        }
+    }
+    while (!rev_tmp.is_empty()) {
+        if let hk = rev_tmp.pop() {
+            hooks_out.push(move hk);
+        }
+    }
     let has_any = !bound_listeners.is_empty();
     return ok(
         Host {
             cfg_snap: move snap,
             sp: move provider,
             app_shared: move app_shared,
+            health_reg: move shared_health,
             drain: self.drain,
+            drain_grace: self.drain_grace,
             hooks: move hooks_out,
             bound_http_addrs: move bound_http,
             bound_h3_addrs: move bound_h3,
@@ -944,6 +1403,54 @@ pub fn Host.run_start_hooks(self: &mut Self, ctx: &Context) fails ConfigError {
 }
 
 fn Host.run_listeners_core(self: &mut Self, ctx: &Context) fails ConfigError {
+    let drain_hook = if let hr = &self.health_reg {
+        let hr_c = hr.clone();
+        ctx.on_done(fn [move hr_c](_r: ContextReason) {
+            hr_c.get().mark_draining();
+        })
+    } else {
+        Context.none().on_done(fn(_r: ContextReason) {})
+    };
+
+    // D12 drain_grace (audit #8): with a grace window the listeners serve under their own
+    // scope. A watcher waits for `ctx` (cancel or deadline), flips readiness to draining, keeps
+    // serving for `drain_grace`, then cancels the listener scope; the drain timeout follows.
+    let grace = self.drain_grace;
+    let serve_src = CancelSource.new();
+    let watch_src = CancelSource.child_of(ctx);
+    let stopping = AtomicShared.new(Atomic<bool>.new(false));
+    var serve_ctx = ctx.clone();
+    var watcher: thread::JoinHandle<i32>? = null;
+    if (!grace.is_zero()) {
+        let watch_ctx = watch_src.context();
+        let serve_wait = serve_src.context();
+        let serve_cancel = serve_src.canceller();
+        let stop_flag = stopping.clone();
+        let hr_opt: AtomicShared<HealthRegistry>? = if let hr = &self.health_reg { hr.clone() } else { null };
+        match thread::Builder.new().name("weft-drain-grace").start(
+            fn [move watch_ctx, move serve_wait, move serve_cancel, move stop_flag, move hr_opt, move grace](): i32 {
+                discard watch_ctx.wait(null);
+                if (!stop_flag.get().load_explicit(.acquire)) {
+                    if let hr = &hr_opt {
+                        hr.get().mark_draining();
+                    }
+                    // Returns early when the listeners already stopped (serve scope cancelled).
+                    discard serve_wait.wait(grace);
+                }
+                serve_cancel.cancel();
+                return 0;
+            }
+        ) {
+            ok(h) => {
+                watcher = move h;
+                serve_ctx = serve_src.context();
+            },
+            err(_) => {
+                // No watcher thread: serve under `ctx` directly (no grace window).
+            },
+        }
+    }
+
     var taken = ArrayList<BoundListener>.new();
     var li: usize = 0;
     while (li < self.listeners.len()) {
@@ -959,7 +1466,7 @@ fn Host.run_listeners_core(self: &mut Self, ctx: &Context) fails ConfigError {
     var run_err: ConfigError? = null;
     if (taken.len() == 1) {
         if let single = taken.pop() {
-            match serve_bound_listener(&self.app_shared, move single, ctx, self.drain) {
+            match serve_bound_listener(&self.app_shared, move single, &serve_ctx, self.drain) {
                 ok() => {},
                 err(e) => {
                     run_err = move e;
@@ -967,7 +1474,7 @@ fn Host.run_listeners_core(self: &mut Self, ctx: &Context) fails ConfigError {
             }
         }
     } else if (taken.len() > 1) {
-        let child_src = CancelSource.child_of(ctx);
+        let child_src = CancelSource.child_of(&serve_ctx);
         let shared_err = AtomicShared.new(Mutex<ConfigError?>.new(null));
         var handles = ArrayList<thread::JoinHandle<i32>>.new();
         var spawn_failed = false;
@@ -1039,9 +1546,18 @@ fn Host.run_listeners_core(self: &mut Self, ctx: &Context) fails ConfigError {
         }
     }
 
+    stopping.get().store_explicit(true, .release);
+    watch_src.cancel();
+    serve_src.cancel();
+    if let w = move watcher {
+        discard (move w).join();
+    }
+
     if let err_out = move run_err {
+        discard move drain_hook;
         return err(move err_out);
     }
+    discard move drain_hook;
     return ok();
 }
 
@@ -1064,6 +1580,9 @@ pub fn Host.run_listeners_only(self: &mut Self, ctx: &Context) fails ConfigError
 /// Executes all `on_stop` hooks in reverse registration order under a bounded teardown deadline
 /// (`idempotent` if already stopped or rolled back).
 pub fn Host.run_stop_hooks(self: &mut Self) {
+    if let hr = &self.health_reg {
+        hr.get().mark_draining();
+    }
     if (!self.hooks_started || self.hooks_stopped) {
         return;
     }

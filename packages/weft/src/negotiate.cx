@@ -7,6 +7,8 @@ module negotiate;
 import advice::IntoActionResult;
 import advice::ProblemDetails;
 import advice::respond_problem;
+import describe::ResponseShape;
+import describe::ResponseShapes;
 import router::App;
 import router::RequestContext;
 import std::collection::ArrayList;
@@ -733,6 +735,11 @@ pub interface Negotiable {
     fn render_html_fragment(self: &Self): String {
         return default_html_escape_pre(self.render_plain_text().view());
     }
+
+    /// Type of the JSON representation for OpenAPI documentation (`null` → undescribed body).
+    fn openapi_json_type(): TypeId? {
+        return null;
+    }
 }
 
 /// Adapter allowing any `Encode + Describe` struct to be returned inside `Negotiated<NegotiatedJson<T>>`
@@ -758,6 +765,10 @@ pub fn NegotiatedJson.encode_json_bytes(self: &Self): ArrayList<u8> fails String
 
 pub fn NegotiatedJson.render_plain_text(self: &Self): String {
     return String.from(self.value.description());
+}
+
+pub fn NegotiatedJson.openapi_json_type(): TypeId? {
+    return reflect::type_id<T>();
 }
 
 // --- CodecRegistry & Representation Selection ---
@@ -1208,6 +1219,19 @@ fn render_with_ctx<T: Negotiable>(
     }
     let default_reg = CodecRegistry.new();
     return default_reg.render_negotiated<T>(accept_hdr, value);
+}
+
+/// Documents `200 OK` in the default representations (JSON typed via `T.openapi_json_type()`,
+/// `text/plain`, `text/html`) plus `406` problem. Runtime status (`with_status` / `created`) is not
+/// statically known; document it with `@ResponseDoc`.
+pub fn Negotiated.describe_action_result(out: &mut ResponseShapes) {
+    out.add(
+        ResponseShape.new(200, "OK")
+            .with_type_id("application/json", T.openapi_json_type())
+            .with_text("text/plain")
+            .with_text("text/html")
+    );
+    out.add(ResponseShape.new(406, "Not Acceptable").with_problem());
 }
 
 pub fn Negotiated.into_action_result(

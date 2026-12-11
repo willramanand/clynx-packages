@@ -38,6 +38,11 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 
 - [ ] G0.4 Linux (+ later macOS) CI for cairn: no `.github/workflows` today → F2-class breaks go unseen. Also loosen
       the exact clang `23.1.1` pin to an accepted patch range (or a documented override); write the Linux build doc.
+- [ ] G0.6 Borrowck (found weft M3 S3, 2026-12-11): `&mut` method call straight through a `&mut` field of a `&mut Self`
+      ref struct fails `E0902: reference liveness could not be established`; explicit reborrow compiles. Repro:
+      `ref struct Session { conn: &mut Conn; }` + `fn Session.bump(self: &mut Self): i32 { let v = self.conn.bump(); return v; }`
+      → E0902; `let c = &mut *self.conn; return c.bump();` OK; field write `self.conn.n += 1` OK. Workaround in
+      `packages/weft/src/ws.cx` (`WsSession`).
 
 ## G1 — std: cross-cutting foundations
 
@@ -62,6 +67,9 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 - [x] G2.3 `std::encoding::toml` (the manifest format; typed decode like `json::typed`). (`5646664c9`)
 - [x] G2.4 `std::encoding::{base32, pem}`; html / xml escape primitives. (`17719fe2d`)
 - [x] G2.5 `std::archive::{tar, zip}` (reader / writer, zip-slip + bomb bounds, uses compress). (`836d7249b`)
+- [ ] G2.6 `std::encoding::escape::escape_js_string` (found weft M3 S4): JS string-literal escape safe inside an inline
+      HTML `<script>` (`\`, quotes, `<` `>` `&`, C0 + DEL, U+2028 / U+2029 -> `\uXXXX`; UTF-8 kept). weft carries
+      `openapi::js_string_escape` until then; swap it for the std call + drop the local copy.
 
 ## G3 — std: net + security
 
@@ -69,10 +77,51 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 - [x] G3.2 `std::http::websocket` (RFC 6455 client + server upgrade on `std::http::server` Exchange; RFC 8441 over h2). (`d546cf216`)
 - [x] G3.3 `std::net::dns`: resolver for SRV / TXT / MX / CAA, system config, timeouts (beyond `resolve_host`). (`e8d6495a0`)
 - [x] G3.4 `std::net::smtp` client (STARTTLS, AUTH) + MIME message builder. (`9c636dbd9`)
+- [ ] G3.5 WebSocket graceful close after cancel (found weft M3 S3): H1 read-timeout / cancel kills socket; needs
+      half-close + cancel-safe reads (G5.1). On HTTP/1.1 (TCP + TLS) a cancelled read fires
+      `stream_abort_hook` (`std/net/tcp.cx`: `CancelIoEx` + `shutdown(SD_BOTH)` / `SHUT_RDWR`) → write half gone, server
+      can't send Close(1001) on shutdown; peer sees EOF. H2 upgraded streams only wake waiters → fine. Fix: keep the
+      write half of an upgraded stream open after a cancelled read, or std server sends Close(1001) itself. Then flip
+      `STD_H1_CANCEL_KEEPS_WRITE_HALF` in `packages/weft/tests/m3_ws.cx`. Blocks weft todo_api server-push feed (pull
+      until then).
+- [ ] G3.6 `std::http::message::Request` exposes scheme / is-secure (found weft M3 S3): std drops `:scheme` and has no
+      TLS flag, so weft's WS same-origin check can't tell `http` from `https` per request (falls back to
+      "every listener TLS" → https/wss Origins only). Per-request flag → exact RFC 6454 tuple compare, mixed hosts too.
 
 ## G4 — std: terminal
 
 - [x] G4.1 `std::term`: is_terminal, size, raw mode, ANSI / VT styles, Windows console VT enable. TUI framework = pkg. (`78f7ea2ef`)
+
+## G5 — std: async serving (user 2026-12-11: real std fix right after weft M3, no stopgap)
+
+- [ ] G5.0 G0.5 first: std snapshot accepts async units (build-time A/B).
+- [ ] G5.A Async v2 (user 2026-12-11; language still infant → fix model before the server builds on it). Core kept
+      (stackless poll state machines, drop = cancel, borrowing ops). Design doc first: cairn
+      `docs/architecture/async.md` (manual ch26 cites it; missing). Items, each w/ compiler tests + manual:
+      1. Structured concurrency: scoped task groups, join, select; children can't outlive parent → borrow parent
+         data, no `Send` / owned-only bound.
+      2. Ambient cancel: task carries `std::context::Context`, checked at every await; explicit `&Context` stays for
+         sync code. Rename `task::Context` (poll cx) → kill name clash.
+      3. Async cleanup: `async defer` / async drop for linear resources (TLS close_notify, sql cancel, ws close);
+         Context cancel = graceful, drop = abort.
+      4. Lift E0209 (frame borrow across await): op immovable after first poll, compiler-tracked, no `Pin` in API.
+         Measure frequency in weft / async_sql first.
+      5. Fill not-yets: async fn in interfaces, async generators (streams), recursive async (boxed), async
+         closures, `async fn main`.
+      6. Reactor: per-reactor timer heap (drop Windows ~63-handle cap per pending deadline); completion IO later.
+      Supersedes cairn `http-design-review.md` R3 (sync handler pool + opt-in async) → record why there.
+- [ ] G5.1 `std::http` server rework → ONE async-native server (user 2026-12-11: no consumers yet → replace, never two
+      impls). Design doc first (cairn `docs/architecture/http-async-server.md`). Every transport (h1 plain + TLS, h2,
+      h3, websocket) runs on per-core shards: one `LocalExecutor` per shard over its reactor (futures need no `Send`).
+      One handler interface (async); a plain fn handler = ready future. Blocking work → `task::spawn_blocking`; the
+      existing slow-runner handoff stays as safety net (shard core moves to a spare thread if a poll blocks).
+      Async body read / write, `task::spawn_local`, `std::context` at every await, Exchange keeps ctx (supersedes A0
+      #1). Old thread / sync transport deleted. Work-stealing MT executor only if benches show idle cores. Gate:
+      quiet-window bench new vs current server (plaintext, json, ~50 ms DB-bound @ ~10k conns: threads, RSS, p99) →
+      no regression on CPU-bound paths, win on IO-bound; full http test suite ported; Linux + Windows. Weft D14 ports
+      onto it (weft = only user). Server = one impl (industry norm: Kestrel, hyper, Go net/http). Client = keep BOTH
+      blocking `Client` + new async client (industry-expected pair: scripts / CLIs vs servers), sharing one
+      sans-IO protocol core.
 
 ## P — first-party packages (this repo)
 
@@ -125,6 +174,8 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 3. **Resume weft + syn on the post-sweep std:** weft M0 E2–E4 (skeleton + move, E3, E4) → rest of weft; syn S6–S8
    (v0.1) → M2+. Built against new std types from the start (context, diag, x509, toml, ...) → less to migrate.
 4. sql split (warp + drivers), incl. `std::context` threading through sql. G0 toolchain separately.
+   - **Then knot (user 2026-12-11):** once warp completes, build `knot` next and move weft `auth.cx` JWT / JOSE into
+     it (weft depends on knot).
 5. **M — consumer migration (user 2026-12-09): after the G1–G4 sweep + std reworks (vocabulary, context, sql split)
    land, bring every consumer to the new designs + standards.** One crew step per repo / package, own worktree.
    - Scope: vortex-crux, veyl, rhift, and every package in this repo (weft, syn, warp + drivers, any later pkg).

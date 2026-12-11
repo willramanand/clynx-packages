@@ -1,0 +1,1238 @@
+module test_m3_openapi;
+
+// M3 S4: OpenAPI 3.1 document generation + /openapi.json + /docs.
+// Covers document validity, schema constraints, $ref recursion, hidden inputs, security
+// emission, determinism, anonymous docs under require_auth_by_default, docs escaping / CSP
+// (audit #9), pre-built spec bytes + ETag (audit #15) and typed response shapes (audit #24).
+
+import std::collection::ArrayList;
+import std::crypto::sha2;
+import std::encoding::base64;
+import std::fmt;
+import std::http;
+import std::http::message::Response;
+import std::io;
+import std::io::stream::Write;
+import std::json::document;
+import std::json::typed::Decode;
+import std::json::typed::Encode;
+import std::string::String;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::validate;
+import weft;
+import weft::advice;
+import weft::auth;
+import weft::auth::CookieSessionConfig;
+import weft::auth::CookieSessionManager;
+import weft::auth::JwtVerifyConfig;
+import weft::auth::JwtVerifyKey;
+import weft::auth::Principal;
+import weft::binding;
+import weft::controller as ctrl;
+import weft::di;
+import weft::filter;
+import weft::filter::FilterRegistry;
+import weft::host::HostBuilder;
+import weft::openapi;
+import weft::openapi::DocsUi;
+import weft::openapi::OpenApiConfig;
+import weft::router::RequestContext;
+import weft::router::RouteMeta;
+import weft::testkit::TestServer;
+
+fn sv_eq(a: StringView, b: StringView): bool {
+    return a.byte_len() == b.byte_len() && a.starts_with(b);
+}
+
+fn contains(hay: StringView, needle: StringView): bool {
+    let h = hay.bytes();
+    let n = needle.bytes();
+    if (n.len() == 0) {
+        return true;
+    }
+    if (n.len() > h.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i + n.len() <= h.len()) {
+        var j: usize = 0;
+        while (j < n.len() && h[i + j] == n[j]) {
+            j += 1;
+        }
+        if (j == n.len()) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn fail(label: StringView) {
+    discard io::stderr().write_str("m3_openapi failure: ");
+    discard io::stderr().write_str(label);
+    discard io::stderr().write_str("\n");
+    assert(false, "m3_openapi assertion failed");
+}
+
+fn check(cond: bool, label: StringView) {
+    if (!cond) {
+        fail(label);
+    }
+}
+
+// --- Docs UI escaping + CSP (audit #9) ---
+
+/// Title with non-ASCII text and a `</script>` breakout attempt.
+const HOSTILE_TITLE: StringView = "Café ☕ </script><script>alert(1)</script>";
+
+fn docs_server(cfg: OpenApiConfig): TestServer {
+    let shared = AtomicShared.new(move cfg);
+    match TestServer.configure(fn [move shared](hb: &mut HostBuilder) {
+        discard hb.enable_openapi(shared.get().clone());
+    }).start() {
+        ok(s) => { return move s; },
+        err(ce) => {
+            discard io::stderr().write_str(ce.detail.view());
+            fail("docs server start");
+            return docs_server(OpenApiConfig.default());
+        },
+    }
+}
+
+fn test_docs_html_escapes_title_keeps_utf8() {
+    var srv = docs_server(OpenApiConfig.new(HOSTILE_TITLE, "1.0.0").with_docs_path("/docs"));
+    var cli = srv.client();
+    let r = cli.get("/docs").send();
+    discard r.assert_ok().assert_content_type("text/html");
+    let body = r.text();
+    check(contains(body, "<title>Café ☕ &lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title>"), "docs: title html-escaped, UTF-8 kept");
+    check(!contains(body, "</script><script>alert"), "docs: no raw </script> breakout");
+    check(!contains(body, "Caf?"), "docs: non-ASCII not mangled to ?");
+    // Builtin explorer: inline script/style pinned by hash, never 'unsafe-inline'.
+    discard r.assert_header_contains("Content-Security-Policy", "script-src 'sha256-");
+    discard r.assert_header_contains("Content-Security-Policy", "style-src 'sha256-");
+    discard r.assert_header_contains("Content-Security-Policy", "frame-ancestors 'none'");
+    if let csp = r.headers.get("Content-Security-Policy") {
+        check(!contains(csp, "unsafe-inline"), "builtin docs CSP: no unsafe-inline");
+    } else {
+        fail("docs: CSP header missing");
+    }
+    // The spec JSON carries the title verbatim (JSON-escaped by the writer, not mangled).
+    let spec = cli.get("/openapi.json").send();
+    discard spec.assert_ok();
+    match document::parse(spec.text()) {
+        ok(doc) => {
+            if let t = doc.root().pointer("/info/title").as_str() {
+                check(sv_eq(t, HOSTILE_TITLE), "spec: info.title verbatim");
+            } else {
+                fail("spec: info.title missing");
+            }
+        },
+        err(_) => { fail("spec: parse"); },
+    }
+    srv.shutdown();
+}
+
+fn test_swagger_docs_csp_hashes_inline_script() {
+    var srv = docs_server(
+        OpenApiConfig.new("Swagger", "1.0.0")
+            .with_docs_path("/docs")
+            .with_docs_ui(.swagger_cdn)
+            .with_cdn_url("https://cdn.example.test/swagger-ui")
+            .with_cdn_integrity(PIN_JS, PIN_CSS)
+    );
+    var cli = srv.client();
+    let r = cli.get("/docs").send();
+    discard r.assert_ok();
+    discard r.assert_header_contains("Content-Security-Policy", "script-src https://cdn.example.test 'sha256-");
+    if let csp = r.headers.get("Content-Security-Policy") {
+        check(!contains(csp, "script-src https://cdn.example.test 'unsafe-inline'"), "swagger CSP: script not unsafe-inline");
+    }
+    check(contains(r.text(), "SwaggerUIBundle({url:'/openapi.json'"), "swagger: spec url literal");
+    srv.shutdown();
+}
+
+// --- CDN Subresource Integrity (review S1) ---
+
+const PIN_JS: StringView = "sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC";
+const PIN_CSS: StringView = "sha384-Sx8T3dMqxbGiUj5O0qBcl1iGr9Gr0eXYbLwtM+dVJm3ZzOGr2VKd5o5aZ8m9mHAy";
+
+/// Starts a docs server with `cfg`; returns the startup `ConfigError` detail, or null (and
+/// shuts the server down) when it starts.
+fn docs_start_error(cfg: OpenApiConfig): String? {
+    let shared = AtomicShared.new(move cfg);
+    match TestServer.configure(fn [move shared](hb: &mut HostBuilder) {
+        discard hb.enable_openapi(shared.get().clone());
+    }).start() {
+        ok(s) => {
+            var srv = move s;
+            srv.shutdown();
+            return null;
+        },
+        err(ce) => { return String.from(ce.detail.view()); },
+    }
+}
+
+fn cdn_cfg(ui: DocsUi): OpenApiConfig {
+    return OpenApiConfig.new("Cdn", "1.0.0")
+        .with_docs_path("/docs")
+        .with_docs_ui(ui)
+        .with_cdn_url("https://cdn.example.test/ui");
+}
+
+fn expect_sri_error(cfg: OpenApiConfig, label: StringView) {
+    if let d = docs_start_error(move cfg) {
+        discard move d;
+    } else {
+        fail(label);
+    }
+}
+
+fn test_cdn_docs_require_sri() {
+    // Unpinned CDN script / stylesheet -> ConfigError at startup.
+    if let d = docs_start_error(cdn_cfg(.swagger_cdn)) {
+        check(contains(d.view(), "Subresource Integrity"), "swagger unpinned: SRI error detail");
+    } else {
+        fail("swagger_cdn without integrity accepted");
+    }
+    expect_sri_error(cdn_cfg(.scalar_cdn), "scalar_cdn without integrity accepted");
+    expect_sri_error(cdn_cfg(.swagger_cdn).with_cdn_integrity(PIN_JS, ""), "swagger_cdn without css pin accepted");
+    // Malformed SRI metadata is rejected even with the opt-out.
+    expect_sri_error(cdn_cfg(.swagger_cdn).with_cdn_integrity("md5-abc", PIN_CSS), "md5 pin accepted");
+    expect_sri_error(cdn_cfg(.swagger_cdn).with_cdn_integrity("sha384-", PIN_CSS), "empty hash accepted");
+    expect_sri_error(cdn_cfg(.swagger_cdn).with_cdn_integrity(PIN_JS, "sha384-ab\" onload=\"x"), "attribute breakout accepted");
+    expect_sri_error(cdn_cfg(.scalar_cdn).with_cdn_integrity("sha384-abc ", "").allow_unpinned_cdn(), "trailing space accepted");
+
+    // Explicit opt-out: no integrity attributes.
+    var unpinned = docs_server(cdn_cfg(.swagger_cdn).allow_unpinned_cdn());
+    var ucli = unpinned.client();
+    let ur = ucli.get("/docs").send();
+    discard ur.assert_ok();
+    check(!contains(ur.text(), "integrity="), "allow_unpinned_cdn: no integrity attribute");
+    unpinned.shutdown();
+
+    // Pinned Swagger: both assets carry integrity + crossorigin.
+    var sw = docs_server(cdn_cfg(.swagger_cdn).with_cdn_integrity(PIN_JS, PIN_CSS));
+    var scli = sw.client();
+    let sr = scli.get("/docs").send();
+    discard sr.assert_ok();
+    var want_css = String.from("/swagger-ui.css\" integrity=\"");
+    want_css.push_str(PIN_CSS);
+    want_css.push_str("\" crossorigin=\"anonymous\">");
+    check(contains(sr.text(), want_css.view()), "swagger: css integrity + crossorigin");
+    var want_js = String.from("/swagger-ui-bundle.js\" integrity=\"");
+    want_js.push_str(PIN_JS);
+    want_js.push_str("\" crossorigin=\"anonymous\"></script>");
+    check(contains(sr.text(), want_js.view()), "swagger: js integrity + crossorigin");
+    sw.shutdown();
+
+    // Pinned Scalar: one script, css pin not needed; multiple hashes allowed.
+    var multi = String.from(PIN_JS);
+    multi.push_str(" sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg==");
+    var sc = docs_server(cdn_cfg(.scalar_cdn).with_cdn_integrity(multi.view(), ""));
+    var ccli = sc.client();
+    let cr = ccli.get("/docs").send();
+    discard cr.assert_ok();
+    var want_sc = String.from("<script src=\"https://cdn.example.test/ui\" integrity=\"");
+    want_sc.push_str(multi.view());
+    want_sc.push_str("\" crossorigin=\"anonymous\"></script>");
+    check(contains(cr.text(), want_sc.view()), "scalar: js integrity + crossorigin");
+    sc.shutdown();
+}
+
+fn unpinned_cdn(url: StringView): OpenApiConfig {
+    return OpenApiConfig.new("Cdn", "1.0.0")
+        .with_docs_path("/docs")
+        .with_docs_ui(.scalar_cdn)
+        .with_cdn_url(url)
+        .allow_unpinned_cdn();
+}
+
+/// The cdn_url origin is copied into the CSP: its authority must be host chars + `:port` only.
+fn test_cdn_url_strict_authority() {
+    expect_sri_error(unpinned_cdn("https://*.example.test/ui"), "cdn_url wildcard host accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test;script-src/ui"), "cdn_url ; in authority accepted");
+    expect_sri_error(unpinned_cdn("https://a.test,https:/ui"), "cdn_url , in authority accepted");
+    expect_sri_error(unpinned_cdn("https://user@cdn.example.test/ui"), "cdn_url userinfo accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test:/ui"), "cdn_url empty port accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test:84a3/ui"), "cdn_url non-digit port accepted");
+    expect_sri_error(unpinned_cdn("https://.example.test/ui"), "cdn_url leading dot accepted");
+    expect_sri_error(unpinned_cdn("https:///ui"), "cdn_url empty host accepted");
+    check(docs_start_error(unpinned_cdn("https://cdn.example.test:8443/ui/x.js")) == null, "cdn_url host:port rejected");
+    check(docs_start_error(unpinned_cdn("https://10.0.0.1/ui")) == null, "cdn_url IPv4 rejected");
+    // Raw value is validated (no trim): whitespace / control bytes anywhere -> ConfigError.
+    expect_sri_error(unpinned_cdn("  https://cdn.example.test/ui"), "cdn_url leading spaces accepted");
+    expect_sri_error(unpinned_cdn("\n\nhttps://cdn.example.test/ui"), "cdn_url leading LF accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test/ui\n"), "cdn_url trailing LF accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test/ui "), "cdn_url trailing space accepted");
+    expect_sri_error(unpinned_cdn("\thttps://cdn.example.test/ui"), "cdn_url leading tab accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test/u\ri"), "cdn_url inner CR accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test/u i"), "cdn_url inner space accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test/u\u{7f}i"), "cdn_url DEL accepted");
+    // Port range 1..65535.
+    expect_sri_error(unpinned_cdn("https://cdn.example.test:99999/ui"), "cdn_url port 99999 accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test:65536/ui"), "cdn_url port 65536 accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test:0/ui"), "cdn_url port 0 accepted");
+    expect_sri_error(unpinned_cdn("https://cdn.example.test:00000/ui"), "cdn_url port 00000 accepted");
+    check(docs_start_error(unpinned_cdn("https://cdn.example.test:65535/ui")) == null, "cdn_url port 65535 rejected");
+    check(docs_start_error(unpinned_cdn("https://cdn.example.test:1/ui")) == null, "cdn_url port 1 rejected");
+}
+
+/// Every accepted CDN config serves /docs with a CSP whose script-src is exactly the origin.
+fn expect_cdn_csp(cfg: OpenApiConfig, origin: StringView, label: StringView) {
+    var srv = docs_server(move cfg);
+    var cli = srv.client();
+    let r = cli.get("/docs").send();
+    discard r.assert_ok();
+    if let csp = r.headers.get("Content-Security-Policy") {
+        // Exact origin, then end of the source (Scalar: `;`) or a hash pin (Swagger: ` 'sha256-`).
+        var want_end = String.from("script-src ");
+        want_end.push_str(origin);
+        var want_hash = String.from(want_end.view());
+        want_end.push_str(";");
+        want_hash.push_str(" 'sha256-");
+        check(contains(csp, want_end.view()) || contains(csp, want_hash.view()), label);
+        check(contains(csp, "default-src 'none'"), label);
+    } else {
+        fail(label);
+    }
+    srv.shutdown();
+}
+
+fn test_cdn_docs_always_have_csp() {
+    expect_cdn_csp(cdn_cfg(.swagger_cdn).with_cdn_integrity(PIN_JS, PIN_CSS), "https://cdn.example.test", "csp: swagger pinned");
+    expect_cdn_csp(cdn_cfg(.scalar_cdn).with_cdn_integrity(PIN_JS, ""), "https://cdn.example.test", "csp: scalar pinned");
+    expect_cdn_csp(unpinned_cdn("https://cdn.example.test/ui"), "https://cdn.example.test", "csp: scalar unpinned");
+    expect_cdn_csp(unpinned_cdn("https://cdn.example.test:8443/ui/x.js"), "https://cdn.example.test:8443", "csp: host:port");
+    expect_cdn_csp(unpinned_cdn("https://cdn.example.test:65535/ui"), "https://cdn.example.test:65535", "csp: max port");
+    expect_cdn_csp(unpinned_cdn("https://10.0.0.1/ui"), "https://10.0.0.1", "csp: IPv4");
+    expect_cdn_csp(unpinned_cdn("https://cdn.example.test?v=1"), "https://cdn.example.test", "csp: query, no path");
+}
+
+// --- CSP hashes == served inline bodies (review S5) ---
+
+fn find_from(hay: StringView, needle: StringView, from: usize): usize? {
+    let h = hay.bytes();
+    let n = needle.bytes();
+    var i = from;
+    while (i + n.len() <= h.len()) {
+        var j: usize = 0;
+        while (j < n.len() && h[i + j] == n[j]) {
+            j += 1;
+        }
+        if (j == n.len()) {
+            return i;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+/// Bodies of every attribute-less `<tag>...</tag>` element in `html` (inline script / style).
+fn inline_bodies(html: StringView, open: StringView, close: StringView): ArrayList<String> {
+    var out = ArrayList<String>.new();
+    var pos: usize = 0;
+    while (true) {
+        if let start = find_from(html, open, pos) {
+            let body_start = start + open.byte_len();
+            if let end = find_from(html, close, body_start) {
+                out.push(String.from_utf8_lossy(html.bytes()[body_start..end]));
+                pos = end + close.byte_len();
+            } else {
+                fail("unterminated inline element");
+                return move out;
+            }
+        } else {
+            return move out;
+        }
+    }
+    return move out;
+}
+
+/// Asserts the CSP pins each inline body by its sha256 (computed here, independent of weft).
+fn check_csp_pins(csp: StringView, bodies: &ArrayList<String>, label: StringView) {
+    var i: usize = 0;
+    while (i < bodies.len()) {
+        let digest = sha2::sha256(bodies[i].view().bytes());
+        var src = String.from("'sha256-");
+        src.push_str(base64::encode(&digest[..]).view());
+        src.push('\'');
+        if (!contains(csp, src.view())) {
+            discard io::stderr().write_str("  missing CSP source: ");
+            discard io::stderr().write_str(src.view());
+            discard io::stderr().write_str("\n");
+            fail(label);
+        }
+        i += 1;
+    }
+}
+
+fn test_docs_csp_hashes_match_served_bodies() {
+    var cfgs = ArrayList<OpenApiConfig>.new();
+    cfgs.push(OpenApiConfig.new(HOSTILE_TITLE, "1.0.0").with_docs_path("/docs").with_description("d <b>"));
+    cfgs.push(
+        OpenApiConfig.new("Swagger", "1.0.0")
+            .with_docs_path("/docs")
+            .with_spec_path("/api/o'pen.json")
+            .with_docs_ui(.swagger_cdn)
+            .with_cdn_url("https://cdn.example.test/swagger-ui")
+            .with_cdn_integrity(PIN_JS, PIN_CSS)
+    );
+    var ci: usize = 0;
+    while (ci < cfgs.len()) {
+        var srv = docs_server(cfgs[ci].clone());
+        var cli = srv.client();
+        let r = cli.get("/docs").send();
+        discard r.assert_ok();
+        var csp = String.new();
+        if let c = r.headers.get("Content-Security-Policy") {
+            csp = String.from(c);
+        } else {
+            fail("docs: CSP header missing");
+        }
+        check(!contains(csp.view(), "script-src 'unsafe-inline'"), "CSP: inline script not unsafe-inline");
+        let scripts = inline_bodies(r.text(), "<script>", "</script>");
+        check(scripts.len() == 1, "docs: one inline script");
+        check_csp_pins(csp.view(), &scripts, "CSP pins served inline <script> body");
+        let styles = inline_bodies(r.text(), "<style>", "</style>");
+        if (ci == 0) {
+            check(styles.len() == 1, "builtin docs: one inline style");
+        }
+        check_csp_pins(csp.view(), &styles, "CSP pins served inline <style> body");
+        srv.shutdown();
+        ci += 1;
+    }
+}
+
+fn test_js_string_escape() {
+    let raw = "é\u{2028}x\u{2029}</script>'\"\\\u{1}\u{7f}&";
+    let esc = openapi::js_string_escape(raw);
+    check(
+        sv_eq(esc.view(), "é\\u2028x\\u2029\\u003C/script\\u003E\\u0027\\u0022\\\\\\u0001\\u007F\\u0026"),
+        "js_string_escape: UTF-8 kept, terminators / markup / quotes / controls escaped"
+    );
+    check(sv_eq(openapi::js_string_escape("/api/v1/openapi.json").view(), "/api/v1/openapi.json"), "js_string_escape: plain path unchanged");
+    check(sv_eq(openapi::js_string_escape("日本語").view(), "日本語"), "js_string_escape: CJK unchanged");
+}
+
+// --- /openapi.json serving (audit #15) ---
+
+fn test_spec_endpoint_bytes_etag() {
+    var srv = docs_server(OpenApiConfig.new("Etag", "2.0.0"));
+    var cli = srv.client();
+    let r1 = cli.get("/openapi.json").send();
+    discard r1.assert_ok().assert_header("Content-Type", "application/json");
+    discard r1.assert_header("Cache-Control", "no-cache");
+    discard r1.assert_header("X-Content-Type-Options", "nosniff");
+    var etag = String.new();
+    if let e = r1.headers.get("ETag") {
+        etag = String.from(e);
+    } else {
+        fail("spec: ETag missing");
+    }
+    check(etag.view().starts_with("\""), "spec: strong quoted ETag");
+    let r2 = cli.get("/openapi.json").send();
+    discard r2.assert_ok();
+    check(sv_eq(r1.text(), r2.text()), "spec: identical bytes across requests");
+    if let e2 = r2.headers.get("ETag") {
+        check(sv_eq(e2, etag.view()), "spec: stable ETag");
+    }
+    let r3 = cli.get("/openapi.json").header("If-None-Match", etag.view()).send();
+    discard r3.assert_status(304);
+    check(r3.text().byte_len() == 0, "spec: 304 has no body");
+    let r4 = cli.get("/openapi.json").header("If-None-Match", "\"other\"").send();
+    discard r4.assert_ok();
+    // `*` matches any current representation (RFC 9110 13.1.2).
+    let r5 = cli.get("/openapi.json").header("If-None-Match", "*").send();
+    discard r5.assert_status(304);
+    // Weak comparison + list: W/"<etag>" inside a list still revalidates.
+    var list = String.from("\"a\", W/");
+    list.push_str(etag.view());
+    list.push_str(", \"b\"");
+    let r6 = cli.get("/openapi.json").header("If-None-Match", list.view()).send();
+    discard r6.assert_status(304);
+    if let e6 = r6.headers.get("ETag") {
+        check(sv_eq(e6, etag.view()), "spec: 304 repeats ETag");
+    } else {
+        fail("spec: 304 without ETag");
+    }
+    let r7 = cli.get("/openapi.json").header("If-None-Match", "\"a\", W/\"b\"").send();
+    discard r7.assert_ok();
+    // HEAD: same headers as GET (the wire servers drop the body; in-memory testkit keeps it).
+    let rh = cli.request(.head, "/openapi.json").send();
+    discard rh.assert_ok().assert_header("Content-Type", "application/json");
+    if let eh = rh.headers.get("ETag") {
+        check(sv_eq(eh, etag.view()), "spec: HEAD ETag == GET ETag");
+    } else {
+        fail("spec: HEAD without ETag");
+    }
+    let rh304 = cli.request(.head, "/openapi.json").header("If-None-Match", etag.view()).send();
+    discard rh304.assert_status(304);
+    srv.shutdown();
+}
+
+// --- Catalog fixture: constraints, $ref recursion, hidden inputs, security, response shapes ---
+
+const JWT_FILL: u8 = 0x5a;
+const COOKIE_FILL: u8 = 0x6b;
+
+fn bytes_of(fill: u8, n: usize): ArrayList<u8> {
+    var out = ArrayList<u8>.with_capacity(n);
+    var i: usize = 0;
+    while (i < n) {
+        out.push(fill);
+        i += 1;
+    }
+    return move out;
+}
+
+fn jwt_cfg(): JwtVerifyConfig {
+    let raw = bytes_of(JWT_FILL, 32);
+    match JwtVerifyKey.hs256(raw.as_slice()) {
+        ok(k) => { return JwtVerifyConfig.new().with_key(null, move k); },
+        err(_) => {
+            fail("hs256 key construction");
+            return JwtVerifyConfig.new();
+        },
+    }
+}
+
+fn session_mgr(): CookieSessionManager {
+    let key = bytes_of(COOKIE_FILL, 32);
+    match CookieSessionManager.new(
+        CookieSessionConfig.new().with_cookie_name("weft_session").with_allow_insecure_http(true),
+        "k1",
+        key.as_slice()
+    ) {
+        ok(m) => { return move m; },
+        err(_) => {
+            fail("CookieSessionManager.new");
+            return session_mgr();
+        },
+    }
+}
+
+/// Custom scheme documented as an `apiKey` in the query string (ApiKeyAuth itself documents its
+/// header form only).
+struct QueryKeyScheme impl auth::AuthScheme, unsafe Share, unsafe Transfer {
+    unused: bool;
+}
+
+fn QueryKeyScheme.scheme_name(self: &Self): StringView {
+    discard self;
+    return "QueryKey";
+}
+
+fn QueryKeyScheme.challenge_header(self: &Self): StringView {
+    discard self;
+    return "QueryKey";
+}
+
+fn QueryKeyScheme.security_info(self: &Self): auth::AuthSchemeInfo {
+    discard self;
+    return auth::AuthSchemeInfo {
+        kind: .api_key_query,
+        name: String.from("QueryKey"),
+        param_name: String.from("key"),
+        bearer_format: String.new(),
+        ambient: false,
+    };
+}
+
+fn QueryKeyScheme.authenticate(self: &Self, ctx: &RequestContext): auth::AuthResult {
+    discard self;
+    discard ctx;
+    return .absent;
+}
+
+struct CatalogSvc impl di::InjectField {
+    pub label: String;
+}
+
+struct Item impl Decode, Encode, fmt::Describe {
+    pub id: i64;
+    pub name: String;
+}
+
+fn Item.description(self: &Self): StringView {
+    return self.name.view();
+}
+
+struct CreateItem impl Decode, Encode, validate::Validate {
+    @validate::Length { min: 2, max: 32 }
+    pub name: String;
+    @validate::Range { min: 1, max: 100 }
+    pub qty: i64;
+    @validate::Positive
+    pub price: i64;
+    @validate::OneOf { values: "red|green" }
+    pub color: String;
+    @binding::Pattern { regex: "^[a-z0-9-]+$", message: "must be slug" }
+    pub slug: String;
+    pub note: String?;
+}
+
+fn CreateItem.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
+    discard self;
+    discard &*out;
+}
+
+struct TreeNode impl Decode, Encode, validate::Validate {
+    pub label: String;
+    pub children: ArrayList<TreeNode>;
+}
+
+fn TreeNode.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
+    discard self;
+    discard &*out;
+}
+
+struct ShowInput impl binding::BindFromRequest {
+    @binding::FromRoute
+    pub id: i64;
+    @binding::FromServices
+    pub svc: AtomicShared<CatalogSvc>;
+    @binding::FromPrincipal
+    pub me: Principal?;
+}
+
+struct FileInput impl binding::BindFromRequest {
+    @binding::FromRoute
+    pub rest: String;
+}
+
+@ctrl::Controller { prefix: "/items" }
+@auth::Authorize { schemes: "" }
+struct CatalogCtrl {}
+
+@ctrl::Get { path: "/{id}" }
+@auth::AllowAnonymous
+pub fn CatalogCtrl.show(self: &Self, ctx: &mut RequestContext, input: ShowInput): ctrl::Json<Item> {
+    discard self;
+    discard &*ctx;
+    return ctrl::Json<Item>.ok(Item { id: input.id, name: String.from(input.svc.get().label.view()) });
+}
+
+@ctrl::Post { path: "" }
+pub fn CatalogCtrl.create(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput, body: CreateItem): ctrl::Created<Item> {
+    discard self;
+    discard &*ctx;
+    discard _q;
+    return ctrl::Created<Item>.new("/items/1", Item { id: 1, name: move body.name });
+}
+
+@ctrl::Delete { path: "/{id}" }
+@auth::RequireRole { roles: "admin" }
+pub fn CatalogCtrl.remove(self: &Self, ctx: &mut RequestContext, input: ShowInput): ctrl::NoContent {
+    discard self;
+    discard &*ctx;
+    discard move input;
+    return ctrl::NoContent {};
+}
+
+@ctrl::Get { path: "/{id}/maybe" }
+@auth::AllowAnonymous
+pub fn CatalogCtrl.maybe(self: &Self, ctx: &mut RequestContext, input: ShowInput): Result<ctrl::Json<Item>, advice::HttpProblem> {
+    discard self;
+    discard &*ctx;
+    return ok(ctrl::Json<Item>.ok(Item { id: input.id, name: String.from("m") }));
+}
+
+@ctrl::Get { path: "/hello" }
+@auth::AllowAnonymous
+pub fn CatalogCtrl.hello(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput): String {
+    discard self;
+    discard &*ctx;
+    discard _q;
+    return String.from("hi");
+}
+
+@ctrl::Get { path: "/{id}/neg" }
+@auth::AllowAnonymous
+pub fn CatalogCtrl.neg(self: &Self, ctx: &mut RequestContext, input: ShowInput): weft::Negotiated<weft::NegotiatedJson<Item>> {
+    discard self;
+    discard &*ctx;
+    return weft::Negotiated<weft::NegotiatedJson<Item>>.ok(
+        weft::NegotiatedJson<Item>.new(Item { id: input.id, name: String.from("n") })
+    );
+}
+
+@ctrl::Post { path: "/tree" }
+@auth::AllowAnonymous
+pub fn CatalogCtrl.tree(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput, body: TreeNode): Response {
+    discard self;
+    discard &*ctx;
+    discard _q;
+    discard move body;
+    return Response.text(200, "ok");
+}
+
+@ctrl::Get { path: "/files/{*rest}" }
+@auth::AllowAnonymous
+pub fn CatalogCtrl.file(self: &Self, ctx: &mut RequestContext, input: FileInput): Response {
+    discard self;
+    discard &*ctx;
+    return Response.text(200, input.rest.view());
+}
+
+@ctrl::Get { path: "/secret" }
+@openapi::HideFromDocs
+pub fn CatalogCtrl.secret(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput): Response {
+    discard self;
+    discard &*ctx;
+    discard _q;
+    return Response.text(200, "s");
+}
+
+@ctrl::Controller { prefix: "/internal" }
+@openapi::HideFromDocs
+@auth::AllowAnonymous
+struct InternalCtrl {}
+
+@ctrl::Get { path: "/x" }
+pub fn InternalCtrl.x(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput): Response {
+    discard self;
+    discard &*ctx;
+    discard _q;
+    return Response.text(200, "x");
+}
+
+fn configure_catalog(hb: &mut HostBuilder, require_by_default: bool) {
+    var reg = auth::AuthRegistry.new();
+    reg.require_auth_by_default = require_by_default;
+    reg.add_scheme(QueryKeyScheme { unused: false });
+    discard hb.enable_auth(move reg);
+    discard hb.add_jwt_auth(jwt_cfg());
+    discard hb.add_api_key_auth(auth::ApiKeyAuth.new());
+    match auth::BasicAuth.new("weft", fn(u: StringView, p: Slice<u8>): Principal? {
+        discard u;
+        discard p;
+        return null;
+    }) {
+        ok(b) => { discard hb.add_basic_auth(move b); },
+        err(_) => { fail("BasicAuth.new"); },
+    }
+    discard hb.add_cookie_session(session_mgr());
+    discard hb.services().add_singleton_instance<CatalogSvc>(CatalogSvc { label: String.from("svc") });
+    discard hb.enable_openapi(OpenApiConfig.new("Catalog", "1.2.3").with_docs_path("/docs"));
+    discard hb.openapi_register_record<Item>();
+    discard hb.add_controller<CatalogCtrl>();
+    discard hb.add_controller<InternalCtrl>();
+}
+
+fn catalog_server(require_by_default: bool): TestServer {
+    match TestServer.configure(fn [move require_by_default](hb: &mut HostBuilder) {
+        configure_catalog(hb, require_by_default);
+    }).start() {
+        ok(s) => { return move s; },
+        err(ce) => {
+            discard io::stderr().write_str(ce.detail.view());
+            fail("catalog server start");
+            return catalog_server(require_by_default);
+        },
+    }
+}
+
+fn fetch_spec(srv: &mut TestServer): String {
+    var cli = srv.client();
+    let r = cli.get("/openapi.json").send();
+    discard r.assert_ok();
+    return String.from(r.text());
+}
+
+fn sec_has(reqs: document::Value, key: StringView): bool {
+    var i: usize = 0;
+    while (i < reqs.len()) {
+        if (!is_missing(reqs.at(i).get(key))) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn check_str(v: document::Value, want: StringView, label: StringView) {
+    if let s = v.as_str() {
+        if (!sv_eq(s, want)) {
+            discard io::stderr().write_str("  got: ");
+            discard io::stderr().write_str(s);
+            discard io::stderr().write_str("\n");
+            fail(label);
+        }
+    } else {
+        fail(label);
+    }
+}
+
+fn check_i64(v: document::Value, want: i64, label: StringView) {
+    if let n = v.as_i64() {
+        check(n == want, label);
+    } else {
+        fail(label);
+    }
+}
+
+fn is_missing(v: document::Value): bool {
+    return v.kind() == .missing;
+}
+
+fn has_param(params: document::Value, name: StringView): bool {
+    var i: usize = 0;
+    while (i < params.len()) {
+        if let n = params.at(i).get("name").as_str() {
+            if (sv_eq(n, name)) {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn test_spec_validity_and_schemas() {
+    var srv = catalog_server(false);
+    let text = fetch_spec(&mut srv);
+    srv.shutdown();
+    match document::parse(text.view()) {
+        ok(doc) => {
+            let root = doc.root();
+            // Top-level validity (OpenAPI 3.1.0 + JSON Schema 2020-12 dialect).
+            check_str(root.get("openapi"), "3.1.0", "openapi = 3.1.0");
+            check_str(root.get("jsonSchemaDialect"), "https://spec.openapis.org/oas/3.1/dialect/base", "jsonSchemaDialect");
+            check_str(root.get("info").get("title"), "Catalog", "info.title");
+            check_str(root.get("info").get("version"), "1.2.3", "info.version");
+            let paths = root.get("paths");
+            check(!is_missing(paths.get("/items/{id}")), "paths has /items/{id}");
+            // Catch-all route documented with an OpenAPI template, not `{*rest}`.
+            check(!is_missing(paths.get("/items/files/{rest}").get("get")), "wildcard path key -> {rest}");
+            check(!contains(text.view(), "{*"), "no {* in spec");
+            check(has_param(paths.get("/items/files/{rest}").get("get").get("parameters"), "rest"), "wildcard path param documented");
+            // Body constraints.
+            let ci = root.get("components").get("schemas").get("CreateItem");
+            let props = ci.get("properties");
+            check_i64(props.get("name").get("minLength"), 2, "@Length -> minLength");
+            check_i64(props.get("name").get("maxLength"), 32, "@Length -> maxLength");
+            check_i64(props.get("qty").get("minimum"), 1, "@Range -> minimum");
+            check_i64(props.get("qty").get("maximum"), 100, "@Range -> maximum");
+            check_i64(props.get("price").get("exclusiveMinimum"), 0, "@Positive -> exclusiveMinimum 0");
+            check_str(props.get("color").get("enum").at(0), "red", "@OneOf -> enum[0]");
+            check_str(props.get("color").get("enum").at(1), "green", "@OneOf -> enum[1]");
+            check_str(props.get("slug").get("pattern"), "^[a-z0-9-]+$", "@Pattern -> pattern");
+            var req_name = false;
+            var req_note = false;
+            let req = ci.get("required");
+            var ri: usize = 0;
+            while (ri < req.len()) {
+                if let r = req.at(ri).as_str() {
+                    if (sv_eq(r, "name")) { req_name = true; }
+                    if (sv_eq(r, "note")) { req_note = true; }
+                }
+                ri += 1;
+            }
+            check(req_name && !req_note, "required: name yes, optional note no");
+            // Recursive record: self-reference is a $ref, generation terminates.
+            check_str(
+                root.get("components").get("schemas").get("TreeNode").get("properties").get("children").get("items").get("$ref"),
+                "#/components/schemas/TreeNode",
+                "recursive TreeNode.children -> $ref TreeNode"
+            );
+            // @FromServices / @FromPrincipal never documented; @HideFromDocs method + controller omitted.
+            let show = paths.get("/items/{id}").get("get");
+            check(has_param(show.get("parameters"), "id"), "show: id path param");
+            check(!has_param(show.get("parameters"), "svc"), "@FromServices omitted");
+            check(!has_param(show.get("parameters"), "me"), "@FromPrincipal omitted");
+            check(!contains(text.view(), "CatalogSvc"), "service type not in spec");
+            check(is_missing(paths.get("/items/secret")), "@HideFromDocs method omitted");
+            check(is_missing(paths.get("/internal/x")), "@HideFromDocs controller omitted");
+            check(is_missing(paths.get("/openapi.json")) && is_missing(paths.get("/docs")), "spec + docs endpoints not self-documented");
+        },
+        err(_) => { fail("spec parse"); },
+    }
+}
+
+fn test_spec_security_emission() {
+    var srv = catalog_server(false);
+    let text = fetch_spec(&mut srv);
+    srv.shutdown();
+    match document::parse(text.view()) {
+        ok(doc) => {
+            let root = doc.root();
+            let ss =root.get("components").get("securitySchemes");
+            check_str(ss.get("bearerAuth").get("type"), "http", "jwt: type http");
+            check_str(ss.get("bearerAuth").get("scheme"), "bearer", "jwt: scheme bearer");
+            check_str(ss.get("bearerAuth").get("bearerFormat"), "JWT", "jwt: bearerFormat JWT");
+            check_str(ss.get("apiKeyAuth").get("type"), "apiKey", "apiKey header: type");
+            check_str(ss.get("apiKeyAuth").get("in"), "header", "apiKey header: in header");
+            check_str(ss.get("apiKeyAuth").get("name"), "X-API-Key", "apiKey header: name");
+            check_str(ss.get("QueryKey").get("type"), "apiKey", "apiKey query: type");
+            check_str(ss.get("QueryKey").get("in"), "query", "apiKey query: in query");
+            check_str(ss.get("QueryKey").get("name"), "key", "apiKey query: name");
+            check_str(ss.get("basicAuth").get("type"), "http", "basic: type http");
+            check_str(ss.get("basicAuth").get("scheme"), "basic", "basic: scheme basic");
+            check_str(ss.get("cookieAuth").get("type"), "apiKey", "cookie: type apiKey");
+            check_str(ss.get("cookieAuth").get("in"), "cookie", "cookie: in cookie");
+            check_str(ss.get("cookieAuth").get("name"), "weft_session", "cookie: cookie name");
+            let paths = root.get("paths");
+            // @AllowAnonymous: no security requirement, no 401.
+            let show = paths.get("/items/{id}").get("get");
+            check(is_missing(show.get("security")), "@AllowAnonymous: no security");
+            check(is_missing(show.get("responses").get("401")), "@AllowAnonymous: no 401");
+            // @Authorize (controller-level): every scheme listed, 401, no 403.
+            let create = paths.get("/items").get("post");
+            check(create.get("security").len() == 5, "@Authorize: one requirement per scheme");
+            let creq = create.get("security");
+            check(
+                sec_has(creq, "bearerAuth") && sec_has(creq, "apiKeyAuth") && sec_has(creq, "QueryKey")
+                    && sec_has(creq, "basicAuth") && sec_has(creq, "cookieAuth"),
+                "@Authorize: requirement per registered scheme"
+            );
+            check_str(create.get("responses").get("401").get("content").get("application/problem+json").get("schema").get("$ref"), "#/components/schemas/ProblemDetails", "@Authorize: 401 problem");
+            check(is_missing(create.get("responses").get("403")), "@Authorize without roles: no 403");
+            // Roles: 403 too.
+            let remove = paths.get("/items/{id}").get("delete");
+            check(!is_missing(remove.get("security")), "@RequireRole: security");
+            check(!is_missing(remove.get("responses").get("401")), "@RequireRole: 401");
+            check(!is_missing(remove.get("responses").get("403")), "@RequireRole: 403");
+        },
+        err(_) => { fail("spec parse"); },
+    }
+}
+
+// --- Route `auth.schemes` -> security requirement keys (review S3) ---
+
+/// Custom scheme literally *named* `bearerAuth` (the JWT scheme's spec key), documented as a
+/// header API key so the test can tell the two apart.
+struct NamedBearerAuthScheme impl auth::AuthScheme, unsafe Share, unsafe Transfer {
+    unused: bool;
+}
+
+fn NamedBearerAuthScheme.scheme_name(self: &Self): StringView {
+    discard self;
+    return "bearerAuth";
+}
+
+fn NamedBearerAuthScheme.challenge_header(self: &Self): StringView {
+    discard self;
+    return "bearerAuth";
+}
+
+fn NamedBearerAuthScheme.security_info(self: &Self): auth::AuthSchemeInfo {
+    discard self;
+    return auth::AuthSchemeInfo {
+        kind: .api_key_header,
+        name: String.from("bearerAuth"),
+        param_name: String.from("X-Custom"),
+        bearer_format: String.new(),
+        ambient: false,
+    };
+}
+
+fn NamedBearerAuthScheme.authenticate(self: &Self, ctx: &RequestContext): auth::AuthResult {
+    discard self;
+    discard ctx;
+    return .absent;
+}
+
+/// Functional GET route documented via `openapi.summary`, with raw auth tags.
+fn add_doc_route(hb: &mut HostBuilder, path: StringView, meta: RouteMeta) {
+    var m = move meta;
+    m.set_tag("openapi.summary", path);
+    match hb.app().route_with_meta(.get, path, move m, fn(ctx: &mut RequestContext): Response {
+        discard &*ctx;
+        return Response.text(200, "r");
+    }) {
+        ok() => {},
+        err(_) => { fail("route_with_meta"); },
+    }
+}
+
+fn jwt_verifier(): auth::JwtVerifier {
+    match auth::JwtVerifier.new(jwt_cfg()) {
+        ok(v) => { return move v; },
+        err(_) => {
+            fail("JwtVerifier.new");
+            return jwt_verifier();
+        },
+    }
+}
+
+fn schemes_meta(schemes: StringView): RouteMeta {
+    var m = RouteMeta.new();
+    auth::require_auth(&mut m, schemes);
+    return move m;
+}
+
+fn test_spec_security_keys_follow_scheme_names() {
+    var srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
+        // Registration order JWT, JWT, custom: the custom scheme's name equals the first JWT's key.
+        var reg = auth::AuthRegistry.new();
+        reg.add_scheme(jwt_verifier());
+        reg.add_scheme(jwt_verifier());
+        reg.add_scheme(NamedBearerAuthScheme { unused: false });
+        discard hb.enable_auth(move reg);
+        discard hb.enable_openapi(OpenApiConfig.new("Keys", "1.0.0"));
+        add_doc_route(hb, "/by-custom-name", schemes_meta("bearerAuth"));
+        add_doc_route(hb, "/by-jwt-name", schemes_meta("Bearer"));
+    }).start() {
+        ok(s) => move s,
+        err(ce) => { discard io::stderr().write_str(ce.detail.view()); fail("keys server start"); return; },
+    };
+    let text = fetch_spec(&mut srv);
+    srv.shutdown();
+    match document::parse(text.view()) {
+        ok(doc) => {
+            let root = doc.root();
+            let ss = root.get("components").get("securitySchemes");
+            check_str(ss.get("bearerAuth").get("bearerFormat"), "JWT", "first JWT -> bearerAuth");
+            check_str(ss.get("bearerAuth_2").get("bearerFormat"), "JWT", "second JWT (same name) -> bearerAuth_2");
+            check_str(ss.get("bearerAuth_3").get("in"), "header", "custom scheme named bearerAuth -> bearerAuth_3");
+            check_str(ss.get("bearerAuth_3").get("name"), "X-Custom", "custom scheme header name");
+            // `schemes: "bearerAuth"` selects the scheme *named* bearerAuth at runtime, not the
+            // JWT scheme merely *keyed* bearerAuth.
+            let custom = root.get("paths").get("/by-custom-name").get("get").get("security");
+            check(custom.len() == 1, "scheme named bearerAuth: one requirement");
+            check(sec_has(custom, "bearerAuth_3"), "scheme named bearerAuth -> its own key");
+            check(!sec_has(custom, "bearerAuth"), "scheme named bearerAuth -> not the JWT key");
+            // Two JWT issuers sharing the name `Bearer`: both run at runtime, both documented.
+            let jwt = root.get("paths").get("/by-jwt-name").get("get").get("security");
+            check(jwt.len() == 2, "two JWT verifiers named Bearer: two requirements");
+            check(sec_has(jwt, "bearerAuth") && sec_has(jwt, "bearerAuth_2"), "both JWT issuers documented");
+        },
+        err(_) => { fail("spec parse"); },
+    }
+}
+
+// --- Spec auth predicate == AuthFilter's (review S6) ---
+
+fn raw_tag_meta(key: StringView, value: StringView): RouteMeta {
+    var m = RouteMeta.new();
+    m.set_tag(key, value);
+    return move m;
+}
+
+fn raw_auth_server(require_by_default: bool): TestServer {
+    match TestServer.configure(fn [move require_by_default](hb: &mut HostBuilder) {
+        var reg = auth::AuthRegistry.new();
+        reg.require_auth_by_default = require_by_default;
+        reg.add_scheme(jwt_verifier());
+        discard hb.enable_auth(move reg);
+        discard hb.enable_openapi(OpenApiConfig.new("Raw", "1.0.0"));
+        add_doc_route(hb, "/plain", RouteMeta.new());
+        var anon = RouteMeta.new();
+        auth::allow_anonymous(&mut anon);
+        add_doc_route(hb, "/anon", move anon);
+        // Raw tags, no `require_auth`: AuthFilter treats any auth.roles_* / scopes / policy /
+        // schemes tag as an explicit requirement, and `auth.anonymous` only when "true".
+        add_doc_route(hb, "/roles-only", raw_tag_meta("auth.roles_any", "admin"));
+        add_doc_route(hb, "/anon-false", raw_tag_meta("auth.anonymous", "false"));
+    }).start() {
+        ok(s) => { return move s; },
+        err(ce) => {
+            discard io::stderr().write_str(ce.detail.view());
+            fail("raw auth server start");
+            return raw_auth_server(require_by_default);
+        },
+    }
+}
+
+fn documented_secured(paths: document::Value, path: StringView): bool {
+    let op = paths.get(path).get("get");
+    if (is_missing(op)) {
+        fail("route not documented");
+    }
+    let secured = !is_missing(op.get("security"));
+    let has_401 = !is_missing(op.get("responses").get("401"));
+    check(secured == has_401, "security and 401 emitted together");
+    return secured;
+}
+
+fn test_spec_auth_predicate_matches_auth_filter() {
+    var bools = ArrayList<bool>.new();
+    bools.push(false);
+    bools.push(true);
+    var bi: usize = 0;
+    while (bi < bools.len()) {
+        let by_default = bools[bi];
+        var srv = raw_auth_server(by_default);
+        var cli = srv.client();
+        // Runtime truth (no credentials): 401 == AuthFilter requires auth.
+        let plain_401 = cli.get("/plain").send().status == 401;
+        let anon_401 = cli.get("/anon").send().status == 401;
+        let roles_401 = cli.get("/roles-only").send().status == 401;
+        let anon_false_401 = cli.get("/anon-false").send().status == 401;
+        let text = fetch_spec(&mut srv);
+        srv.shutdown();
+        check(plain_401 == by_default, "runtime: plain route follows require_auth_by_default");
+        check(!anon_401, "runtime: allow_anonymous route open");
+        check(roles_401, "runtime: raw auth.roles_any tag enforced");
+        check(anon_false_401 == by_default, "runtime: auth.anonymous=false is not anonymous");
+        match document::parse(text.view()) {
+            ok(doc) => {
+                let paths = doc.root().get("paths");
+                check(documented_secured(paths, "/plain") == plain_401, "spec == runtime: plain");
+                check(documented_secured(paths, "/anon") == anon_401, "spec == runtime: allow_anonymous");
+                check(documented_secured(paths, "/roles-only") == roles_401, "spec == runtime: raw auth.roles_any tag");
+                check(!is_missing(paths.get("/roles-only").get("get").get("responses").get("403")), "raw roles tag -> 403");
+                check(documented_secured(paths, "/anon-false") == anon_false_401, "spec == runtime: auth.anonymous=false");
+            },
+            err(_) => { fail("spec parse"); },
+        }
+        bi += 1;
+    }
+}
+
+// --- Empty auth list tags: spec == runtime, fail closed (verifier B2) ---
+
+fn add_app_doc_route(app: &mut weft::App, path: StringView, meta: RouteMeta) {
+    var m = move meta;
+    m.set_tag("openapi.summary", path);
+    match app.route_with_meta(.get, path, move m, fn(ctx: &mut RequestContext): Response {
+        discard &*ctx;
+        return Response.text(200, "r");
+    }) {
+        ok() => {},
+        err(_) => { fail("route_with_meta"); },
+    }
+}
+
+/// Wired by hand (registry as a plain extension, no D7 route checks), so the raw empty-list
+/// tags reach AuthFilter; `HostBuilder` rejects them at build (m3_auth).
+fn empty_list_app(): weft::App {
+    var app = weft::App.new();
+    var freg = FilterRegistry.new();
+    freg.add_global<auth::AuthFilter>(auth::AuthFilter {});
+    filter::install_filter_registry(&mut app, move freg);
+    var reg = auth::AuthRegistry.new();
+    reg.add_scheme(jwt_verifier());
+    app.set_extension(move reg);
+    openapi::install_openapi(&mut app, OpenApiConfig.new("Raw", "1.0.0"));
+    add_app_doc_route(&mut app, "/schemes-empty", raw_tag_meta("auth.schemes", ""));
+    add_app_doc_route(&mut app, "/schemes-comma", raw_tag_meta("auth.schemes", ","));
+    add_app_doc_route(&mut app, "/schemes-space", raw_tag_meta("auth.schemes", " "));
+    add_app_doc_route(&mut app, "/roles-any-empty", raw_tag_meta("auth.roles_any", ","));
+    add_app_doc_route(&mut app, "/roles-all-empty", raw_tag_meta("auth.roles_all", ""));
+    return move app;
+}
+
+fn test_spec_empty_auth_lists_fail_closed() {
+    let app = empty_list_app();
+    var text = String.from("{}");
+    if let doc = openapi::openapi_document(&app) {
+        text = doc.to_json(false);
+    } else {
+        fail("hand-wired spec");
+    }
+    match document::parse(text.view()) {
+        ok(doc) => {
+            let paths = doc.root().get("paths");
+            var names = ArrayList<String>.new();
+            names.push(String.from("/schemes-empty"));
+            names.push(String.from("/schemes-comma"));
+            names.push(String.from("/schemes-space"));
+            names.push(String.from("/roles-any-empty"));
+            names.push(String.from("/roles-all-empty"));
+            var i: usize = 0;
+            while (i < names.len()) {
+                let p = names[i].view();
+                var runtime_401 = false;
+                match http::Request.new(.get, p) {
+                    ok(r) => { runtime_401 = app.dispatch(move r).status.code == 401; },
+                    err(_) => { fail("Request.new"); },
+                }
+                check(runtime_401, "runtime: empty auth list tag without credentials -> 401");
+                check(documented_secured(paths, p), "spec: empty auth list tag documented secured");
+                i += 1;
+            }
+        },
+        err(_) => { fail("spec parse"); },
+    }
+}
+
+fn test_spec_response_shapes() {
+    var srv = catalog_server(false);
+    let text = fetch_spec(&mut srv);
+    srv.shutdown();
+    match document::parse(text.view()) {
+        ok(doc) => {
+            let paths = doc.root().get("paths");
+            // Json<Item>: 200 typed $ref (Item registered via openapi_register_record).
+            let show = paths.get("/items/{id}").get("get").get("responses");
+            check_str(show.get("200").get("content").get("application/json").get("schema").get("$ref"), "#/components/schemas/Item", "Json<Item> -> 200 $ref Item");
+            check(!is_missing(show.get("400")), "path param -> 400 problem");
+            check(is_missing(show.get("422")), "no body -> no 422");
+            // Created<Item>: 201 + Location header; body -> 400 + 422.
+            let create = paths.get("/items").get("post").get("responses");
+            check_str(create.get("201").get("content").get("application/json").get("schema").get("$ref"), "#/components/schemas/Item", "Created<Item> -> 201 $ref Item");
+            check_str(create.get("201").get("headers").get("Location").get("schema").get("type"), "string", "Created -> Location header");
+            check(is_missing(create.get("200")), "Created: no 200");
+            check(!is_missing(create.get("400")) && !is_missing(create.get("422")), "body -> 400 + 422");
+            check_str(paths.get("/items").get("post").get("requestBody").get("content").get("application/json").get("schema").get("$ref"), "#/components/schemas/CreateItem", "requestBody $ref CreateItem");
+            // NoContent: 204 only.
+            let remove = paths.get("/items/{id}").get("delete").get("responses");
+            check(!is_missing(remove.get("204")) && is_missing(remove.get("200")), "NoContent -> 204, no 200");
+            check(is_missing(remove.get("204").get("content")), "204 has no content");
+            // Result<Json<Item>, E>: 200 typed + default problem.
+            let maybe = paths.get("/items/{id}/maybe").get("get").get("responses");
+            check_str(maybe.get("200").get("content").get("application/json").get("schema").get("$ref"), "#/components/schemas/Item", "Result ok -> 200 $ref Item");
+            check_str(maybe.get("default").get("content").get("application/problem+json").get("schema").get("$ref"), "#/components/schemas/ProblemDetails", "Result err -> default problem");
+            // String: text/plain string.
+            let hello = paths.get("/items/hello").get("get").get("responses");
+            check_str(hello.get("200").get("content").get("text/plain").get("schema").get("type"), "string", "String -> text/plain string");
+            // Negotiated<NegotiatedJson<Item>>: JSON typed + text + 406.
+            let neg = paths.get("/items/{id}/neg").get("get").get("responses");
+            check_str(neg.get("200").get("content").get("application/json").get("schema").get("$ref"), "#/components/schemas/Item", "Negotiated json -> $ref Item");
+            check(!is_missing(neg.get("200").get("content").get("text/plain")), "Negotiated -> text/plain");
+            check(!is_missing(neg.get("406")), "Negotiated -> 406");
+            // Plain Response: undescribed 200.
+            let tree = paths.get("/items/tree").get("post").get("responses");
+            check(!is_missing(tree.get("200")), "Response -> 200");
+            check_str(doc.root().get("components").get("schemas").get("ProblemDetails").get("type"), "object", "ProblemDetails schema present");
+        },
+        err(_) => { fail("spec parse"); },
+    }
+}
+
+fn test_spec_deterministic() {
+    var a = catalog_server(false);
+    let ta = fetch_spec(&mut a);
+    a.shutdown();
+    var b = catalog_server(false);
+    let tb = fetch_spec(&mut b);
+    b.shutdown();
+    check(sv_eq(ta.view(), tb.view()), "spec bytes identical across runs");
+}
+
+fn test_docs_anonymous_under_require_auth_by_default() {
+    var srv = catalog_server(true);
+    var cli = srv.client();
+    discard cli.get("/openapi.json").send().assert_ok().assert_header("Content-Type", "application/json");
+    discard cli.get("/docs").send().assert_ok().assert_content_type("text/html");
+    discard cli.get("/items/7").send().assert_ok();
+    discard cli.get("/internal/x").send().assert_ok();
+    // Static siblings of /items/{id} win regardless of registration order (router precedence).
+    discard cli.get("/items/hello").send().assert_ok();
+    check(sv_eq(cli.get("/items/hello").send().text(), "hi"), "/items/hello -> hello action, not {id}");
+    discard cli.get("/items/secret").send().assert_status(401);
+    srv.shutdown();
+}
+
+
+fn main() {
+    test_spec_validity_and_schemas();
+    test_spec_security_emission();
+    test_spec_security_keys_follow_scheme_names();
+    test_spec_auth_predicate_matches_auth_filter();
+    test_spec_empty_auth_lists_fail_closed();
+    test_spec_response_shapes();
+    test_spec_deterministic();
+    test_docs_anonymous_under_require_auth_by_default();
+    test_docs_html_escapes_title_keeps_utf8();
+    test_js_string_escape();
+    test_swagger_docs_csp_hashes_inline_script();
+    test_cdn_docs_require_sri();
+    test_docs_csp_hashes_match_served_bodies();
+    test_cdn_url_strict_authority();
+    test_cdn_docs_always_have_csp();
+    test_spec_endpoint_bytes_etag();
+}

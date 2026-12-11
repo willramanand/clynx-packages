@@ -1,12 +1,13 @@
 module main;
 
+pub import app::add_config_sources;
 pub import app::configure_host;
 pub import config::TodoSettings;
 pub import controller::TodoController;
 pub import domain::AttachmentInfo;
 pub import domain::CreateTodoDto;
-pub import domain::SessionInfo;
-pub import domain::SessionLoginDto;
+pub import domain::ChangeBatch;
+pub import domain::ChangeEvent;
 pub import domain::Todo;
 pub import domain::TodoError;
 pub import domain::TodoListView;
@@ -20,6 +21,7 @@ import weft::host::Host;
 
 fn main(): i32 {
     var hb = Host.builder();
+    add_config_sources(&mut hb);
     configure_host(&mut hb);
     discard hb.bind_http("127.0.0.1:8080");
     var host = match hb.build() {

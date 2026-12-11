@@ -2,17 +2,10 @@ module filters;
 
 import repo::AuditTrail;
 import std::http::message::Response;
-import std::string::String;
-import std::string::StringView;
 import std::sync::AtomicShared;
-import weft::advice;
 import weft::di;
 import weft::filter;
 import weft::router::RequestContext;
-
-fn eq_sv(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
 
 pub struct RequestIdFilter impl filter::ActionFilter {}
 
@@ -37,80 +30,6 @@ pub fn RequestIdFilter.after(
     if (!resp.headers.contains("X-Api-Route")) {
         discard resp.headers.set("X-Api-Route", ctx.route_pattern.view());
     }
-}
-
-pub struct AuthFilter impl filter::ActionFilter {}
-
-pub fn AuthFilter.new(): Self {
-    return AuthFilter {};
-}
-
-pub fn AuthFilter.phase(self: &Self): filter::FilterPhase {
-    discard self;
-    return .authorization;
-}
-
-pub fn AuthFilter.order(self: &Self): i32 {
-    discard self;
-    return 0;
-}
-
-pub fn AuthFilter.before(
-    self: &Self,
-    ctx: &mut RequestContext,
-    fctx: &filter::FilterContext
-): Response? {
-    discard self;
-    if (eq_sv(fctx.argument, "public")) {
-        return null;
-    }
-    if let auth_mode = fctx.tag("auth") {
-        if (eq_sv(auth_mode, "public")) {
-            return null;
-        }
-    }
-
-    var role: StringView? = null;
-    if let auth_hdr = ctx.req.header("Authorization") {
-        if (auth_hdr.starts_with("Bearer ")) {
-            let token_bytes = auth_hdr.bytes()[7..auth_hdr.byte_len()];
-            unsafe {
-                let bearer = StringView.from_utf8_unchecked(token_bytes);
-                if (eq_sv(bearer, "writer-token")) {
-                    role = "writer";
-                } else if (eq_sv(bearer, "reader-token")) {
-                    role = "reader";
-                }
-            }
-        }
-    }
-    if (role == null) {
-        if let c_role = ctx.req.cookie("todo_role") {
-            if (eq_sv(c_role, "writer") || eq_sv(c_role, "reader")) {
-                role = c_role;
-            }
-        }
-    }
-
-    var resolved: StringView = "";
-    if let r = role {
-        resolved = r;
-    } else {
-        return advice::respond_problem(
-            &*ctx,
-            advice::ProblemDetails.new(401, "Unauthorized")
-                .with_detail("Missing or invalid credentials")
-        );
-    }
-
-    if (eq_sv(fctx.argument, "writer") && !eq_sv(resolved, "writer")) {
-        return advice::respond_problem(
-            &*ctx,
-            advice::ProblemDetails.new(403, "Forbidden")
-                .with_detail("Writer role is required for this endpoint")
-        );
-    }
-    return null;
 }
 
 pub struct AuditFilter impl di::InjectField, filter::ActionFilter {

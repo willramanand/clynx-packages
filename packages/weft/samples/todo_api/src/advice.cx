@@ -21,8 +21,6 @@ pub fn map_todo_error(err: &TodoError, ctx: &RequestContext): ProblemDetails {
         .conflict { slug } => ProblemDetails.new(409, "Conflict")
             .with_detail("A todo with that slug already exists")
             .with_ext_str("slug", slug.view()),
-        .unauthorized { detail } => ProblemDetails.new(401, "Unauthorized")
-            .with_detail(detail.view()),
         .validation { detail } => ProblemDetails.new(422, "Validation failed")
             .with_detail(detail.view()),
     };

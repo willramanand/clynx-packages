@@ -1,0 +1,3652 @@
+/// D11 Authentication & Authorization (`weft::auth`):
+/// `Principal`, `AuthError` (`401`/`403` RFC 9457), `JwtVerifier`/`JwtSigner` (`HS*`/`EdDSA`/`ES256`/`RS*`),
+/// `ApiKeyAuth`, `BasicAuth`, `CookieSessionManager` (AEAD + rotation + rolling refresh + CSRF),
+/// `@AllowAnonymous`/`@Authorize`/`@RequireRole`/`@RequireAnyRole`/`@RequireScope`/`@RequirePolicy`,
+/// `AuthRegistry`, and `AuthFilter`.
+module auth;
+
+import advice::ErrorAdviceRegistry;
+import advice::ProblemConfig;
+import advice::ProblemDetails;
+import advice::normalize_and_respond;
+import di::InjectField;
+import filter::ActionFilter;
+import filter::FilterContext;
+import filter::FilterPhase;
+import filter::FilterRegistry;
+import filter::install_filter_registry;
+import router;
+import router::App;
+import router::ConfigError;
+import router::ConfigErrorKind;
+import router::Next;
+import router::RequestContext;
+import router::RouteMeta;
+import std::collection::ArrayList;
+import std::crypto;
+import std::crypto::aead;
+import std::crypto::ecdsa;
+import std::crypto::ed25519;
+import std::crypto::hmac;
+import std::crypto::rsa;
+import std::encoding::base64;
+import std::fmt;
+import std::http::cookie;
+import std::http::message::Response;
+import std::http::types::Method;
+import std::http::types::QueryParam;
+import std::io::buffered::ByteWriter;
+import std::io::error::Error as IoError;
+import std::json::document as jdoc;
+import std::json::document::Kind as JKind;
+import std::json::writer::Format;
+import std::json::writer::WriteError;
+import std::json::writer::Writer;
+import std::ops::Eq;
+import std::random::os;
+import std::string::String;
+import std::string::StringView;
+import std::string::utf8;
+import std::sync::AtomicShared;
+import std::time::duration::Duration;
+import std::time::system::SystemTime;
+
+fn eq_sv(a: StringView, b: StringView): bool {
+    let ab = a.bytes();
+    let bb = b.bytes();
+    if (ab.len() != bb.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < ab.len()) {
+        if (ab[i] != bb[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn to_lower_ascii(b: u8): u8 {
+    if (b >= b'A' && b <= b'Z') {
+        return b + 32;
+    }
+    return b;
+}
+
+fn eq_ascii_icase(a: StringView, b: StringView): bool {
+    let ab = a.bytes();
+    let bb = b.bytes();
+    if (ab.len() != bb.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < ab.len()) {
+        if (to_lower_ascii(ab[i]) != to_lower_ascii(bb[i])) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn starts_with_icase(hay: StringView, prefix: StringView): bool {
+    let hb = hay.bytes();
+    let pb = prefix.bytes();
+    if (hb.len() < pb.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < pb.len()) {
+        if (to_lower_ascii(hb[i]) != to_lower_ascii(pb[i])) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn trim_sv(sv: StringView): StringView {
+    let b = sv.bytes();
+    var s: usize = 0;
+    var e = b.len();
+    while (s < e && (b[s] == b' ' || b[s] == b'\t' || b[s] == b'\r' || b[s] == b'\n')) {
+        s += 1;
+    }
+    while (e > s && (b[e - 1] == b' ' || b[e - 1] == b'\t' || b[e - 1] == b'\r' || b[e - 1] == b'\n')) {
+        e -= 1;
+    }
+    unsafe {
+        return StringView.from_utf8_unchecked(b[s..e]);
+    }
+}
+
+fn split_csv_trimmed(raw: StringView): ArrayList<String> {
+    var out = ArrayList<String>.new();
+    let b = raw.bytes();
+    var start: usize = 0;
+    var i: usize = 0;
+    while (i <= b.len()) {
+        if (i == b.len() || b[i] == b',') {
+            unsafe {
+                let seg = trim_sv(StringView.from_utf8_unchecked(b[start..i]));
+                if (!seg.is_empty()) {
+                    out.push(String.from(seg));
+                }
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    return move out;
+}
+
+fn split_ws_trimmed(raw: StringView): ArrayList<String> {
+    var out = ArrayList<String>.new();
+    let b = raw.bytes();
+    var i: usize = 0;
+    while (i < b.len()) {
+        while (i < b.len() && (b[i] == b' ' || b[i] == b'\t')) {
+            i += 1;
+        }
+        let s = i;
+        while (i < b.len() && b[i] != b' ' && b[i] != b'\t') {
+            i += 1;
+        }
+        if (i > s) {
+            unsafe {
+                out.push(String.from(StringView.from_utf8_unchecked(b[s..i])));
+            }
+        }
+    }
+    return move out;
+}
+
+fn contains_ctl_or_nul(bytes: Slice<u8>): bool {
+    var i: usize = 0;
+    while (i < bytes.len()) {
+        let ch = bytes[i];
+        if (ch < 0x20 || ch == 0x7F) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn clone_str_list(src: &ArrayList<String>): ArrayList<String> {
+    var out = ArrayList<String>.new();
+    out.reserve(src.len());
+    var i: usize = 0;
+    while (i < src.len()) {
+        out.push(String.from(src[i].view()));
+        i += 1;
+    }
+    return move out;
+}
+
+const I64_MAX_VAL: i64 = 9223372036854775807;
+const I64_MIN_VAL: i64 = -9223372036854775807 - 1;
+const U64_I64_MAX: u64 = 9223372036854775807;
+
+fn i64_to_string(v: i64): String {
+    if (v == 0) {
+        return String.from("0");
+    }
+    var buf: u8[24] = [0; 24];
+    var pos: usize = 0;
+    let neg = v < 0;
+    let mag: u64 = if (v == I64_MIN_VAL) {
+        U64_I64_MAX + 1
+    } else if (neg) {
+        (-v) as u64
+    } else {
+        v as u64
+    };
+    var rem = mag;
+    while (rem > 0) {
+        buf[pos] = b'0' + ((rem % 10) as u8);
+        pos += 1;
+        rem /= 10;
+    }
+    if (neg) {
+        buf[pos] = b'-';
+        pos += 1;
+    }
+    var out = ArrayList<u8>.with_capacity(pos);
+    while (pos > 0) {
+        pos -= 1;
+        out.push(buf[pos]);
+    }
+    return String.from_utf8_lossy(out.as_slice());
+}
+
+// --- Secret Buffer Wrapper (cleansed on drop) ---
+
+/// SAFETY: Contains only owned `ArrayList<u8>` cleansed deterministically on drop.
+struct SecretBytes impl unsafe Share, unsafe Transfer {
+    bytes: ArrayList<u8>;
+}
+
+drop fn SecretBytes(self: &mut SecretBytes) {
+    crypto::cleanse(self.bytes.as_mut_slice());
+}
+
+fn SecretBytes.from_slice(src: Slice<u8>): Self {
+    var list = ArrayList<u8>.with_capacity(src.len());
+    list.extend_from_slice(src);
+    return SecretBytes { bytes: move list };
+}
+
+// --- Principal & Claims ---
+
+/// Single verified JWT or identity claim stored on `Principal`.
+pub struct AuthClaim impl unsafe Share, unsafe Transfer {
+    pub key: String;
+    pub value: String;
+}
+
+/// Verified caller identity attached to `RequestContext` by `AuthFilter` or custom auth middleware.
+///
+/// SAFETY: All fields are owned `String` / `ArrayList` scalars.
+pub struct Principal impl unsafe Share, unsafe Transfer {
+    pub subject: String;
+    pub scheme: String;
+    pub token_id: String?;
+    pub issuer: String?;
+    pub audiences: ArrayList<String>;
+    pub roles: ArrayList<String>;
+    pub scopes: ArrayList<String>;
+    pub claims: ArrayList<AuthClaim>;
+    pub issued_at: i64?;
+    pub expires_at: i64?;
+}
+
+/// Constructs an authenticated `Principal` for `(subject, scheme)`.
+pub fn Principal.new(subject: StringView, scheme: StringView): Self {
+    return Principal {
+        subject: String.from(subject),
+        scheme: String.from(scheme),
+        token_id: null,
+        issuer: null,
+        audiences: ArrayList<String>.new(),
+        roles: ArrayList<String>.new(),
+        scopes: ArrayList<String>.new(),
+        claims: ArrayList<AuthClaim>.new(),
+        issued_at: null,
+        expires_at: null,
+    };
+}
+
+/// Deeply clones `self` (used when binding `@FromPrincipal` or refreshing session cookies).
+pub fn Principal.clone(self: &Self): Self {
+    var out_claims = ArrayList<AuthClaim>.new();
+    out_claims.reserve(self.claims.len());
+    var i: usize = 0;
+    while (i < self.claims.len()) {
+        out_claims.push(
+            AuthClaim {
+                key: String.from(self.claims[i].key.view()),
+                value: String.from(self.claims[i].value.view()),
+            }
+        );
+        i += 1;
+    }
+    var tid_copy: String? = null;
+    if let tid = &self.token_id {
+        tid_copy = String.from((*tid).view());
+    }
+    var iss_copy: String? = null;
+    if let iss = &self.issuer {
+        iss_copy = String.from((*iss).view());
+    }
+    return Principal {
+        subject: String.from(self.subject.view()),
+        scheme: String.from(self.scheme.view()),
+        token_id: move tid_copy,
+        issuer: move iss_copy,
+        audiences: clone_str_list(&self.audiences),
+        roles: clone_str_list(&self.roles),
+        scopes: clone_str_list(&self.scopes),
+        claims: move out_claims,
+        issued_at: self.issued_at,
+        expires_at: self.expires_at,
+    };
+}
+
+pub fn Principal.with_token_id(self: Self, jti: StringView): Self {
+    var next = move self;
+    next.token_id = String.from(jti);
+    return move next;
+}
+
+pub fn Principal.with_issuer(self: Self, iss: StringView): Self {
+    var next = move self;
+    next.issuer = String.from(iss);
+    return move next;
+}
+
+pub fn Principal.with_audience(self: Self, aud: StringView): Self {
+    var next = move self;
+    next.audiences.push(String.from(aud));
+    return move next;
+}
+
+pub fn Principal.with_role(self: Self, role: StringView): Self {
+    var next = move self;
+    if (!next.has_role(role)) {
+        next.roles.push(String.from(role));
+    }
+    return move next;
+}
+
+pub fn Principal.with_scope(self: Self, scope: StringView): Self {
+    var next = move self;
+    if (!next.has_scope(scope)) {
+        next.scopes.push(String.from(scope));
+    }
+    return move next;
+}
+
+pub fn Principal.with_claim(self: Self, key: StringView, value: StringView): Self {
+    var next = move self;
+    var i: usize = 0;
+    while (i < next.claims.len()) {
+        if (eq_sv(next.claims[i].key.view(), key)) {
+            next.claims[i].value = String.from(value);
+            return move next;
+        }
+        i += 1;
+    }
+    next.claims.push(AuthClaim { key: String.from(key), value: String.from(value) });
+    return move next;
+}
+
+pub fn Principal.with_issued_at(self: Self, iat: i64): Self {
+    var next = move self;
+    next.issued_at = iat;
+    return move next;
+}
+
+pub fn Principal.with_expires_at(self: Self, exp: i64): Self {
+    var next = move self;
+    next.expires_at = exp;
+    return move next;
+}
+
+pub fn Principal.has_role(self: &Self, role: StringView): bool {
+    var i: usize = 0;
+    while (i < self.roles.len()) {
+        if (eq_sv(self.roles[i].view(), role)) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+pub fn Principal.has_any_role(self: &Self, roles: Slice<StringView>): bool {
+    var i: usize = 0;
+    while (i < roles.len()) {
+        if (self.has_role(roles[i])) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+pub fn Principal.has_scope(self: &Self, scope: StringView): bool {
+    var i: usize = 0;
+    while (i < self.scopes.len()) {
+        if (eq_sv(self.scopes[i].view(), scope)) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+pub fn Principal.claim(self: &Self, key: StringView): StringView? from self {
+    var i: usize = 0;
+    while (i < self.claims.len()) {
+        if (eq_sv(self.claims[i].key.view(), key)) {
+            return self.claims[i].value.view();
+        }
+        i += 1;
+    }
+    return null;
+}
+
+/// Attaches an authenticated `Principal` onto `ctx`.
+pub fn set_principal(ctx: &mut RequestContext, p: Principal) {
+    ctx.set<Principal>(move p);
+}
+
+/// Borrows the verified `Principal` from `ctx`, or `null` when unauthenticated.
+pub fn principal(ctx: &RequestContext): &Principal? from ctx {
+    return ctx.get<Principal>();
+}
+
+/// Borrows the verified `Principal` from `ctx` or fails with `401 Unauthorized` `AuthError`.
+pub fn require_principal(ctx: &RequestContext): &Principal fails AuthError from ctx {
+    if let p = ctx.get<Principal>() {
+        return ok(p);
+    }
+    return err(
+        AuthError.unauthorized(
+            .missing_credentials,
+            "Bearer realm=\"weft\"",
+            "Authentication required"
+        )
+    );
+}
+
+// --- Declarative Annotations & RouteMeta Free Helpers ---
+
+/// Exempts a controller or endpoint method from controller/global auth requirements.
+/// Note: placing `@AllowAnonymous` alongside `@Authorize`/`@Require*` on the same target is rejected at `build()`.
+@meta::annotation("struct", "fn")
+pub struct AllowAnonymous {}
+
+/// Requires an authenticated `Principal`, optionally restricting to comma-separated scheme names.
+@meta::annotation("struct", "fn")
+pub ref struct Authorize {
+    pub schemes: StringView;
+}
+
+/// Requires caller `Principal` to hold all comma-separated roles.
+@meta::annotation("struct", "fn")
+pub ref struct RequireRole {
+    pub roles: StringView;
+}
+
+/// Requires caller `Principal` to hold ANY of the comma-separated roles.
+@meta::annotation("struct", "fn")
+pub ref struct RequireAnyRole {
+    pub roles: StringView;
+}
+
+/// Requires caller `Principal` to hold ALL comma-separated OAuth2/JWT scopes.
+@meta::annotation("struct", "fn")
+pub ref struct RequireScope {
+    pub scopes: StringView;
+}
+
+/// Evaluates a named registered authorization policy (`AuthRegistry.add_policy`).
+@meta::annotation("struct", "fn")
+pub ref struct RequirePolicy {
+    pub name: StringView;
+}
+
+fn append_csv_tag(meta: &mut RouteMeta, key: StringView, val: StringView) {
+    let trimmed = trim_sv(val);
+    if (trimmed.is_empty()) {
+        return;
+    }
+    if let existing = meta.get_tag(key) {
+        var combined = String.from(existing);
+        combined.push_str(",");
+        combined.push_str(trimmed);
+        meta.set_tag(key, combined.view());
+        return;
+    }
+    meta.set_tag(key, trimmed);
+}
+
+/// Marks functional `RouteMeta` as `@AllowAnonymous`.
+pub fn allow_anonymous(meta: &mut RouteMeta) {
+    if let _req = meta.get_tag("auth.required") {
+        meta.set_tag(
+            "auth.conflict",
+            "cannot combine allow_anonymous and require_auth/role/policy on the same target"
+        );
+        return;
+    }
+    meta.set_tag("auth.anonymous", "true");
+}
+
+/// Marks functional `RouteMeta` as requiring authentication (with optional comma-separated `schemes`).
+pub fn require_auth(meta: &mut RouteMeta, schemes: StringView) {
+    if let anon = meta.get_tag("auth.anonymous") {
+        if (eq_sv(anon, "true")) {
+            meta.set_tag(
+                "auth.conflict",
+                "cannot combine allow_anonymous and require_auth on the same target"
+            );
+            return;
+        }
+    }
+    meta.set_tag("auth.required", "true");
+    append_csv_tag(meta, "auth.schemes", schemes);
+}
+
+/// Marks functional `RouteMeta` as requiring role(s).
+pub fn require_role(meta: &mut RouteMeta, roles: StringView) {
+    require_auth(meta, "");
+    append_csv_tag(meta, "auth.roles_all", roles);
+}
+
+/// Marks functional `RouteMeta` as requiring any of the listed roles.
+pub fn require_any_role(meta: &mut RouteMeta, roles: StringView) {
+    require_auth(meta, "");
+    append_csv_tag(meta, "auth.roles_any", roles);
+}
+
+/// Marks functional `RouteMeta` as requiring scope(s).
+pub fn require_scope(meta: &mut RouteMeta, scopes: StringView) {
+    require_auth(meta, "");
+    append_csv_tag(meta, "auth.scopes", scopes);
+}
+
+/// Marks functional `RouteMeta` as requiring a named registered policy.
+pub fn require_policy(meta: &mut RouteMeta, policy: StringView) {
+    require_auth(meta, "");
+    append_csv_tag(meta, "auth.policy", policy);
+}
+
+/// Disables cookie CSRF check on a specific route (e.g. a cross-origin webhook without cookies).
+pub fn skip_csrf(meta: &mut RouteMeta) {
+    meta.set_tag("auth.no_csrf", "true");
+}
+
+// --- AuthError & RFC 9457 ProblemDetails ---
+
+pub enum AuthErrorKind: u8 impl Eq, fmt::Describe {
+    missing_credentials = 0,
+    invalid_token = 1,
+    expired_token = 2,
+    not_yet_valid = 3,
+    unsupported_algorithm = 4,
+    unknown_key_id = 5,
+    invalid_signature = 6,
+    invalid_issuer = 7,
+    invalid_audience = 8,
+    token_too_large = 9,
+    insufficient_role = 10,
+    insufficient_scope = 11,
+    policy_denied = 12,
+    csrf_mismatch = 13,
+    session_tampered = 14,
+}
+
+pub fn AuthErrorKind.eq(self: &Self, other: &Self): bool {
+    return (*self).raw() == (*other).raw();
+}
+
+pub fn AuthErrorKind.description(self: &Self): StringView {
+    return match *self {
+        .missing_credentials => "missing credentials",
+        .invalid_token => "invalid authentication token",
+        .expired_token => "authentication token expired",
+        .not_yet_valid => "authentication token is not yet valid",
+        .unsupported_algorithm => "unsupported authentication algorithm",
+        .unknown_key_id => "unknown key identifier",
+        .invalid_signature => "invalid signature",
+        .invalid_issuer => "invalid token issuer",
+        .invalid_audience => "invalid token audience",
+        .token_too_large => "authentication token exceeds maximum size",
+        .insufficient_role => "insufficient role",
+        .insufficient_scope => "insufficient scope",
+        .policy_denied => "authorization policy denied",
+        .csrf_mismatch => "CSRF token mismatch",
+        .session_tampered => "invalid or tampered session cookie",
+    };
+}
+
+/// SAFETY: Immutable value fields (`AuthErrorKind`, `u16`, owned `String`s) after construction.
+pub struct AuthError impl fmt::Describe, unsafe Share, unsafe Transfer {
+    pub kind: AuthErrorKind;
+    pub status: u16;
+    pub challenge: String;
+    pub detail: String;
+}
+
+pub fn AuthError.description(self: &Self): StringView {
+    if (!self.detail.is_empty()) {
+        return self.detail.view();
+    }
+    return self.kind.description();
+}
+
+pub fn AuthError.unauthorized(kind: AuthErrorKind, challenge: StringView, detail: StringView): Self {
+    return AuthError {
+        kind: kind,
+        status: 401,
+        challenge: String.from(challenge),
+        detail: String.from(detail),
+    };
+}
+
+pub fn AuthError.forbidden(kind: AuthErrorKind, detail: StringView): Self {
+    return AuthError {
+        kind: kind,
+        status: 403,
+        challenge: String.new(),
+        detail: String.from(detail),
+    };
+}
+
+pub fn AuthError.to_problem(self: &Self): ProblemDetails {
+    let title = if (self.status == 401) { "Unauthorized" } else { "Forbidden" };
+    return ProblemDetails.new(self.status, title).with_detail(self.description());
+}
+
+pub fn AuthError.to_response(self: &Self, ctx: &RequestContext): Response {
+    var cfg = ProblemConfig.default();
+    if let active = ctx.app_extension<ErrorAdviceRegistry>() {
+        cfg = active.config.clone();
+    }
+    var resp = normalize_and_respond(self.to_problem(), &cfg, ctx);
+    if (self.status == 401 && !self.challenge.is_empty()) {
+        discard resp.headers.set("WWW-Authenticate", self.challenge.view());
+    }
+    return move resp;
+}
+
+// --- JWT (JWS) Verification & Signing ---
+
+/// Supported JWS algorithms (`alg: "none"` is intentionally excluded and unconditionally rejected).
+pub enum JwsAlg: u8 impl Eq, fmt::Describe {
+    hs256 = 0,
+    hs384 = 1,
+    hs512 = 2,
+    eddsa = 3,
+    es256 = 4,
+    rs256 = 5,
+    rs384 = 6,
+    rs512 = 7,
+}
+
+pub fn JwsAlg.eq(self: &Self, other: &Self): bool {
+    return (*self).raw() == (*other).raw();
+}
+
+pub fn JwsAlg.as_str(self: &Self): StringView {
+    return match *self {
+        .hs256 => "HS256",
+        .hs384 => "HS384",
+        .hs512 => "HS512",
+        .eddsa => "EdDSA",
+        .es256 => "ES256",
+        .rs256 => "RS256",
+        .rs384 => "RS384",
+        .rs512 => "RS512",
+    };
+}
+
+pub fn JwsAlg.description(self: &Self): StringView {
+    return self.as_str();
+}
+
+/// Parses a JWS `alg` header string. Unconditionally returns `null` for `"none"` or unknown values.
+pub fn JwsAlg.parse(raw: StringView): Self? {
+    if (eq_sv(raw, "HS256")) { return .hs256; }
+    if (eq_sv(raw, "HS384")) { return .hs384; }
+    if (eq_sv(raw, "HS512")) { return .hs512; }
+    if (eq_sv(raw, "EdDSA")) { return .eddsa; }
+    if (eq_sv(raw, "ES256")) { return .es256; }
+    if (eq_sv(raw, "RS256")) { return .rs256; }
+    if (eq_sv(raw, "RS384")) { return .rs384; }
+    if (eq_sv(raw, "RS512")) { return .rs512; }
+    return null;
+}
+
+pub fn min_hmac_key_bytes(alg: JwsAlg): usize {
+    return match alg {
+        .hs256 => 32,
+        .hs384 => 48,
+        .hs512 => 64,
+        _ => 0,
+    };
+}
+
+/// SAFETY: Holds only `Share + Transfer` verifying key primitives (`SecretBytes` or public key structs).
+enum JwtVerifyKeyInner impl unsafe Share, unsafe Transfer {
+    hmac { alg: JwsAlg, secret: SecretBytes },
+    ed25519 { key: ed25519::VerifyingKey },
+    p256 { key: ecdsa::P256PublicKey },
+    rsa { alg: JwsAlg, key: rsa::RsaPublicKey },
+}
+
+/// Verifying key entry bound strictly to one JWS algorithm (preventing key-confusion).
+pub struct JwtVerifyKey impl unsafe Share, unsafe Transfer {
+    inner: JwtVerifyKeyInner;
+}
+
+const MIN_RSA_KEY_BITS: usize = 2048;
+
+pub fn JwtVerifyKey.hmac(alg: JwsAlg, secret: Slice<u8>): Self fails ConfigError {
+    let min_len = min_hmac_key_bytes(alg);
+    if (min_len == 0) {
+        return err(ConfigError.of(.config_validation, "jwt", "HMAC key requires HS256/HS384/HS512 algorithm"));
+    }
+    if (secret.len() < min_len) {
+        return err(
+            ConfigError.of(
+                .config_validation,
+                "jwt",
+                "HMAC JWT secret key does not meet minimum algorithm length (32/48/64 bytes)"
+            )
+        );
+    }
+    return ok(
+        JwtVerifyKey {
+            inner: JwtVerifyKeyInner.hmac {
+                alg: alg,
+                secret: SecretBytes.from_slice(secret),
+            },
+        }
+    );
+}
+
+pub fn JwtVerifyKey.hs256(secret: Slice<u8>): Self fails ConfigError {
+    return JwtVerifyKey.hmac(.hs256, secret);
+}
+
+pub fn JwtVerifyKey.hs384(secret: Slice<u8>): Self fails ConfigError {
+    return JwtVerifyKey.hmac(.hs384, secret);
+}
+
+pub fn JwtVerifyKey.hs512(secret: Slice<u8>): Self fails ConfigError {
+    return JwtVerifyKey.hmac(.hs512, secret);
+}
+
+pub fn JwtVerifyKey.ed25519(key: ed25519::VerifyingKey): Self {
+    return JwtVerifyKey { inner: JwtVerifyKeyInner.ed25519 { key: key } };
+}
+
+pub fn JwtVerifyKey.p256(key: ecdsa::P256PublicKey): Self {
+    return JwtVerifyKey { inner: JwtVerifyKeyInner.p256 { key: move key } };
+}
+
+pub fn JwtVerifyKey.rsa(alg: JwsAlg, key: rsa::RsaPublicKey): Self fails ConfigError {
+    if (alg != .rs256 && alg != .rs384 && alg != .rs512) {
+        return err(ConfigError.of(.config_validation, "jwt", "RSA key requires RS256/RS384/RS512 algorithm"));
+    }
+    // RFC 7518 3.3: RS* keys MUST be 2048 bits or larger (std accepts 1024+ for interop).
+    if (key.bits() < MIN_RSA_KEY_BITS) {
+        return err(ConfigError.of(.config_validation, "jwt", "RSA JWT key must be at least 2048 bits (RFC 7518 3.3)"));
+    }
+    return ok(JwtVerifyKey { inner: JwtVerifyKeyInner.rsa { alg: alg, key: move key } });
+}
+
+fn JwtVerifyKey.alg(self: &Self): JwsAlg {
+    return match &self.inner {
+        .hmac { alg, secret: _ } => *alg,
+        .ed25519 { key: _ } => .eddsa,
+        .p256 { key: _ } => .es256,
+        .rsa { alg, key: _ } => *alg,
+    };
+}
+
+fn JwtVerifyKey.verify_sig(self: &Self, signing_input: Slice<u8>, sig: Slice<u8>): bool {
+    match &self.inner {
+        .hmac { alg, secret } => {
+            let h_alg = match *alg {
+                .hs256 => hmac::Algorithm.sha256,
+                .hs384 => hmac::Algorithm.sha384,
+                _ => hmac::Algorithm.sha512,
+            };
+            match hmac::verify_mac(h_alg, secret.bytes.as_slice(), signing_input, sig) {
+                ok() => { return true; },
+                err(_) => { return false; },
+            }
+        },
+        .ed25519 { key } => {
+            if (sig.len() != 64) {
+                return false;
+            }
+            var raw64: u8[64] = [0; 64];
+            var i: usize = 0;
+            while (i < 64) {
+                raw64[i] = sig[i];
+                i += 1;
+            }
+            let signature = ed25519::Signature.from_bytes(&raw64);
+            match key.verify(signing_input, &signature) {
+                ok() => { return true; },
+                err(_) => { return false; },
+            }
+        },
+        .p256 { key } => {
+            // `verify_es256` verifies RFC 7518 64-byte raw `r || s` converting to DER internally.
+            match key.verify_es256(signing_input, sig) {
+                ok(v) => { return v; },
+                err(_) => { return false; },
+            }
+        },
+        .rsa { alg, key } => {
+            let r_alg = match *alg {
+                .rs256 => rsa::RsaSigHash.sha256,
+                .rs384 => rsa::RsaSigHash.sha384,
+                _ => rsa::RsaSigHash.sha512,
+            };
+            match key.verify_pkcs1v15(r_alg, signing_input, sig) {
+                ok(v) => { return v; },
+                err(_) => { return false; },
+            }
+        },
+    }
+}
+
+/// SAFETY: Owns immutable `(kid, JwtVerifyKey)` pair.
+pub struct JwtKeyEntry impl unsafe Share, unsafe Transfer {
+    pub kid: String?;
+    pub key: JwtVerifyKey;
+}
+
+/// SAFETY: Holds optional immutable `JwtVerifyKey` (`Share + Transfer`).
+struct ResolvedJwtKey impl unsafe Share, unsafe Transfer {
+    key: JwtVerifyKey?;
+}
+
+/// SAFETY: Holds optional owned `Principal` (`Share + Transfer`).
+struct AuthLookupOutcome impl unsafe Share, unsafe Transfer {
+    principal: Principal?;
+}
+
+/// Callback type for dynamic `kid` / JWKS key resolution (`+ Share + Transfer` constrained on setter).
+type JwtKeyResolverFn = own Fn(StringView?, JwsAlg): ResolvedJwtKey;
+
+/// SAFETY: Holds owned `JwtVerifyConfig` values and `+ Share + Transfer` resolver closure.
+pub struct JwtVerifyConfig impl unsafe Share, unsafe Transfer {
+    pub scheme_name: String;
+    pub allowed_algs: ArrayList<JwsAlg>;
+    pub keys: ArrayList<JwtKeyEntry>;
+    key_resolver: JwtKeyResolverFn?;
+    pub expected_issuer: String?;
+    pub expected_audience: String?;
+    /// Accept tokens that carry `aud` when no `expected_audience` is set (default `false`:
+    /// such tokens are rejected, RFC 8725 3.9). Opt in only when audience is checked elsewhere.
+    pub allow_unvalidated_audience: bool;
+    pub clock_skew: Duration;
+    pub require_exp: bool;
+    pub require_sub: bool;
+    pub max_token_bytes: usize;
+    pub role_claim: String;
+    pub scope_claim: String;
+}
+
+pub fn JwtVerifyConfig.new(): Self {
+    return JwtVerifyConfig {
+        scheme_name: String.from("Bearer"),
+        allowed_algs: ArrayList<JwsAlg>.new(),
+        keys: ArrayList<JwtKeyEntry>.new(),
+        key_resolver: null,
+        expected_issuer: null,
+        expected_audience: null,
+        allow_unvalidated_audience: false,
+        clock_skew: Duration.from_secs(60),
+        require_exp: true,
+        require_sub: true,
+        max_token_bytes: 16384,
+        role_claim: String.from("roles"),
+        scope_claim: String.from("scope"),
+    };
+}
+
+pub fn JwtVerifyConfig.allow_alg(self: Self, alg: JwsAlg): Self {
+    var next = move self;
+    var i: usize = 0;
+    while (i < next.allowed_algs.len()) {
+        if (next.allowed_algs[i] == alg) {
+            return move next;
+        }
+        i += 1;
+    }
+    next.allowed_algs.push(alg);
+    return move next;
+}
+
+pub fn JwtVerifyConfig.with_key(self: Self, kid: StringView?, key: JwtVerifyKey): Self {
+    var next = move self;
+    let alg = key.alg();
+    var has_alg = false;
+    var i: usize = 0;
+    while (i < next.allowed_algs.len()) {
+        if (next.allowed_algs[i] == alg) {
+            has_alg = true;
+            break;
+        }
+        i += 1;
+    }
+    if (!has_alg) {
+        next.allowed_algs.push(alg);
+    }
+    let kid_owned: String? = if let k = kid { String.from(k) } else { null };
+    next.keys.push(JwtKeyEntry { kid: move kid_owned, key: move key });
+    return move next;
+}
+
+pub fn JwtVerifyConfig.with_key_resolver<F: Fn(StringView?, JwsAlg): JwtVerifyKey? + Share + Transfer>(
+    self: Self,
+    resolver: F
+): Self {
+    var next = move self;
+    let boxed: JwtKeyResolverFn = new fn [move resolver](kid: StringView?, alg: JwsAlg): ResolvedJwtKey {
+        if let k = resolver(kid, alg) {
+            return ResolvedJwtKey { key: move k };
+        }
+        return ResolvedJwtKey { key: null };
+    };
+    next.key_resolver = move boxed;
+    return move next;
+}
+
+pub fn JwtVerifyConfig.with_issuer(self: Self, iss: StringView): Self {
+    var next = move self;
+    next.expected_issuer = String.from(iss);
+    return move next;
+}
+
+pub fn JwtVerifyConfig.with_audience(self: Self, aud: StringView): Self {
+    var next = move self;
+    next.expected_audience = String.from(aud);
+    return move next;
+}
+
+/// Opts out of rejecting `aud`-bearing tokens when no expected audience is configured.
+/// Only for deployments that validate the audience by other means (e.g. a custom policy).
+pub fn JwtVerifyConfig.with_allow_unvalidated_audience(self: Self, allow: bool): Self {
+    var next = move self;
+    next.allow_unvalidated_audience = allow;
+    return move next;
+}
+
+pub fn JwtVerifyConfig.with_clock_skew(self: Self, skew: Duration): Self {
+    var next = move self;
+    next.clock_skew = skew;
+    return move next;
+}
+
+pub fn JwtVerifyConfig.with_require_exp(self: Self, req: bool): Self {
+    var next = move self;
+    next.require_exp = req;
+    return move next;
+}
+
+pub fn JwtVerifyConfig.with_require_sub(self: Self, req: bool): Self {
+    var next = move self;
+    next.require_sub = req;
+    return move next;
+}
+
+pub fn JwtVerifyConfig.with_max_token_bytes(self: Self, max_bytes: usize): Self {
+    var next = move self;
+    next.max_token_bytes = max_bytes;
+    return move next;
+}
+
+pub fn JwtVerifyConfig.with_role_claim(self: Self, claim: StringView): Self {
+    var next = move self;
+    next.role_claim = String.from(claim);
+    return move next;
+}
+
+pub fn JwtVerifyConfig.with_scope_claim(self: Self, claim: StringView): Self {
+    var next = move self;
+    next.scope_claim = String.from(claim);
+    return move next;
+}
+
+/// Verified JWT authentication scheme (`Authorization: Bearer <jwt>`).
+pub struct JwtVerifier impl AuthScheme, unsafe Share, unsafe Transfer {
+    cfg: JwtVerifyConfig;
+}
+
+pub fn JwtVerifier.new(cfg: JwtVerifyConfig): Self fails ConfigError {
+    if (cfg.allowed_algs.is_empty()) {
+        return err(
+            ConfigError.of(.config_validation, "jwt", "JwtVerifyConfig.allowed_algs must not be empty")
+        );
+    }
+    if (cfg.keys.is_empty() && cfg.key_resolver == null) {
+        return err(
+            ConfigError.of(
+                .config_validation,
+                "jwt",
+                "JwtVerifyConfig requires at least one key or a key_resolver"
+            )
+        );
+    }
+    var i: usize = 0;
+    while (i < cfg.keys.len()) {
+        let k = &cfg.keys[i].key;
+        if let .hmac { alg, secret } = &k.inner {
+            if (secret.bytes.len() < min_hmac_key_bytes(*alg)) {
+                return err(
+                    ConfigError.of(.config_validation, "jwt", "JWT HMAC key below minimum byte length")
+                );
+            }
+        }
+        i += 1;
+    }
+    return ok(JwtVerifier { cfg: move cfg });
+}
+
+fn split_jwt_three_parts(token: StringView): (StringView, StringView, StringView)? {
+    let b = token.bytes();
+    var d1: usize? = null;
+    var d2: usize? = null;
+    var i: usize = 0;
+    while (i < b.len()) {
+        if (b[i] == b'.') {
+            if (d1 == null) {
+                d1 = i;
+            } else if (d2 == null) {
+                d2 = i;
+            } else {
+                return null;
+            }
+        }
+        i += 1;
+    }
+    if let p1 = d1 {
+        if let p2 = d2 {
+            if (p1 == 0 || p2 <= p1 + 1 || p2 + 1 >= b.len()) {
+                return null;
+            }
+            unsafe {
+                let h = StringView.from_utf8_unchecked(b[0..p1]);
+                let p = StringView.from_utf8_unchecked(b[(p1 + 1)..p2]);
+                let s = StringView.from_utf8_unchecked(b[(p2 + 1)..b.len()]);
+                return (h, p, s);
+            }
+        }
+    }
+    return null;
+}
+
+fn jwt_challenge(err_code: StringView): String {
+    if (err_code.is_empty()) {
+        return String.from("Bearer realm=\"weft\"");
+    }
+    var s = String.from("Bearer realm=\"weft\", error=\"");
+    s.push_str(err_code);
+    s.push_str("\"");
+    return move s;
+}
+
+/// Verifies `token` at wall clock `now_unix` (`SystemTime.now().unix_secs()` in production).
+pub fn JwtVerifier.verify_at(self: &Self, token: StringView, now_unix: i64): Principal fails AuthError {
+    if (token.byte_len() == 0) {
+        return err(
+            AuthError.unauthorized(.invalid_token, jwt_challenge("invalid_token").view(), "empty token")
+        );
+    }
+    if (token.byte_len() > self.cfg.max_token_bytes) {
+        return err(
+            AuthError.unauthorized(
+                .token_too_large,
+                jwt_challenge("invalid_token").view(),
+                "JWT exceeds maximum allowed token size"
+            )
+        );
+    }
+    let segs_opt = split_jwt_three_parts(token);
+    var h_b64: StringView = "";
+    var p_b64: StringView = "";
+    var s_b64: StringView = "";
+    if let segs = segs_opt {
+        h_b64 = segs.0;
+        p_b64 = segs.1;
+        s_b64 = segs.2;
+    } else {
+        return err(
+            AuthError.unauthorized(
+                .invalid_token,
+                jwt_challenge("invalid_token").view(),
+                "malformed JWT segment structure"
+            )
+        );
+    }
+
+    let h_bytes = match base64::decode_url_nopad(h_b64) {
+        ok(v) => move v,
+        err(_) => {
+            return err(
+                AuthError.unauthorized(
+                    .invalid_token,
+                    jwt_challenge("invalid_token").view(),
+                    "invalid Base64URL encoding in JWT header"
+                )
+            );
+        },
+    };
+    let h_sv = match String.from_utf8(move h_bytes) {
+        ok(s) => move s,
+        err(_) => {
+            return err(
+                AuthError.unauthorized(
+                    .invalid_token,
+                    jwt_challenge("invalid_token").view(),
+                    "JWT header is not valid UTF-8"
+                )
+            );
+        },
+    };
+    let h_doc = match jdoc::parse(h_sv.view()) {
+        ok(d) => move d,
+        err(_) => {
+            return err(
+                AuthError.unauthorized(
+                    .invalid_token,
+                    jwt_challenge("invalid_token").view(),
+                    "JWT header is not valid JSON"
+                )
+            );
+        },
+    };
+    let h_root = h_doc.root();
+    if (h_root.kind() != JKind.object) {
+        return err(
+            AuthError.unauthorized(
+                .invalid_token,
+                jwt_challenge("invalid_token").view(),
+                "JWT header must be a JSON object"
+            )
+        );
+    }
+    // RFC 7515 §4.1.11: reject any unknown critical header extensions.
+    if (h_root.get("crit").kind() != JKind.missing) {
+        return err(
+            AuthError.unauthorized(
+                .invalid_token,
+                jwt_challenge("invalid_token").view(),
+                "unsupported critical JWS header extension"
+            )
+        );
+    }
+
+    var alg_str: StringView = "";
+    if let a = h_root.get("alg").as_str() {
+        alg_str = a;
+    } else {
+        return err(
+            AuthError.unauthorized(
+                .unsupported_algorithm,
+                jwt_challenge("invalid_token").view(),
+                "JWT header missing string 'alg'"
+            )
+        );
+    }
+    if (eq_ascii_icase(alg_str, "none")) {
+        return err(
+            AuthError.unauthorized(
+                .unsupported_algorithm,
+                jwt_challenge("invalid_token").view(),
+                "JWT alg 'none' is prohibited"
+            )
+        );
+    }
+    var alg = JwsAlg.hs256;
+    if let parsed_alg = JwsAlg.parse(alg_str) {
+        alg = parsed_alg;
+    } else {
+        return err(
+            AuthError.unauthorized(
+                .unsupported_algorithm,
+                jwt_challenge("invalid_token").view(),
+                "unsupported JWT algorithm"
+            )
+        );
+    }
+    var alg_allowed = false;
+    var ai: usize = 0;
+    while (ai < self.cfg.allowed_algs.len()) {
+        if (self.cfg.allowed_algs[ai] == alg) {
+            alg_allowed = true;
+            break;
+        }
+        ai += 1;
+    }
+    if (!alg_allowed) {
+        return err(
+            AuthError.unauthorized(
+                .unsupported_algorithm,
+                jwt_challenge("invalid_token").view(),
+                "JWT algorithm is not in verifier allowlist"
+            )
+        );
+    }
+
+    let kid_node = h_root.get("kid");
+    var has_kid = false;
+    var kid_val: StringView = "";
+    if (kid_node.kind() != JKind.missing) {
+        if let ks = kid_node.as_str() {
+            has_kid = true;
+            kid_val = ks;
+        } else {
+            return err(
+                AuthError.unauthorized(
+                    .invalid_token,
+                    jwt_challenge("invalid_token").view(),
+                    "JWT 'kid' header must be a string"
+                )
+            );
+        }
+    }
+
+    let sig_bytes = match base64::decode_url_nopad(s_b64) {
+        ok(v) => move v,
+        err(_) => {
+            return err(
+                AuthError.unauthorized(
+                    .invalid_token,
+                    jwt_challenge("invalid_token").view(),
+                    "invalid Base64URL encoding in JWT signature"
+                )
+            );
+        },
+    };
+    let signing_len = h_b64.byte_len() + 1 + p_b64.byte_len();
+    let signing_input = token.bytes()[0..signing_len];
+
+    var matched_key_count: usize = 0;
+    var verified = false;
+    var ki: usize = 0;
+    while (ki < self.cfg.keys.len()) {
+        let entry = &self.cfg.keys[ki];
+        if (entry.key.alg() == alg) {
+            var kid_ok = false;
+            if (has_kid) {
+                if let ek = &entry.kid {
+                    if (eq_sv((*ek).view(), kid_val)) {
+                        kid_ok = true;
+                    }
+                }
+            } else {
+                // When the header omits `kid`, only keys registered without a `kid` are candidates
+                if (entry.kid == null) {
+                    kid_ok = true;
+                }
+            }
+            if (kid_ok) {
+                matched_key_count += 1;
+                if (entry.key.verify_sig(signing_input, sig_bytes.as_slice())) {
+                    verified = true;
+                    break;
+                }
+            }
+        }
+        ki += 1;
+    }
+
+    // Also allow dynamic key_resolver when static keys did not validate this `(kid, alg)`
+    if (!verified) {
+        if let resolver = &self.cfg.key_resolver {
+            let kid_arg: StringView? = if (has_kid) { kid_val } else { null };
+            var res_wrap = resolver(kid_arg, alg);
+            if let dyn_key = move res_wrap.key {
+                if (dyn_key.alg() != alg) {
+                    return err(
+                        AuthError.unauthorized(
+                            .unsupported_algorithm,
+                            jwt_challenge("invalid_token").view(),
+                            "resolved key algorithm mismatch"
+                        )
+                    );
+                }
+                if let .hmac { alg: h_alg, secret } = &dyn_key.inner {
+                    if (secret.bytes.len() < min_hmac_key_bytes(*h_alg)) {
+                        return err(
+                            AuthError.unauthorized(
+                                .invalid_token,
+                                jwt_challenge("invalid_token").view(),
+                                "resolved HMAC key violates minimum length"
+                            )
+                        );
+                    }
+                }
+                matched_key_count += 1;
+                if (dyn_key.verify_sig(signing_input, sig_bytes.as_slice())) {
+                    verified = true;
+                }
+            }
+        }
+    }
+
+    if (!verified) {
+        if (has_kid && matched_key_count == 0) {
+            return err(
+                AuthError.unauthorized(
+                    .unknown_key_id,
+                    jwt_challenge("invalid_token").view(),
+                    "unknown JWT key id"
+                )
+            );
+        }
+        return err(
+            AuthError.unauthorized(
+                .invalid_signature,
+                jwt_challenge("invalid_token").view(),
+                "JWT signature verification failed"
+            )
+        );
+    }
+
+    let p_bytes = match base64::decode_url_nopad(p_b64) {
+        ok(v) => move v,
+        err(_) => {
+            return err(
+                AuthError.unauthorized(
+                    .invalid_token,
+                    jwt_challenge("invalid_token").view(),
+                    "invalid Base64URL encoding in JWT payload"
+                )
+            );
+        },
+    };
+    let p_str = match String.from_utf8(move p_bytes) {
+        ok(s) => move s,
+        err(_) => {
+            return err(
+                AuthError.unauthorized(
+                    .invalid_token,
+                    jwt_challenge("invalid_token").view(),
+                    "JWT payload is not valid UTF-8"
+                )
+            );
+        },
+    };
+    let p_doc = match jdoc::parse(p_str.view()) {
+        ok(d) => move d,
+        err(_) => {
+            return err(
+                AuthError.unauthorized(
+                    .invalid_token,
+                    jwt_challenge("invalid_token").view(),
+                    "JWT payload is not valid JSON"
+                )
+            );
+        },
+    };
+    let root = p_doc.root();
+    if (root.kind() != JKind.object) {
+        return err(
+            AuthError.unauthorized(
+                .invalid_token,
+                jwt_challenge("invalid_token").view(),
+                "JWT payload must be a JSON object"
+            )
+        );
+    }
+
+    // Overflow-safe `i128` timestamp validation
+    let now_128 = now_unix as i128;
+    let skew_u64 = self.cfg.clock_skew.as_secs();
+    let skew_128: i128 = if (skew_u64 > U64_I64_MAX) {
+        I64_MAX_VAL as i128
+    } else {
+        skew_u64 as i128
+    };
+
+    var exp_opt: i64? = null;
+    let exp_node = root.get("exp");
+    if (exp_node.kind() != JKind.missing) {
+        if let exp = exp_node.as_i64() {
+            exp_opt = exp;
+            if (now_128 - skew_128 >= (exp as i128)) {
+                return err(
+                    AuthError.unauthorized(
+                        .expired_token,
+                        jwt_challenge("invalid_token").view(),
+                        "JWT has expired"
+                    )
+                );
+            }
+        } else {
+            return err(
+                AuthError.unauthorized(
+                    .invalid_token,
+                    jwt_challenge("invalid_token").view(),
+                    "JWT 'exp' claim must be an integer"
+                )
+            );
+        }
+    } else if (self.cfg.require_exp) {
+        return err(
+            AuthError.unauthorized(
+                .expired_token,
+                jwt_challenge("invalid_token").view(),
+                "JWT missing required 'exp' claim"
+            )
+        );
+    }
+
+    let nbf_node = root.get("nbf");
+    if (nbf_node.kind() != JKind.missing) {
+        if let nbf = nbf_node.as_i64() {
+            if (now_128 + skew_128 < (nbf as i128)) {
+                return err(
+                    AuthError.unauthorized(
+                        .not_yet_valid,
+                        jwt_challenge("invalid_token").view(),
+                        "JWT is not yet valid"
+                    )
+                );
+            }
+        } else {
+            return err(
+                AuthError.unauthorized(
+                    .invalid_token,
+                    jwt_challenge("invalid_token").view(),
+                    "JWT 'nbf' claim must be an integer"
+                )
+            );
+        }
+    }
+
+    var iat_opt: i64? = null;
+    let iat_node = root.get("iat");
+    if (iat_node.kind() != JKind.missing) {
+        if let iat = iat_node.as_i64() {
+            iat_opt = iat;
+        } else {
+            return err(
+                AuthError.unauthorized(
+                    .invalid_token,
+                    jwt_challenge("invalid_token").view(),
+                    "JWT 'iat' claim must be an integer"
+                )
+            );
+        }
+    }
+
+    var iss_opt: String? = null;
+    let iss_node = root.get("iss");
+    if (iss_node.kind() != JKind.missing) {
+        if let iv = iss_node.as_str() {
+            iss_opt = String.from(iv);
+        } else {
+            return err(
+                AuthError.unauthorized(
+                    .invalid_issuer,
+                    jwt_challenge("invalid_token").view(),
+                    "JWT 'iss' claim must be a string"
+                )
+            );
+        }
+    }
+    if let want_iss = &self.cfg.expected_issuer {
+        if let got_iss = &iss_opt {
+            if (!eq_sv((*got_iss).view(), (*want_iss).view())) {
+                return err(
+                    AuthError.unauthorized(
+                        .invalid_issuer,
+                        jwt_challenge("invalid_token").view(),
+                        "JWT issuer mismatch"
+                    )
+                );
+            }
+        } else {
+            return err(
+                AuthError.unauthorized(
+                    .invalid_issuer,
+                    jwt_challenge("invalid_token").view(),
+                    "JWT missing required 'iss' claim"
+                )
+            );
+        }
+    }
+
+    var auds = ArrayList<String>.new();
+    let aud_node = root.get("aud");
+    if (aud_node.kind() == JKind.string) {
+        if let a = aud_node.as_str() {
+            auds.push(String.from(a));
+        }
+    } else if (aud_node.kind() == JKind.array) {
+        for (item in aud_node.items()) {
+            if let a = item.as_str() {
+                auds.push(String.from(a));
+            }
+        }
+    } else if (aud_node.kind() != JKind.missing) {
+        return err(
+            AuthError.unauthorized(
+                .invalid_audience,
+                jwt_challenge("invalid_token").view(),
+                "JWT 'aud' claim must be a string or string array"
+            )
+        );
+    }
+    // RFC 7519 4.1.3 / RFC 8725 3.9: a token naming an audience must be rejected unless this
+    // verifier identifies itself with one of the values. With no expected audience configured,
+    // only an explicit `allow_unvalidated_audience` opt-in accepts such a token (ASP.NET default).
+    if (self.cfg.expected_audience == null && aud_node.kind() != JKind.missing && !self.cfg.allow_unvalidated_audience) {
+        return err(
+            AuthError.unauthorized(
+                .invalid_audience,
+                jwt_challenge("invalid_token").view(),
+                "JWT carries 'aud' but no expected audience is configured"
+            )
+        );
+    }
+    if let want_aud = &self.cfg.expected_audience {
+        var matched_aud = false;
+        var ui: usize = 0;
+        while (ui < auds.len()) {
+            if (eq_sv(auds[ui].view(), (*want_aud).view())) {
+                matched_aud = true;
+                break;
+            }
+            ui += 1;
+        }
+        if (!matched_aud) {
+            return err(
+                AuthError.unauthorized(
+                    .invalid_audience,
+                    jwt_challenge("invalid_token").view(),
+                    "JWT audience mismatch"
+                )
+            );
+        }
+    }
+
+    var sub = String.new();
+    let sub_node = root.get("sub");
+    if (sub_node.kind() != JKind.missing) {
+        if let sv = sub_node.as_str() {
+            sub = String.from(sv);
+        } else {
+            return err(
+                AuthError.unauthorized(
+                    .invalid_token,
+                    jwt_challenge("invalid_token").view(),
+                    "JWT 'sub' claim must be a string"
+                )
+            );
+        }
+    }
+    if (self.cfg.require_sub && sub.is_empty()) {
+        return err(
+            AuthError.unauthorized(
+                .invalid_token,
+                jwt_challenge("invalid_token").view(),
+                "JWT missing required 'sub' claim"
+            )
+        );
+    }
+
+    var jti_opt: String? = null;
+    if let jti = root.get("jti").as_str() {
+        jti_opt = String.from(jti);
+    }
+
+    var roles = ArrayList<String>.new();
+    let role_node = root.get(self.cfg.role_claim.view());
+    if (role_node.kind() == JKind.array) {
+        for (item in role_node.items()) {
+            if let rv = item.as_str() {
+                let t = trim_sv(rv);
+                if (!t.is_empty()) {
+                    roles.push(String.from(t));
+                }
+            }
+        }
+    } else if (role_node.kind() == JKind.string) {
+        if let rv = role_node.as_str() {
+            roles = split_csv_trimmed(rv);
+        }
+    }
+
+    var scopes = ArrayList<String>.new();
+    let scope_node = root.get(self.cfg.scope_claim.view());
+    if (scope_node.kind() == JKind.array) {
+        for (item in scope_node.items()) {
+            if let sv = item.as_str() {
+                let t = trim_sv(sv);
+                if (!t.is_empty()) {
+                    scopes.push(String.from(t));
+                }
+            }
+        }
+    } else if (scope_node.kind() == JKind.string) {
+        if let sv = scope_node.as_str() {
+            scopes = split_ws_trimmed(sv);
+        }
+    }
+
+    var claims = ArrayList<AuthClaim>.new();
+    for (mem in root.members()) {
+        if (eq_sv(mem.key, "sub") || eq_sv(mem.key, "iss") || eq_sv(mem.key, "aud")
+            || eq_sv(mem.key, "jti") || eq_sv(mem.key, "exp") || eq_sv(mem.key, "nbf")
+            || eq_sv(mem.key, "iat") || eq_sv(mem.key, self.cfg.role_claim.view())
+            || eq_sv(mem.key, self.cfg.scope_claim.view())) {
+            continue;
+        }
+        if let vs = mem.value.as_str() {
+            claims.push(AuthClaim { key: String.from(mem.key), value: String.from(vs) });
+        } else if let vi = mem.value.as_i64() {
+            claims.push(AuthClaim { key: String.from(mem.key), value: i64_to_string(vi) });
+        } else if let vb = mem.value.as_bool() {
+            claims.push(
+                AuthClaim {
+                    key: String.from(mem.key),
+                    value: String.from(if (vb) { "true" } else { "false" }),
+                }
+            );
+        }
+    }
+
+    return ok(
+        Principal {
+            subject: move sub,
+            scheme: String.from(self.cfg.scheme_name.view()),
+            token_id: move jti_opt,
+            issuer: move iss_opt,
+            audiences: move auds,
+            roles: move roles,
+            scopes: move scopes,
+            claims: move claims,
+            issued_at: iat_opt,
+            expires_at: exp_opt,
+        }
+    );
+}
+
+pub fn JwtVerifier.verify(self: &Self, token: StringView): Principal fails AuthError {
+    return self.verify_at(token, SystemTime.now().unix_secs());
+}
+
+pub fn JwtVerifier.scheme_name(self: &Self): StringView {
+    return self.cfg.scheme_name.view();
+}
+
+pub fn JwtVerifier.challenge_header(self: &Self): StringView {
+    discard self;
+    return "Bearer realm=\"weft\"";
+}
+
+pub fn JwtVerifier.security_info(self: &Self): AuthSchemeInfo {
+    return AuthSchemeInfo {
+        kind: .bearer,
+        name: String.from(self.cfg.scheme_name.view()),
+        param_name: String.from("Authorization"),
+        bearer_format: String.from("JWT"),
+        ambient: false,
+    };
+}
+
+pub fn JwtVerifier.authenticate(self: &Self, ctx: &RequestContext): AuthResult {
+    if let hdr = ctx.req.header("Authorization") {
+        if (starts_with_icase(hdr, "Bearer ")) {
+            unsafe {
+                let raw = trim_sv(StringView.from_utf8_unchecked(hdr.bytes()[7..hdr.byte_len()]));
+                return match self.verify(raw) {
+                    ok(p) => AuthResult.authenticated { principal: move p },
+                    err(e) => AuthResult.invalid { error: move e },
+                };
+            }
+        }
+    }
+    return .absent;
+}
+
+// --- JwtSigner (HS256/HS384/HS512 + EdDSA) ---
+
+/// SAFETY: Holds only `Share + Transfer` signing key variants (`SecretBytes` / `SigningKey`).
+enum JwtSigningKeyInner impl unsafe Share, unsafe Transfer {
+    hmac { alg: JwsAlg, secret: SecretBytes },
+    ed25519 { key: ed25519::SigningKey },
+}
+
+/// Signed JWS issuer for `HS256`, `HS384`, `HS512`, and `EdDSA` (`ed25519::SigningKey`).
+///
+/// SAFETY: Immutable fields after construction wrapping `SecretBytes` or `ed25519::SigningKey`.
+pub struct JwtSigner impl InjectField, unsafe Share, unsafe Transfer {
+    kid: String?;
+    inner: JwtSigningKeyInner;
+}
+
+pub fn JwtSigner.hs256(kid: StringView?, secret: Slice<u8>): Self fails ConfigError {
+    if (secret.len() < 32) {
+        return err(
+            ConfigError.of(.config_validation, "jwt", "HS256 signing secret must be at least 32 bytes")
+        );
+    }
+    return ok(
+        JwtSigner {
+            kid: if let k = kid { String.from(k) } else { null },
+            inner: JwtSigningKeyInner.hmac {
+                alg: .hs256,
+                secret: SecretBytes.from_slice(secret),
+            },
+        }
+    );
+}
+
+pub fn JwtSigner.hs384(kid: StringView?, secret: Slice<u8>): Self fails ConfigError {
+    if (secret.len() < 48) {
+        return err(
+            ConfigError.of(.config_validation, "jwt", "HS384 signing secret must be at least 48 bytes")
+        );
+    }
+    return ok(
+        JwtSigner {
+            kid: if let k = kid { String.from(k) } else { null },
+            inner: JwtSigningKeyInner.hmac {
+                alg: .hs384,
+                secret: SecretBytes.from_slice(secret),
+            },
+        }
+    );
+}
+
+pub fn JwtSigner.hs512(kid: StringView?, secret: Slice<u8>): Self fails ConfigError {
+    if (secret.len() < 64) {
+        return err(
+            ConfigError.of(.config_validation, "jwt", "HS512 signing secret must be at least 64 bytes")
+        );
+    }
+    return ok(
+        JwtSigner {
+            kid: if let k = kid { String.from(k) } else { null },
+            inner: JwtSigningKeyInner.hmac {
+                alg: .hs512,
+                secret: SecretBytes.from_slice(secret),
+            },
+        }
+    );
+}
+
+pub fn JwtSigner.ed25519(kid: StringView?, key: ed25519::SigningKey): Self {
+    return JwtSigner {
+        kid: if let k = kid { String.from(k) } else { null },
+        inner: JwtSigningKeyInner.ed25519 { key: move key },
+    };
+}
+
+fn JwtSigner.alg(self: &Self): JwsAlg {
+    return match &self.inner {
+        .hmac { alg, secret: _ } => *alg,
+        .ed25519 { key: _ } => .eddsa,
+    };
+}
+
+fn write_jwt_header_json(alg: JwsAlg, kid: StringView?): String fails AuthError {
+    var sink = ByteWriter.new();
+    var ok_write = true;
+    {
+        var w = Writer.new(&mut sink, Format.compact());
+        let res: Result<void, WriteError<IoError>> = (fn(wr: &mut Writer, a: JwsAlg, k: StringView?): void fails WriteError<IoError> {
+            try wr.begin_object();
+            try wr.key_view("alg");
+            try wr.string_view(a.as_str());
+            try wr.key_view("typ");
+            try wr.string_view("JWT");
+            if let kv = k {
+                try wr.key_view("kid");
+                try wr.string_view(kv);
+            }
+            try wr.end_object();
+            return wr.finish();
+        })(&mut w, alg, kid);
+        if let err(_) = res {
+            ok_write = false;
+        }
+    }
+    if (!ok_write) {
+        return err(AuthError.unauthorized(.invalid_token, "", "failed to encode JWT header"));
+    }
+    match String.from_utf8((move sink).into_bytes()) {
+        ok(s) => { return ok(move s); },
+        err(_) => { return err(AuthError.unauthorized(.invalid_token, "", "UTF-8 JWT header error")); },
+    }
+}
+
+fn write_jwt_payload_json(
+    p: &Principal,
+    iat: i64,
+    exp: i64,
+    nbf: i64?
+): String fails AuthError {
+    var sink = ByteWriter.new();
+    var ok_write = true;
+    {
+        var w = Writer.new(&mut sink, Format.compact());
+        let res: Result<void, WriteError<IoError>> = (fn(
+            wr: &mut Writer,
+            pr: &Principal,
+            i_at: i64,
+            e_xp: i64,
+            n_bf: i64?
+        ): void fails WriteError<IoError> {
+            try wr.begin_object();
+            if (!pr.subject.is_empty()) {
+                try wr.key_view("sub");
+                try wr.string_view(pr.subject.view());
+            }
+            if let iss = &pr.issuer {
+                try wr.key_view("iss");
+                try wr.string_view((*iss).view());
+            }
+            if let tid = &pr.token_id {
+                try wr.key_view("jti");
+                try wr.string_view((*tid).view());
+            }
+            if (pr.audiences.len() == 1) {
+                try wr.key_view("aud");
+                try wr.string_view(pr.audiences[0].view());
+            } else if (pr.audiences.len() > 1) {
+                try wr.key_view("aud");
+                try wr.begin_array();
+                var ai: usize = 0;
+                while (ai < pr.audiences.len()) {
+                    try wr.string_view(pr.audiences[ai].view());
+                    ai += 1;
+                }
+                try wr.end_array();
+            }
+            try wr.key_view("iat");
+            try wr.int(i_at);
+            if let nb = n_bf {
+                try wr.key_view("nbf");
+                try wr.int(nb);
+            }
+            try wr.key_view("exp");
+            try wr.int(e_xp);
+            if (!pr.roles.is_empty()) {
+                try wr.key_view("roles");
+                try wr.begin_array();
+                var ri: usize = 0;
+                while (ri < pr.roles.len()) {
+                    try wr.string_view(pr.roles[ri].view());
+                    ri += 1;
+                }
+                try wr.end_array();
+            }
+            if (!pr.scopes.is_empty()) {
+                var sc = String.new();
+                var si: usize = 0;
+                while (si < pr.scopes.len()) {
+                    if (si > 0) {
+                        sc.push_str(" ");
+                    }
+                    sc.push_str(pr.scopes[si].view());
+                    si += 1;
+                }
+                try wr.key_view("scope");
+                try wr.string_view(sc.view());
+            }
+            var ci: usize = 0;
+            while (ci < pr.claims.len()) {
+                try wr.key_view(pr.claims[ci].key.view());
+                try wr.string_view(pr.claims[ci].value.view());
+                ci += 1;
+            }
+            try wr.end_object();
+            return wr.finish();
+        })(&mut w, p, iat, exp, nbf);
+        if let err(_) = res {
+            ok_write = false;
+        }
+    }
+    if (!ok_write) {
+        return err(AuthError.unauthorized(.invalid_token, "", "failed to encode JWT payload"));
+    }
+    match String.from_utf8((move sink).into_bytes()) {
+        ok(s) => { return ok(move s); },
+        err(_) => { return err(AuthError.unauthorized(.invalid_token, "", "UTF-8 JWT payload error")); },
+    }
+}
+
+/// Signs `claims` with explicit `(iat, exp, nbf)` timestamps (ideal for deterministic tests).
+pub fn JwtSigner.sign_at(
+    self: &Self,
+    claims: &Principal,
+    iat_unix: i64,
+    exp_unix: i64,
+    nbf_unix: i64?
+): String fails AuthError {
+    var kid_sv: StringView? = null;
+    if let k = &self.kid {
+        kid_sv = (*k).view();
+    }
+    let hdr_json = try write_jwt_header_json(self.alg(), kid_sv);
+    let pay_json = try write_jwt_payload_json(claims, iat_unix, exp_unix, nbf_unix);
+    let hdr_b64 = base64::encode_url_nopad(hdr_json.view().bytes());
+    let pay_b64 = base64::encode_url_nopad(pay_json.view().bytes());
+    var signing = String.with_capacity(hdr_b64.len() + 1 + pay_b64.len());
+    signing.push_str(hdr_b64.view());
+    signing.push_str(".");
+    signing.push_str(pay_b64.view());
+
+    var sig_bytes = ArrayList<u8>.new();
+    match &self.inner {
+        .hmac { alg, secret } => {
+            let h_alg = match *alg {
+                .hs256 => hmac::Algorithm.sha256,
+                .hs384 => hmac::Algorithm.sha384,
+                _ => hmac::Algorithm.sha512,
+            };
+            var tag: u8[64] = [0; 64];
+            let written = match hmac::mac(h_alg, secret.bytes.as_slice(), signing.view().bytes(), &mut tag[..]) {
+                ok(n) => n,
+                err(_) => {
+                    return err(AuthError.unauthorized(.invalid_token, "", "HMAC signing failed"));
+                },
+            };
+            sig_bytes.extend_from_slice(&tag[0..written]);
+        },
+        .ed25519 { key } => {
+            let sig = key.sign(signing.view().bytes());
+            sig_bytes.extend_from_slice(&sig.as_bytes()[..]);
+        },
+    }
+    let sig_b64 = base64::encode_url_nopad(sig_bytes.as_slice());
+    signing.push_str(".");
+    signing.push_str(sig_b64.view());
+    return ok(move signing);
+}
+
+/// Signs `claims` with `iat = now` and `exp = now + ttl` (clamped overflow-safely).
+pub fn JwtSigner.sign(self: &Self, claims: &Principal, ttl: Duration): String fails AuthError {
+    let now = SystemTime.now();
+    let exp_time = if let t = now.checked_add(ttl) { t.unix_secs() } else { I64_MAX_VAL };
+    return self.sign_at(claims, now.unix_secs(), exp_time, null);
+}
+
+// --- API Key Authentication (`ApiKeyAuth`) ---
+
+/// Lookup callback type for dynamic API key validation (no trait bounds on alias).
+type ApiKeyLookupFn = own Fn(StringView): AuthLookupOutcome;
+
+/// SAFETY: Stores only a 32-byte HMAC tag and owned `Principal` value.
+struct HashedApiKey impl unsafe Share, unsafe Transfer {
+    mac: u8[32];
+    principal: Principal;
+}
+
+/// Constant-time HMAC-peppered API key authenticator (`X-API-Key` or `Authorization: ApiKey`).
+///
+/// SAFETY: All fields are immutable after construction; optional lookup callback requires `+ Share + Transfer`.
+pub struct ApiKeyAuth impl AuthScheme, unsafe Share, unsafe Transfer {
+    scheme: String;
+    header_name: String;
+    accept_auth_header: bool;
+    allow_query_param: bool;
+    query_param_name: String;
+    pepper: u8[32];
+    static_keys: ArrayList<HashedApiKey>;
+    lookup: ApiKeyLookupFn?;
+}
+
+pub fn ApiKeyAuth.new(): Self {
+    var pepper: u8[32] = [0; 32];
+    os::fill(&mut pepper[..]);
+    return ApiKeyAuth {
+        scheme: String.from("ApiKey"),
+        header_name: String.from("X-API-Key"),
+        accept_auth_header: true,
+        allow_query_param: false,
+        query_param_name: String.from("api_key"),
+        pepper: pepper,
+        static_keys: ArrayList<HashedApiKey>.new(),
+        lookup: null,
+    };
+}
+
+pub fn ApiKeyAuth.with_header(self: Self, header_name: StringView): Self {
+    var next = move self;
+    next.header_name = String.from(header_name);
+    return move next;
+}
+
+pub fn ApiKeyAuth.with_query_param(self: Self, allow: bool, param_name: StringView): Self {
+    var next = move self;
+    next.allow_query_param = allow;
+    next.query_param_name = String.from(param_name);
+    return move next;
+}
+
+pub fn ApiKeyAuth.add_key(self: Self, key: StringView, principal: Principal): Self {
+    var next = move self;
+    var mac_out: u8[32] = [0; 32];
+    discard hmac::mac(.sha256, &next.pepper[..], key.bytes(), &mut mac_out[..]);
+    next.static_keys.push(HashedApiKey { mac: mac_out, principal: move principal });
+    return move next;
+}
+
+pub fn ApiKeyAuth.with_lookup<F: Fn(StringView): Principal? + Share + Transfer>(
+    self: Self,
+    lookup: F
+): Self {
+    var next = move self;
+    let boxed: ApiKeyLookupFn = new fn [move lookup](k: StringView): AuthLookupOutcome {
+        if let p = lookup(k) {
+            return AuthLookupOutcome { principal: move p };
+        }
+        return AuthLookupOutcome { principal: null };
+    };
+    next.lookup = move boxed;
+    return move next;
+}
+
+pub fn ApiKeyAuth.scheme_name(self: &Self): StringView {
+    return self.scheme.view();
+}
+
+pub fn ApiKeyAuth.challenge_header(self: &Self): StringView {
+    discard self;
+    return "ApiKey realm=\"weft\"";
+}
+
+pub fn ApiKeyAuth.security_info(self: &Self): AuthSchemeInfo {
+    return AuthSchemeInfo {
+        kind: .api_key_header,
+        name: String.from(self.scheme.view()),
+        param_name: String.from(self.header_name.view()),
+        bearer_format: String.new(),
+        ambient: false,
+    };
+}
+
+pub fn ApiKeyAuth.authenticate(self: &Self, ctx: &RequestContext): AuthResult {
+    var raw_opt: StringView? = null;
+    if let hv = ctx.req.header(self.header_name.view()) {
+        let t = trim_sv(hv);
+        if (!t.is_empty()) {
+            raw_opt = t;
+        }
+    }
+    if (raw_opt == null && self.accept_auth_header) {
+        if let ah = ctx.req.header("Authorization") {
+            if (starts_with_icase(ah, "ApiKey ")) {
+                unsafe {
+                    let t = trim_sv(StringView.from_utf8_unchecked(ah.bytes()[7..ah.byte_len()]));
+                    if (!t.is_empty()) {
+                        raw_opt = t;
+                    }
+                }
+            }
+        }
+    }
+    if (raw_opt == null && self.allow_query_param) {
+        if let qv = ctx.req.query_param(self.query_param_name.view()) {
+            let t = trim_sv(qv);
+            if (!t.is_empty()) {
+                raw_opt = t;
+            }
+        }
+    }
+    var raw_key: StringView = "";
+    if let k = raw_opt {
+        raw_key = k;
+    } else {
+        return .absent;
+    }
+    if (raw_key.byte_len() > 4096 || contains_ctl_or_nul(raw_key.bytes())) {
+        return AuthResult.invalid {
+            error: AuthError.unauthorized(.invalid_token, self.challenge_header(), "invalid API key format"),
+        };
+    }
+
+    var cand_mac: u8[32] = [0; 32];
+    discard hmac::mac(.sha256, &self.pepper[..], raw_key.bytes(), &mut cand_mac[..]);
+    var matched_idx: usize? = null;
+    var i: usize = 0;
+    // Constant-time scan over every static entry to prevent timing side-channels on list position
+    while (i < self.static_keys.len()) {
+        if (crypto::constant_time_eq(&self.static_keys[i].mac[..], &cand_mac[..])) {
+            matched_idx = i;
+        }
+        i += 1;
+    }
+    crypto::cleanse(&mut cand_mac[..]);
+    if let idx = matched_idx {
+        return AuthResult.authenticated { principal: self.static_keys[idx].principal.clone() };
+    }
+
+    if let cb = &self.lookup {
+        let out = cb(raw_key);
+        if let p = move out.principal {
+            return AuthResult.authenticated { principal: move p };
+        }
+    }
+    return AuthResult.invalid {
+        error: AuthError.unauthorized(.invalid_token, self.challenge_header(), "invalid API key"),
+    };
+}
+
+// --- HTTP Basic Authentication (`BasicAuth`) ---
+
+/// Password verification callback type (`(username, password_bytes) -> Principal?`).
+type BasicAuthVerifyFn = own Fn(StringView, Slice<u8>): AuthLookupOutcome;
+
+/// HTTP Basic authenticator validating credentials cleanly and cleansing temporary password buffers.
+///
+/// SAFETY: Holds immutable strings and `+ Share + Transfer` verifier closure.
+pub struct BasicAuth impl AuthScheme, unsafe Share, unsafe Transfer {
+    realm: String;
+    challenge: String;
+    verifier: BasicAuthVerifyFn;
+}
+
+/// Builds a Basic scheme. `realm` is emitted inside a quoted-string challenge parameter
+/// (RFC 7617 / RFC 9110 11.6.1), so an empty realm or one containing `"`, `\`, or a control
+/// byte is a `ConfigError` rather than silently replaced or allowed to break the header.
+pub fn BasicAuth.new<F: Fn(StringView, Slice<u8>): Principal? + Share + Transfer>(
+    realm: StringView,
+    verifier: F
+): Self fails ConfigError {
+    if (realm.is_empty() || contains_ctl_or_nul(realm.bytes())) {
+        return err(ConfigError.of(.config_validation, "basic", "Basic realm must be non-empty and free of control bytes"));
+    }
+    for (b in realm.bytes()) {
+        if (*b == b'"' || *b == b'\\') {
+            return err(ConfigError.of(.config_validation, "basic", "Basic realm must not contain '\"' or '\\'"));
+        }
+    }
+    let clean_realm = realm;
+    var ch = String.from("Basic realm=\"");
+    ch.push_str(clean_realm);
+    ch.push_str("\", charset=\"UTF-8\"");
+    let boxed: BasicAuthVerifyFn = new fn [move verifier](u: StringView, pw: Slice<u8>): AuthLookupOutcome {
+        if let p = verifier(u, pw) {
+            return AuthLookupOutcome { principal: move p };
+        }
+        return AuthLookupOutcome { principal: null };
+    };
+    return ok(
+        BasicAuth {
+            realm: String.from(clean_realm),
+            challenge: move ch,
+            verifier: move boxed,
+        }
+    );
+}
+
+pub fn BasicAuth.scheme_name(self: &Self): StringView {
+    discard self;
+    return "Basic";
+}
+
+pub fn BasicAuth.challenge_header(self: &Self): StringView {
+    return self.challenge.view();
+}
+
+pub fn BasicAuth.security_info(self: &Self): AuthSchemeInfo {
+    return AuthSchemeInfo {
+        kind: .basic,
+        name: String.from("Basic"),
+        param_name: String.from("Authorization"),
+        bearer_format: String.new(),
+        // Browsers replay cached Basic credentials on cross-site requests.
+        ambient: true,
+    };
+}
+
+pub fn BasicAuth.authenticate(self: &Self, ctx: &RequestContext): AuthResult {
+    var token_sv: StringView = "";
+    if let ah = ctx.req.header("Authorization") {
+        if (starts_with_icase(ah, "Basic ")) {
+            unsafe {
+                token_sv = trim_sv(StringView.from_utf8_unchecked(ah.bytes()[6..ah.byte_len()]));
+            }
+        } else {
+            return .absent;
+        }
+    } else {
+        return .absent;
+    }
+    if (token_sv.is_empty() || token_sv.byte_len() > 8192) {
+        return AuthResult.invalid {
+            error: AuthError.unauthorized(.invalid_token, self.challenge.view(), "invalid Basic credentials"),
+        };
+    }
+    var decoded = match base64::decode(token_sv) {
+        ok(v) => move v,
+        err(_) => {
+            return AuthResult.invalid {
+                error: AuthError.unauthorized(.invalid_token, self.challenge.view(), "invalid Base64 Basic header"),
+            };
+        },
+    };
+    let slice = decoded.as_slice();
+    if (contains_ctl_or_nul(slice)) {
+        crypto::cleanse(decoded.as_mut_slice());
+        return AuthResult.invalid {
+            error: AuthError.unauthorized(.invalid_token, self.challenge.view(), "invalid control character in credentials"),
+        };
+    }
+    // RFC 7617 charset=UTF-8: the username reaches the verifier as a StringView, so the decoded
+    // credentials must be valid UTF-8 before an unchecked view is built over them.
+    if (!utf8::validate(slice)) {
+        crypto::cleanse(decoded.as_mut_slice());
+        return AuthResult.invalid {
+            error: AuthError.unauthorized(.invalid_token, self.challenge.view(), "credentials are not valid UTF-8"),
+        };
+    }
+    var colon: usize? = null;
+    var i: usize = 0;
+    while (i < slice.len()) {
+        if (slice[i] == b':') {
+            colon = i;
+            break;
+        }
+        i += 1;
+    }
+    var res = AuthResult.invalid {
+        error: AuthError.unauthorized(.invalid_token, self.challenge.view(), "invalid username or password"),
+    };
+    if let cp = colon {
+        unsafe {
+            let user_bytes = slice[0..cp];
+            let pw_bytes = slice[(cp + 1)..slice.len()];
+            let user_sv = StringView.from_utf8_unchecked(user_bytes);
+            if (!user_sv.is_empty()) {
+                let verify_cb = &self.verifier;
+                let out = verify_cb(user_sv, pw_bytes);
+                if let p = move out.principal {
+                    res = AuthResult.authenticated { principal: move p };
+                }
+            }
+        }
+    }
+    crypto::cleanse(decoded.as_mut_slice());
+    return move res;
+}
+
+// --- AEAD Cookie Sessions (`CookieSessionManager`) ---
+
+/// SAFETY: Immutable AEAD key entry (`kid` + `aead::Key`).
+struct CookieSessionKey impl unsafe Share, unsafe Transfer {
+    kid: String;
+    key: aead::Key;
+}
+
+/// SAFETY: Owned configuration value fields (`String`, `Duration`, `bool`, `u8` enums).
+pub struct CookieSessionConfig impl unsafe Share, unsafe Transfer {
+    pub scheme_name: String;
+    pub cookie_name: String;
+    pub ttl: Duration;
+    pub rolling_refresh: bool;
+    pub refresh_threshold: Duration;
+    pub max_cookie_bytes: usize;
+    pub path: String;
+    pub same_site: cookie::SameSite;
+    pub allow_insecure_http: bool;
+    // CSRF settings live on `AuthRegistry` (`csrf_enabled` / `csrf_header`) only: one switch
+    // for every cookie scheme, so no per-session copy can silently disagree with the filter.
+    pub algorithm: aead::Algorithm;
+}
+
+pub fn CookieSessionConfig.new(): Self {
+    return CookieSessionConfig {
+        scheme_name: String.from("Cookie"),
+        cookie_name: String.from("weft_session"),
+        ttl: Duration.from_secs(3600),
+        rolling_refresh: false,
+        refresh_threshold: Duration.from_secs(900),
+        max_cookie_bytes: 4096,
+        path: String.from("/"),
+        same_site: cookie::SameSite.lax,
+        allow_insecure_http: false,
+        algorithm: aead::Algorithm.xchacha20_poly1305,
+    };
+}
+
+pub fn CookieSessionConfig.with_cookie_name(self: Self, name: StringView): Self {
+    var next = move self;
+    next.cookie_name = String.from(name);
+    return move next;
+}
+
+pub fn CookieSessionConfig.with_ttl(self: Self, ttl: Duration): Self {
+    var next = move self;
+    next.ttl = ttl;
+    return move next;
+}
+
+pub fn CookieSessionConfig.with_rolling_refresh(self: Self, enabled: bool, threshold: Duration): Self {
+    var next = move self;
+    next.rolling_refresh = enabled;
+    next.refresh_threshold = threshold;
+    return move next;
+}
+
+pub fn CookieSessionConfig.with_max_cookie_bytes(self: Self, max_bytes: usize): Self {
+    var next = move self;
+    next.max_cookie_bytes = max_bytes;
+    return move next;
+}
+
+pub fn CookieSessionConfig.with_same_site(self: Self, ss: cookie::SameSite): Self {
+    var next = move self;
+    next.same_site = ss;
+    return move next;
+}
+
+pub fn CookieSessionConfig.with_allow_insecure_http(self: Self, allow: bool): Self {
+    var next = move self;
+    next.allow_insecure_http = allow;
+    return move next;
+}
+
+/// Encrypted AEAD stateless cookie session manager with keyring rotation, AAD binding, and rolling refresh.
+///
+/// SAFETY: Immutable after construction; keys/AAD/config contain only `Share + Transfer` state.
+pub struct CookieSessionManager impl AuthScheme, InjectField, unsafe Share, unsafe Transfer {
+    cfg: CookieSessionConfig;
+    aad: ArrayList<u8>;
+    keyring: ArrayList<CookieSessionKey>;
+}
+
+fn build_session_aad(cookie_name: StringView): ArrayList<u8> {
+    var out = ArrayList<u8>.new();
+    out.extend_from_slice("weft.sess.v1:".bytes());
+    out.extend_from_slice(cookie_name.bytes());
+    return move out;
+}
+
+pub fn CookieSessionManager.new(
+    cfg: CookieSessionConfig,
+    primary_kid: StringView,
+    primary_key_bytes: Slice<u8>
+): Self fails ConfigError {
+    if (cfg.cookie_name.is_empty() || primary_kid.is_empty()) {
+        return err(ConfigError.of(.config_validation, "cookie", "cookie_name and primary_kid must not be empty"));
+    }
+    let key = match aead::Key.new(cfg.algorithm, primary_key_bytes) {
+        ok(k) => move k,
+        err(_) => {
+            return err(
+                ConfigError.of(
+                    .config_validation,
+                    "cookie",
+                    "invalid AEAD key length for CookieSessionManager algorithm"
+                )
+            );
+        },
+    };
+    let aad = build_session_aad(cfg.cookie_name.view());
+    var keyring = ArrayList<CookieSessionKey>.new();
+    keyring.push(CookieSessionKey { kid: String.from(primary_kid), key: move key });
+    return ok(
+        CookieSessionManager {
+            cfg: move cfg,
+            aad: move aad,
+            keyring: move keyring,
+        }
+    );
+}
+
+pub fn CookieSessionManager.add_decryption_key(
+    self: Self,
+    kid: StringView,
+    key_bytes: Slice<u8>
+): Self fails ConfigError {
+    var next = move self;
+    if (kid.is_empty()) {
+        return err(ConfigError.of(.config_validation, "cookie", "decryption key kid must not be empty"));
+    }
+    let key = match aead::Key.new(next.cfg.algorithm, key_bytes) {
+        ok(k) => move k,
+        err(_) => {
+            return err(ConfigError.of(.config_validation, "cookie", "invalid AEAD rotation key length"));
+        },
+    };
+    next.keyring.push(CookieSessionKey { kid: String.from(kid), key: move key });
+    return ok(move next);
+}
+
+fn write_session_payload_json(
+    p: &Principal,
+    iat: i64,
+    exp: i64,
+    csrf_tok: StringView
+): String fails AuthError {
+    var sink = ByteWriter.new();
+    var ok_write = true;
+    {
+        var w = Writer.new(&mut sink, Format.compact());
+        let res: Result<void, WriteError<IoError>> = (fn(
+            wr: &mut Writer,
+            pr: &Principal,
+            i_at: i64,
+            e_xp: i64,
+            csrf: StringView
+        ): void fails WriteError<IoError> {
+            try wr.begin_object();
+            try wr.key_view("sub");
+            try wr.string_view(pr.subject.view());
+            try wr.key_view("iat");
+            try wr.int(i_at);
+            try wr.key_view("exp");
+            try wr.int(e_xp);
+            try wr.key_view("csrf");
+            try wr.string_view(csrf);
+            if (!pr.roles.is_empty()) {
+                try wr.key_view("roles");
+                try wr.begin_array();
+                var ri: usize = 0;
+                while (ri < pr.roles.len()) {
+                    try wr.string_view(pr.roles[ri].view());
+                    ri += 1;
+                }
+                try wr.end_array();
+            }
+            if (!pr.scopes.is_empty()) {
+                try wr.key_view("scopes");
+                try wr.begin_array();
+                var si: usize = 0;
+                while (si < pr.scopes.len()) {
+                    try wr.string_view(pr.scopes[si].view());
+                    si += 1;
+                }
+                try wr.end_array();
+            }
+            if (!pr.claims.is_empty()) {
+                try wr.key_view("claims");
+                try wr.begin_object();
+                var ci: usize = 0;
+                while (ci < pr.claims.len()) {
+                    if (!eq_sv(pr.claims[ci].key.view(), "csrf")) {
+                        try wr.key_view(pr.claims[ci].key.view());
+                        try wr.string_view(pr.claims[ci].value.view());
+                    }
+                    ci += 1;
+                }
+                try wr.end_object();
+            }
+            try wr.end_object();
+            return wr.finish();
+        })(&mut w, p, iat, exp, csrf_tok);
+        if let err(_) = res {
+            ok_write = false;
+        }
+    }
+    if (!ok_write) {
+        return err(AuthError.unauthorized(.session_tampered, "", "failed to encode session payload"));
+    }
+    match String.from_utf8((move sink).into_bytes()) {
+        ok(s) => { return ok(move s); },
+        err(_) => { return err(AuthError.unauthorized(.session_tampered, "", "UTF-8 session payload error")); },
+    }
+}
+
+fn split_cookie_four_parts(val: StringView): (StringView, StringView, StringView, StringView)? {
+    let b = val.bytes();
+    var dots: usize[3] = [0; 3];
+    var count: usize = 0;
+    var i: usize = 0;
+    while (i < b.len()) {
+        if (b[i] == b'.') {
+            if (count >= 3) {
+                return null;
+            }
+            dots[count] = i;
+            count += 1;
+        }
+        i += 1;
+    }
+    if (count != 3) {
+        return null;
+    }
+    if (dots[0] == 0 || dots[1] <= dots[0] + 1 || dots[2] <= dots[1] + 1 || dots[2] + 1 >= b.len()) {
+        return null;
+    }
+    unsafe {
+        return (
+            StringView.from_utf8_unchecked(b[0..dots[0]]),
+            StringView.from_utf8_unchecked(b[(dots[0] + 1)..dots[1]]),
+            StringView.from_utf8_unchecked(b[(dots[1] + 1)..dots[2]]),
+            StringView.from_utf8_unchecked(b[(dots[2] + 1)..b.len()])
+        );
+    }
+}
+
+/// Seals a stateless session cookie string `(cookie_value, csrf_token)` at `now_unix`.
+pub fn CookieSessionManager.issue_value_at(
+    self: &Self,
+    principal: &Principal,
+    now_unix: i64,
+    preserve_csrf: StringView?
+): (String, String) fails AuthError {
+    var csrf = String.new();
+    if let existing_csrf = preserve_csrf {
+        csrf = String.from(existing_csrf);
+    } else {
+        var rb: u8[32] = [0; 32];
+        os::fill(&mut rb[..]);
+        csrf = base64::encode_url_nopad(&rb[..]);
+        crypto::cleanse(&mut rb[..]);
+    }
+    let ttl_s = self.cfg.ttl.as_secs();
+    let exp_128 = (now_unix as i128) + (ttl_s as i128);
+    let max_i128: i128 = I64_MAX_VAL as i128;
+    let exp_unix: i64 = if (exp_128 > max_i128) {
+        I64_MAX_VAL
+    } else {
+        exp_128 as i64
+    };
+    let plain = try write_session_payload_json(principal, now_unix, exp_unix, csrf.view());
+    let plain_bytes = plain.view().bytes();
+
+    let primary = &self.keyring[0];
+    let nlen = self.cfg.algorithm.nonce_len();
+    var nonce = ArrayList<u8>.with_capacity(nlen);
+    var ni: usize = 0;
+    while (ni < nlen) {
+        nonce.push(0);
+        ni += 1;
+    }
+    os::fill(nonce.as_mut_slice());
+
+    let tlen = self.cfg.algorithm.tag_len();
+    var sealed = ArrayList<u8>.with_capacity(plain_bytes.len() + tlen);
+    var si: usize = 0;
+    while (si < plain_bytes.len() + tlen) {
+        sealed.push(0);
+        si += 1;
+    }
+    let written = match primary.key.seal(nonce.as_slice(), self.aad.as_slice(), plain_bytes, sealed.as_mut_slice()) {
+        ok(n) => n,
+        err(_) => {
+            return err(AuthError.unauthorized(.session_tampered, "", "failed to seal session cookie"));
+        },
+    };
+    let kid_b64 = base64::encode_url_nopad(primary.kid.view().bytes());
+    let nonce_b64 = base64::encode_url_nopad(nonce.as_slice());
+    let ct_b64 = base64::encode_url_nopad(sealed.as_slice()[0..written]);
+
+    var wire = String.from("v1.");
+    wire.push_str(kid_b64.view());
+    wire.push_str(".");
+    wire.push_str(nonce_b64.view());
+    wire.push_str(".");
+    wire.push_str(ct_b64.view());
+    return ok((move wire, move csrf));
+}
+
+pub fn CookieSessionManager.build_set_cookie(self: &Self, value: StringView, max_age_secs: i64): String {
+    var sc = cookie::SetCookie.new(self.cfg.cookie_name.view(), value)
+        .path(self.cfg.path.view())
+        .http_only(true)
+        .same_site(self.cfg.same_site)
+        .max_age(max_age_secs)
+        .secure(!self.cfg.allow_insecure_http);
+    match (move sc).to_header_value() {
+        ok(v) => { return move v; },
+        err(_) => { return String.new(); },
+    }
+}
+
+/// Seals a session cookie for `principal` and attaches `Set-Cookie` onto `resp`, returning the CSRF token.
+pub fn CookieSessionManager.issue_session(
+    self: &Self,
+    resp: &mut Response,
+    principal: &Principal
+): String fails AuthError {
+    let pair = try self.issue_value_at(principal, SystemTime.now().unix_secs(), null);
+    let ma = if (self.cfg.ttl.as_secs() > U64_I64_MAX) {
+        I64_MAX_VAL
+    } else {
+        self.cfg.ttl.as_secs() as i64
+    };
+    let hdr_val = self.build_set_cookie(pair.0.view(), ma);
+    if (!hdr_val.is_empty()) {
+        discard resp.headers.append("Set-Cookie", hdr_val.view());
+    }
+    return ok(move pair.1);
+}
+
+/// Emits a clearing `Set-Cookie` (`Max-Age=0`) matching the configured cookie attributes.
+pub fn CookieSessionManager.clear_session(self: &Self, resp: &mut Response) {
+    let hdr_val = self.build_set_cookie("", 0);
+    if (!hdr_val.is_empty()) {
+        discard resp.headers.append("Set-Cookie", hdr_val.view());
+    }
+}
+
+/// Opens and authenticates a raw cookie value at `now_unix`, returning `(Principal, needs_rolling_refresh)`.
+pub fn CookieSessionManager.verify_value_at(
+    self: &Self,
+    raw_val: StringView,
+    now_unix: i64
+): (Principal, bool) fails AuthError {
+    // Pre-decode size cap BEFORE Base64URL decode or AEAD decryption
+    if (raw_val.byte_len() == 0 || raw_val.byte_len() > self.cfg.max_cookie_bytes) {
+        return err(
+            AuthError.unauthorized(
+                .session_tampered,
+                "Cookie realm=\"weft\"",
+                "session cookie missing or exceeds max_cookie_bytes"
+            )
+        );
+    }
+    var ver: StringView = "";
+    var kid_b64: StringView = "";
+    var nonce_b64: StringView = "";
+    var ct_b64: StringView = "";
+    if let parts = split_cookie_four_parts(raw_val) {
+        ver = parts.0;
+        kid_b64 = parts.1;
+        nonce_b64 = parts.2;
+        ct_b64 = parts.3;
+    } else {
+        return err(
+            AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "malformed session cookie")
+        );
+    }
+    if (!eq_sv(ver, "v1")) {
+        return err(
+            AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "unsupported session version")
+        );
+    }
+    let kid_bytes = match base64::decode_url_nopad(kid_b64) {
+        ok(v) => move v,
+        err(_) => { return err(AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "bad session kid")); },
+    };
+    let kid_str = match String.from_utf8(move kid_bytes) {
+        ok(s) => move s,
+        err(_) => { return err(AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "bad session kid")); },
+    };
+    let nonce_bytes = match base64::decode_url_nopad(nonce_b64) {
+        ok(v) => move v,
+        err(_) => { return err(AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "bad session nonce")); },
+    };
+    if (nonce_bytes.len() != self.cfg.algorithm.nonce_len()) {
+        return err(AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "invalid nonce length"));
+    }
+    let ct_bytes = match base64::decode_url_nopad(ct_b64) {
+        ok(v) => move v,
+        err(_) => { return err(AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "bad session ciphertext")); },
+    };
+    let tlen = self.cfg.algorithm.tag_len();
+    if (ct_bytes.len() < tlen) {
+        return err(AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "truncated session tag"));
+    }
+
+    var key_idx: usize? = null;
+    var ki: usize = 0;
+    while (ki < self.keyring.len()) {
+        if (eq_sv(self.keyring[ki].kid.view(), kid_str.view())) {
+            key_idx = ki;
+            break;
+        }
+        ki += 1;
+    }
+    var plain_buf = ArrayList<u8>.with_capacity(ct_bytes.len() - tlen);
+    var pi: usize = 0;
+    while (pi < ct_bytes.len() - tlen) {
+        plain_buf.push(0);
+        pi += 1;
+    }
+    var plain_len: usize = 0;
+    if let idx = key_idx {
+        match self.keyring[idx].key.open(
+            nonce_bytes.as_slice(),
+            self.aad.as_slice(),
+            ct_bytes.as_slice(),
+            plain_buf.as_mut_slice()
+        ) {
+            ok(n) => { plain_len = n; },
+            err(_) => {
+                crypto::cleanse(plain_buf.as_mut_slice());
+                return err(AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "session authentication failed"));
+            },
+        }
+    } else {
+        return err(AuthError.unauthorized(.unknown_key_id, "Cookie realm=\"weft\"", "unknown session key id"));
+    }
+
+    // Authenticated plaintext is still checked: a key holder (or a future writer bug) must not be
+    // able to hand an invalid StringView to the JSON parser and claim accessors.
+    if (!utf8::validate(plain_buf.as_slice()[0..plain_len])) {
+        crypto::cleanse(plain_buf.as_mut_slice());
+        return err(AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "session payload is not valid UTF-8"));
+    }
+    while (plain_buf.len() > plain_len) {
+        discard plain_buf.pop();
+    }
+    let plain_str = match String.from_utf8(move plain_buf) {
+        ok(s) => move s,
+        err(_) => {
+            return err(AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "session payload is not valid UTF-8"));
+        },
+    };
+
+    let doc = match jdoc::parse(plain_str.view()) {
+        ok(d) => move d,
+        err(_) => {
+            return err(AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "corrupt session payload"));
+        },
+    };
+    let root = doc.root();
+    if (root.kind() != JKind.object) {
+        return err(AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "corrupt session payload"));
+    }
+    var sub = String.new();
+    if let sv = root.get("sub").as_str() {
+        sub = String.from(sv);
+    } else {
+        return err(AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "session missing sub"));
+    }
+    var exp_val: i64 = 0;
+    if let ev = root.get("exp").as_i64() {
+        exp_val = ev;
+    } else {
+        return err(AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "session missing exp"));
+    }
+    if ((now_unix as i128) >= (exp_val as i128)) {
+        return err(AuthError.unauthorized(.expired_token, "Cookie realm=\"weft\"", "session expired"));
+    }
+    let iat_opt = root.get("iat").as_i64();
+
+    var roles = ArrayList<String>.new();
+    for (item in root.get("roles").items()) {
+        if let rv = item.as_str() {
+            roles.push(String.from(rv));
+        }
+    }
+    var scopes = ArrayList<String>.new();
+    for (item in root.get("scopes").items()) {
+        if let sv = item.as_str() {
+            scopes.push(String.from(sv));
+        }
+    }
+    var claims = ArrayList<AuthClaim>.new();
+    if let csrf = root.get("csrf").as_str() {
+        claims.push(AuthClaim { key: String.from("csrf"), value: String.from(csrf) });
+    }
+    for (mem in root.get("claims").members()) {
+        if let cv = mem.value.as_str() {
+            if (!eq_sv(mem.key, "csrf")) {
+                claims.push(AuthClaim { key: String.from(mem.key), value: String.from(cv) });
+            }
+        }
+    }
+
+    let p = Principal {
+        subject: move sub,
+        scheme: String.from(self.cfg.scheme_name.view()),
+        token_id: null,
+        issuer: null,
+        audiences: ArrayList<String>.new(),
+        roles: move roles,
+        scopes: move scopes,
+        claims: move claims,
+        issued_at: iat_opt,
+        expires_at: exp_val,
+    };
+
+    let remaining = (exp_val as i128) - (now_unix as i128);
+    let need_refresh = self.cfg.rolling_refresh
+        && remaining <= (self.cfg.refresh_threshold.as_secs() as i128);
+    return ok((move p, need_refresh));
+}
+
+pub fn CookieSessionManager.scheme_name(self: &Self): StringView {
+    return self.cfg.scheme_name.view();
+}
+
+pub fn CookieSessionManager.challenge_header(self: &Self): StringView {
+    discard self;
+    return "Cookie realm=\"weft\"";
+}
+
+pub fn CookieSessionManager.security_info(self: &Self): AuthSchemeInfo {
+    return AuthSchemeInfo {
+        kind: .cookie,
+        name: String.from(self.cfg.scheme_name.view()),
+        param_name: String.from(self.cfg.cookie_name.view()),
+        bearer_format: String.new(),
+        ambient: true,
+    };
+}
+
+pub fn CookieSessionManager.authenticate(self: &Self, ctx: &RequestContext): AuthResult {
+    if let cv = ctx.req.cookie(self.cfg.cookie_name.view()) {
+        match self.verify_value_at(cv, SystemTime.now().unix_secs()) {
+            ok(pair) => {
+                return AuthResult.authenticated { principal: move pair.0 };
+            },
+            err(e) => {
+                return AuthResult.invalid { error: move e };
+            },
+        }
+    }
+    return .absent;
+}
+
+/// Checks whether a verified cookie `Principal` qualifies for rolling refresh based on `self.cfg`.
+pub fn CookieSessionManager.should_refresh(self: &Self, p: &Principal, now_unix: i64): bool {
+    if (!self.cfg.rolling_refresh) {
+        return false;
+    }
+    if (!eq_sv(p.scheme.view(), self.cfg.scheme_name.view())) {
+        return false;
+    }
+    if let exp = p.expires_at {
+        let rem = (exp as i128) - (now_unix as i128);
+        return rem > 0 && rem <= (self.cfg.refresh_threshold.as_secs() as i128);
+    }
+    return false;
+}
+
+/// Stamps a refreshed `Set-Cookie` onto `resp` preserving existing CSRF token if `rolling_refresh` threshold was met.
+pub fn CookieSessionManager.maybe_refresh_response(
+    self: &Self,
+    ctx: &RequestContext,
+    resp: &mut Response,
+    now_unix: i64
+) {
+    if (!self.cfg.rolling_refresh) {
+        return;
+    }
+    if let p = principal(ctx) {
+        if (!self.should_refresh(p, now_unix)) {
+            return;
+        }
+        let csrf_opt = p.claim("csrf");
+        match self.issue_value_at(p, now_unix, csrf_opt) {
+            ok(pair) => {
+                let ma = if (self.cfg.ttl.as_secs() > U64_I64_MAX) {
+                    I64_MAX_VAL
+                } else {
+                    self.cfg.ttl.as_secs() as i64
+                };
+                let hdr = self.build_set_cookie(pair.0.view(), ma);
+                if (!hdr.is_empty()) {
+                    discard resp.headers.append("Set-Cookie", hdr.view());
+                }
+            },
+            err(_) => {},
+        }
+    }
+}
+
+/// Stage 0 middleware applying AEAD cookie session rolling refresh when configured on `HostBuilder`.
+pub fn install_cookie_session_refresh_middleware(
+    app: &mut App,
+    mgr: AtomicShared<CookieSessionManager>
+) {
+    app.use_middleware(
+        fn [move mgr](ctx: &mut RequestContext, next: &mut Next): Response {
+            var resp = next.run(ctx);
+            mgr.get().maybe_refresh_response(&*ctx, &mut resp, SystemTime.now().unix_secs());
+            return move resp;
+        }
+    );
+}
+
+// --- AuthScheme & AuthRegistry & AuthFilter ---
+
+pub enum AuthResult {
+    authenticated { pub principal: Principal },
+    absent,
+    invalid { pub error: AuthError },
+}
+
+pub enum AuthSchemeKind: u8 impl Eq {
+    bearer = 0,
+    api_key_header,
+    api_key_query,
+    cookie,
+    basic,
+}
+
+pub fn AuthSchemeKind.eq(self: &Self, other: &Self): bool {
+    return (*self).raw() == (*other).raw();
+}
+
+/// SAFETY: Immutable `AuthSchemeKind` and owned `String` metadata.
+pub struct AuthSchemeInfo impl unsafe Share, unsafe Transfer {
+    pub kind: AuthSchemeKind;
+    pub name: String;
+    pub param_name: String;
+    pub bearer_format: String;
+    /// True when the browser attaches this credential on its own (cookies, cached HTTP Basic,
+    /// Negotiate / NTLM, client certificates), so cross-site WebSocket handshakes carry it.
+    /// Drives `AuthRegistry.has_ambient_credential_scheme` (CSWSH any-origin / `null` guard).
+    /// Built-in cookie sessions and Basic set it; built-in JWT / API-key schemes clear it. The
+    /// `AuthScheme.security_info` default is `true` (fail closed): a custom scheme that does not
+    /// override `security_info` counts as ambient, and must override with `ambient: false` to
+    /// state that its credential is never attached by the browser on its own.
+    pub ambient: bool;
+}
+
+pub interface AuthScheme {
+    fn scheme_name(self: &Self): StringView;
+    fn challenge_header(self: &Self): StringView;
+    fn authenticate(self: &Self, ctx: &RequestContext): AuthResult;
+    fn security_info(self: &Self): AuthSchemeInfo {
+        return AuthSchemeInfo {
+            kind: .bearer,
+            name: String.from(self.scheme_name()),
+            param_name: String.from("Authorization"),
+            bearer_format: String.new(),
+            // Fail closed: unknown credential transport is treated as browser-attached.
+            ambient: true,
+        };
+    }
+}
+
+/// Policy callback type (`+ Share + Transfer` constrained on registration method, never alias).
+pub type AuthPolicyFn = own Fn(&Principal, &RequestContext): bool;
+
+/// Type-erased authentication scheme callback.
+pub type AuthAuthenticateFn = own Fn(&RequestContext): AuthResult;
+
+/// Type-erased, cheaply cloneable `AuthScheme` handle stored in `AuthRegistry`.
+///
+/// SAFETY: Wraps a `Share + Transfer` closure over `AtomicShared<S>` with immutable metadata.
+pub struct AuthSchemeBox impl unsafe Share, unsafe Transfer {
+    pub info: AuthSchemeInfo;
+    pub challenge: String;
+    auth_fn: AtomicShared<AuthAuthenticateFn>;
+}
+
+pub fn AuthSchemeBox.from<S: AuthScheme + Share + Transfer>(scheme: S): Self {
+    let info = scheme.security_info();
+    let ch = String.from(scheme.challenge_header());
+    let shared_s = AtomicShared.new(move scheme);
+    let cb: AuthAuthenticateFn = new fn [move shared_s](ctx: &RequestContext): AuthResult {
+        return shared_s.get().authenticate(ctx);
+    };
+    return AuthSchemeBox {
+        info: move info,
+        challenge: move ch,
+        auth_fn: AtomicShared.new(move cb),
+    };
+}
+
+/// Wraps an already-shared `AtomicShared<S>` into a type-erased `AuthSchemeBox`.
+pub fn AuthSchemeBox.from_shared<S: AuthScheme + Share + Transfer>(shared_s: AtomicShared<S>): Self {
+    let info = shared_s.get().security_info();
+    let ch = String.from(shared_s.get().challenge_header());
+    let cb: AuthAuthenticateFn = new fn [move shared_s](ctx: &RequestContext): AuthResult {
+        return shared_s.get().authenticate(ctx);
+    };
+    return AuthSchemeBox {
+        info: move info,
+        challenge: move ch,
+        auth_fn: AtomicShared.new(move cb),
+    };
+}
+
+/// SAFETY: Policy closure constrained to `Share + Transfer` on `add_policy`.
+struct RegisteredPolicy impl unsafe Share, unsafe Transfer {
+    name: String;
+    cb: AuthPolicyFn;
+}
+
+/// Registry of active authentication schemes and named authorization policies.
+///
+/// SAFETY: Schemes wrap `AtomicShared` `+ Share + Transfer`; policies require `+ Share + Transfer`.
+///
+/// `@router::AuthGate`: once set as an `App` extension, every matched route needs `AuthFilter`.
+@router::AuthGate {}
+pub struct AuthRegistry impl InjectField, unsafe Share, unsafe Transfer {
+    schemes: ArrayList<AuthSchemeBox>;
+    policies: ArrayList<RegisteredPolicy>;
+    pub default_scheme: String?;
+    pub require_auth_by_default: bool;
+    pub optional_auth_on_anonymous: bool;
+    pub csrf_enabled: bool;
+    pub csrf_header: String;
+}
+
+pub fn AuthRegistry.new(): Self {
+    return AuthRegistry {
+        schemes: ArrayList<AuthSchemeBox>.new(),
+        policies: ArrayList<RegisteredPolicy>.new(),
+        default_scheme: null,
+        require_auth_by_default: false,
+        optional_auth_on_anonymous: false,
+        csrf_enabled: true,
+        csrf_header: String.from("X-CSRF-Token"),
+    };
+}
+
+pub fn AuthRegistry.add_scheme<S: AuthScheme + Share + Transfer>(self: &mut Self, scheme: S) {
+    self.schemes.push(AuthSchemeBox.from(move scheme));
+}
+
+pub fn AuthRegistry.add_scheme_shared(self: &mut Self, scheme: AuthSchemeBox) {
+    self.schemes.push(move scheme);
+}
+
+pub fn AuthRegistry.add_policy<F: Fn(&Principal, &RequestContext): bool + Share + Transfer>(
+    self: &mut Self,
+    name: StringView,
+    policy: F
+) {
+    let boxed: AuthPolicyFn = new fn [move policy](p: &Principal, ctx: &RequestContext): bool {
+        return policy(p, ctx);
+    };
+    var i: usize = 0;
+    while (i < self.policies.len()) {
+        if (eq_sv(self.policies[i].name.view(), name)) {
+            self.policies[i].cb = move boxed;
+            return;
+        }
+        i += 1;
+    }
+    self.policies.push(RegisteredPolicy { name: String.from(name), cb: move boxed });
+}
+
+pub fn AuthRegistry.has_scheme(self: &Self, name: StringView): bool {
+    var i: usize = 0;
+    while (i < self.schemes.len()) {
+        if (eq_sv(self.schemes[i].info.name.view(), name)) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+pub fn AuthRegistry.has_policy(self: &Self, name: StringView): bool {
+    var i: usize = 0;
+    while (i < self.policies.len()) {
+        if (eq_sv(self.policies[i].name.view(), name)) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+pub fn AuthRegistry.is_empty(self: &Self): bool {
+    return self.schemes.is_empty();
+}
+
+pub fn AuthRegistry.scheme_infos(self: &Self): ArrayList<AuthSchemeInfo> {
+    var out = ArrayList<AuthSchemeInfo>.new();
+    var i: usize = 0;
+    while (i < self.schemes.len()) {
+        let src = &self.schemes[i].info;
+        out.push(
+            AuthSchemeInfo {
+                kind: src.kind,
+                name: String.from(src.name.view()),
+                param_name: String.from(src.param_name.view()),
+                bearer_format: String.from(src.bearer_format.view()),
+                ambient: src.ambient,
+            }
+        );
+        i += 1;
+    }
+    return move out;
+}
+
+fn AuthRegistry.find_policy(self: &Self, name: StringView): &AuthPolicyFn? from self {
+    var i: usize = 0;
+    while (i < self.policies.len()) {
+        if (eq_sv(self.policies[i].name.view(), name)) {
+            return &self.policies[i].cb;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+/// CSRF applies to every method except the RFC 9110 safe ones. Allowlist, so `.other`
+/// (PROPFIND, custom verbs, TRACE, which `Method` cannot tell apart) and CONNECT stay protected.
+fn is_unsafe_csrf_method(m: Method): bool {
+    return !(m == .get || m == .head || m == .options);
+}
+
+fn is_cookie_scheme(reg: &AuthRegistry, p: &Principal): bool {
+    var i: usize = 0;
+    while (i < reg.schemes.len()) {
+        let info = &reg.schemes[i].info;
+        if (info.kind == .cookie && eq_sv(info.name.view(), p.scheme.view())) {
+            return true;
+        }
+        i += 1;
+    }
+    return eq_sv(p.scheme.view(), "Cookie");
+}
+
+fn run_candidate_schemes(
+    reg: &AuthRegistry,
+    ctx: &RequestContext,
+    explicit_schemes: Slice<String>
+): AuthResult {
+    var first_err: AuthError? = null;
+    var i: usize = 0;
+    while (i < reg.schemes.len()) {
+        let s = &reg.schemes[i];
+        let sname = s.info.name.view();
+        var take = explicit_schemes.is_empty();
+        if (!take) {
+            var si: usize = 0;
+            while (si < explicit_schemes.len()) {
+                if (eq_sv(sname, explicit_schemes[si].view())) {
+                    take = true;
+                    break;
+                }
+                si += 1;
+            }
+        }
+        if (take) {
+            let auth_cb = s.auth_fn.get();
+            match auth_cb(ctx) {
+                .authenticated { principal } => {
+                    return AuthResult.authenticated { principal: move principal };
+                },
+                .invalid { error } => {
+                    if (first_err == null) {
+                        first_err = move error;
+                    }
+                },
+                .absent => {},
+            }
+        }
+        i += 1;
+    }
+    if let e = move first_err {
+        return AuthResult.invalid { error: move e };
+    }
+    return .absent;
+}
+
+fn combined_challenge(reg: &AuthRegistry, explicit_schemes: Slice<String>): String {
+    var out = String.new();
+    var i: usize = 0;
+    while (i < reg.schemes.len()) {
+        let s = &reg.schemes[i];
+        var take = explicit_schemes.is_empty();
+        if (!take) {
+            var si: usize = 0;
+            while (si < explicit_schemes.len()) {
+                if (eq_sv(s.info.name.view(), explicit_schemes[si].view())) {
+                    take = true;
+                    break;
+                }
+                si += 1;
+            }
+        }
+        if (take) {
+            if (!out.is_empty()) {
+                out.push_str(", ");
+            }
+            out.push_str(s.challenge.view());
+        }
+        i += 1;
+    }
+    if (out.is_empty()) {
+        return String.from("Bearer realm=\"weft\"");
+    }
+    return move out;
+}
+
+/// Global D4 `ActionFilter` enforcing D11 authentication + authorization before resource/binding phases.
+///
+/// SAFETY: Zero mutable state; looks up immutable `AuthRegistry` extension from `App`.
+pub struct AuthFilter impl ActionFilter, unsafe Share, unsafe Transfer {}
+
+pub fn AuthFilter.phase(self: &Self): FilterPhase {
+    discard self;
+    return .authorization;
+}
+
+pub fn AuthFilter.order(self: &Self): i32 {
+    discard self;
+    return -1000;
+}
+
+pub fn AuthFilter.before(
+    self: &Self,
+    ctx: &mut RequestContext,
+    fctx: &FilterContext
+): Response? {
+    discard self;
+    ctx.mark_auth_ran();
+    if let conflict = fctx.tag("auth.conflict") {
+        return ProblemDetails.new(500, "Configuration Error")
+            .with_detail(conflict)
+            .into_response();
+    }
+    var is_anon = false;
+    if let anon_tag = fctx.tag("auth.anonymous") {
+        if (eq_sv(anon_tag, "true")) {
+            is_anon = true;
+        }
+    }
+
+    var scheme_filter = ArrayList<String>.new();
+    // Fail closed: an `auth.schemes` tag whose list is empty (raw `""` / `","`) names no scheme,
+    // so nothing can satisfy it (rejected at build by `validate_auth_route`; this guards
+    // hand-wired Apps that skip validation).
+    var schemes_unsatisfiable = false;
+    if let st = fctx.tag("auth.schemes") {
+        scheme_filter = split_csv_trimmed(st);
+        schemes_unsatisfiable = scheme_filter.is_empty();
+    }
+
+    // Same predicate as `route_has_explicit_auth` (the OpenAPI spec uses that one).
+    let explicit_req = (fctx.tag("auth.required") != null)
+        || (fctx.tag("auth.schemes") != null)
+        || (fctx.tag("auth.roles_all") != null)
+        || (fctx.tag("auth.roles_any") != null)
+        || (fctx.tag("auth.scopes") != null)
+        || (fctx.tag("auth.policy") != null);
+
+    var new_principal: Principal? = null;
+    {
+        var active_reg: &AuthRegistry? = null;
+        if let sr = ctx.app_extension<InstalledAuthRegistry>() {
+            active_reg = sr.shared.get();
+        } else if let direct = ctx.app_extension<AuthRegistry>() {
+            active_reg = direct;
+        }
+        if let reg_ref = active_reg {
+            if (is_anon) {
+                if (reg_ref.optional_auth_on_anonymous) {
+                    match run_candidate_schemes(reg_ref, &*ctx, scheme_filter.as_slice()) {
+                        .authenticated { principal } => {
+                            new_principal = move principal;
+                        },
+                        _ => {},
+                    }
+                }
+            } else {
+                let must_auth = explicit_req || reg_ref.require_auth_by_default;
+                if (!must_auth) {
+                    return null;
+                }
+                if (schemes_unsatisfiable) {
+                    let ch = combined_challenge(reg_ref, scheme_filter.as_slice());
+                    return AuthError.unauthorized(
+                        .missing_credentials,
+                        ch.view(),
+                        "Route auth.schemes lists no scheme; no credential can satisfy it"
+                    ).to_response(&*ctx);
+                }
+                if (principal(&*ctx) == null) {
+                    match run_candidate_schemes(reg_ref, &*ctx, scheme_filter.as_slice()) {
+                        .authenticated { principal } => {
+                            new_principal = move principal;
+                        },
+                        .invalid { error } => {
+                            return error.to_response(&*ctx);
+                        },
+                        .absent => {
+                            let ch = combined_challenge(reg_ref, scheme_filter.as_slice());
+                            return AuthError.unauthorized(
+                                .missing_credentials,
+                                ch.view(),
+                                "Authentication credentials were not provided"
+                            ).to_response(&*ctx);
+                        },
+                    }
+                }
+            }
+        } else {
+            // Fail closed: an explicit @Authorize/@Require* route on an App wired by hand without
+            // any AuthRegistry must not run unauthenticated.
+            if (explicit_req && !is_anon) {
+                return ProblemDetails.new(500, "Configuration Error")
+                    .with_detail("route requires authentication but no AuthRegistry is configured")
+                    .into_response();
+            }
+            return null;
+        }
+    }
+
+    if let np = move new_principal {
+        set_principal(ctx, move np);
+    }
+
+    var active_reg2: &AuthRegistry? = null;
+    if let sr = ctx.app_extension<InstalledAuthRegistry>() {
+        active_reg2 = sr.shared.get();
+    } else if let direct = ctx.app_extension<AuthRegistry>() {
+        active_reg2 = direct;
+    }
+    if let reg_ref = active_reg2 {
+        if let p = principal(&*ctx) {
+            // CSRF enforcement on unsafe methods authenticated via Cookie session scheme. Runs on
+            // @AllowAnonymous routes too: with optional_auth_on_anonymous the handler sees the
+            // cookie principal, so a cross-site form POST would otherwise act as the user.
+            let no_csrf = if let nc = fctx.tag("auth.no_csrf") { eq_sv(nc, "true") } else { false };
+            if (reg_ref.csrf_enabled && !no_csrf && is_unsafe_csrf_method(ctx.req.method) && is_cookie_scheme(reg_ref, p)) {
+                var csrf_ok = false;
+                if let expected_csrf = p.claim("csrf") {
+                    if let got_csrf = ctx.req.header(reg_ref.csrf_header.view()) {
+                        let clean_got = trim_sv(got_csrf);
+                        if (!expected_csrf.is_empty() && crypto::constant_time_eq(expected_csrf.bytes(), clean_got.bytes())) {
+                            csrf_ok = true;
+                        }
+                    }
+                }
+                if (!csrf_ok) {
+                    return AuthError.forbidden(.csrf_mismatch, "Missing or invalid X-CSRF-Token header")
+                        .to_response(&*ctx);
+                }
+            }
+            if (is_anon) {
+                return null;
+            }
+
+            if let roles_all_tag = fctx.tag("auth.roles_all") {
+                let req_roles = split_csv_trimmed(roles_all_tag);
+                if (req_roles.is_empty()) {
+                    return AuthError.forbidden(.insufficient_role, "Route auth.roles_all lists no role")
+                        .to_response(&*ctx);
+                }
+                var ri: usize = 0;
+                while (ri < req_roles.len()) {
+                    if (!p.has_role(req_roles[ri].view())) {
+                        return AuthError.forbidden(.insufficient_role, "Caller lacks required role")
+                            .to_response(&*ctx);
+                    }
+                    ri += 1;
+                }
+            }
+
+            if let roles_any_tag = fctx.tag("auth.roles_any") {
+                // Empty list (raw tag) -> no accepted role -> 403 (fail closed).
+                let any_roles = split_csv_trimmed(roles_any_tag);
+                var found = false;
+                var ri: usize = 0;
+                while (ri < any_roles.len()) {
+                    if (p.has_role(any_roles[ri].view())) {
+                        found = true;
+                        break;
+                    }
+                    ri += 1;
+                }
+                if (!found) {
+                    return AuthError.forbidden(.insufficient_role, "Caller lacks any accepted role")
+                        .to_response(&*ctx);
+                }
+            }
+
+            if let scopes_tag = fctx.tag("auth.scopes") {
+                let req_scopes = split_csv_trimmed(scopes_tag);
+                if (req_scopes.is_empty()) {
+                    return AuthError.forbidden(.insufficient_scope, "Route auth.scopes lists no scope")
+                        .to_response(&*ctx);
+                }
+                var si: usize = 0;
+                while (si < req_scopes.len()) {
+                    if (!p.has_scope(req_scopes[si].view())) {
+                        return AuthError.forbidden(.insufficient_scope, "Caller lacks required scope")
+                            .to_response(&*ctx);
+                    }
+                    si += 1;
+                }
+            }
+
+            if let policy_tag = fctx.tag("auth.policy") {
+                let pols = split_csv_trimmed(policy_tag);
+                if (pols.is_empty()) {
+                    return AuthError.forbidden(.policy_denied, "Route auth.policy lists no policy")
+                        .to_response(&*ctx);
+                }
+                var pi: usize = 0;
+                while (pi < pols.len()) {
+                    if let cb = reg_ref.find_policy(pols[pi].view()) {
+                        if (!(*cb)(p, &*ctx)) {
+                            return AuthError.forbidden(.policy_denied, "Access denied by authorization policy")
+                                .to_response(&*ctx);
+                        }
+                    } else {
+                        return AuthError.forbidden(.policy_denied, "Required authorization policy is not registered")
+                            .to_response(&*ctx);
+                    }
+                    pi += 1;
+                }
+            }
+        }
+    }
+    return null;
+}
+
+/// Validates route-level D11 auth invariants at `HostBuilder.build()` / `app.validate_routes()` time (D7 fail-fast).
+pub fn validate_auth_route(
+    reg: &AuthRegistry,
+    _method: Method,
+    pattern: StringView,
+    meta: &RouteMeta
+) fails ConfigError {
+    if let conflict = meta.get_tag("auth.conflict") {
+        return err(ConfigError.of(.policy_violation, pattern, conflict));
+    }
+    // Audit #2 (CSWSH): a WebSocket route open to any Origin (allow_any_origin, or an allowlisted
+    // opaque `null` Origin any sandboxed iframe / data: page sends) under ambient-credential auth
+    // (cookie session, Basic) lets any site open a session as the victim; require the explicit
+    // acknowledgement.
+    if let open = meta.get_tag(WS_ANY_ORIGIN_TAG) {
+        if (meta.get_tag(WS_AMBIENT_AUTH_ACK_TAG) == null && reg.has_ambient_credential_scheme()) {
+            let detail = if (open.starts_with("null") && open.byte_len() == 4) {
+                "WebSocket route allowlists the opaque 'null' Origin (any sandboxed iframe / data: page) while ambient-credential auth (cookie session / Basic) is registered (cross-site WebSocket hijacking); drop the 'null' entry, or acknowledge with WsRouteConfig.ack_ambient_auth_cross_origin()"
+            } else {
+                "WebSocket route allows any Origin while ambient-credential auth (cookie session / Basic) is registered (cross-site WebSocket hijacking); use same-origin / with_allowed_origin, or WsRouteConfig.allow_any_origin_with_ambient_auth()"
+            };
+            return err(ConfigError.of(.policy_violation, pattern, detail));
+        }
+    }
+    // A controller route snapshots its filter plan at mount: one mounted before the registry's
+    // AuthFilter was wired would hit the runtime auth gate (500) on every request, so reject it
+    // at startup. (Explicit @Authorize routes without AuthFilter already fail at mount.)
+    if (meta.uses_filter_pipeline && meta.get_tag(AUTH_FILTER_TAG) == null
+        && (!reg.is_empty() || reg.require_auth_by_default)) {
+        return err(
+            ConfigError.of(
+                .policy_violation,
+                pattern,
+                "controller route was mounted without AuthFilter; install the AuthRegistry before registering controllers"
+            )
+        );
+    }
+    // A list tag whose CSV is empty (raw `""`, `","`, `" "`) still counts as an auth requirement
+    // (spec + AuthFilter) but names nothing: a typo, never intent. Reject it at build.
+    if let empty_key = empty_auth_list_tag(meta) {
+        var msg = String.from("route tag '");
+        msg.push_str(empty_key);
+        msg.push_str("' lists no entries (empty or separators only)");
+        return err(ConfigError.of(.policy_violation, pattern, msg.view()));
+    }
+    let is_anon = if let a = meta.get_tag("auth.anonymous") { eq_sv(a, "true") } else { false };
+    if (is_anon) {
+        return ok();
+    }
+
+    if let pol_tag = meta.get_tag("auth.policy") {
+        let pols = split_csv_trimmed(pol_tag);
+        var i: usize = 0;
+        while (i < pols.len()) {
+            if (!reg.has_policy(pols[i].view())) {
+                var msg = String.from("route references unregistered auth policy '");
+                msg.push_str(pols[i].view());
+                msg.push_str("'");
+                return err(ConfigError.of(.policy_violation, pattern, msg.view()));
+            }
+            i += 1;
+        }
+    }
+
+    if let sch_tag = meta.get_tag("auth.schemes") {
+        let schs = split_csv_trimmed(sch_tag);
+        var i: usize = 0;
+        while (i < schs.len()) {
+            if (!reg.has_scheme(schs[i].view())) {
+                var msg = String.from("route references unregistered auth scheme '");
+                msg.push_str(schs[i].view());
+                msg.push_str("'");
+                return err(ConfigError.of(.policy_violation, pattern, msg.view()));
+            }
+            i += 1;
+        }
+    }
+
+    let explicit_req = route_has_explicit_auth(meta);
+    if ((explicit_req || reg.require_auth_by_default) && reg.is_empty()) {
+        return err(
+            ConfigError.of(
+                .policy_violation,
+                pattern,
+                "route requires authentication but AuthRegistry has no registered AuthScheme"
+            )
+        );
+    }
+    return ok();
+}
+
+/// Internal route tag set at controller mount when the route's filter plan includes `AuthFilter`.
+pub const AUTH_FILTER_TAG: StringView = "auth.filter";
+
+/// Internal route tag set by `ws::ws_route` when the route admits any Origin: value `any`
+/// (`WsRouteConfig.allow_any_origin`) or `null` (the opaque `null` Origin is allowlisted).
+pub const WS_ANY_ORIGIN_TAG: StringView = "ws.any_origin";
+
+/// Internal route tag set by `ws::ws_route` when the route acknowledges the cross-site WebSocket
+/// hijacking risk of an any-origin route under ambient-credential auth
+/// (`allow_any_origin_with_ambient_auth` / `ack_ambient_auth_cross_origin`).
+pub const WS_AMBIENT_AUTH_ACK_TAG: StringView = "ws.ambient_auth_ack";
+
+/// Returns true when `reg` has a scheme whose credential the browser attaches on its own to
+/// cross-site requests, incl. WebSocket handshakes: cookie sessions, HTTP Basic (cached
+/// credentials are replayed for the protection space), and any scheme whose `security_info`
+/// reports `ambient` (the default for custom schemes that do not override it).
+pub fn AuthRegistry.has_ambient_credential_scheme(self: &Self): bool {
+    var i: usize = 0;
+    while (i < self.schemes.len()) {
+        let info = &self.schemes[i].info;
+        let k = info.kind;
+        if (info.ambient || k == AuthSchemeKind.cookie || k == AuthSchemeKind.basic) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+/// First auth list tag (`auth.schemes` / `roles_all` / `roles_any` / `scopes` / `policy`) that is
+/// present but whose CSV list is empty after trimming, else null.
+fn empty_auth_list_tag(meta: &RouteMeta): StringView? {
+    if let v = meta.get_tag("auth.schemes") {
+        if (split_csv_trimmed(v).is_empty()) {
+            return "auth.schemes";
+        }
+    }
+    if let v = meta.get_tag("auth.roles_all") {
+        if (split_csv_trimmed(v).is_empty()) {
+            return "auth.roles_all";
+        }
+    }
+    if let v = meta.get_tag("auth.roles_any") {
+        if (split_csv_trimmed(v).is_empty()) {
+            return "auth.roles_any";
+        }
+    }
+    if let v = meta.get_tag("auth.scopes") {
+        if (split_csv_trimmed(v).is_empty()) {
+            return "auth.scopes";
+        }
+    }
+    if let v = meta.get_tag("auth.policy") {
+        if (split_csv_trimmed(v).is_empty()) {
+            return "auth.policy";
+        }
+    }
+    return null;
+}
+
+/// Returns true when `meta` carries an explicit, non-anonymous D11 auth requirement.
+pub fn route_has_explicit_auth(meta: &RouteMeta): bool {
+    if let a = meta.get_tag("auth.anonymous") {
+        if (eq_sv(a, "true")) {
+            return false;
+        }
+    }
+    return (meta.get_tag("auth.required") != null)
+        || (meta.get_tag("auth.schemes") != null)
+        || (meta.get_tag("auth.roles_all") != null)
+        || (meta.get_tag("auth.roles_any") != null)
+        || (meta.get_tag("auth.scopes") != null)
+        || (meta.get_tag("auth.policy") != null);
+}
+
+/// `App` extension holding the shared registry installed by `install_shared_auth_registry`.
+/// (A raw `AtomicShared<AuthRegistry>` extension is not an auth registry: nothing reads it.)
+///
+/// SAFETY: wraps an `AtomicShared<AuthRegistry>` (`Share + Transfer`).
+@router::AuthGate {}
+pub struct InstalledAuthRegistry impl unsafe Share, unsafe Transfer {
+    pub shared: AtomicShared<AuthRegistry>;
+}
+
+/// Installs an existing `AtomicShared<AuthRegistry>` onto `app` (as `InstalledAuthRegistry`), wires
+/// the global `AuthFilter` (exactly once; creating the `FilterRegistry` when absent), and registers
+/// D7 startup route checks.
+pub fn install_shared_auth_registry(app: &mut App, shared: AtomicShared<AuthRegistry>) {
+    app.set_extension<InstalledAuthRegistry>(InstalledAuthRegistry { shared: shared.clone() });
+    match check_auth_registry_extensions(&*app) {
+        ok() => {},
+        err(ce) => { app.add_config_error(move ce); },
+    }
+    var has_freg = false;
+    if let fr = app.get_extension_mut<FilterRegistry>() {
+        discard fr.ensure_global<AuthFilter>(AuthFilter {});
+        has_freg = true;
+    }
+    if (!has_freg) {
+        var fr = FilterRegistry.new();
+        fr.add_global<AuthFilter>(AuthFilter {});
+        install_filter_registry(app, move fr);
+    }
+    register_auth_route_checks(app, move shared);
+}
+
+/// Rejects auth registry extensions `AuthFilter` would not enforce: a raw `AtomicShared<AuthRegistry>`
+/// (not the installed one; nothing reads it), or a plain `AuthRegistry` next to an installed one
+/// (`AuthFilter` reads only the installed one).
+///
+/// @fails `ConfigError` (`.policy_violation`) naming the supported install path.
+pub fn check_auth_registry_extensions(app: &App) fails ConfigError {
+    let inst = app.get_extension<InstalledAuthRegistry>();
+    if let raw = app.get_extension<AtomicShared<AuthRegistry>>() {
+        var same = false;
+        if let i = inst {
+            same = i.shared.ptr_eq(raw);
+        }
+        if (!same) {
+            return err(
+                ConfigError.of(
+                    .policy_violation,
+                    "AtomicShared<AuthRegistry>",
+                    "a raw AtomicShared<AuthRegistry> extension is not enforced; use auth::install_shared_auth_registry"
+                )
+            );
+        }
+    }
+    if (inst != null && app.get_extension<AuthRegistry>() != null) {
+        return err(
+            ConfigError.of(
+                .policy_violation,
+                "AuthRegistry",
+                "an AuthRegistry extension and an installed registry are both present; AuthFilter enforces only the installed one"
+            )
+        );
+    }
+    return ok();
+}
+
+/// Installs `reg` onto `app` (shared via `AtomicShared`) and registers D7 startup policy/scheme route checks.
+pub fn install_auth_registry(app: &mut App, reg: AuthRegistry) {
+    let shared = AtomicShared.new(move reg);
+    install_shared_auth_registry(app, move shared);
+}
+
+/// Attaches a D7 route check validating every route's auth policy/scheme annotations against `reg`.
+pub fn register_auth_route_checks(app: &mut App, reg: AtomicShared<AuthRegistry>) {
+    app.add_route_check(
+        fn [move reg](m: Method, pat: StringView, meta: &RouteMeta): ConfigError? {
+            return match validate_auth_route(reg.get(), m, pat, meta) {
+                ok() => null,
+                err(ce) => move ce,
+            };
+        }
+    );
+}

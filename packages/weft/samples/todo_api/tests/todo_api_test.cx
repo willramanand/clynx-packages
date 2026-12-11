@@ -1,46 +1,94 @@
+// todo_api M3 showcase tests: M2 CRUD flow (filters, advice, binding, negotiation, multipart)
+// behind D11 API-key auth, the OpenAPI spec + /docs (D10), health + Prometheus metrics (D12),
+// and the /ws/todos change feed with its same-origin handshake policy.
 module test_todo_api;
 
+import std::context::Context;
+import std::http::websocket;
+import std::io;
+import std::io::stream::Write;
+import std::json::document;
+import std::json::typed;
 import std::string::String;
 import std::string::StringView;
+import std::time::Duration;
 import todo_api::AttachmentInfo;
 import todo_api::AuditTrail;
+import todo_api::ChangeBatch;
 import todo_api::Clock;
 import todo_api::CreateTodoDto;
-import todo_api::SessionLoginDto;
 import todo_api::Todo;
 import todo_api::UpdateTodoDto;
 import todo_api::configure_host;
 import weft::testkit::TestServer;
+import weft::testkit::TestServerMode;
+
+/// Test-only key, set through the same `auth.api_key` config path the app reads. The access log
+/// is off so test output stays readable (the app default keeps it on).
+const TEST_KEY: StringView = "test-only-key-0123456789";
+const TEST_TOML: StringView = "[todo]\ndefault_page_size = 10\npage_limit = 50\naccess_log = false\n[auth]\napi_key = \"test-only-key-0123456789\"\n";
+
+fn fail(label: StringView) {
+    discard io::stderr().write_str("todo_api failure: ");
+    discard io::stderr().write_str(label);
+    discard io::stderr().write_str("\n");
+    assert(false, "todo_api assertion failed");
+}
+
+fn check(cond: bool, label: StringView) {
+    if (!cond) {
+        fail(label);
+    }
+}
 
 fn sv_eq(a: StringView, b: StringView): bool {
     return a.byte_len() == b.byte_len() && a.starts_with(b);
 }
 
-fn test_todo_api_in_memory() {
-    var srv = match TestServer.configure(configure_host)
-        .override_toml("[todo]\ndefault_page_size = 10\npage_limit = 50\n")
-        .replace_singleton_instance(Clock.fixed(1_700_000_000))
-        .start() {
-        ok(s) => move s,
-        err(_) => { assert(false, "failed to start TestServer"); return; },
-    };
+fn start(mode: TestServerMode, now: i64): TestServer? {
+    var tb = TestServer.new().override_toml(TEST_TOML).with_mode(mode);
+    configure_host(tb.host_builder());
+    match (move tb).replace_singleton_instance(Clock.fixed(now)).start() {
+        ok(s) => { return move s; },
+        err(e) => {
+            discard io::stderr().write_str(e.detail.view());
+            discard io::stderr().write_str("\n");
+            return null;
+        },
+    }
+}
+
+fn new_todo(title: StringView, slug: StringView): CreateTodoDto {
+    return CreateTodoDto { title: String.from(title), priority: String.from("high"), slug: String.from(slug) };
+}
+
+fn test_crud_behind_api_key() {
+    var srv = if let s = start(.in_memory, 1_700_000_000) { move s } else { fail("start"); return; };
     var client = srv.client();
 
-    // Unauthenticated rejected by D4 AuthFilter BEFORE D6 binding
-    let unauth = client.post("/api/v1/todos")
-        .json(&CreateTodoDto { title: String.from("Milk"), priority: String.from("low"), slug: null })
+    // D11: every write route without a key -> 401 + challenge before binding; a wrong key -> 401;
+    // reads stay anonymous. One request per write route, so dropping any RequireRole fails here.
+    let unauth = client.post("/api/v1/todos").json(&new_todo("Milk", "milk")).send();
+    discard unauth.assert_problem(401, "Unauthorized").assert_header_contains("WWW-Authenticate", "ApiKey");
+    let unauth_put = client.put("/api/v1/todos/1")
+        .json(&UpdateTodoDto { title: String.from("Nope"), priority: String.from("low"), completed: true })
         .send();
-    discard unauth.assert_problem(401, "Unauthorized");
-
-    // Reader token is rejected with 403 Forbidden on writer-only endpoint
-    let forbid = client.post("/api/v1/todos")
-        .bearer("reader-token")
-        .json(&CreateTodoDto { title: String.from("Milk"), priority: String.from("low"), slug: null })
+    discard unauth_put.assert_problem(401, "Unauthorized").assert_header_contains("WWW-Authenticate", "ApiKey");
+    let unauth_del = client.delete("/api/v1/todos/1").send();
+    discard unauth_del.assert_problem(401, "Unauthorized").assert_header_contains("WWW-Authenticate", "ApiKey");
+    let unauth_mp = "--b123\r\nContent-Disposition: form-data; name=\"file\"; filename=\"x.txt\"\r\nContent-Type: text/plain\r\n\r\nx\r\n--b123--\r\n";
+    let unauth_up = client.post("/api/v1/todos/1/attachment").multipart_bytes("b123", unauth_mp.bytes()).send();
+    discard unauth_up.assert_problem(401, "Unauthorized").assert_header_contains("WWW-Authenticate", "ApiKey");
+    let wrong = client.post("/api/v1/todos")
+        .header("X-API-Key", "not-the-key-0123456789")
+        .json(&new_todo("Milk", "milk"))
         .send();
-    discard forbid.assert_problem(403, "Forbidden");
+    discard wrong.assert_problem(401, "Unauthorized");
+    discard client.get("/api/v1/todos/1").send().assert_ok();
 
-    // Validation error accumulates all invalid fields as RFC 9457 ProblemDetails (D5 + D6)
-    discard client.with_bearer("writer-token");
+    discard client.with_default_header("X-API-Key", TEST_KEY);
+
+    // Validation accumulates every invalid field as RFC 9457 ProblemDetails (D5 + D6).
     let bad = client.post("/api/v1/todos")
         .json(&CreateTodoDto {
             title: String.from("   "),
@@ -53,134 +101,267 @@ fn test_todo_api_in_memory() {
         .assert_validation_error("priority")
         .assert_validation_error("slug");
 
-    // Create + verify DI Clock override & Location
-    let created_resp = client.post("/api/v1/todos")
-        .json(&CreateTodoDto {
-            title: String.from("Ship weft M2"),
-            priority: String.from("high"),
-            slug: String.from("ship-weft-m2"),
-        })
-        .send();
+    let created_resp = client.post("/api/v1/todos").json(&new_todo("Ship weft M3", "ship-weft-m3")).send();
     discard created_resp.assert_created()
         .assert_header("Location", "/api/v1/todos/2")
         .assert_header_contains("X-Api-Route", "/api/v1/todos");
     let created = created_resp.assert_json<Todo>();
-    assert(created.id == 2);
-    assert(created.created_at == 1_700_000_000);
-    assert(sv_eq(created.title.view(), "Ship weft M2"));
+    check(created.id == 2 && created.created_at == 1_700_000_000, "create: id + fixed clock");
+    check(sv_eq(created.title.view(), "Ship weft M3"), "create: title");
 
-    // Duplicate slug -> 409 Conflict via TodoError advice
-    let dup_resp = client.post("/api/v1/todos")
-        .json(&CreateTodoDto {
-            title: String.from("Dup"),
-            priority: String.from("low"),
-            slug: String.from("ship-weft-m2"),
-        })
+    // `Authorization: ApiKey <key>` works too.
+    let alt = client.post("/api/v1/todos")
+        .header("Authorization", "ApiKey test-only-key-0123456789")
+        .json(&new_todo("Alt header", "alt-header"))
         .send();
-    discard dup_resp.assert_problem(409, "Conflict");
+    discard alt.assert_created();
 
-    // Missing resource -> 404 Not Found via TodoError advice
-    let missing_resp = client.get("/api/v1/todos/999").send();
-    discard missing_resp.assert_problem(404, "Not Found");
+    discard client.post("/api/v1/todos").json(&new_todo("Dup", "ship-weft-m3")).send().assert_problem(409, "Conflict");
+    discard client.get("/api/v1/todos/999").send().assert_problem(404, "Not Found");
 
-    // Content negotiation (D8): text/plain vs application/json vs 406
-    let plain_resp = client.get("/api/v1/todos")
+    // D8 negotiation.
+    discard client.get("/api/v1/todos")
         .accept("text/plain;q=0.9, application/json;q=0.5")
-        .send();
-    discard plain_resp.assert_ok()
+        .send()
+        .assert_ok()
         .assert_header_contains("Vary", "Accept")
         .assert_content_type("text/plain")
-        .assert_text_contains("Ship weft M2");
-
-    let json_resp = client.get("/api/v1/todos")
+        .assert_text_contains("Ship weft M3");
+    discard client.get("/api/v1/todos")
         .accept("application/json")
-        .send();
-    discard json_resp.assert_ok()
+        .send()
+        .assert_ok()
         .assert_header_contains("Vary", "Accept")
         .assert_content_type("application/json")
-        .assert_text_contains("ship-weft-m2");
+        .assert_text_contains("ship-weft-m3");
+    discard client.get("/api/v1/todos").accept("application/xml").send().assert_problem(406, "Not Acceptable");
 
-    let not_acc = client.get("/api/v1/todos")
-        .accept("application/xml")
+    let upd = client.put("/api/v1/todos/2")
+        .json(&UpdateTodoDto { title: String.from("Shipped weft M3"), priority: String.from("high"), completed: true })
         .send();
-    discard not_acc.assert_problem(406, "Not Acceptable");
+    discard upd.assert_ok();
+    let updated = upd.assert_json<Todo>();
+    check(updated.completed, "update: completed");
+    check(sv_eq(updated.title.view(), "Shipped weft M3"), "update: title");
 
-    // Update & Delete
-    let upd_resp = client.put("/api/v1/todos/2")
-        .json(&UpdateTodoDto {
-            title: String.from("Shipped weft M2"),
-            priority: String.from("high"),
-            completed: true,
-        })
-        .send();
-    discard upd_resp.assert_ok();
-    let updated = upd_resp.assert_json<Todo>();
-    assert(updated.completed);
-    assert(sv_eq(updated.title.view(), "Shipped weft M2"));
-
-    // Multipart upload (D6 bounded MultipartForm + filename sanitization)
+    // Bounded multipart + filename sanitization (D6).
     let mp_body = "--b123\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nrelease notes\r\n--b123\r\nContent-Disposition: form-data; name=\"file\"; filename=\"../../spec/plan.txt\"\r\nContent-Type: text/plain\r\n\r\nhello multipart\r\n--b123--\r\n";
-    let up_resp = client.post("/api/v1/todos/2/attachment")
-        .multipart_bytes("b123", mp_body.bytes())
-        .send();
-    discard up_resp.assert_ok();
-    let att = up_resp.assert_json<AttachmentInfo>();
-    assert(att.todo_id == 2);
-    assert(att.size == 15);
-    assert(sv_eq(att.filename.view(), "plan.txt"));
+    let up = client.post("/api/v1/todos/2/attachment").multipart_bytes("b123", mp_body.bytes()).send();
+    discard up.assert_ok();
+    let att = up.assert_json<AttachmentInfo>();
+    check(att.size == 15 && sv_eq(att.filename.view(), "plan.txt"), "multipart: sanitized filename");
+    check(att.todo_id == 2, "multipart: todo_id");
 
-    // CookieJar session login without Authorization header
-    var cookie_client = srv.client();
-    let login_resp = cookie_client.post("/api/v1/todos/session")
-        .json(&SessionLoginDto { role: String.from("writer") })
-        .send();
-    discard login_resp.assert_ok();
-    assert(cookie_client.cookie("todo_role") != null);
+    discard client.delete("/api/v1/todos/2").send().assert_no_content();
 
-    let via_cookie = cookie_client.get("/api/v1/todos/2").send();
-    discard via_cookie.assert_ok();
-
-    let del_resp = cookie_client.delete("/api/v1/todos/2").send();
-    discard del_resp.assert_no_content();
-
-    // Scoped AuditFilter recorded entries
     match srv.services().try_resolve<AuditTrail>() {
-        ok(audit) => { assert(audit.count() >= 5); },
-        err(_) => { assert(false, "missing AuditTrail"); },
+        ok(audit) => { check(audit.count() >= 5, "scoped AuditFilter recorded entries"); },
+        err(_) => { fail("missing AuditTrail"); },
     }
 }
 
-fn test_todo_api_live_http() {
-    var srv = match TestServer.configure(configure_host)
-        .with_mode(.live_http)
-        .replace_singleton_instance(Clock.fixed(1_700_000_123))
-        .start() {
+/// The key comes from config: an env layer (`TODO_AUTH__API_KEY`) overrides the file value, and
+/// no key at all fails the build (no built-in default secret).
+fn test_api_key_from_config() {
+    let pairs: (String, String)[1] = [(String.from("TODO_AUTH__API_KEY"), String.from("env-only-key-abcdefghijk"))];
+    var tb = TestServer.new().override_toml(TEST_TOML).override_env("TODO_", pairs[..]);
+    configure_host(tb.host_builder());
+    var srv = match (move tb).start() {
         ok(s) => move s,
-        err(_) => { assert(false, "failed to start live_http TestServer"); return; },
+        err(_) => { fail("start with env key"); return; },
     };
     var client = srv.client();
-    discard client.with_bearer("writer-token");
+    discard client.post("/api/v1/todos")
+        .header("X-API-Key", TEST_KEY)
+        .json(&new_todo("File key", "file-key"))
+        .send()
+        .assert_problem(401, "Unauthorized");
+    discard client.post("/api/v1/todos")
+        .header("X-API-Key", "env-only-key-abcdefghijk")
+        .json(&new_todo("Env key", "env-key"))
+        .send()
+        .assert_created();
+    srv.shutdown();
 
-    let created = client.post("/api/v1/todos")
-        .json(&CreateTodoDto {
-            title: String.from("Live HTTP item"),
-            priority: String.from("medium"),
-            slug: String.from("live-http-item"),
-        })
+    var no_key = TestServer.new().override_toml("[todo]\ndefault_page_size = 10\npage_limit = 50\naccess_log = false\n");
+    configure_host(no_key.host_builder());
+    match (move no_key).start() {
+        ok(_) => { fail("missing api_key must fail the build"); },
+        err(_) => {},
+    }
+    var short_key = TestServer.new().override_toml("[todo]\naccess_log = false\n[auth]\napi_key = \"short\"\n");
+    configure_host(short_key.host_builder());
+    match (move short_key).start() {
+        ok(_) => { fail("short api_key must fail the build"); },
+        err(_) => {},
+    }
+}
+
+fn test_openapi_spec_and_docs() {
+    var srv = if let s = start(.in_memory, 1_700_000_000) { move s } else { fail("start"); return; };
+    var client = srv.client();
+    let spec = client.get("/openapi.json").send();
+    discard spec.assert_ok().assert_content_type("application/json");
+    match document::parse(spec.text()) {
+        ok(doc) => {
+            let root = doc.root();
+            let scheme = root.get("components").get("securitySchemes").get("apiKeyAuth");
+            check(sv_eq(scheme.get("type").as_str() ?? "", "apiKey"), "spec: apiKey scheme");
+            check(sv_eq(scheme.get("in").as_str() ?? "", "header"), "spec: apiKey in header");
+            check(sv_eq(scheme.get("name").as_str() ?? "", "X-API-Key"), "spec: apiKey header name");
+            let paths = root.get("paths");
+            let create = paths.get("/api/v1/todos").get("post");
+            check(create.get("security").len() == 1, "spec: POST /todos has security");
+            check(create.get("security").at(0).get("apiKeyAuth").kind() != .missing, "spec: POST uses apiKeyAuth");
+            check(create.get("responses").get("401").kind() != .missing, "spec: POST documents 401");
+            check(create.get("responses").get("403").kind() != .missing, "spec: POST documents 403 (role)");
+            check(paths.get("/api/v1/todos/{id}").get("put").get("security").len() == 1, "spec: PUT has security");
+            check(paths.get("/api/v1/todos/{id}").get("delete").get("security").len() == 1, "spec: DELETE has security");
+            check(paths.get("/api/v1/todos/{id}/attachment").get("post").get("security").len() == 1, "spec: attachment POST has security");
+            check(paths.get("/api/v1/todos").get("get").get("security").kind() == .missing, "spec: GET list anonymous");
+            check(paths.get("/api/v1/todos/{id}").get("get").get("security").kind() == .missing, "spec: GET one anonymous");
+            check(sv_eq(paths.get("/api/v1/todos").get("get").get("summary").as_str() ?? "", "List todos"), "spec: summary");
+        },
+        err(_) => { fail("spec: parse"); },
+    }
+    let docs = client.get("/docs").send();
+    discard docs.assert_ok()
+        .assert_content_type("text/html")
+        .assert_header_contains("Content-Security-Policy", "default-src 'none'");
+}
+
+fn test_health_and_metrics() {
+    var srv = if let s = start(.in_memory, 1_700_000_000) { move s } else { fail("start"); return; };
+    var client = srv.client();
+    discard client.get("/health/live").send().assert_ok();
+    discard client.get("/health/ready").send().assert_ok().assert_text_contains("healthy");
+    discard client.get("/api/v1/todos/1").send().assert_ok();
+    discard client.get("/api/v1/todos/999").send();
+    let m = client.get("/metrics").send();
+    discard m.assert_ok().assert_content_type("text/plain");
+    let body = m.text();
+    check(body.contains("# TYPE http_server_request_duration_seconds histogram"), "metrics: duration histogram");
+    check(body.contains("http_route=\"/api/v1/todos/{id}\""), "metrics: route template label, not raw path");
+    check(!body.contains("/api/v1/todos/999"), "metrics: no raw path label");
+}
+
+/// In-memory: the handshake Origin policy answers before any upgrade.
+fn test_ws_origin_policy_in_memory() {
+    var srv = if let s = start(.in_memory, 1_700_000_000) { move s } else { fail("start"); return; };
+    var client = srv.client();
+    let cross = client.get("/ws/todos")
+        .header("Host", "todo.local")
+        .header("Origin", "https://evil.example")
+        .header("Upgrade", "websocket")
+        .header("Connection", "Upgrade")
+        .header("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+        .header("Sec-WebSocket-Version", "13")
         .send();
-    discard created.assert_created();
+    discard cross.assert_status(403);
+    let same = client.get("/ws/todos")
+        .header("Host", "todo.local")
+        .header("Origin", "http://todo.local")
+        .header("Upgrade", "websocket")
+        .header("Connection", "Upgrade")
+        .header("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+        .header("Sec-WebSocket-Version", "13")
+        .send();
+    discard same.assert_status(101);
+}
 
+fn ws_base(http_base: StringView): String {
+    var url = String.from("ws");
+    url.push_str(http_base.slice(4, http_base.byte_len()));
+    url.push_str("/ws/todos");
+    return move url;
+}
+
+fn read_batch(w: &mut websocket::WebSocket, ctx: &Context): ChangeBatch? {
+    match w.read_message(ctx) {
+        ok(m) => {
+            if let msg = move m {
+                match move msg {
+                    .text { data } => {
+                        match typed::decode<ChangeBatch>(data.view()) {
+                            ok(b) => { return move b; },
+                            err(_) => { return null; },
+                        }
+                    },
+                    .binary { data: _ } => { return null; },
+                }
+            }
+            return null;
+        },
+        err(_) => { return null; },
+    }
+}
+
+fn poll(w: &mut websocket::WebSocket, ctx: &Context): bool {
+    match w.send_text(ctx, "poll") {
+        ok() => { return true; },
+        err(_) => { return false; },
+    }
+}
+
+/// Live HTTP: CRUD over a socket, cross-origin handshake refused, change feed delivers writes.
+fn test_live_http_and_change_feed() {
+    var srv = if let s = start(.live_http, 1_700_000_123) { move s } else { fail("live start"); return; };
+    var client = srv.client();
+    discard client.with_default_header("X-API-Key", TEST_KEY);
+    let url = ws_base(srv.base_url());
+    let ctx = Context.timeout(Duration.from_secs(10));
+
+    // Cross-origin browser handshake -> 403, never 101.
+    match websocket::WsClientConfig.new().with_header("Origin", "https://evil.example") {
+        ok(cfg) => {
+            match websocket::connect_with(&ctx, url.view(), move cfg) {
+                ok(_) => { fail("ws: cross-origin handshake upgraded"); },
+                err(e) => { check(e.status_code == 403, "ws: cross-origin -> 403"); },
+            }
+        },
+        err(_) => { fail("ws: client header"); },
+    }
+
+    // Non-browser client (no Origin) connects; the feed replays changes after each poll.
+    var w = match websocket::connect_with(&ctx, url.view(), websocket::WsClientConfig.new()) {
+        ok(w) => move w,
+        err(e) => {
+            discard io::stderr().write_str(e.description());
+            fail("ws: connect");
+            return;
+        },
+    };
+    discard client.post("/api/v1/todos").json(&new_todo("Live item", "live-item")).send().assert_created();
     let fetched = client.get("/api/v1/todos/2").send();
     discard fetched.assert_ok();
-    let item = fetched.assert_json<Todo>();
-    assert(item.created_at == 1_700_000_123);
-    assert(sv_eq(item.title.view(), "Live HTTP item"));
+    check(fetched.assert_json<Todo>().created_at == 1_700_000_123, "live: fixed clock");
+    discard client.delete("/api/v1/todos/2").send().assert_no_content();
 
+    check(poll(&mut w, &ctx), "ws: send poll");
+    if let b = read_batch(&mut w, &ctx) {
+        check(b.events.len() == 2, "feed: two changes");
+        check(sv_eq(b.events[0].kind.view(), "created") && b.events[0].id == 2, "feed: created #2");
+        check(sv_eq(b.events[1].kind.view(), "deleted") && b.events[1].id == 2, "feed: deleted #2");
+        check(b.cursor == b.events[1].seq, "feed: cursor = last seq");
+    } else {
+        fail("feed: first batch");
+    }
+    check(poll(&mut w, &ctx), "ws: send second poll");
+    if let b = read_batch(&mut w, &ctx) {
+        check(b.events.is_empty(), "feed: nothing new since cursor");
+    } else {
+        fail("feed: second batch");
+    }
+    discard w.close(&ctx, 1000, "bye");
     srv.shutdown();
 }
 
 fn main(): i32 {
-    test_todo_api_in_memory();
-    test_todo_api_live_http();
+    test_crud_behind_api_key();
+    test_api_key_from_config();
+    test_openapi_spec_and_docs();
+    test_health_and_metrics();
+    test_ws_origin_policy_in_memory();
+    test_live_http_and_change_feed();
     return 0;
 }
