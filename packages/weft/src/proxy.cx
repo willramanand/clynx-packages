@@ -338,99 +338,212 @@ fn unquote(v: StringView, out: &mut String): bool {
 }
 
 /// One list element of a forwarding header: byte range `start..end` of header line `line`.
-/// Only ranges are collected; elements are parsed lazily during the right-to-left walk, so at
-/// most `max_hops` of them are ever parsed however long the chain is.
+/// For `Forwarded` the strict tokenizer (`scan_forwarded_element`) also records whether the
+/// element is well-formed and where its `for=` value lies, so splitting and parsing can never
+/// disagree; only the IP parse is left to the right-to-left walk (at most `max_hops` of them).
 struct ElemSpan {
     line: usize;
     start: usize;
     end: usize;
+    ok: bool;
+    for_count: usize;
+    for_start: usize;
+    for_end: usize;
 }
 
-fn push_span(spans: &mut ArrayList<ElemSpan>, line: usize, value: StringView, start: usize, end: usize) {
-    // Empty list elements ("a, , b") are not hops (RFC 9110 section 5.6.1 list syntax).
-    if (value.slice(start, end).trim().byte_len() > 0) {
-        spans.push(ElemSpan { line: line, start: start, end: end });
+fn push_span(spans: &mut ArrayList<ElemSpan>, value: StringView, sp: ElemSpan) {
+    // Empty list elements ("a, , b") are not hops (RFC 9110 section 5.6.1 list syntax); a
+    // malformed element always is one.
+    if (!sp.ok || value.slice(sp.start, sp.end).trim().byte_len() > 0) {
+        spans.push(sp);
     }
 }
 
-/// Index of the first `sep` byte at or after `from`, or the length when there is none. With
-/// `quoted`, separators inside an RFC 9110 quoted-string (`"..."`, `\` escapes the next byte)
-/// do not count; an unterminated quoted-string runs to the end (that element is then malformed).
-fn next_sep(text: StringView, from: usize, sep: u8, quoted: bool): usize {
-    let b = text.bytes();
-    var in_q = false;
-    var i = from;
-    while (i < b.len()) {
-        let ch = b[i];
-        if (in_q) {
-            if (ch == 0x5C) {
-                i += 2;
-                continue;
-            }
-            if (ch == 0x22) {
-                in_q = false;
-            }
-        } else if (ch == sep) {
-            return i;
-        } else if (quoted && ch == 0x22) {
-            in_q = true;
+/// Splits one `X-Forwarded-For` line at every `,` (no quoting in that header).
+fn split_xff_line(spans: &mut ArrayList<ElemSpan>, line: usize, value: StringView) {
+    let b = value.bytes();
+    let len = b.len();
+    var start: usize = 0;
+    var i: usize = 0;
+    while (i <= len) {
+        if (i == len || b[i] == 0x2C) {
+            push_span(spans, value, ElemSpan { line: line, start: start, end: i, ok: true, for_count: 0, for_start: 0, for_end: 0 });
+            start = i + 1;
         }
         i += 1;
     }
-    return b.len();
 }
 
-/// Splits one header line into `,`-separated element ranges (`quoted`: `Forwarded` syntax,
-/// where a quoted-string may contain `,` and `;`).
-fn split_line(spans: &mut ArrayList<ElemSpan>, line: usize, value: StringView, quoted: bool) {
+/// RFC 9110 `tchar`.
+fn is_tchar(c: u8): bool {
+    if ((c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A)) {
+        return true;
+    }
+    return c == 0x21 || c == 0x23 || c == 0x24 || c == 0x25 || c == 0x26 || c == 0x27 || c == 0x2A
+        || c == 0x2B || c == 0x2D || c == 0x2E || c == 0x5E || c == 0x5F || c == 0x60 || c == 0x7C || c == 0x7E;
+}
+
+fn is_ows(c: u8): bool {
+    return c == 0x20 || c == 0x09;
+}
+
+/// RFC 9110 `qdtext` (no unescaped `"` or `\`, no CTL other than HTAB).
+fn is_qdtext(c: u8): bool {
+    return c == 0x09 || c == 0x20 || c == 0x21 || (c >= 0x23 && c <= 0x5B) || (c >= 0x5D && c <= 0x7E) || c >= 0x80;
+}
+
+/// Byte allowed after `\` in an RFC 9110 `quoted-pair`.
+fn is_qpair_char(c: u8): bool {
+    return c == 0x09 || (c >= 0x20 && c <= 0x7E) || c >= 0x80;
+}
+
+/// One scanned `Forwarded` element: `end` = index of its terminating `,` (or the line length).
+struct FwdElem {
+    end: usize;
+    ok: bool;
+    for_count: usize;
+    for_start: usize;
+    for_end: usize;
+}
+
+/// A grammar error at `p` in the element that starts at `from`. The element is malformed (an
+/// unknown hop). Its extent is only trusted when no `"` is involved: an error inside a
+/// quoted-string, or a `"` anywhere in the element, means the element boundaries are attacker
+/// controlled (a dangling quote can swallow an element a proxy appended to the same line), so
+/// the rest of the line becomes one malformed element and the walk stops there.
+fn fwd_fail(text: StringView, from: usize, p: usize, in_quote: bool): FwdElem {
+    let b = text.bytes();
+    let len = b.len();
+    let bad = FwdElem { end: len, ok: false, for_count: 0, for_start: 0, for_end: 0 };
+    if (in_quote) {
+        return bad;
+    }
+    var i = from;
+    while (i < len) {
+        let c = b[i];
+        if (c == 0x22) {
+            return bad;
+        }
+        if (i >= p && c == 0x2C) {
+            return FwdElem { end: i, ok: false, for_count: 0, for_start: 0, for_end: 0 };
+        }
+        i += 1;
+    }
+    return bad;
+}
+
+/// Strict RFC 7239 tokenizer for one element starting at `from`:
+/// `element = [pair] *( OWS ";" OWS [pair] )`, `pair = token "=" ( token / quoted-string )`,
+/// with `quoted-string = DQUOTE *( qdtext / quoted-pair ) DQUOTE`. After a value only OWS and
+/// then `;`, `,` or the end may follow. Shared by the splitter and the element parser.
+fn scan_forwarded_element(text: StringView, from: usize): FwdElem {
+    let b = text.bytes();
+    let len = b.len();
+    var r = FwdElem { end: len, ok: true, for_count: 0, for_start: 0, for_end: 0 };
+    var i = from;
+    while (true) {
+        while (i < len && is_ows(b[i])) {
+            i += 1;
+        }
+        if (i == len || b[i] == 0x2C) {
+            r.end = i;
+            return r;
+        }
+        if (b[i] == 0x3B) {
+            i += 1;
+            continue;
+        }
+        let ks = i;
+        while (i < len && is_tchar(b[i])) {
+            i += 1;
+        }
+        if (i == ks || i == len || b[i] != 0x3D) {
+            return fwd_fail(text, from, i, false);
+        }
+        let is_for = text.slice(ks, i).eq_ignore_ascii_case("for");
+        i += 1;
+        let vs = i;
+        if (i < len && b[i] == 0x22) {
+            i += 1;
+            var closed = false;
+            while (!closed) {
+                if (i >= len) {
+                    return fwd_fail(text, from, i, true);
+                }
+                let c = b[i];
+                if (c == 0x22) {
+                    closed = true;
+                } else if (c == 0x5C) {
+                    if (i + 1 >= len || !is_qpair_char(b[i + 1])) {
+                        return fwd_fail(text, from, i, true);
+                    }
+                    i += 1;
+                } else if (!is_qdtext(c)) {
+                    return fwd_fail(text, from, i, true);
+                }
+                i += 1;
+            }
+        } else {
+            while (i < len && is_tchar(b[i])) {
+                i += 1;
+            }
+            if (i == vs) {
+                return fwd_fail(text, from, i, false);
+            }
+        }
+        if (is_for) {
+            r.for_count += 1;
+            r.for_start = vs;
+            r.for_end = i;
+        }
+        while (i < len && is_ows(b[i])) {
+            i += 1;
+        }
+        if (i == len || b[i] == 0x2C) {
+            r.end = i;
+            return r;
+        }
+        if (b[i] != 0x3B) {
+            return fwd_fail(text, from, i, false);
+        }
+        i += 1;
+    }
+    return r;
+}
+
+/// Splits one `Forwarded` line into elements with the strict tokenizer.
+fn split_forwarded_line(spans: &mut ArrayList<ElemSpan>, line: usize, value: StringView) {
     let len = value.byte_len();
     var start: usize = 0;
     while (true) {
-        let end = next_sep(value, start, 0x2C, quoted);
-        push_span(spans, line, value, start, end);
-        if (end >= len) {
+        let e = scan_forwarded_element(value, start);
+        push_span(spans, value, ElemSpan {
+            line: line, start: start, end: e.end, ok: e.ok,
+            for_count: e.for_count, for_start: e.for_start, for_end: e.for_end
+        });
+        if (e.end >= len) {
             break;
         }
-        start = end + 1;
+        start = e.end + 1;
     }
 }
 
-/// The `for=` node of one `Forwarded` element, or null when the element has no `for=`, names
-/// an `unknown` / obfuscated node, or is malformed (each of these is an unknown hop).
-fn forwarded_element_ip(elem: StringView): IpAddr? {
-    var ip: IpAddr? = null;
-    var seen_for = false;
-    let elen = elem.byte_len();
-    var ppos: usize = 0;
-    while (ppos <= elen) {
-        let pend = next_sep(elem, ppos, 0x3B, true);
-        let pt = elem.slice(ppos, pend).trim();
-        ppos = pend + 1;
-        if (pt.byte_len() == 0) {
-            continue;
-        }
-        let kv = if let k = pt.split_once("=") { k } else { return null; };
-        if (kv.0.trim().eq_ignore_ascii_case("for")) {
-            if (seen_for) {
-                // RFC 7239 section 4: a parameter appears at most once per element.
-                return null;
-            }
-            seen_for = true;
-            var v = String.new();
-            if (!unquote(kv.1.trim(), &mut v)) {
-                return null;
-            }
-            ip = parse_node_ip(v.view());
-        } else {
-            // Other parameters are unused, but a broken quoted-string anywhere makes the whole
-            // element malformed (its extent is no longer known).
-            var scratch = String.new();
-            if (!unquote(kv.1.trim(), &mut scratch)) {
-                return null;
-            }
-        }
+/// The `for=` node of one scanned `Forwarded` element of header line `text`, or null when the
+/// element is malformed, has no or a repeated `for=` (RFC 7239 section 4: at most once), or
+/// names an `unknown` / obfuscated node (each of these is an unknown hop).
+fn forwarded_element_ip(text: StringView, sp: &ElemSpan): IpAddr? {
+    if (!sp.ok || sp.for_count != 1) {
+        return null;
     }
-    return ip;
+    let v = text.slice(sp.for_start, sp.for_end);
+    if (v.bytes()[0] == 0x22) {
+        var s = String.new();
+        if (!unquote(v, &mut s)) {
+            return null;
+        }
+        return parse_node_ip(s.view());
+    }
+    return parse_node_ip(v);
 }
 
 /// Walks the elements right to left (at most `max_hops`): skips trusted proxies; the first
@@ -446,8 +559,8 @@ fn walk_spans(cfg: &TrustedProxyConfig, headers: &Headers, spans: &ArrayList<Ele
         i -= 1;
         n += 1;
         let sp = &spans[i];
-        let text = all[sp.line].value.view().slice(sp.start, sp.end);
-        let hop = if (forwarded) { forwarded_element_ip(text) } else { parse_node_ip(text) };
+        let line = all[sp.line].value.view();
+        let hop = if (forwarded) { forwarded_element_ip(line, sp) } else { parse_node_ip(line.slice(sp.start, sp.end)) };
         if let ip = hop {
             if (!cfg.is_trusted(&ip)) {
                 return ip;
@@ -475,7 +588,11 @@ pub fn resolve_client_ip(cfg: &TrustedProxyConfig, peer: StringView, headers: &H
     var li: usize = 0;
     while (li < all.len()) {
         if (all[li].name.view().eq_ignore_ascii_case(name)) {
-            split_line(&mut spans, li, all[li].value.view(), forwarded);
+            if (forwarded) {
+                split_forwarded_line(&mut spans, li, all[li].value.view());
+            } else {
+                split_xff_line(&mut spans, li, all[li].value.view());
+            }
         }
         li += 1;
     }

@@ -1075,6 +1075,105 @@ fn test_forwarded_quoted_strings() {
     );
 }
 
+/// A client's dangling quote must not swallow the element a trusted proxy appended to the same
+/// `Forwarded` line (verifier probes; peer 10.0.0.5 trusted, 198.51.100.7 = real client).
+fn test_forwarded_dangling_quote() {
+    let fwd = fwd_cfg();
+    check(
+        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6;x=\", for=\"198.51.100.7:1234\"").view(), "-"),
+        "probe 1: quoted-string absorbing the proxy element is malformed"
+    );
+    check(
+        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6;x=\"\\, for=\"[2001:db8::7]\"").view(), "-"),
+        "probe 2: escaped comma absorbing the proxy element is malformed"
+    );
+    check(
+        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6;x=a\", for=\"198.51.100.7:1234\"").view(), "-"),
+        "probe 3: quote inside a token value is malformed"
+    );
+    check(
+        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=6.6.6.6;\"=1, for=\"198.51.100.7:1\"").view(), "-"),
+        "probe 4: quote as a parameter name is malformed"
+    );
+    check(
+        sv_eq(resolve2(&fwd, "Forwarded", "for=6.6.6.6;x=\"\\, for=\"[2001:db8::7]\"", "X-Forwarded-For", "6.6.6.6").view(), "-"),
+        "probe 5: malformed Forwarded line never falls back to X-Forwarded-For"
+    );
+    check(
+        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=\"6.6.6.6\"x, for=198.51.100.7").view(), "-"),
+        "junk after a closing quote is malformed"
+    );
+    check(
+        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for = 6.6.6.6").view(), "-"),
+        "whitespace around = is malformed"
+    );
+    check(
+        sv_eq(resolve(&fwd, "10.0.0.5:443", "Forwarded", "for=198.51.100.7 ; proto=https , for=10.1.1.1").view(), "198.51.100.7"),
+        "OWS around ; and , accepted"
+    );
+}
+
+/// Every placement of quotes / backslashes / separators (up to 4 bytes) a client puts in front
+/// of what proxies append: the result is the peer, a trusted hop or the appended client IP,
+/// never a client-chosen value.
+fn test_forwarded_client_prefix_table() {
+    let fwd = fwd_cfg();
+    let alpha: StringView[8] = ["\"", "\\", ",", ";", "=", " ", "a", "6"];
+    let prefixes: StringView[3] = ["", "for=6.6.6.6;x=", "for=6.6.6.6"];
+    let suffixes: StringView[3] = [
+        ", for=\"198.51.100.7:1234\"",
+        ", for=198.51.100.7",
+        ", for=\"[2001:db8::7]\", for=10.1.1.1",
+    ];
+    var cases: usize = 0;
+    var bad: usize = 0;
+    var n: usize = 0;
+    var count: usize = 1;
+    while (n <= 4) {
+        var code: usize = 0;
+        while (code < count) {
+            var mid = String.new();
+            var c = code;
+            var k: usize = 0;
+            while (k < n) {
+                mid.push_str(alpha[c % 8]);
+                c = c / 8;
+                k += 1;
+            }
+            var pi: usize = 0;
+            while (pi < 3) {
+                var si: usize = 0;
+                while (si < 3) {
+                    var value = String.from(prefixes[pi]);
+                    value.push_str(mid.view());
+                    value.push_str(suffixes[si]);
+                    let got = resolve(&fwd, "10.0.0.5:443", "Forwarded", value.view());
+                    let g = got.view();
+                    let allowed = if (si == 2) {
+                        sv_eq(g, "-") || sv_eq(g, "10.1.1.1") || sv_eq(g, "2001:db8::7")
+                    } else {
+                        sv_eq(g, "-") || sv_eq(g, "198.51.100.7")
+                    };
+                    if (!allowed) {
+                        if (bad < 5) {
+                            check(false, value.view());
+                        }
+                        bad += 1;
+                    }
+                    cases += 1;
+                    si += 1;
+                }
+                pi += 1;
+            }
+            code += 1;
+        }
+        n += 1;
+        count = count * 8;
+    }
+    check(cases == 42129, "client prefix table covers every case");
+    check(bad == 0, "client prefix never chooses the resolved address");
+}
+
 fn test_trusted_proxy_rules() {
     let cfg = trusted_cfg();
     let fwd = fwd_cfg();
@@ -1196,6 +1295,8 @@ fn main(): i32 {
     test_trusted_proxy_rules();
     test_trusted_proxy_header_source();
     test_forwarded_quoted_strings();
+    test_forwarded_dangling_quote();
+    test_forwarded_client_prefix_table();
     test_proxy_node_and_cidr_syntax();
     test_trusted_proxy_middleware();
     return 0;
