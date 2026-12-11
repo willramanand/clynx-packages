@@ -6,6 +6,7 @@ module test_streaming_multipart;
 import std::collection::ArrayList;
 import std::context::{CancelSource, Context};
 import std::crypto::sha2;
+import std::encoding::hex;
 import std::env;
 import std::fs;
 import std::http;
@@ -22,20 +23,6 @@ import std::sync;
 import std::thread;
 import std::time::Duration;
 import std::time::Instant;
-
-fn hex_digest(digest: u8[32]): String {
-    let hex = "0123456789abcdef".bytes();
-    var out = ArrayList<u8>.new();
-    out.reserve(64);
-    var i: usize = 0;
-    while (i < 32) {
-        let b = digest[i];
-        out.push(hex[(b >> 4) as usize]);
-        out.push(hex[(b & 0x0F) as usize]);
-        i += 1;
-    }
-    return String.from_utf8_lossy(out.as_slice());
-}
 
 fn push_u64_dec(dst: &mut String, v_in: u64) {
     if (v_in == 0) {
@@ -835,7 +822,8 @@ fn check_50mib_streaming_multipart(): bool {
                             hasher.update((&chunk)[0..n]);
                             file_bytes += n as u64;
                         }
-                        file_hash_hex = hex_digest(hasher.finish());
+                        let digest = hasher.finish();
+                        file_hash_hex = hex::encode_lower(digest[..]);
                     }
                 } else {
                     break;
@@ -973,7 +961,8 @@ fn check_50mib_streaming_multipart(): bool {
         },
     }
 
-    let expected_hex = hex_digest(cli_hasher.finish());
+    let cli_digest = cli_hasher.finish();
+    let expected_hex = hex::encode_lower(cli_digest[..]);
     var expected_body = String.from("ok-meta|_CON.bin|52428800|");
     expected_body.push_str(expected_hex.view());
 

@@ -12,6 +12,7 @@ import describe::ResponseShapes;
 import router::App;
 import router::RequestContext;
 import std::collection::ArrayList;
+import std::encoding::escape;
 import std::fmt;
 import std::http::message::Request;
 import std::http::message::Response;
@@ -612,35 +613,10 @@ pub fn append_vary(headers: &mut Headers, token: StringView) {
 
 /// Escapes `<pre>...</pre>` HTML text safely against XSS when using `Negotiable`'s default HTML renderer.
 pub fn default_html_escape_pre(text: StringView): String {
-    let b = text.bytes();
-    var out = String.from("<pre>");
-    out.reserve(b.len() + 16);
-    var last: usize = 0;
-    var i: usize = 0;
-    while (i < b.len()) {
-        let ch = b[i];
-        if (ch == b'&' || ch == b'<' || ch == b'>' || ch == b'"' || ch == b'\'') {
-            if (i > last) {
-                out.push_utf8_lossy(b[last..i]);
-            }
-            if (ch == b'&') {
-                out.push_str("&amp;");
-            } else if (ch == b'<') {
-                out.push_str("&lt;");
-            } else if (ch == b'>') {
-                out.push_str("&gt;");
-            } else if (ch == b'"') {
-                out.push_str("&quot;");
-            } else {
-                out.push_str("&#39;");
-            }
-            last = i + 1;
-        }
-        i += 1;
-    }
-    if (last < b.len()) {
-        out.push_utf8_lossy(b[last..b.len()]);
-    }
+    let escaped = escape::escape_attr(text);
+    var out = String.with_capacity(escaped.len() + 11);
+    out.push_str("<pre>");
+    out.push_str(escaped.view());
     out.push_str("</pre>");
     return move out;
 }
