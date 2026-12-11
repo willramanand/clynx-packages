@@ -1,11 +1,13 @@
 module test_m3_auth;
 
 import std::collection::ArrayList;
+import std::crypto::aead;
 import std::crypto::ecdsa;
 import std::crypto::ed25519;
 import std::crypto::hmac;
 import std::crypto::rsa;
 import std::encoding::base64;
+import std::http::message::Request;
 import std::http::message::Response;
 import std::io;
 import std::io::stream::Write;
@@ -13,6 +15,7 @@ import std::json::typed::Decode;
 import std::json::typed::Encode;
 import std::string::String;
 import std::string::StringView;
+import std::sync::AtomicShared;
 import std::time::duration::Duration;
 import std::time::system::SystemTime;
 import std::validate;
@@ -27,7 +30,10 @@ import weft::auth::JwtVerifyConfig;
 import weft::auth::JwtVerifyKey;
 import weft::auth::Principal;
 import weft::binding;
+import weft;
 import weft::controller as ctrl;
+import weft::filter;
+import weft::filter::FilterRegistry;
 import weft::host::HostBuilder;
 import weft::router::ConfigError;
 import weft::router::RequestContext;
@@ -1049,13 +1055,13 @@ fn test_server_csrf() {
 
     // Cookie POST without / with wrong token -> 403 csrf_mismatch (before body read).
     let r1 = cli.post("/s/write").cookie("weft_session", pair.0.view()).bytes("application/json", "NOT_JSON".bytes()).send();
-    discard r1.assert_problem(403, "Forbidden");
+    discard r1.assert_problem(403, "Forbidden").assert_text_contains("X-CSRF-Token");
     let r2 = cli.post("/s/write")
         .cookie("weft_session", pair.0.view())
         .header("X-CSRF-Token", "wrong-token")
         .json(&AuthBody { name: String.from("x") })
         .send();
-    discard r2.assert_problem(403, "Forbidden");
+    discard r2.assert_problem(403, "Forbidden").assert_text_contains("X-CSRF-Token");
     // Prefix of the real token must not pass (length-aware constant-time compare).
     let prefix = pair.1.view().slice(0, 20);
     let r2b = cli.post("/s/write")
@@ -1063,7 +1069,7 @@ fn test_server_csrf() {
         .header("X-CSRF-Token", prefix)
         .json(&AuthBody { name: String.from("x") })
         .send();
-    discard r2b.assert_problem(403, "Forbidden");
+    discard r2b.assert_problem(403, "Forbidden").assert_text_contains("X-CSRF-Token");
 
     // Correct token -> 200.
     let r3 = cli.post("/s/write")
@@ -1112,13 +1118,13 @@ fn test_server_csrf_on_anonymous_with_optional_auth() {
 
     // The handler would see the cookie principal: a cross-site POST without the token is 403.
     let r1 = cli.post("/s/anon-post").cookie("weft_session", pair.0.view()).json(&AuthBody { name: String.from("x") }).send();
-    discard r1.assert_problem(403, "Forbidden");
+    discard r1.assert_problem(403, "Forbidden").assert_text_contains("X-CSRF-Token");
     let r2 = cli.post("/s/anon-post")
         .cookie("weft_session", pair.0.view())
         .header("X-CSRF-Token", "wrong-token")
         .json(&AuthBody { name: String.from("x") })
         .send();
-    discard r2.assert_problem(403, "Forbidden");
+    discard r2.assert_problem(403, "Forbidden").assert_text_contains("X-CSRF-Token");
     let r3 = cli.post("/s/anon-post")
         .cookie("weft_session", pair.0.view())
         .header("X-CSRF-Token", pair.1.view())
@@ -1224,6 +1230,347 @@ fn test_d7_startup_validation() {
     }
 }
 
+// --- Fix round: reserved auth tags, hand-wired fail-closed, aud, API key, CSRF allowlist,
+// cookie plaintext UTF-8, Basic realm ---
+
+@ctrl::Controller { prefix: "/tag-anon" }
+@auth::Authorize { schemes: "" }
+@filter::Tags { entries: "auth.anonymous=true" }
+struct TagAnonCtrl {}
+
+@ctrl::Get { path: "/x" }
+pub fn TagAnonCtrl.x(self: &Self, ctx: &mut RequestContext): Response {
+    discard self;
+    discard &*ctx;
+    return Response.text(200, "open");
+}
+
+@ctrl::Controller { prefix: "/tag-roles" }
+struct TagRolesCtrl {}
+
+@ctrl::Get { path: "/x" }
+@auth::RequireRole { roles: "admin" }
+@filter::Tags { entries: "team=core, Auth.roles_all=user" }
+pub fn TagRolesCtrl.x(self: &Self, ctx: &mut RequestContext): Response {
+    discard self;
+    discard &*ctx;
+    return Response.text(200, "admin-only");
+}
+
+@ctrl::Controller { prefix: "/tag-ok" }
+struct TagOkCtrl {}
+
+@ctrl::Get { path: "/x" }
+@filter::Tags { entries: "team=core, authz=none" }
+pub fn TagOkCtrl.x(self: &Self, ctx: &mut RequestContext): Response {
+    discard self;
+    discard &*ctx;
+    return Response.text(200, "tagged");
+}
+
+fn test_reserved_auth_tags() {
+    // @Tags must not be able to grant anonymous access or swap required roles.
+    match TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.add_jwt_auth(jwt_cfg());
+        discard hb.add_controller<TagAnonCtrl>();
+    }).start() {
+        ok(s) => {
+            var srv = move s;
+            var cli = srv.client();
+            let r = cli.get("/tag-anon/x").send();
+            discard io::stderr().write_str(r.text());
+            srv.shutdown();
+            fail("@Tags auth.anonymous=true must fail build");
+        },
+        err(ce) => { check(ce.kind == .invalid_route, "@Tags auth.* -> invalid_route"); },
+    }
+    match TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.add_jwt_auth(jwt_cfg());
+        discard hb.add_controller<TagRolesCtrl>();
+    }).start() {
+        ok(s) => { var srv = move s; srv.shutdown(); fail("@Tags Auth.roles_all must fail build"); },
+        err(ce) => { check(ce.kind == .invalid_route, "@Tags Auth.* (any case) -> invalid_route"); },
+    }
+    // Plain app tags (including keys that merely start with "auth") still work.
+    var srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.add_controller<TagOkCtrl>();
+    }).start() {
+        ok(s) => move s,
+        err(ce) => { discard io::stderr().write_str(ce.detail.view()); fail("app tags server start"); return; },
+    };
+    var cli = srv.client();
+    discard cli.get("/tag-ok/x").send().assert_ok().assert_text("tagged");
+    srv.shutdown();
+}
+
+fn auth_filter_app(): weft::App {
+    var app = weft::App.new();
+    var freg = FilterRegistry.new();
+    freg.add_global<auth::AuthFilter>(auth::AuthFilter {});
+    app.set_extension(move freg);
+    return move app;
+}
+
+fn dispatch_get(app: &weft::App, path: StringView): Response {
+    match Request.new(.get, path) {
+        ok(r) => { return app.dispatch(move r); },
+        err(_) => {
+            fail("Request.new");
+            return Response.text(599, "");
+        },
+    }
+}
+
+fn body_has(r: &Response, needle: StringView): bool {
+    let t = String.from_utf8_lossy(r.body_bytes());
+    return t.view().find(needle) != null;
+}
+
+fn test_hand_wired_fail_closed_and_with_tag() {
+    // An App wired by hand (AuthFilter, no AuthRegistry): @Authorize must not run open.
+    var app = auth_filter_app();
+    let c = AtomicShared.new(NeedsAuthCtrl {});
+    match ctrl::register(&mut app, &c) {
+        ok() => {},
+        err(_) => { fail("register NeedsAuthCtrl"); return; },
+    }
+    let r = dispatch_get(&app, "/needs-auth/x");
+    check(r.status.code == 500, "explicit @Authorize without AuthRegistry -> 500");
+    check(body_has(&r, "no AuthRegistry"), "500 detail names the missing AuthRegistry");
+    // @AllowAnonymous still runs without a registry.
+    var app_open = auth_filter_app();
+    let c_open = AtomicShared.new(TagOkCtrl {});
+    match ctrl::register(&mut app_open, &c_open) {
+        ok() => {},
+        err(_) => { fail("register TagOkCtrl"); return; },
+    }
+    check(dispatch_get(&app_open, "/tag-ok/x").status.code == 200, "unannotated route runs without registry");
+
+    // EndpointSpec.with_tag("auth.anonymous") on an @Authorize route: conflict, never anonymous.
+    var app2 = auth_filter_app();
+    var reg = auth::AuthRegistry.new();
+    match JwtVerifier.new(jwt_cfg()) {
+        ok(v) => { reg.add_scheme(move v); },
+        err(_) => { fail("JwtVerifier.new"); return; },
+    }
+    app2.set_extension(move reg);
+    let c2 = AtomicShared.new(NeedsAuthCtrl {});
+    match ctrl::register_with(&mut app2, &c2, fn(mname: StringView, spec: ctrl::EndpointSpec): ctrl::EndpointSpec fails ConfigError {
+        discard mname;
+        return ok((move spec).with_tag("auth.anonymous", "true"));
+    }) {
+        ok() => {},
+        err(_) => { fail("register_with NeedsAuthCtrl"); return; },
+    }
+    let r2 = dispatch_get(&app2, "/needs-auth/x");
+    check(r2.status.code == 500, "with_tag(auth.*) -> conflict 500, not anonymous 200");
+    check(body_has(&r2, "reserved"), "conflict detail says the prefix is reserved");
+}
+
+fn test_jwt_audience_policy() {
+    let s = hs256_signer(null, 3);
+    let now: i64 = 1700000000;
+    let with_aud = sign_hs(&s, &user("u").with_audience("other-api"), now, now + 600, null);
+    let no_aud = sign_hs(&s, &user("u"), now, now + 600, null);
+    // Default: no expected audience configured -> a token naming an audience is rejected.
+    let strict = build_verifier(JwtVerifyConfig.new().with_key(null, hs256_key(3)));
+    expect_kind(&strict, with_aud.view(), now, .invalid_audience, "aud without expected_audience rejected");
+    discard expect_ok(&strict, no_aud.view(), now, "token without aud still accepted");
+    // Explicit opt-out accepts it.
+    let lax = build_verifier(
+        JwtVerifyConfig.new().with_key(null, hs256_key(3)).with_allow_unvalidated_audience(true)
+    );
+    discard expect_ok(&lax, with_aud.view(), now, "allow_unvalidated_audience accepts aud");
+    // The opt-out never weakens a configured audience.
+    let pinned = build_verifier(
+        JwtVerifyConfig.new().with_key(null, hs256_key(3)).with_audience("api").with_allow_unvalidated_audience(true)
+    );
+    expect_kind(&pinned, with_aud.view(), now, .invalid_audience, "configured audience still enforced");
+}
+
+@ctrl::Controller { prefix: "/k" }
+@auth::Authorize { schemes: "ApiKey" }
+struct KeyCtrl {}
+
+@ctrl::Get { path: "/me" }
+pub fn KeyCtrl.me(self: &Self, ctx: &mut RequestContext, input: WhoInput): Response {
+    discard self;
+    discard &*ctx;
+    return Response.text(200, input.me.subject.view());
+}
+
+fn api_key_auth(query: bool): auth::ApiKeyAuth {
+    let a = auth::ApiKeyAuth.new()
+        .add_key("k-123", Principal.new("svc", "ApiKey"))
+        .with_lookup(fn(k: StringView): Principal? {
+            if (sv_eq(k, "dyn-key")) {
+                return Principal.new("dyn", "ApiKey");
+            }
+            return null;
+        });
+    if (query) {
+        return (move a).with_query_param(true, "api_key");
+    }
+    return move a;
+}
+
+fn repeat_char(c: u8, n: usize): String {
+    return String.from_utf8_lossy(bytes_of(c, n).as_slice());
+}
+
+fn test_server_api_key() {
+    var srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.add_api_key_auth(api_key_auth(false));
+        discard hb.add_controller<KeyCtrl>();
+    }).start() {
+        ok(s) => move s,
+        err(ce) => { discard io::stderr().write_str(ce.detail.view()); fail("api key server start"); return; },
+    };
+    var cli = srv.client();
+    discard cli.get("/k/me").header("X-API-Key", "k-123").send().assert_ok().assert_text("svc");
+    discard cli.get("/k/me").header("Authorization", "ApiKey k-123").send().assert_ok().assert_text("svc");
+    // Lookup fallback for keys not in the static table.
+    discard cli.get("/k/me").header("X-API-Key", "dyn-key").send().assert_ok().assert_text("dyn");
+    // Wrong key, prefix, and extension of a valid key: all 401 (full-length MAC compare).
+    let bad_keys: StringView[3] = ["k-124", "k-12", "k-1234"];
+    for (bad in bad_keys) {
+        discard cli.get("/k/me").header("X-API-Key", *bad).send()
+            .assert_problem(401, "Unauthorized").assert_text_contains("invalid API key");
+    }
+    // Query parameter is off by default: the key is not even seen (missing credentials).
+    let rq = cli.get("/k/me").query("api_key", "k-123").send();
+    discard rq.assert_problem(401, "Unauthorized");
+    check(!rq.text().contains("invalid API key"), "query api_key ignored by default");
+    // Size cap: 4096 bytes is looked up, 4097 is rejected as malformed before any MAC.
+    let at_cap = repeat_char(b'a', 4096);
+    discard cli.get("/k/me").header("X-API-Key", at_cap.view()).send()
+        .assert_problem(401, "Unauthorized").assert_text_contains("invalid API key");
+    let over_cap = repeat_char(b'a', 4097);
+    discard cli.get("/k/me").header("X-API-Key", over_cap.view()).send()
+        .assert_problem(401, "Unauthorized").assert_text_contains("invalid API key format");
+    // Control byte inside the key -> malformed.
+    discard cli.get("/k/me").header("X-API-Key", "k-1\t23").send()
+        .assert_problem(401, "Unauthorized").assert_text_contains("invalid API key format");
+    srv.shutdown();
+
+    // Opt-in query parameter.
+    var srv2 = match TestServer.configure(fn(hb: &mut HostBuilder) {
+        discard hb.add_api_key_auth(api_key_auth(true));
+        discard hb.add_controller<KeyCtrl>();
+    }).start() {
+        ok(s) => move s,
+        err(ce) => { discard io::stderr().write_str(ce.detail.view()); fail("api key query server start"); return; },
+    };
+    var cli2 = srv2.client();
+    discard cli2.get("/k/me").query("api_key", "k-123").send().assert_ok().assert_text("svc");
+    srv2.shutdown();
+}
+
+@ctrl::Controller { prefix: "/dav" }
+@auth::Authorize { schemes: "" }
+struct DavCtrl {}
+
+// "OTHER" = weft's catch-all `.other` route (custom / extension methods such as PROPPATCH).
+@ctrl::Route { method: "OTHER", path: "/x" }
+pub fn DavCtrl.x(self: &Self, ctx: &mut RequestContext): Response {
+    discard self;
+    discard &*ctx;
+    return Response.text(200, "dav");
+}
+
+fn test_server_csrf_method_allowlist() {
+    var srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
+        configure_secure(hb);
+        discard hb.add_controller<DavCtrl>();
+    }).start() {
+        ok(s) => move s,
+        err(ce) => { discard io::stderr().write_str(ce.detail.view()); fail("dav server start"); return; },
+    };
+    var cli = srv.client();
+    let m = session_mgr("weft_session", "k1", COOKIE_FILL);
+    let pair = issue(&m, &Principal.new("cookie-user", "Cookie"), SystemTime.now().unix_secs());
+    // A non-standard (state-changing) method is not on the safe list: cookie needs the token.
+    discard cli.request(.other, "/dav/x").cookie("weft_session", pair.0.view()).send()
+        .assert_problem(403, "Forbidden").assert_text_contains("X-CSRF-Token");
+    discard cli.request(.other, "/dav/x")
+        .cookie("weft_session", pair.0.view())
+        .header("X-CSRF-Token", pair.1.view())
+        .send().assert_ok().assert_text("dav");
+    srv.shutdown();
+}
+
+fn seal_raw_session(cookie_name: StringView, kid: StringView, fill: u8, plain: Slice<u8>): String {
+    let key_bytes = bytes_of(fill, 32);
+    let key = match aead::Key.new(aead::Algorithm.xchacha20_poly1305, key_bytes.as_slice()) {
+        ok(k) => move k,
+        err(_) => { fail("aead key"); return String.new(); },
+    };
+    var aad = ArrayList<u8>.new();
+    aad.extend_from_slice("weft.sess.v1:".bytes());
+    aad.extend_from_slice(cookie_name.bytes());
+    let nonce = bytes_of(7, aead::Algorithm.xchacha20_poly1305.nonce_len());
+    var out = bytes_of(0, plain.len() + aead::Algorithm.xchacha20_poly1305.tag_len());
+    let n = match key.seal(nonce.as_slice(), aad.as_slice(), plain, out.as_mut_slice()) {
+        ok(n) => n,
+        err(_) => { fail("aead seal"); return String.new(); },
+    };
+    var wire = String.from("v1.");
+    let kid_b64 = base64::encode_url_nopad(kid.bytes());
+    wire.push_str(kid_b64.view());
+    wire.push_str(".");
+    let nonce_b64 = base64::encode_url_nopad(nonce.as_slice());
+    wire.push_str(nonce_b64.view());
+    wire.push_str(".");
+    let ct_b64 = base64::encode_url_nopad(out.as_slice()[0..n]);
+    wire.push_str(ct_b64.view());
+    return move wire;
+}
+
+fn test_cookie_plaintext_utf8() {
+    let m = session_mgr("weft_session", "k1", COOKIE_FILL);
+    let now: i64 = 1700000000;
+    // Control: a hand-sealed well-formed payload verifies (the helper matches the wire format).
+    let good_plain = "{\"sub\":\"hand\",\"iat\":1700000000,\"exp\":1700000600,\"csrf\":\"c\"}";
+    let good = seal_raw_session("weft_session", "k1", COOKIE_FILL, good_plain.bytes());
+    match m.verify_value_at(good.view(), now) {
+        ok(pair) => { check(sv_eq(pair.0.subject.view(), "hand"), "hand-sealed subject"); },
+        err(e) => { discard io::stderr().write_str(e.detail.view()); fail("hand-sealed payload must verify"); },
+    }
+    // Authentic (correct key + AAD) but invalid UTF-8 inside a JSON string -> rejected.
+    var bad = ArrayList<u8>.new();
+    bad.extend_from_slice("{\"sub\":\"".bytes());
+    bad.push(0xff);
+    bad.push(0xfe);
+    bad.extend_from_slice("\",\"iat\":1700000000,\"exp\":1700000600,\"csrf\":\"c\"}".bytes());
+    let badv = seal_raw_session("weft_session", "k1", COOKIE_FILL, bad.as_slice());
+    match m.verify_value_at(badv.view(), now) {
+        ok(_) => { fail("invalid UTF-8 session plaintext must be rejected"); },
+        err(e) => {
+            check(e.kind == .session_tampered, "invalid UTF-8 plaintext -> session_tampered");
+            check(e.detail.view().contains("UTF-8"), "detail names UTF-8");
+        },
+    }
+}
+
+fn test_basic_realm_validation() {
+    let verify = fn(u: StringView, pw: Slice<u8>): Principal? {
+        discard u;
+        discard pw;
+        return null;
+    };
+    let bad_realms: StringView[5] = ["", "a\"b", "a\\b", "a\r\nX-Evil: 1", "tab\there"];
+    for (bad in bad_realms) {
+        match auth::BasicAuth.new(*bad, verify) {
+            ok(_) => { fail("invalid Basic realm accepted"); },
+            err(ce) => { check(ce.kind == .config_validation, "bad realm -> config_validation"); },
+        }
+    }
+    match auth::BasicAuth.new("Staff area (v2)", verify) {
+        ok(b) => { check(sv_eq(b.challenge_header(), "Basic realm=\"Staff area (v2)\", charset=\"UTF-8\""), "realm challenge"); },
+        err(_) => { fail("valid Basic realm rejected"); },
+    }
+}
+
 fn main(): i32 {
     test_rfc7515_hs256_vector();
     test_rfc7515_es256_vector();
@@ -1244,5 +1591,12 @@ fn main(): i32 {
     test_server_csrf_on_anonymous_with_optional_auth();
     test_server_basic_auth_utf8();
     test_d7_startup_validation();
+    test_reserved_auth_tags();
+    test_hand_wired_fail_closed_and_with_tag();
+    test_jwt_audience_policy();
+    test_server_api_key();
+    test_server_csrf_method_allowlist();
+    test_cookie_plaintext_utf8();
+    test_basic_realm_validation();
     return 0;
 }
