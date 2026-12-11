@@ -569,13 +569,25 @@ fn list_contains_sv(items: &ArrayList<String>, needle: StringView): bool {
 /// Validates at mount time that `Input` field bindings (`@Path`, `@PathAs`, `@Body`) match `template`.
 ///
 /// Catches path typos such as `{player_id}` vs `playerId` (`unknown_path_param` /
-/// `missing_path_binding`) and multiple `@Body` binders before the server starts listening.
+/// `missing_path_binding`), multiple `@Body` binders, and M2 `@binding::*` attributes this path
+/// would ignore (`invalid_binding`) before the server starts listening.
 ///
 /// @fails Returns `ConfigError` when `Input` mismatches `template`.
 pub fn validate_input_bindings<Input: meta::Record>(
     template: &RouteTemplate,
     route_str: StringView
 ) fails ConfigError {
+    // `bind_input` (the Bindable path) binds only M0 attributes; an M2 attribute such as
+    // `@binding::FromForm` would silently keep its default, so it is a mount-time error here.
+    if (has_m2_input_attrs<Input>()) {
+        return err(
+            ConfigError.of(
+                .invalid_binding,
+                route_str,
+                "@binding::From* / Required / Default* / Pattern attributes are not bound on the controller::register (Bindable) path; implement binding::BindFromRequest and mount with register_v2 or HostBuilder.add_controller"
+            )
+        );
+    }
     var body_count: usize = 0;
     var bound_paths = ArrayList<String>.new();
     var unknown_name = String.new();
