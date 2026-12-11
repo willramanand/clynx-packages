@@ -1255,7 +1255,7 @@ pub fn JwtVerifier.verify_at(self: &Self, token: StringView, now_unix: i64): Pri
                     }
                 }
             } else {
-                // When header omits `kid`, match keys without `kid` or single key matching `alg`
+                // When the header omits `kid`, only keys registered without a `kid` are candidates
                 if (entry.kid == null) {
                     kid_ok = true;
                 }
@@ -2263,8 +2263,8 @@ pub struct CookieSessionConfig impl unsafe Share, unsafe Transfer {
     pub path: String;
     pub same_site: cookie::SameSite;
     pub allow_insecure_http: bool;
-    pub csrf_enabled: bool;
-    pub csrf_header: String;
+    // CSRF settings live on `AuthRegistry` (`csrf_enabled` / `csrf_header`) only: one switch
+    // for every cookie scheme, so no per-session copy can silently disagree with the filter.
     pub algorithm: aead::Algorithm;
 }
 
@@ -2279,8 +2279,6 @@ pub fn CookieSessionConfig.new(): Self {
         path: String.from("/"),
         same_site: cookie::SameSite.lax,
         allow_insecure_http: false,
-        csrf_enabled: true,
-        csrf_header: String.from("X-CSRF-Token"),
         algorithm: aead::Algorithm.xchacha20_poly1305,
     };
 }
@@ -2798,9 +2796,6 @@ pub fn CookieSessionManager.authenticate(self: &Self, ctx: &RequestContext): Aut
     if let cv = ctx.req.cookie(self.cfg.cookie_name.view()) {
         match self.verify_value_at(cv, SystemTime.now().unix_secs()) {
             ok(pair) => {
-                if (pair.1) {
-                    discard pair.0.claim("csrf");
-                }
                 return AuthResult.authenticated { principal: move pair.0 };
             },
             err(e) => {
