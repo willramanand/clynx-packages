@@ -262,16 +262,14 @@ pub fn WsSessionError.to_problem(self: &Self): advice::ProblemDetails {
 /// Per-connection WebSocket session passed to `weft` WS route handlers.
 /// Holds the active `WebSocket`, captured handshake metadata, and optional DI `ServiceScope`.
 pub ref struct WsSession {
-    conn_ptr: WebSocket*;
-    info_ptr: const WsHandshakeInfo*;
+    conn: &mut WebSocket;
+    info: &WsHandshakeInfo;
     scope: di::ServiceScope?;
 }
 
 /// Borrows the captured handshake metadata.
 pub fn WsSession.handshake(self: &Self): &WsHandshakeInfo from self {
-    unsafe {
-        return &*self.info_ptr;
-    }
+    return self.info;
 }
 
 /// Returns the authenticated `Principal`, if any.
@@ -294,23 +292,17 @@ pub fn WsSession.query_param(self: &Self, name: StringView): StringView? from se
 
 /// Returns the negotiated WebSocket subprotocol, or `null`.
 pub fn WsSession.subprotocol(self: &Self): StringView? from self {
-    unsafe {
-        return (*self.conn_ptr).subprotocol();
-    }
+    return self.conn.subprotocol();
 }
 
 /// Returns true if a Close frame has been sent/received or a fatal protocol error occurred.
 pub fn WsSession.is_closed(self: &Self): bool {
-    unsafe {
-        return (*self.conn_ptr).is_closed();
-    }
+    return self.conn.is_closed();
 }
 
 /// Returns the peer's Close frame if received.
 pub fn WsSession.received_close(self: &Self): (&CloseFrame)? from self {
-    unsafe {
-        return (*self.conn_ptr).received_close();
-    }
+    return self.conn.received_close();
 }
 
 /// Resolves a fresh transient service or owned handle inside this connection's DI scope.
@@ -357,43 +349,39 @@ pub fn WsSession.try_resolve<T>(self: &Self): &T fails ConfigError from self {
 
 /// Reads the next complete WebSocket `Message` (Text or Binary), or `ok(null)` on clean peer Close.
 pub fn WsSession.recv(self: &mut Self, ctx: &Context): Message? fails WsSessionError {
-    unsafe {
-        return match (*self.conn_ptr).read_message(ctx) {
-            ok(msg) => ok(move msg),
-            err(e) => err(WsSessionError.ws { inner: move e }),
-        };
-    }
+    let conn = &mut *self.conn;
+    return match conn.read_message(ctx) {
+        ok(msg) => ok(move msg),
+        err(e) => err(WsSessionError.ws { inner: move e }),
+    };
 }
 
 /// Reads the next complete WebSocket `Message` bounded by `idle` timeout overlaid onto `ctx`.
 pub fn WsSession.recv_idle(self: &mut Self, ctx: &Context, idle: Duration): Message? fails WsSessionError {
     let idle_ctx = ctx.with_timeout(idle);
-    unsafe {
-        return match (*self.conn_ptr).read_message(&idle_ctx) {
-            ok(msg) => ok(move msg),
-            err(e) => err(WsSessionError.ws { inner: move e }),
-        };
-    }
+    let conn = &mut *self.conn;
+    return match conn.read_message(&idle_ctx) {
+        ok(msg) => ok(move msg),
+        err(e) => err(WsSessionError.ws { inner: move e }),
+    };
 }
 
 /// Sends a UTF-8 WebSocket text message.
 pub fn WsSession.send_text(self: &mut Self, ctx: &Context, text: StringView) fails WsSessionError {
-    unsafe {
-        return match (*self.conn_ptr).send_text(ctx, text) {
-            ok() => ok(),
-            err(e) => err(WsSessionError.ws { inner: move e }),
-        };
-    }
+    let conn = &mut *self.conn;
+    return match conn.send_text(ctx, text) {
+        ok() => ok(),
+        err(e) => err(WsSessionError.ws { inner: move e }),
+    };
 }
 
 /// Sends a binary WebSocket message.
 pub fn WsSession.send_binary(self: &mut Self, ctx: &Context, data: Slice<u8>) fails WsSessionError {
-    unsafe {
-        return match (*self.conn_ptr).send_binary(ctx, data) {
-            ok() => ok(),
-            err(e) => err(WsSessionError.ws { inner: move e }),
-        };
-    }
+    let conn = &mut *self.conn;
+    return match conn.send_binary(ctx, data) {
+        ok() => ok(),
+        err(e) => err(WsSessionError.ws { inner: move e }),
+    };
 }
 
 /// Encodes `value` as compact JSON and sends it as a UTF-8 WebSocket text frame.
@@ -434,22 +422,20 @@ pub fn WsSession.recv_json<T: jtyped::Decode>(self: &mut Self, ctx: &Context): T
 
 /// Sends a WebSocket Ping control frame.
 pub fn WsSession.ping(self: &mut Self, ctx: &Context, payload: Slice<u8>) fails WsSessionError {
-    unsafe {
-        return match (*self.conn_ptr).ping(ctx, payload) {
-            ok() => ok(),
-            err(e) => err(WsSessionError.ws { inner: move e }),
-        };
-    }
+    let conn = &mut *self.conn;
+    return match conn.ping(ctx, payload) {
+        ok() => ok(),
+        err(e) => err(WsSessionError.ws { inner: move e }),
+    };
 }
 
 /// Sends a WebSocket Pong control frame.
 pub fn WsSession.pong(self: &mut Self, ctx: &Context, payload: Slice<u8>) fails WsSessionError {
-    unsafe {
-        return match (*self.conn_ptr).pong(ctx, payload) {
-            ok() => ok(),
-            err(e) => err(WsSessionError.ws { inner: move e }),
-        };
-    }
+    let conn = &mut *self.conn;
+    return match conn.pong(ctx, payload) {
+        ok() => ok(),
+        err(e) => err(WsSessionError.ws { inner: move e }),
+    };
 }
 
 /// Sends a WebSocket Close frame with `code` and `reason` and drains peer Close handshake bounded by `ctx`.
@@ -459,12 +445,11 @@ pub fn WsSession.close(
     code: u16,
     reason: StringView
 ) fails WsSessionError {
-    unsafe {
-        return match (*self.conn_ptr).close(ctx, code, reason) {
-            ok() => ok(),
-            err(e) => err(WsSessionError.ws { inner: move e }),
-        };
-    }
+    let conn = &mut *self.conn;
+    return match conn.close(ctx, code, reason) {
+        ok() => ok(),
+        err(e) => err(WsSessionError.ws { inner: move e }),
+    };
 }
 
 // ----------------------------------------------------------------------------
@@ -824,8 +809,8 @@ fn dispatch_ws_upgrade(
 
             {
                 var session = WsSession {
-                    conn_ptr: (&raw *ws_conn).cast_mut(),
-                    info_ptr: &raw info,
+                    conn: &mut *ws_conn,
+                    info: &info,
                     scope: move scope_opt,
                 };
                 (h_ref.get().call)(&mut session, ws_ctx);
