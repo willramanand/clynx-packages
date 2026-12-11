@@ -66,9 +66,19 @@ fn test_crud_behind_api_key() {
     var srv = if let s = start(.in_memory, 1_700_000_000) { move s } else { fail("start"); return; };
     var client = srv.client();
 
-    // D11: writes without a key -> 401 before binding; a wrong key -> 401; reads stay anonymous.
+    // D11: every write route without a key -> 401 + challenge before binding; a wrong key -> 401;
+    // reads stay anonymous. One request per write route, so dropping any RequireRole fails here.
     let unauth = client.post("/api/v1/todos").json(&new_todo("Milk", "milk")).send();
     discard unauth.assert_problem(401, "Unauthorized").assert_header_contains("WWW-Authenticate", "ApiKey");
+    let unauth_put = client.put("/api/v1/todos/1")
+        .json(&UpdateTodoDto { title: String.from("Nope"), priority: String.from("low"), completed: true })
+        .send();
+    discard unauth_put.assert_problem(401, "Unauthorized").assert_header_contains("WWW-Authenticate", "ApiKey");
+    let unauth_del = client.delete("/api/v1/todos/1").send();
+    discard unauth_del.assert_problem(401, "Unauthorized").assert_header_contains("WWW-Authenticate", "ApiKey");
+    let unauth_mp = "--b123\r\nContent-Disposition: form-data; name=\"file\"; filename=\"x.txt\"\r\nContent-Type: text/plain\r\n\r\nx\r\n--b123--\r\n";
+    let unauth_up = client.post("/api/v1/todos/1/attachment").multipart_bytes("b123", unauth_mp.bytes()).send();
+    discard unauth_up.assert_problem(401, "Unauthorized").assert_header_contains("WWW-Authenticate", "ApiKey");
     let wrong = client.post("/api/v1/todos")
         .header("X-API-Key", "not-the-key-0123456789")
         .json(&new_todo("Milk", "milk"))
@@ -97,6 +107,7 @@ fn test_crud_behind_api_key() {
         .assert_header_contains("X-Api-Route", "/api/v1/todos");
     let created = created_resp.assert_json<Todo>();
     check(created.id == 2 && created.created_at == 1_700_000_000, "create: id + fixed clock");
+    check(sv_eq(created.title.view(), "Ship weft M3"), "create: title");
 
     // `Authorization: ApiKey <key>` works too.
     let alt = client.post("/api/v1/todos")
@@ -116,13 +127,22 @@ fn test_crud_behind_api_key() {
         .assert_header_contains("Vary", "Accept")
         .assert_content_type("text/plain")
         .assert_text_contains("Ship weft M3");
+    discard client.get("/api/v1/todos")
+        .accept("application/json")
+        .send()
+        .assert_ok()
+        .assert_header_contains("Vary", "Accept")
+        .assert_content_type("application/json")
+        .assert_text_contains("ship-weft-m3");
     discard client.get("/api/v1/todos").accept("application/xml").send().assert_problem(406, "Not Acceptable");
 
     let upd = client.put("/api/v1/todos/2")
         .json(&UpdateTodoDto { title: String.from("Shipped weft M3"), priority: String.from("high"), completed: true })
         .send();
     discard upd.assert_ok();
-    check(upd.assert_json<Todo>().completed, "update: completed");
+    let updated = upd.assert_json<Todo>();
+    check(updated.completed, "update: completed");
+    check(sv_eq(updated.title.view(), "Shipped weft M3"), "update: title");
 
     // Bounded multipart + filename sanitization (D6).
     let mp_body = "--b123\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nrelease notes\r\n--b123\r\nContent-Disposition: form-data; name=\"file\"; filename=\"../../spec/plan.txt\"\r\nContent-Type: text/plain\r\n\r\nhello multipart\r\n--b123--\r\n";
@@ -130,6 +150,7 @@ fn test_crud_behind_api_key() {
     discard up.assert_ok();
     let att = up.assert_json<AttachmentInfo>();
     check(att.size == 15 && sv_eq(att.filename.view(), "plan.txt"), "multipart: sanitized filename");
+    check(att.todo_id == 2, "multipart: todo_id");
 
     discard client.delete("/api/v1/todos/2").send().assert_no_content();
 
@@ -196,6 +217,7 @@ fn test_openapi_spec_and_docs() {
             check(create.get("responses").get("403").kind() != .missing, "spec: POST documents 403 (role)");
             check(paths.get("/api/v1/todos/{id}").get("put").get("security").len() == 1, "spec: PUT has security");
             check(paths.get("/api/v1/todos/{id}").get("delete").get("security").len() == 1, "spec: DELETE has security");
+            check(paths.get("/api/v1/todos/{id}/attachment").get("post").get("security").len() == 1, "spec: attachment POST has security");
             check(paths.get("/api/v1/todos").get("get").get("security").kind() == .missing, "spec: GET list anonymous");
             check(paths.get("/api/v1/todos/{id}").get("get").get("security").kind() == .missing, "spec: GET one anonymous");
             check(sv_eq(paths.get("/api/v1/todos").get("get").get("summary").as_str() ?? "", "List todos"), "spec: summary");
