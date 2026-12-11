@@ -1144,12 +1144,15 @@ fn basic_header(raw: Slice<u8>): String {
 
 fn test_server_basic_auth_utf8() {
     var srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
-        discard hb.add_basic_auth(auth::BasicAuth.new("weft", fn(u: StringView, pw: Slice<u8>): Principal? {
+        match auth::BasicAuth.new("weft", fn(u: StringView, pw: Slice<u8>): Principal? {
             if (pw.len() == 2 && pw[0] == b'p' && pw[1] == b'w') {
                 return Principal.new(u, "Basic");
             }
             return null;
-        }));
+        }) {
+            ok(b) => { discard hb.add_basic_auth(move b); },
+            err(_) => { fail("BasicAuth.new(weft)"); },
+        }
         discard hb.add_controller<BasicCtrl>();
     }).start() {
         ok(s) => move s,

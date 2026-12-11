@@ -2121,15 +2121,22 @@ pub struct BasicAuth impl AuthScheme, unsafe Share, unsafe Transfer {
     verifier: BasicAuthVerifyFn;
 }
 
+/// Builds a Basic scheme. `realm` is emitted inside a quoted-string challenge parameter
+/// (RFC 7617 / RFC 9110 11.6.1), so an empty realm or one containing `"`, `\`, or a control
+/// byte is a `ConfigError` rather than silently replaced or allowed to break the header.
 pub fn BasicAuth.new<F: Fn(StringView, Slice<u8>): Principal? + Share + Transfer>(
     realm: StringView,
     verifier: F
-): Self {
-    let clean_realm = if (realm.is_empty() || contains_ctl_or_nul(realm.bytes())) {
-        "weft"
-    } else {
-        realm
-    };
+): Self fails ConfigError {
+    if (realm.is_empty() || contains_ctl_or_nul(realm.bytes())) {
+        return err(ConfigError.of(.config_validation, "basic", "Basic realm must be non-empty and free of control bytes"));
+    }
+    for (b in realm.bytes()) {
+        if (*b == b'"' || *b == b'\\') {
+            return err(ConfigError.of(.config_validation, "basic", "Basic realm must not contain '\"' or '\\'"));
+        }
+    }
+    let clean_realm = realm;
     var ch = String.from("Basic realm=\"");
     ch.push_str(clean_realm);
     ch.push_str("\", charset=\"UTF-8\"");
@@ -2139,11 +2146,13 @@ pub fn BasicAuth.new<F: Fn(StringView, Slice<u8>): Principal? + Share + Transfer
         }
         return AuthLookupOutcome { principal: null };
     };
-    return BasicAuth {
-        realm: String.from(clean_realm),
-        challenge: move ch,
-        verifier: move boxed,
-    };
+    return ok(
+        BasicAuth {
+            realm: String.from(clean_realm),
+            challenge: move ch,
+            verifier: move boxed,
+        }
+    );
 }
 
 pub fn BasicAuth.scheme_name(self: &Self): StringView {
