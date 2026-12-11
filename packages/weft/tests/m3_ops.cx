@@ -1,0 +1,791 @@
+module test_m3_ops;
+
+import std::atomic::Atomic;
+import std::collection::ArrayList;
+import std::context::Context;
+import std::diag::listener;
+import std::diag::metric;
+import std::diag::value::Tag;
+import std::env;
+import std::fs;
+import std::http::message::Request;
+import std::http::message::Response;
+import std::io;
+import std::io::stream::Write;
+import std::log::json_logger as jlog;
+import std::memory;
+import std::option;
+import std::path;
+import std::path::Path;
+import std::string::String;
+import std::string::StringView;
+import std::sync::AtomicShared;
+import std::thread;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
+import weft;
+import weft::host::HostBuilder;
+import weft::ops;
+import weft::ops::HealthCheckResult;
+import weft::ops::HealthRegistry;
+import weft::ops::OpsConfig;
+import weft::ops::OpsMetrics;
+import weft::ops::PrometheusMetricStore;
+import weft::proxy;
+import weft::proxy::IpNet;
+import weft::proxy::PeerAddr;
+import weft::proxy::TrustedProxyConfig;
+import weft::router::RequestContext;
+import weft::testkit::TestServer;
+import weft::testkit::TestServerMode;
+
+// --- Helpers ---
+
+fn fail(label: StringView) {
+    discard io::stderr().write_str("m3_ops failure: ");
+    discard io::stderr().write_str(label);
+    discard io::stderr().write_str("\n");
+    assert(false, "m3_ops assertion failed");
+}
+
+fn check(cond: bool, label: StringView) {
+    if (!cond) {
+        fail(label);
+    }
+}
+
+fn sv_eq(a: StringView, b: StringView): bool {
+    return a.byte_len() == b.byte_len() && a.starts_with(b);
+}
+
+fn contains(hay: StringView, needle: StringView): bool {
+    return hay.find(needle) != null;
+}
+
+fn count_of(hay: StringView, needle: StringView): usize {
+    var n: usize = 0;
+    let len = hay.byte_len();
+    var pos: usize = 0;
+    while (pos < len) {
+        let tail = hay.slice(pos, len);
+        if let k = tail.find(needle) {
+            n += 1;
+            pos += k + needle.byte_len();
+        } else {
+            break;
+        }
+    }
+    return n;
+}
+
+fn hdr(r: &Response, name: StringView): String {
+    if let v = r.headers.get(name) {
+        return String.from(v);
+    }
+    return String.new();
+}
+
+fn body_text(r: &Response): String {
+    return String.from_utf8_lossy(r.body_bytes());
+}
+
+fn get_req(path: StringView): Request {
+    match Request.new(.get, path) {
+        ok(r) => { return move r; },
+        err(_) => {
+            fail("Request.new");
+            while (true) {}
+        },
+    }
+}
+
+fn push_usize(dst: &mut String, v: usize) {
+    var digits: u8[24] = [0; 24];
+    var n: usize = 0;
+    var x = v;
+    while (true) {
+        digits[n] = 0x30 + ((x % 10) as u8);
+        n += 1;
+        x = x / 10;
+        if (x == 0) {
+            break;
+        }
+    }
+    while (n > 0) {
+        n -= 1;
+        let one: u8[1] = [digits[n]];
+        dst.push_utf8_lossy(one[..]);
+    }
+}
+
+fn net_ok(text: StringView): bool {
+    match IpNet.parse(text) {
+        ok(_) => { return true; },
+        err(_) => { return false; },
+    }
+}
+
+fn get_with(path: StringView, name: StringView, value: StringView): Request {
+    match get_req(path).with_header(name, value) {
+        ok(r) => { return move r; },
+        err(_) => {
+            fail("Request.with_header");
+            return get_req(path);
+        },
+    }
+}
+
+fn quiet_cfg(): OpsConfig {
+    var cfg = OpsConfig.with_service("m3-ops-test", "1.2.3");
+    cfg.log_requests = false;
+    return move cfg;
+}
+
+fn ops_app(cfg: OpsConfig, logger: jlog::JsonLogger?): weft::App {
+    var app = weft::App.new();
+    app.get("/todos/{id}", fn(_ctx: &mut RequestContext): Response {
+        return Response.text(200, "todo");
+    });
+    app.get("/boom", fn(_ctx: &mut RequestContext): Response {
+        return Response.text(500, "boom");
+    });
+    let version = String.from(cfg.service_version.view());
+    ops::install_ops_with_logger(&mut app, move cfg, OpsMetrics.new(version.view()), move logger);
+    return move app;
+}
+
+fn is_lower_hex(s: StringView): bool {
+    let b = s.bytes();
+    var i: usize = 0;
+    while (i < b.len()) {
+        let ch = b[i];
+        if (!((ch >= 0x30 && ch <= 0x39) || (ch >= 0x61 && ch <= 0x66))) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+/// Valid W3C traceparent: 00-<32 hex>-<16 hex>-<2 hex>, ids not all zero.
+fn valid_traceparent(tp: StringView): bool {
+    if (tp.byte_len() != 55) {
+        return false;
+    }
+    if (!sv_eq(tp.slice(0, 3), "00-") || !sv_eq(tp.slice(35, 36), "-") || !sv_eq(tp.slice(52, 53), "-")) {
+        return false;
+    }
+    let tid = tp.slice(3, 35);
+    let sid = tp.slice(36, 52);
+    return is_lower_hex(tid) && is_lower_hex(sid) && is_lower_hex(tp.slice(53, 55))
+        && !sv_eq(tid, "00000000000000000000000000000000") && !sv_eq(sid, "0000000000000000");
+}
+
+// --- Tracing / request id ---
+
+fn test_traceparent_propagation() {
+    let app = ops_app(quiet_cfg(), null);
+    let incoming = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    let r = app.dispatch(get_with("/todos/1", "traceparent", incoming));
+    check(r.status.code == 200, "traceparent: 200");
+    if let tp = r.headers.get("traceparent") {
+        check(valid_traceparent(tp), "traceparent: response header well-formed");
+        check(sv_eq(tp.slice(3, 35), "4bf92f3577b34da6a3ce929d0e0e4736"), "traceparent: trace id propagated");
+        check(!sv_eq(tp.slice(36, 52), "00f067aa0ba902b7"), "traceparent: server span id is new");
+    } else {
+        fail("traceparent: response header missing");
+    }
+    if let rid = r.headers.get("X-Request-Id") {
+        check(sv_eq(rid, "4bf92f3577b34da6a3ce929d0e0e4736"), "request id defaults to trace id");
+    } else {
+        fail("request id header missing");
+    }
+
+    // Invalid incoming traceparent: ignored, never echoed; a fresh valid trace is started.
+    let bad = "00-ZZZZ2f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\r\nX-Evil: 1";
+    let r2 = app.dispatch(get_with("/todos/1", "traceparent", "00-00000000000000000000000000000000-00f067aa0ba902b7-01"));
+    if let tp2 = r2.headers.get("traceparent") {
+        check(valid_traceparent(tp2), "invalid traceparent: fresh valid header");
+        check(!sv_eq(tp2.slice(3, 35), "00000000000000000000000000000000"), "invalid traceparent: zero trace id not propagated");
+    } else {
+        fail("invalid traceparent: response header missing");
+    }
+    // A header value with CR/LF cannot even be built; garbage hex must not propagate either.
+    match get_req("/todos/1").with_header("traceparent", bad) {
+        ok(_) => { fail("CRLF header rejected at build"); },
+        err(_) => {},
+    }
+    let r3 = app.dispatch(get_with("/todos/1", "traceparent", "00-ZZZZ2f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
+    if let tp3 = r3.headers.get("traceparent") {
+        check(valid_traceparent(tp3), "garbage traceparent: fresh valid header");
+        check(!contains(tp3, "ZZZZ"), "garbage traceparent not echoed");
+    } else {
+        fail("garbage traceparent: response header missing");
+    }
+
+    // Request id: a clean incoming id is echoed; one with spaces / too long is replaced.
+    let r4 = app.dispatch(get_with("/todos/1", "X-Request-Id", "abc-123"));
+    check(sv_eq(hdr(&r4, "X-Request-Id").view(), "abc-123"), "clean request id echoed");
+    let r5 = app.dispatch(get_with("/todos/1", "X-Request-Id", "evil id with spaces"));
+    let rid5_s = hdr(&r5, "X-Request-Id");
+    let rid5 = rid5_s.view();
+    check(rid5.byte_len() == 32 && is_lower_hex(rid5), "dirty request id replaced by trace id");
+}
+
+// --- Metrics ---
+
+fn render(store: &AtomicShared<PrometheusMetricStore>): String {
+    return store.get().render_prometheus();
+}
+
+fn test_route_label_invariance() {
+    let store = AtomicShared.new(PrometheusMetricStore.new(4096));
+    let guard = listener::register_metric_listener_shared(store.clone());
+    let app = ops_app(quiet_cfg(), null);
+    discard app.dispatch(get_req("/todos/1"));
+    discard app.dispatch(get_req("/todos/2"));
+    discard app.dispatch(get_req("/boom"));
+    var i: usize = 0;
+    while (i < 10000) {
+        var path = String.from("/nope/");
+        push_usize(&mut path, i);
+        path.push_str("?q=");
+        push_usize(&mut path, i);
+        discard app.dispatch(get_req(path.view()));
+        i += 1;
+    }
+    let text = render(&store);
+    let tv = text.view();
+    check(!contains(tv, "/nope"), "raw 404 paths never become labels");
+    check(!contains(tv, "/todos/1"), "raw matched path never becomes a label");
+    check(
+        contains(tv, "http_server_request_duration_seconds_count{http_request_method=\"GET\",http_response_status_code=\"200\",http_route=\"/todos/{id}\"} 2"),
+        "matched requests labelled by route template"
+    );
+    check(
+        contains(tv, "http_server_request_duration_seconds_count{http_request_method=\"GET\",http_response_status_code=\"404\",http_route=\"_unmatched\"} 10000"),
+        "10k distinct 404s collapse into one _unmatched series"
+    );
+    check(count_of(tv, "http_server_request_duration_seconds_count{") == 3, "exactly 3 request series (200, 500, 404)");
+    check(contains(tv, "http_response_status_code=\"500\",http_route=\"/boom\""), "500 series present");
+    discard move guard;
+}
+
+fn test_series_cap_overflow() {
+    let store = PrometheusMetricStore.new(3);
+    let meter = metric::Meter.new("t", "1");
+    let hist = meter.histogram("http.server.request.duration", "s", "d");
+    var i: usize = 0;
+    while (i < 10) {
+        var route = String.from("/r");
+        push_usize(&mut route, i);
+        var tags: Tag[1] = [Tag.str("http.route", route.view())];
+        store.on_metric(hist.info(), metric::MetricValue.histogram_f64 { value: 0.01 }, tags[..]);
+        i += 1;
+    }
+    check(store.series_count() == 3, "series cap holds at max_series");
+    let text = store.render_prometheus();
+    let tv = text.view();
+    check(contains(tv, "http_server_request_duration_seconds_count{otel_metric_overflow=\"true\"} 7"), "overflow series absorbs the rest");
+    check(!contains(tv, "/r9"), "capped label values never rendered");
+}
+
+/// Minimal text-format 0.0.4 line grammar: comments are HELP/TYPE, samples are
+/// `name{labels} value` with a valid metric name and a numeric value; every sample family has a
+/// preceding TYPE.
+fn validate_exposition(text: StringView): bool {
+    let b = text.bytes();
+    if (b.len() == 0 || b[b.len() - 1] != 0x0A) {
+        return false;
+    }
+    let len = text.byte_len();
+    var pos: usize = 0;
+    var typed = ArrayList<String>.new();
+    while (pos < len) {
+        let tail = text.slice(pos, len);
+        let nl = tail.find("\n").unwrap_or(tail.byte_len());
+        let line = tail.slice(0, nl);
+        pos += nl + 1;
+        if (line.starts_with("# HELP ")) {
+            continue;
+        }
+        if (line.starts_with("# TYPE ")) {
+            let rest = line.slice(7, line.byte_len());
+            if let sp = rest.split_once(" ") {
+                if (!(sv_eq(sp.1, "counter") || sv_eq(sp.1, "gauge") || sv_eq(sp.1, "histogram"))) {
+                    return false;
+                }
+                typed.push(String.from(sp.0));
+                continue;
+            }
+            return false;
+        }
+        if (line.starts_with("#")) {
+            return false;
+        }
+        // Sample: name, optional {labels}, space, value.
+        let lb = line.bytes();
+        var i: usize = 0;
+        while (i < lb.len()) {
+            let ch = lb[i];
+            let ok_ch = (ch >= 0x61 && ch <= 0x7A) || (ch >= 0x41 && ch <= 0x5A) || ch == 0x5F || ch == 0x3A
+                || (i > 0 && ch >= 0x30 && ch <= 0x39);
+            if (!ok_ch) {
+                break;
+            }
+            i += 1;
+        }
+        if (i == 0) {
+            return false;
+        }
+        let name = line.slice(0, i);
+        var family_ok = false;
+        var t: usize = 0;
+        while (t < typed.len()) {
+            if (name.starts_with(typed[t].view())) {
+                family_ok = true;
+            }
+            t += 1;
+        }
+        if (!family_ok) {
+            return false;
+        }
+        if (i < lb.len() && lb[i] == 0x7B) {
+            // Skip the label set honoring escapes inside quoted values.
+            var in_q = false;
+            i += 1;
+            while (i < lb.len()) {
+                let ch = lb[i];
+                if (in_q && ch == 0x5C) {
+                    i += 2;
+                    continue;
+                }
+                if (ch == 0x22) {
+                    in_q = !in_q;
+                } else if (!in_q && ch == 0x7D) {
+                    break;
+                }
+                i += 1;
+            }
+            if (i >= lb.len()) {
+                return false;
+            }
+            i += 1;
+        }
+        if (i >= lb.len() || lb[i] != 0x20) {
+            return false;
+        }
+        let value = line.slice(i + 1, line.byte_len());
+        if (value.byte_len() == 0) {
+            return false;
+        }
+        if (!(sv_eq(value, "+Inf") || sv_eq(value, "-Inf") || sv_eq(value, "NaN"))) {
+            let vb = value.bytes();
+            var j: usize = 0;
+            while (j < vb.len()) {
+                let ch = vb[j];
+                if (!((ch >= 0x30 && ch <= 0x39) || ch == 0x2E || ch == 0x2D || ch == 0x2B || ch == 0x65 || ch == 0x45)) {
+                    return false;
+                }
+                j += 1;
+            }
+        }
+    }
+    return true;
+}
+
+fn test_prometheus_exposition_format() {
+    let store = PrometheusMetricStore.new(64);
+    let meter = metric::Meter.new("t", "1");
+    let hist = meter.histogram("http.server.request.duration", "s", "Duration of \"HTTP\" requests\\ok");
+    let ctr = meter.counter("jobs.done", "{job}", "Jobs done");
+    let gauge = meter.gauge("queue.depth", "{item}", "Queue depth");
+    var t1: Tag[2] = [Tag.str("http.route", "/a\"b\\c\nd"), Tag.str("http.request.method", "GET")];
+    store.on_metric(hist.info(), metric::MetricValue.histogram_f64 { value: 0.003 }, t1[..]);
+    store.on_metric(hist.info(), metric::MetricValue.histogram_f64 { value: 0.2 }, t1[..]);
+    store.on_metric(hist.info(), metric::MetricValue.histogram_f64 { value: 42.0 }, t1[..]);
+    let none: Tag[0] = [];
+    store.on_metric(ctr.info(), metric::MetricValue.counter_u64 { delta: 3 }, none[..]);
+    store.on_metric(gauge.info(), metric::MetricValue.gauge_i64 { value: -4 }, none[..]);
+    let text = store.render_prometheus();
+    let tv = text.view();
+    check(validate_exposition(tv), "exposition passes text 0.0.4 line grammar");
+    check(contains(tv, "# HELP http_server_request_duration_seconds Duration of \"HTTP\" requests\\\\ok\n"), "HELP escapes backslash");
+    check(contains(tv, "# TYPE http_server_request_duration_seconds histogram\n"), "histogram TYPE line");
+    let lbl = "http_request_method=\"GET\",http_route=\"/a\\\"b\\\\c\\nd\"";
+    var b1 = String.from("http_server_request_duration_seconds_bucket{");
+    b1.push_str(lbl);
+    b1.push_str(",le=\"0.005\"} 1\n");
+    check(contains(tv, b1.view()), "first semconv bucket cumulative 1 with escaped labels");
+    var b2 = String.from("http_server_request_duration_seconds_bucket{");
+    b2.push_str(lbl);
+    b2.push_str(",le=\"10\"} 2\n");
+    check(contains(tv, b2.view()), "le=10 bucket cumulative 2");
+    var binf = String.from("http_server_request_duration_seconds_bucket{");
+    binf.push_str(lbl);
+    binf.push_str(",le=\"+Inf\"} 3\n");
+    check(contains(tv, binf.view()), "+Inf bucket = total");
+    var cnt = String.from("http_server_request_duration_seconds_count{");
+    cnt.push_str(lbl);
+    cnt.push_str("} 3\n");
+    check(contains(tv, cnt.view()), "_count = +Inf bucket");
+    var sum = String.from("http_server_request_duration_seconds_sum{");
+    sum.push_str(lbl);
+    sum.push_str("} 42.203");
+    check(contains(tv, sum.view()), "_sum in seconds");
+    check(count_of(tv, "_bucket{") == 15, "14 semconv bounds + +Inf");
+    check(contains(tv, "# TYPE jobs_done_total counter\njobs_done_total 3\n"), "counter gets _total suffix");
+    check(contains(tv, "# TYPE queue_depth gauge\nqueue_depth -4\n"), "gauge sample");
+}
+
+// --- Access log redaction ---
+
+fn log_path(name: StringView): String {
+    match env::current_exe() {
+        ok(exe) => {
+            let pv = exe.as_path_view();
+            if let parent = pv.parent() {
+                let p = parent.join(name);
+                return String.from_utf8_lossy(p.view().as_bytes());
+            }
+        },
+        err(_) => {},
+    }
+    return String.from(name);
+}
+
+fn read_text(p: StringView): String {
+    match fs::read_file(Path.from<StringView>(p), memory::AllocRef.heap()) {
+        ok(raw) => { return String.from_utf8_lossy(raw.as_slice()); },
+        err(_) => {
+            fail("read log file");
+            return String.new();
+        },
+    }
+}
+
+fn test_access_log_redaction() {
+    let p = log_path("weft_m3_ops_access.log");
+    discard fs::remove_file(Path.from<StringView>(p.view()));
+    let logger = match jlog::JsonLogger.to_rotating_file(p.view(), 0, 0, .debug) {
+        ok(l) => move l,
+        err(_) => {
+            fail("open access log");
+            return;
+        },
+    };
+    var cfg = OpsConfig.with_service("m3-ops-test", "1.2.3");
+    cfg.log_requests = true;
+    let app = ops_app(move cfg, logger.clone());
+    var req = get_req("/todos/7?token=SECRET_QUERY&api_key=SECRET_KEY");
+    discard req.headers.append("Authorization", "Bearer SECRET_BEARER");
+    discard req.headers.append("Cookie", "sid=SECRET_COOKIE");
+    discard req.headers.append("X-API-Key", "SECRET_APIKEY");
+    let r = app.dispatch(move req);
+    check(r.status.code == 200, "logged request ok");
+    discard app.dispatch(get_req("/missing"));
+    let text = read_text(p.view());
+    let tv = text.view();
+    check(contains(tv, "\"http.request\""), "access log line written to installed logger");
+    check(contains(tv, "/todos/{id}"), "access log carries route template");
+    check(!contains(tv, "SECRET"), "no secret (query, Authorization, Cookie, X-API-Key) in access log");
+    check(!contains(tv, "/todos/7"), "raw path not logged");
+    check(contains(tv, "_unmatched"), "404 logged as _unmatched");
+
+    // Diagnostic header dumps mask sensitive headers.
+    var hreq = get_req("/x");
+    discard hreq.headers.append("Authorization", "Bearer SECRET_BEARER");
+    discard hreq.headers.append("Proxy-Authorization", "Basic SECRET_P");
+    discard hreq.headers.append("Accept", "text/plain");
+    let dump = ops::redact_headers(&hreq.headers, &quiet_cfg());
+    var i: usize = 0;
+    var redacted: usize = 0;
+    while (i < dump.len()) {
+        check(!contains(dump[i].value.view(), "SECRET"), "redact_headers masks secret values");
+        if (sv_eq(dump[i].value.view(), "[REDACTED]")) {
+            redacted += 1;
+        }
+        i += 1;
+    }
+    check(redacted == 2, "two sensitive headers redacted");
+    discard move logger;
+    discard fs::remove_file(Path.from<StringView>(p.view()));
+}
+
+// --- Health ---
+
+fn health_app(reg: AtomicShared<HealthRegistry>): weft::App {
+    var app = weft::App.new();
+    let cfg = quiet_cfg();
+    match ops::mount_health_endpoints(&mut app, move reg, &cfg) {
+        ok() => {},
+        err(_) => { fail("mount_health_endpoints"); },
+    }
+    return move app;
+}
+
+fn test_health_status_and_draining() {
+    let flag = AtomicShared.new(Atomic<bool>.new(true));
+    var reg = HealthRegistry.new();
+    reg.set_cache_ttl(Duration.from_millis(0));
+    let f2 = flag.clone();
+    reg.add_ready_fn("db", Duration.from_secs(1), fn [move f2](_ctx: &Context): HealthCheckResult {
+        if (f2.get().load_explicit(.acquire)) {
+            return HealthCheckResult.healthy("");
+        }
+        return HealthCheckResult.unhealthy("db down");
+    });
+    reg.add_live_fn("loop", Duration.from_secs(1), fn(_ctx: &Context): HealthCheckResult {
+        return HealthCheckResult.healthy("");
+    });
+    let shared = AtomicShared.new(move reg);
+    let app = health_app(shared.clone());
+    check(app.dispatch(get_req("/health/live")).status.code == 200, "live 200");
+    let ready = app.dispatch(get_req("/health/ready"));
+    check(ready.status.code == 200, "ready 200 when healthy");
+    check(sv_eq(hdr(&ready, "Cache-Control").view(), "no-store"), "health no-store");
+    flag.get().store_explicit(false, .release);
+    check(app.dispatch(get_req("/health/ready")).status.code == 503, "ready 503 when check unhealthy");
+    check(app.dispatch(get_req("/health/live")).status.code == 200, "live unaffected by readiness check");
+    flag.get().store_explicit(true, .release);
+    check(app.dispatch(get_req("/health/ready")).status.code == 200, "ready recovers");
+    shared.get().mark_draining();
+    let drained = app.dispatch(get_req("/health/ready"));
+    check(drained.status.code == 503, "ready 503 while draining");
+    check(app.dispatch(get_req("/health/live")).status.code == 200, "live 200 while draining");
+}
+
+fn test_health_timeout_does_not_hang() {
+    let calls = AtomicShared.new(Atomic<u64>.new(0));
+    var reg = HealthRegistry.new();
+    reg.set_cache_ttl(Duration.from_millis(0));
+    let c2 = calls.clone();
+    // Ignores its Context entirely: before the fix this pinned the probing worker.
+    reg.add_ready_fn("hung", Duration.from_millis(150), fn [move c2](_ctx: &Context): HealthCheckResult {
+        discard c2.get().fetch_add_wrapping_explicit(1, .acq_rel);
+        thread::sleep(Duration.from_millis(1500));
+        return HealthCheckResult.healthy("");
+    });
+    // Honors its Context: returns once the deadline passes.
+    reg.add_ready_fn("polite", Duration.from_millis(150), fn(ctx: &Context): HealthCheckResult {
+        discard ctx.wait(Duration.from_secs(10));
+        return HealthCheckResult.healthy("late");
+    });
+    let shared = AtomicShared.new(move reg);
+    let t0 = Instant.now();
+    let rep = shared.get().evaluate_ready(&Context.timeout(Duration.from_secs(5)));
+    let took = t0.elapsed();
+    check(took < Duration.from_millis(1000), "probe returns near the check deadline, not after the hung check");
+    check(rep.status == ops::HealthStatus.unhealthy, "timed-out checks report unhealthy");
+    check(rep.entries.len() == 2, "both checks reported");
+    var i: usize = 0;
+    while (i < rep.entries.len()) {
+        check(rep.entries[i].status == ops::HealthStatus.unhealthy, "each timed-out check unhealthy");
+        check(contains(rep.entries[i].detail.view(), "timed out"), "timeout detail");
+        i += 1;
+    }
+    // A second probe while the hung run is still in flight joins it: no second thread.
+    let rep2 = shared.get().evaluate_ready(&Context.timeout(Duration.from_secs(5)));
+    check(rep2.status == ops::HealthStatus.unhealthy, "second probe still unhealthy");
+    check(calls.get().load_explicit(.acquire) == 1, "hung check single-flight (one run in flight)");
+
+    // Probe budget caps the wait even when the check timeout is longer.
+    var reg2 = HealthRegistry.new();
+    reg2.set_probe_budget(Duration.from_millis(100));
+    reg2.add_ready_fn("slow", Duration.from_secs(30), fn(_ctx: &Context): HealthCheckResult {
+        thread::sleep(Duration.from_millis(1500));
+        return HealthCheckResult.healthy("");
+    });
+    let t1 = Instant.now();
+    let rep3 = reg2.evaluate_ready(&Context.none());
+    check(t1.elapsed() < Duration.from_millis(1000), "probe budget bounds the probe");
+    check(rep3.status == ops::HealthStatus.unhealthy, "budget-exceeded check unhealthy");
+
+    // Over HTTP: 503, not a hung worker.
+    let app = health_app(shared.clone());
+    let t2 = Instant.now();
+    check(app.dispatch(get_req("/health/ready")).status.code == 503, "ready 503 on check timeout");
+    check(t2.elapsed() < Duration.from_millis(1000), "ready endpoint bounded");
+}
+
+fn test_health_ttl_cache() {
+    let calls = AtomicShared.new(Atomic<u64>.new(0));
+    var reg = HealthRegistry.new();
+    reg.set_cache_ttl(Duration.from_secs(30));
+    let c2 = calls.clone();
+    reg.add_ready_fn("counted", Duration.from_secs(1), fn [move c2](_ctx: &Context): HealthCheckResult {
+        discard c2.get().fetch_add_wrapping_explicit(1, .acq_rel);
+        return HealthCheckResult.healthy("");
+    });
+    let shared = AtomicShared.new(move reg);
+    let app = health_app(shared.clone());
+    check(app.dispatch(get_req("/health/ready")).status.code == 200, "ttl: first probe 200");
+    check(app.dispatch(get_req("/health/ready")).status.code == 200, "ttl: second probe 200");
+    check(app.dispatch(get_req("/health/ready")).status.code == 200, "ttl: third probe 200");
+    check(calls.get().load_explicit(.acquire) == 1, "ttl: cached result reused (one run)");
+
+    let calls0 = AtomicShared.new(Atomic<u64>.new(0));
+    var reg0 = HealthRegistry.new();
+    reg0.set_cache_ttl(Duration.from_millis(0));
+    let c3 = calls0.clone();
+    reg0.add_ready_fn("counted", Duration.from_secs(1), fn [move c3](_ctx: &Context): HealthCheckResult {
+        discard c3.get().fetch_add_wrapping_explicit(1, .acq_rel);
+        return HealthCheckResult.healthy("");
+    });
+    discard reg0.evaluate_ready(&Context.none());
+    discard reg0.evaluate_ready(&Context.none());
+    check(calls0.get().load_explicit(.acquire) == 2, "ttl 0: every probe runs the check");
+}
+
+// --- drain_grace ---
+
+fn configure_grace(hb: &mut HostBuilder) {
+    discard hb.enable_ops(quiet_cfg());
+    discard hb.with_drain_grace(Duration.from_millis(1500));
+    discard hb.with_drain_timeout(Duration.from_secs(2));
+    hb.app().get("/ping", fn(_ctx: &mut RequestContext): Response {
+        return Response.text(200, "pong");
+    });
+}
+
+fn test_drain_grace_window() {
+    var srv = match TestServer.configure(fn(hb: &mut HostBuilder) { configure_grace(hb); })
+        .with_mode(.live_http)
+        .start() {
+        ok(s) => move s,
+        err(ce) => {
+            discard io::stderr().write_str(ce.detail.view());
+            fail("drain_grace server start");
+            return;
+        },
+    };
+    var cli = srv.client();
+    discard cli.get("/health/ready").send().assert_status(200);
+    discard cli.get("/ping").send().assert_status(200);
+    let t0 = Instant.now();
+    srv.begin_shutdown();
+    thread::sleep(Duration.from_millis(150));
+    // Inside the grace window: readiness already failing, traffic still served.
+    discard cli.get("/health/ready").send().assert_status(503);
+    discard cli.get("/ping").send().assert_status(200).assert_text("pong");
+    var cli2 = srv.client();
+    discard cli2.get("/ping").send().assert_status(200);
+    srv.shutdown();
+    check(t0.elapsed() >= Duration.from_millis(1400), "listeners held open for the grace window");
+}
+
+// --- Trusted proxies ---
+
+fn resolve(cfg: &TrustedProxyConfig, peer: StringView, name: StringView, value: StringView): String {
+    let req = get_with("/", name, value);
+    if let ip = proxy::resolve_client_ip(cfg, peer, &req.headers) {
+        return ip.to_string();
+    }
+    return String.from("-");
+}
+
+fn trusted_cfg(): TrustedProxyConfig {
+    var cfg = TrustedProxyConfig.new();
+    match cfg.trust("10.0.0.0/8") {
+        ok() => {},
+        err(_) => { fail("trust 10/8"); },
+    }
+    match cfg.trust("fd00::/8") {
+        ok() => {},
+        err(_) => { fail("trust fd00::/8"); },
+    }
+    return move cfg;
+}
+
+fn test_trusted_proxy_rules() {
+    let cfg = trusted_cfg();
+    // Untrusted peer: spoofed headers ignored.
+    check(sv_eq(resolve(&cfg, "203.0.113.9:5000", "X-Forwarded-For", "1.2.3.4").view(), "-"), "spoofed XFF from untrusted peer ignored");
+    check(sv_eq(resolve(&cfg, "203.0.113.9:5000", "Forwarded", "for=1.2.3.4").view(), "-"), "spoofed Forwarded from untrusted peer ignored");
+    // Trusted peer: rightmost untrusted hop wins; client-supplied left entries are ignored.
+    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "198.51.100.7, 10.0.0.2").view(), "198.51.100.7"), "XFF skips trusted hops");
+    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "6.6.6.6, 198.51.100.7").view(), "198.51.100.7"), "XFF rightmost-untrusted beats spoofed left entry");
+    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "10.1.1.1, 10.2.2.2").view(), "10.1.1.1"), "all-trusted chain -> leftmost");
+    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "garbage, 10.2.2.2").view(), "10.2.2.2"), "malformed hop stops at last trusted");
+    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "X-Forwarded-For", "garbage").view(), "-"), "malformed only hop -> keep peer");
+    // RFC 7239 Forwarded (examples from RFC 7239 section 4 / 7.1).
+    check(
+        sv_eq(resolve(&cfg, "10.0.0.5:443", "Forwarded", "for=192.0.2.60;proto=http;by=203.0.113.43, for=\"[2001:db8:cafe::17]:4711\"").view(), "2001:db8:cafe::17"),
+        "Forwarded quoted IPv6 with port"
+    );
+    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "Forwarded", "For=\"192.0.2.43:47011\", for=10.9.9.9").view(), "192.0.2.43"), "Forwarded case-insensitive key, v4:port, trusted hop skipped");
+    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "Forwarded", "for=198.51.100.1, for=unknown").view(), "-"), "Forwarded unknown rightmost -> keep peer");
+    check(sv_eq(resolve(&cfg, "10.0.0.5:443", "Forwarded", "for=198.51.100.1, for=_hidden, for=10.3.3.3").view(), "10.3.3.3"), "obfuscated node stops at last trusted");
+    // Forwarded preferred over X-Forwarded-For.
+    var both = get_with("/", "Forwarded", "for=198.51.100.1");
+    discard both.headers.append("X-Forwarded-For", "198.51.100.2");
+    if let ip = proxy::resolve_client_ip(&cfg, "10.0.0.5:443", &both.headers) {
+        check(sv_eq(ip.to_string().view(), "198.51.100.1"), "Forwarded preferred over XFF");
+    } else {
+        fail("Forwarded+XFF resolved");
+    }
+    // IPv6 and IPv4-mapped peers.
+    check(sv_eq(resolve(&cfg, "[fd00::1]:443", "X-Forwarded-For", "198.51.100.8").view(), "198.51.100.8"), "trusted IPv6 peer");
+    check(sv_eq(resolve(&cfg, "[::ffff:10.0.0.5]:443", "X-Forwarded-For", "198.51.100.9").view(), "198.51.100.9"), "IPv4-mapped peer matches v4 range");
+    // Hop cap: only the rightmost max_hops entries are examined.
+    var capped = trusted_cfg();
+    capped.max_hops = 2;
+    check(sv_eq(resolve(&capped, "10.0.0.5:443", "X-Forwarded-For", "198.51.100.1, 10.0.0.1, 10.0.0.2, 10.0.0.3").view(), "10.0.0.2"), "hop cap bounds the walk");
+    // Multiple header lines concatenate in order.
+    var multi = get_with("/", "X-Forwarded-For", "198.51.100.1");
+    discard multi.headers.append("X-Forwarded-For", "198.51.100.2, 10.0.0.9");
+    if let ip = proxy::resolve_client_ip(&cfg, "10.0.0.5:443", &multi.headers) {
+        check(sv_eq(ip.to_string().view(), "198.51.100.2"), "multi-line XFF");
+    } else {
+        fail("multi-line XFF resolved");
+    }
+    // CIDR parsing.
+    check(!net_ok("10.0.0.0/33"), "v4 prefix > 32 rejected");
+    check(!net_ok("fd00::/129"), "v6 prefix > 128 rejected");
+    check(!net_ok("nope"), "garbage address rejected");
+    check(!net_ok("10.0.0.0/x"), "garbage prefix rejected");
+    check(net_ok("192.168.1.7"), "bare address = host route");
+    var narrow = TrustedProxyConfig.new();
+    match narrow.trust("192.168.1.0/25") {
+        ok() => {},
+        err(_) => { fail("trust /25"); },
+    }
+    check(sv_eq(resolve(&narrow, "192.168.1.127:1", "X-Forwarded-For", "198.51.100.3").view(), "198.51.100.3"), "/25 contains .127");
+    check(sv_eq(resolve(&narrow, "192.168.1.128:1", "X-Forwarded-For", "198.51.100.3").view(), "-"), "/25 excludes .128");
+}
+
+fn test_trusted_proxy_middleware() {
+    var app = weft::App.new();
+    app.get("/who", fn(ctx: &mut RequestContext): Response {
+        var body = String.from(ctx.req.remote_addr.view());
+        body.push_str("|");
+        if let p = ctx.get<PeerAddr>() {
+            body.push_str(p.addr.view());
+        }
+        return Response.text(200, body.view());
+    });
+    proxy::install_trusted_proxies(&mut app, trusted_cfg());
+    var via_proxy = get_with("/who", "X-Forwarded-For", "6.6.6.6, 198.51.100.7");
+    via_proxy.remote_addr = String.from("10.0.0.5:443");
+    let r1 = app.dispatch(move via_proxy);
+    check(sv_eq(body_text(&r1).view(), "198.51.100.7|10.0.0.5:443"), "middleware rewrites remote_addr, keeps peer");
+    var direct = get_with("/who", "X-Forwarded-For", "6.6.6.6");
+    direct.remote_addr = String.from("203.0.113.9:5000");
+    let r2 = app.dispatch(move direct);
+    check(sv_eq(body_text(&r2).view(), "203.0.113.9:5000|"), "untrusted peer keeps transport address");
+}
+
+fn main(): i32 {
+    test_traceparent_propagation();
+    test_route_label_invariance();
+    test_series_cap_overflow();
+    test_prometheus_exposition_format();
+    test_access_log_redaction();
+    test_health_status_and_draining();
+    test_health_timeout_does_not_hang();
+    test_health_ttl_cache();
+    test_drain_grace_window();
+    test_trusted_proxy_rules();
+    test_trusted_proxy_middleware();
+    return 0;
+}
