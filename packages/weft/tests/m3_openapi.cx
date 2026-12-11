@@ -6,6 +6,8 @@ module test_m3_openapi;
 // (audit #9), pre-built spec bytes + ETag (audit #15) and typed response shapes (audit #24).
 
 import std::collection::ArrayList;
+import std::crypto::sha2;
+import std::encoding::base64;
 import std::fmt;
 import std::http::message::Response;
 import std::io;
@@ -256,6 +258,101 @@ fn test_cdn_url_strict_authority() {
     expect_sri_error(unpinned_cdn("https:///ui"), "cdn_url empty host accepted");
     check(docs_start_error(unpinned_cdn("https://cdn.example.test:8443/ui/x.js")) == null, "cdn_url host:port rejected");
     check(docs_start_error(unpinned_cdn("https://10.0.0.1/ui")) == null, "cdn_url IPv4 rejected");
+}
+
+// --- CSP hashes == served inline bodies (review S5) ---
+
+fn find_from(hay: StringView, needle: StringView, from: usize): usize? {
+    let h = hay.bytes();
+    let n = needle.bytes();
+    var i = from;
+    while (i + n.len() <= h.len()) {
+        var j: usize = 0;
+        while (j < n.len() && h[i + j] == n[j]) {
+            j += 1;
+        }
+        if (j == n.len()) {
+            return i;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+/// Bodies of every attribute-less `<tag>...</tag>` element in `html` (inline script / style).
+fn inline_bodies(html: StringView, open: StringView, close: StringView): ArrayList<String> {
+    var out = ArrayList<String>.new();
+    var pos: usize = 0;
+    while (true) {
+        if let start = find_from(html, open, pos) {
+            let body_start = start + open.byte_len();
+            if let end = find_from(html, close, body_start) {
+                out.push(String.from_utf8_lossy(html.bytes()[body_start..end]));
+                pos = end + close.byte_len();
+            } else {
+                fail("unterminated inline element");
+                return move out;
+            }
+        } else {
+            return move out;
+        }
+    }
+    return move out;
+}
+
+/// Asserts the CSP pins each inline body by its sha256 (computed here, independent of weft).
+fn check_csp_pins(csp: StringView, bodies: &ArrayList<String>, label: StringView) {
+    var i: usize = 0;
+    while (i < bodies.len()) {
+        let digest = sha2::sha256(bodies[i].view().bytes());
+        var src = String.from("'sha256-");
+        src.push_str(base64::encode(&digest[..]).view());
+        src.push('\'');
+        if (!contains(csp, src.view())) {
+            discard io::stderr().write_str("  missing CSP source: ");
+            discard io::stderr().write_str(src.view());
+            discard io::stderr().write_str("\n");
+            fail(label);
+        }
+        i += 1;
+    }
+}
+
+fn test_docs_csp_hashes_match_served_bodies() {
+    var cfgs = ArrayList<OpenApiConfig>.new();
+    cfgs.push(OpenApiConfig.new(HOSTILE_TITLE, "1.0.0").with_docs_path("/docs").with_description("d <b>"));
+    cfgs.push(
+        OpenApiConfig.new("Swagger", "1.0.0")
+            .with_docs_path("/docs")
+            .with_spec_path("/api/o'pen.json")
+            .with_docs_ui(.swagger_cdn)
+            .with_cdn_url("https://cdn.example.test/swagger-ui")
+            .with_cdn_integrity(PIN_JS, PIN_CSS)
+    );
+    var ci: usize = 0;
+    while (ci < cfgs.len()) {
+        var srv = docs_server(cfgs[ci].clone());
+        var cli = srv.client();
+        let r = cli.get("/docs").send();
+        discard r.assert_ok();
+        var csp = String.new();
+        if let c = r.headers.get("Content-Security-Policy") {
+            csp = String.from(c);
+        } else {
+            fail("docs: CSP header missing");
+        }
+        check(!contains(csp.view(), "script-src 'unsafe-inline'"), "CSP: inline script not unsafe-inline");
+        let scripts = inline_bodies(r.text(), "<script>", "</script>");
+        check(scripts.len() == 1, "docs: one inline script");
+        check_csp_pins(csp.view(), &scripts, "CSP pins served inline <script> body");
+        let styles = inline_bodies(r.text(), "<style>", "</style>");
+        if (ci == 0) {
+            check(styles.len() == 1, "builtin docs: one inline style");
+        }
+        check_csp_pins(csp.view(), &styles, "CSP pins served inline <style> body");
+        srv.shutdown();
+        ci += 1;
+    }
 }
 
 fn test_js_string_escape() {
@@ -987,6 +1084,7 @@ fn main() {
     test_js_string_escape();
     test_swagger_docs_csp_hashes_inline_script();
     test_cdn_docs_require_sri();
+    test_docs_csp_hashes_match_served_bodies();
     test_cdn_url_strict_authority();
     test_spec_endpoint_bytes_etag();
 }
