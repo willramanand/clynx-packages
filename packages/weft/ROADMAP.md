@@ -73,9 +73,11 @@ Manual (user, from `samples/todo_api`, `clynx run`):
 - [ ] A0 cairn std: `Exchange.into_parts` keeps Context (#6), `Duration.parse` (#22), `SecretString`/`SecretBytes` (#16)
 - [x] A1 weft sec: CORS creds+wildcard (#1), dotfiles (#3), form param cap + std percent_decode (#4, #19), Range seek (#10) + tests (#32)
 - [ ] A2 weft ctx + lifecycle: `RequestContext.context()` (#6), health ctx/deadline/TTL (#7), drain_grace (#8), Windows service + systemd (#26)
-- [ ] A3 weft perf: dispatch borrows (#11), typed auth meta (#12), metric store (#13), lazy DI scope (#14), openapi bytes (#15); bench A/B
+- [ ] A3 weft perf: dispatch borrows (#11), typed auth meta (#12), metric store (#13), lazy DI scope (#14), openapi bytes (#15), ParsedForm name index (linear lookup today, capped by FormLimits.max_params); bench A/B
 - [ ] A4 weft vocab: StringView helpers (#21), SystemTime (#17), std Duration/Secret (#16, #22), std http types / cookie jar (#18, #20)
 - [ ] A5 design: DescribeResponse (#24), ws borrows/logger + same-origin default (#25, #2), trusted proxy (#27), raw_json (#28), docs escape/CSP (#9)
+- [ ] A7 Range planner → std conditional (pending cairn): weft `plan_ranges` / `if_range_allows` switch to the std multi-range planner + If-Range helper in `std::http::conditional` once it lands
+- [ ] A8 CORS registration hook: no HostBuilder / App CORS hook exists, so `CorsConfig.validate()` is manual (doc says call at startup); add `HostBuilder.cors(cfg)` that validates -> ConfigError
 - [x] A6 JOSE home (#23): stays in weft `auth.cx` now; moves to `knot` right after warp completes (user 2026-12-11)
 
 ## M4 — Later
