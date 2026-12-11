@@ -57,6 +57,12 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
       never operators; own methods win + shadow lint when both sides define a name; LSP hover shows the step.
       Impls: `AtomicShared`, `Shared`, `Box`, `di::Options`, lock guards; `DerefMut` only for unique owners +
       guards. Migrate std / weft / samples, then remove `.get()` (row in `docs/std-migration.md`).
+- [ ] G0.10 Migrate-on-change (user 2026-12-11, standing rule): every change that sets a new style / API ships with a
+      sweep of clynx-packages + cairn main (std, tests, examples, manual) for old-style usage; brief lists the grep,
+      reviewer checks it is empty. Catch-up sweep first (next free lane): private copies of std StringView helpers
+      (`eq_sv`, `eq_ascii_icase`, `trim_sv`, `to_lower_ascii`) → `eq_ignore_ascii_case` / `trim_ascii` /
+      `starts_with_ignore_ascii_case`; hand-rolled percent-decode → std `percent_decode`; needless `discard` on
+      non-fallible calls; unused params not `_`-prefixed. Later rows (G0.7–G0.9) carry their own sweep.
 
 ## G1 — std: cross-cutting foundations
 
