@@ -74,9 +74,10 @@ Manual (user, from `samples/todo_api`, `clynx run`):
 - [x] A1 weft sec: CORS creds+wildcard (#1), dotfiles (#3), form param cap + std percent_decode (#4, #19), Range seek (#10) + tests (#32)
 - [x] A2 weft ctx + lifecycle: `RequestContext.context()` (#6), health ctx/deadline/TTL (#7), drain_grace (#8), Windows service + systemd (#26)
       (needs cairn A0: std `into_parts` 3-tuple, `service::run_service_with`, `std::os::systemd`)
-- [ ] A2 follow-ups: SCM stop wait hint is std's fixed 5 s `STOP_PENDING` with no checkpoints, less than
-      drain timeout + grace (ASP.NET `RequestAdditionalTime` parity: std hint API, weft passes drain + grace);
-      controller actions bind `&Context` directly (today via `RequestContext.context()`); systemd
+- [x] A2 follow-up: SCM stop wait hint (was std's fixed 5 s `STOP_PENDING`, no checkpoints): std
+      `ServiceOptions` + checkpoint ticker + preshutdown, weft passes `Host.stop_budget()` (grace + drain +
+      stop hooks + 2 s; ASP.NET `RequestAdditionalTime` parity)
+- [ ] A2 follow-ups: controller actions bind `&Context` directly (today via `RequestContext.context()`); systemd
       `STATUS=` / `RELOADING=1` (config reload) / `EXTEND_TIMEOUT_USEC` during long drains; weft-level
       systemd test once std can receive unix datagrams (std test covers the wire format)
 - [ ] Static files over MAX_PATH (260 chars) return 404: the `\\?\` prefix is kept on the opened file's real

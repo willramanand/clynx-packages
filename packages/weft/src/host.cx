@@ -1724,7 +1724,13 @@ pub fn Host.run_as_service(self: &mut Self, service_name: StringView) fails Conf
 fn Host.run_os_service(self: &mut Self, service_name: StringView) fails ConfigError {
     var outcome: ConfigError? = null;
     var ran = false;
-    let dispatched = service::run_service_with(service_name, fn(ctx: &Context): i32 {
+    // The SCM waits (checkpoints advancing) as long as a stop can take, and system shutdown
+    // waits as long through preshutdown.
+    let budget = self.stop_budget();
+    var opts = service::ServiceOptions.new();
+    opts.stop_wait_hint = budget;
+    opts.preshutdown_timeout = budget;
+    let dispatched = service::run_service_with_options(service_name, move opts, fn(ctx: &Context): i32 {
         ran = true;
         match self.run(ctx) {
             ok() => {
@@ -1749,6 +1755,33 @@ fn Host.run_os_service(self: &mut Self, service_name: StringView) fails ConfigEr
         return err(move e);
     }
     return ok();
+}
+
+/// Longest a stop takes once the run context is cancelled: the grace window, the listener
+/// drain, the stop hooks (each run under `Context.timeout(drain)`), plus 2 s for teardown.
+fn Host.stop_budget(self: &Self): Duration {
+    var total = Duration.from_secs(2);
+    let parts: Duration[3] = [self.drain_grace, self.drain, self.drain];
+    for (var i: usize = 0; i < 3; i += 1) {
+        // Past u64 seconds: keep what we have (the SCM caps it far below anyway).
+        if let sum = total.checked_add(parts[i]) {
+            total = sum;
+        }
+    }
+    return total;
+}
+
+test "stop_budget_sums_grace_drain_and_hook_budget" {
+    var b = Host.builder();
+    discard b.with_drain_timeout(Duration.from_secs(7)).with_drain_grace(Duration.from_secs(3));
+    match b.build() {
+        ok(h) => {
+            assert(h.stop_budget().as_millis() == 19000, "2 s + grace 3 s + drain 7 s + hooks 7 s");
+        },
+        err(_) => {
+            assert(false, "an empty host builds");
+        },
+    }
 }
 
 @target::family("posix")
