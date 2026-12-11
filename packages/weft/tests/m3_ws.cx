@@ -415,7 +415,7 @@ fn NegotiateLikeScheme.security_info(self: &Self): auth::AuthSchemeInfo {
     };
 }
 
-/// Plain custom scheme relying on the default `security_info` (not ambient).
+/// Plain custom scheme relying on the default `security_info` (ambient: fail closed).
 struct HeaderTokenScheme impl auth::AuthScheme, unsafe Share, unsafe Transfer {
     unused: bool;
 }
@@ -437,8 +437,9 @@ fn HeaderTokenScheme.authenticate(self: &Self, ctx: &weft::RequestContext): auth
 }
 
 /// S4 follow-up: a custom scheme flagged `ambient` (security_info kind not cookie / basic) is
-/// treated like cookies: any-origin / null without the ack -> ConfigError. Default custom
-/// schemes stay non-ambient.
+/// treated like cookies: any-origin / null without the ack -> ConfigError. Review S2: custom
+/// schemes that do not override `security_info` default to ambient (fail closed); only an
+/// explicit `ambient: false` override opts out.
 fn test_origin_any_with_custom_ambient_scheme_config_error() {
     var reg = auth::AuthRegistry.new();
     reg.add_scheme(NegotiateLikeScheme { ambient: true });
@@ -451,8 +452,7 @@ fn test_origin_any_with_custom_ambient_scheme_config_error() {
     }
     var reg2 = auth::AuthRegistry.new();
     reg2.add_scheme(NegotiateLikeScheme { ambient: false });
-    reg2.add_scheme(HeaderTokenScheme { unused: false });
-    check(!reg2.has_ambient_credential_scheme(), "non-ambient custom schemes -> not ambient");
+    check(!reg2.has_ambient_credential_scheme(), "explicit non-ambient custom scheme -> not ambient");
     var b = weft::App.new();
     auth::install_auth_registry(&mut b, move reg2);
     match ws::ws_route(&mut b, "/w", WsRouteConfig.new().allow_any_origin(), noop_handler) {
@@ -462,7 +462,22 @@ fn test_origin_any_with_custom_ambient_scheme_config_error() {
     var reg3 = auth::AuthRegistry.new();
     reg3.add_scheme(HeaderTokenScheme { unused: false });
     let infos = reg3.scheme_infos();
-    check(infos.len() == 1 && !infos[0].ambient, "default security_info: ambient false");
+    check(infos.len() == 1 && infos[0].ambient, "default security_info: ambient true (fail closed)");
+    check(reg3.has_ambient_credential_scheme(), "default custom scheme -> has_ambient_credential_scheme");
+    var c = weft::App.new();
+    auth::install_auth_registry(&mut c, move reg3);
+    match ws::ws_route(&mut c, "/w", WsRouteConfig.new().allow_any_origin(), noop_handler) {
+        ok() => { fail("any-origin + default (ambient) custom scheme accepted at mount"); },
+        err(ce) => { check(ce.kind == .policy_violation, "any-origin + default custom scheme -> policy_violation"); },
+    }
+    var reg4 = auth::AuthRegistry.new();
+    reg4.add_scheme(HeaderTokenScheme { unused: false });
+    var d = weft::App.new();
+    auth::install_auth_registry(&mut d, move reg4);
+    match ws::ws_route(&mut d, "/w", WsRouteConfig.new().allow_any_origin_with_ambient_auth(), noop_handler) {
+        ok() => {},
+        err(_) => { fail("acknowledged any-origin + default custom scheme rejected"); },
+    }
     check(cookie_registry().scheme_infos()[0].ambient, "cookie session info: ambient true");
     check(basic_registry().scheme_infos()[0].ambient, "basic info: ambient true");
     check(!jwt_registry().scheme_infos()[0].ambient, "jwt info: ambient false");

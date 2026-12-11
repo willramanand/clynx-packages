@@ -2904,8 +2904,10 @@ pub struct AuthSchemeInfo impl unsafe Share, unsafe Transfer {
     /// True when the browser attaches this credential on its own (cookies, cached HTTP Basic,
     /// Negotiate / NTLM, client certificates), so cross-site WebSocket handshakes carry it.
     /// Drives `AuthRegistry.has_ambient_credential_scheme` (CSWSH any-origin / `null` guard).
-    /// Built-in cookie sessions and Basic set it; the `AuthScheme.security_info` default is
-    /// `false`, so custom schemes riding ambient credentials must override and set it.
+    /// Built-in cookie sessions and Basic set it; built-in JWT / API-key schemes clear it. The
+    /// `AuthScheme.security_info` default is `true` (fail closed): a custom scheme that does not
+    /// override `security_info` counts as ambient, and must override with `ambient: false` to
+    /// state that its credential is never attached by the browser on its own.
     pub ambient: bool;
 }
 
@@ -2919,7 +2921,8 @@ pub interface AuthScheme {
             name: String.from(self.scheme_name()),
             param_name: String.from("Authorization"),
             bearer_format: String.new(),
-            ambient: false,
+            // Fail closed: unknown credential transport is treated as browser-attached.
+            ambient: true,
         };
     }
 }
@@ -3470,8 +3473,9 @@ pub const WS_ANY_ORIGIN_TAG: StringView = "ws.any_origin";
 pub const WS_AMBIENT_AUTH_ACK_TAG: StringView = "ws.ambient_auth_ack";
 
 /// Returns true when `reg` has a scheme whose credential the browser attaches on its own to
-/// cross-site requests, incl. WebSocket handshakes: cookie sessions, and HTTP Basic (cached
-/// credentials are replayed for the protection space).
+/// cross-site requests, incl. WebSocket handshakes: cookie sessions, HTTP Basic (cached
+/// credentials are replayed for the protection space), and any scheme whose `security_info`
+/// reports `ambient` (the default for custom schemes that do not override it).
 pub fn AuthRegistry.has_ambient_credential_scheme(self: &Self): bool {
     var i: usize = 0;
     while (i < self.schemes.len()) {
