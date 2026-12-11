@@ -33,6 +33,7 @@ import weft::openapi;
 import weft::openapi::DocsUi;
 import weft::openapi::OpenApiConfig;
 import weft::router::RequestContext;
+import weft::router::RouteMeta;
 import weft::testkit::TestServer;
 
 fn sv_eq(a: StringView, b: StringView): bool {
@@ -614,6 +615,110 @@ fn test_spec_security_emission() {
     }
 }
 
+// --- Route `auth.schemes` -> security requirement keys (review S3) ---
+
+/// Custom scheme literally *named* `bearerAuth` (the JWT scheme's spec key), documented as a
+/// header API key so the test can tell the two apart.
+struct NamedBearerAuthScheme impl auth::AuthScheme, unsafe Share, unsafe Transfer {
+    unused: bool;
+}
+
+fn NamedBearerAuthScheme.scheme_name(self: &Self): StringView {
+    discard self;
+    return "bearerAuth";
+}
+
+fn NamedBearerAuthScheme.challenge_header(self: &Self): StringView {
+    discard self;
+    return "bearerAuth";
+}
+
+fn NamedBearerAuthScheme.security_info(self: &Self): auth::AuthSchemeInfo {
+    discard self;
+    return auth::AuthSchemeInfo {
+        kind: .api_key_header,
+        name: String.from("bearerAuth"),
+        param_name: String.from("X-Custom"),
+        bearer_format: String.new(),
+        ambient: false,
+    };
+}
+
+fn NamedBearerAuthScheme.authenticate(self: &Self, ctx: &RequestContext): auth::AuthResult {
+    discard self;
+    discard ctx;
+    return .absent;
+}
+
+/// Functional GET route documented via `openapi.summary`, with raw auth tags.
+fn add_doc_route(hb: &mut HostBuilder, path: StringView, meta: RouteMeta) {
+    var m = move meta;
+    m.set_tag("openapi.summary", path);
+    match hb.app().route_with_meta(.get, path, move m, fn(ctx: &mut RequestContext): Response {
+        discard &*ctx;
+        return Response.text(200, "r");
+    }) {
+        ok() => {},
+        err(_) => { fail("route_with_meta"); },
+    }
+}
+
+fn jwt_verifier(): auth::JwtVerifier {
+    match auth::JwtVerifier.new(jwt_cfg()) {
+        ok(v) => { return move v; },
+        err(_) => {
+            fail("JwtVerifier.new");
+            return jwt_verifier();
+        },
+    }
+}
+
+fn schemes_meta(schemes: StringView): RouteMeta {
+    var m = RouteMeta.new();
+    auth::require_auth(&mut m, schemes);
+    return move m;
+}
+
+fn test_spec_security_keys_follow_scheme_names() {
+    var srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
+        // Registration order JWT, JWT, custom: the custom scheme's name equals the first JWT's key.
+        var reg = auth::AuthRegistry.new();
+        reg.add_scheme(jwt_verifier());
+        reg.add_scheme(jwt_verifier());
+        reg.add_scheme(NamedBearerAuthScheme { unused: false });
+        discard hb.enable_auth(move reg);
+        discard hb.enable_openapi(OpenApiConfig.new("Keys", "1.0.0"));
+        add_doc_route(hb, "/by-custom-name", schemes_meta("bearerAuth"));
+        add_doc_route(hb, "/by-jwt-name", schemes_meta("Bearer"));
+    }).start() {
+        ok(s) => move s,
+        err(ce) => { discard io::stderr().write_str(ce.detail.view()); fail("keys server start"); return; },
+    };
+    let text = fetch_spec(&mut srv);
+    srv.shutdown();
+    match document::parse(text.view()) {
+        ok(doc) => {
+            let root = doc.root();
+            let ss = root.get("components").get("securitySchemes");
+            check_str(ss.get("bearerAuth").get("bearerFormat"), "JWT", "first JWT -> bearerAuth");
+            check_str(ss.get("bearerAuth_2").get("bearerFormat"), "JWT", "second JWT (same name) -> bearerAuth_2");
+            check_str(ss.get("bearerAuth_3").get("in"), "header", "custom scheme named bearerAuth -> bearerAuth_3");
+            check_str(ss.get("bearerAuth_3").get("name"), "X-Custom", "custom scheme header name");
+            // `schemes: "bearerAuth"` selects the scheme *named* bearerAuth at runtime, not the
+            // JWT scheme merely *keyed* bearerAuth.
+            let custom = root.get("paths").get("/by-custom-name").get("get").get("security");
+            check(custom.len() == 1, "scheme named bearerAuth: one requirement");
+            check(sec_has(custom, "bearerAuth_3"), "scheme named bearerAuth -> its own key");
+            check(!sec_has(custom, "bearerAuth"), "scheme named bearerAuth -> not the JWT key");
+            // Two JWT issuers sharing the name `Bearer`: both run at runtime, both documented.
+            let jwt = root.get("paths").get("/by-jwt-name").get("get").get("security");
+            check(jwt.len() == 2, "two JWT verifiers named Bearer: two requirements");
+            check(sec_has(jwt, "bearerAuth") && sec_has(jwt, "bearerAuth_2"), "both JWT issuers documented");
+        },
+        err(_) => { fail("spec parse"); },
+    }
+}
+
 fn test_spec_response_shapes() {
     var srv = catalog_server(false);
     let text = fetch_spec(&mut srv);
@@ -683,6 +788,7 @@ fn test_docs_anonymous_under_require_auth_by_default() {
 fn main() {
     test_spec_validity_and_schemas();
     test_spec_security_emission();
+    test_spec_security_keys_follow_scheme_names();
     test_spec_response_shapes();
     test_spec_deterministic();
     test_docs_anonymous_under_require_auth_by_default();

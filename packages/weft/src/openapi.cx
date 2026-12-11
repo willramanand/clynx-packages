@@ -2465,7 +2465,7 @@ fn security_key_for_info(info: &AuthSchemeInfo): String {
 }
 
 /// `base`, or `base_2`, `base_3`, ... when a custom scheme name collides with an earlier
-/// `components.securitySchemes` key (keys must be unique; `resolve_security_key` maps by scheme name).
+/// `components.securitySchemes` key (keys must be unique; `resolve_security_keys` maps by scheme name).
 fn unique_security_key(schemes: &ArrayList<OpenApiSecurityScheme>, base: String): String {
     var candidate = String.from(base.view());
     var n: usize = 2;
@@ -2490,15 +2490,32 @@ fn unique_security_key(schemes: &ArrayList<OpenApiSecurityScheme>, base: String)
     return move candidate;
 }
 
-fn resolve_security_key(schemes: &ArrayList<OpenApiSecurityScheme>, raw_name: StringView): String? {
+/// `components.securitySchemes` keys a route's `auth.schemes` entry `raw_name` selects. Matches
+/// the runtime (`AuthFilter` filters by `AuthScheme.scheme_name`): every scheme whose name equals
+/// `raw_name` (several verifiers may share one name, e.g. two JWT issuers both "Bearer"). Only
+/// when no scheme name matches does it fall back to a spec key (`bearerAuth`), so a custom scheme
+/// *named* `bearerAuth` wins over the JWT scheme merely *keyed* `bearerAuth`.
+fn resolve_security_keys(schemes: &ArrayList<OpenApiSecurityScheme>, raw_name: StringView): ArrayList<String> {
+    var out = ArrayList<String>.new();
     var i: usize = 0;
     while (i < schemes.len()) {
-        if (eq_sv(schemes[i].scheme_name.view(), raw_name) || eq_sv(schemes[i].key.view(), raw_name)) {
-            return String.from(schemes[i].key.view());
+        if (eq_sv(schemes[i].scheme_name.view(), raw_name)) {
+            out.push(String.from(schemes[i].key.view()));
         }
         i += 1;
     }
-    return null;
+    if (!out.is_empty()) {
+        return move out;
+    }
+    i = 0;
+    while (i < schemes.len()) {
+        if (eq_sv(schemes[i].key.view(), raw_name)) {
+            out.push(String.from(schemes[i].key.view()));
+            break;
+        }
+        i += 1;
+    }
+    return move out;
 }
 
 fn sort_operations_deterministic(ops: &mut ArrayList<OpenApiOperation>) {
@@ -2829,14 +2846,30 @@ fn build_openapi_doc_from(app: &App, oa: &OpenApiRegistry): OpenApiDoc? {
             if (!op.auth_schemes.is_empty()) {
                 var si: usize = 0;
                 while (si < op.auth_schemes.len()) {
-                    if let key = resolve_security_key(&sec_schemes, op.auth_schemes[si].view()) {
-                        var sc = ArrayList<String>.new();
-                        var sci: usize = 0;
-                        while (sci < op.auth_scopes.len()) {
-                            sc.push(String.from(op.auth_scopes[sci].view()));
-                            sci += 1;
+                    let keys = resolve_security_keys(&sec_schemes, op.auth_schemes[si].view());
+                    var kk: usize = 0;
+                    while (kk < keys.len()) {
+                        var dup = false;
+                        var di: usize = 0;
+                        while (di < op.security.len()) {
+                            if (eq_sv(op.security[di].scheme_key.view(), keys[kk].view())) {
+                                dup = true;
+                                break;
+                            }
+                            di += 1;
                         }
-                        op.security.push(OpenApiSecurityReq { scheme_key: move key, scopes: move sc });
+                        if (!dup) {
+                            var sc = ArrayList<String>.new();
+                            var sci: usize = 0;
+                            while (sci < op.auth_scopes.len()) {
+                                sc.push(String.from(op.auth_scopes[sci].view()));
+                                sci += 1;
+                            }
+                            op.security.push(
+                                OpenApiSecurityReq { scheme_key: String.from(keys[kk].view()), scopes: move sc }
+                            );
+                        }
+                        kk += 1;
                     }
                     si += 1;
                 }
