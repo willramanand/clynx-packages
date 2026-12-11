@@ -134,7 +134,12 @@ fn format_f64_compact(value: f64): String {
         return String.from("-Inf");
     }
     var buf: u8[48] = [0; 48];
-    let n = sfloat::format_f64(value, (&mut buf)[0..48]);
+    var n = sfloat::format_f64(value, (&mut buf)[0..48]);
+    // Integral values render like Go's FormatFloat('g') / client_golang ("10", not "10.0"), so
+    // `le` labels match what other Prometheus exporters emit for the same bounds.
+    if (n > 2 && buf[n - 2] == 0x2E && buf[n - 1] == 0x30) {
+        n -= 2;
+    }
     return String.from_utf8_lossy((&buf)[0..n]);
 }
 
