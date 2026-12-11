@@ -711,6 +711,8 @@ pub struct JwtVerifyKey impl unsafe Share, unsafe Transfer {
     inner: JwtVerifyKeyInner;
 }
 
+const MIN_RSA_KEY_BITS: usize = 2048;
+
 pub fn JwtVerifyKey.hmac(alg: JwsAlg, secret: Slice<u8>): Self fails ConfigError {
     let min_len = min_hmac_key_bytes(alg);
     if (min_len == 0) {
@@ -758,6 +760,10 @@ pub fn JwtVerifyKey.p256(key: ecdsa::P256PublicKey): Self {
 pub fn JwtVerifyKey.rsa(alg: JwsAlg, key: rsa::RsaPublicKey): Self fails ConfigError {
     if (alg != .rs256 && alg != .rs384 && alg != .rs512) {
         return err(ConfigError.of(.config_validation, "jwt", "RSA key requires RS256/RS384/RS512 algorithm"));
+    }
+    // RFC 7518 3.3: RS* keys MUST be 2048 bits or larger (std accepts 1024+ for interop).
+    if (key.bits() < MIN_RSA_KEY_BITS) {
+        return err(ConfigError.of(.config_validation, "jwt", "RSA JWT key must be at least 2048 bits (RFC 7518 3.3)"));
     }
     return ok(JwtVerifyKey { inner: JwtVerifyKeyInner.rsa { alg: alg, key: move key } });
 }
