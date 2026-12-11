@@ -619,14 +619,22 @@ pub fn WsSession.pong(self: &mut Self, ctx: &Context, payload: Slice<u8>) fails 
 pub fn WsSession.close(self: &mut Self, ctx: &Context, code: u16, reason: StringView) fails WsSessionError;
 ```
 
+**Borrows, not raw pointers (S3, audit #25)**: `WsSession` holds `conn: &mut WebSocket` and `info: &WsHandshakeInfo` borrowed from the upgrade callback frame; no `unsafe` remains in `src/ws.cx`. Compiler note: calling a `&mut` method directly through a `&mut` field of a `&mut Self` ref struct (`self.conn.read_message(ctx)`) fails with `E0902: reference liveness could not be established`; an explicit reborrow (`let conn = &mut *self.conn; conn.read_message(ctx)`) compiles. Field writes (`self.conn.n += 1`) are fine. Reported to cairn as an ergonomics gap, not a blocker.
+
 ### 4.2 `WsRouteConfig` & Route Registration
 
 ```clynx
-pub type WsRouteHandlerFn = own FnMut(&mut WsSession, &Context): void;
+/// `Fn`, not `FnMut`: one handler instance serves every concurrent connection of the route
+/// (shared via `AtomicShared`), so it cannot take `&mut self`. Per-connection state lives in
+/// handler locals or the session's DI scope; shared mutable state needs `Atomic` / `Mutex`.
+pub type WsRouteHandlerFn = own Fn(&mut WsSession, &Context): void;
 
 /// Route-level configuration for WebSocket endpoints (`App.ws_with` / `HostBuilder.ws*`).
 pub struct WsRouteConfig impl unsafe Share, unsafe Transfer {
-    pub ws: websocket::server::WsServerConfig;   // subprotocols, allowed_origins, max_frame_bytes, max_message_bytes
+    pub ws: websocket::server::WsServerConfig;   // subprotocols, allowed_origins (weft allowlist, see 4.3), frame/message caps
+    pub any_origin: bool;                        // allow_any_origin(): skip the Origin check (CSWSH opt-out)
+    pub any_origin_cookie_ack: bool;             // explicit ack that any-origin is OK with cookie-session auth
+    pub origin_required: bool;                   // require_origin_header(): reject requests without Origin
     pub allow_anonymous: bool;                   // default true if auth disabled; false when require_auth set
     pub required_schemes: String;                // optional comma-separated auth schemes
     pub required_roles: String;                  // optional comma-separated roles
@@ -638,7 +646,10 @@ pub struct WsRouteConfig impl unsafe Share, unsafe Transfer {
 
 pub fn WsRouteConfig.new(): Self;
 pub fn WsRouteConfig.with_subprotocol(self: Self, proto: StringView): Self fails WsError;
-pub fn WsRouteConfig.with_allowed_origin(self: Self, origin: StringView): Self fails WsError;
+pub fn WsRouteConfig.with_allowed_origin(self: Self, origin: StringView): Self fails WsError; // adds to same-origin
+pub fn WsRouteConfig.allow_any_origin(self: Self): Self;
+pub fn WsRouteConfig.allow_any_origin_with_cookie_auth(self: Self): Self;
+pub fn WsRouteConfig.require_origin_header(self: Self): Self;
 pub fn WsRouteConfig.with_max_frame_bytes(self: Self, n: usize): Self;
 pub fn WsRouteConfig.with_max_message_bytes(self: Self, n: usize): Self;
 pub fn WsRouteConfig.require_auth(self: Self): Self;
@@ -649,20 +660,20 @@ pub fn WsRouteConfig.allow_anonymous(self: Self, allow: bool): Self;
 
 **Registration APIs (`ws.cx` & `host.cx`, no foreign inherent methods on `router::App`)**:
 ```clynx
-pub fn ws_route<F: FnMut(&mut WsSession, &Context): void + Share + Transfer>(
+pub fn ws_route<F: Fn(&mut WsSession, &Context): void + Share + Transfer>(
     app: &mut App,
     pattern: StringView,
     cfg: WsRouteConfig,
     handler: F
 ) fails ConfigError;
 
-pub fn HostBuilder.ws<F: FnMut(&mut WsSession, &Context): void + Share + Transfer>(
+pub fn HostBuilder.ws<F: Fn(&mut WsSession, &Context): void + Share + Transfer>(
     self: &mut Self,
     pattern: StringView,
     handler: F
 ): &mut Self from self;
 
-pub fn HostBuilder.ws_with<F: FnMut(&mut WsSession, &Context): void + Share + Transfer>(
+pub fn HostBuilder.ws_with<F: Fn(&mut WsSession, &Context): void + Share + Transfer>(
     self: &mut Self,
     pattern: StringView,
     cfg: WsRouteConfig,
@@ -673,9 +684,27 @@ pub fn HostBuilder.ws_with<F: FnMut(&mut WsSession, &Context): void + Share + Tr
 **`App.ws_route` Execution & Safety Invariants**:
 1. **D11 Auth Before `101` Upgrade**: Attaches `RouteMeta` tags (`auth.*`, `openapi.*`) and mounts both `.get` and `.connect` routes via `app.route_with_meta(...)` (instead of bare `app.route`, so `global_filter_runner` -> `AuthFilter` executes **before** handshake validation!). Missing credentials reject with `401` / `403` `ProblemDetails`, never returning `101 Switching Protocols`.
 2. **DI Scope Lifecycle**: When registering via `HostBuilder.ws*`, captures the `ServiceProvider` clone (`sp.clone()`). Upon upgrade, calls `sp.create_scope()` to create a dedicated connection-lifetime `ServiceScope` for `WsSession`, dropped cleanly when the WS handler exits (note: HTTP dispatch's short-lived `DiScopeHandle` drops separately when HTTP `dispatch_ctx` unwinds!).
-3. **Graceful Shutdown Close**: After `handler(&mut session, ctx)` returns, if `ctx.is_done()` and `!ws.is_closed()` and `cfg.close_on_shutdown`: sends `ws.close(&Context.timeout(cfg.shutdown_close_grace), 1001, "server shutting down")`.
+3. **Graceful Shutdown Close**: After `handler(&mut session, ctx)` returns, if `ctx.is_done()` and `!ws.is_closed()` and `cfg.close_on_shutdown`: sends `ws.close(&Context.timeout(cfg.shutdown_close_grace), 1001, "server shutting down")`. **std gap (S3)**: delivered over HTTP/2 only. On HTTP/1.1 (TCP and TLS) the cancelled read fires `std::net`'s stream abort hook (`stream_abort_hook`: `CancelIoEx` + `shutdown(SD_BOTH)` / `shutdown(fd, SHUT_RDWR)`), so the write half is gone before weft can send Close; the peer sees EOF. H2 upgraded streams only wake waiters on cancel, so Close(1001) arrives. Std follow-up: keep the write half of an upgraded stream open after a cancelled read (or let the server send Close(1001) itself). `tests/m3_ws.cx` asserts 1001 over H2 and prompt session end over H1; the H1 1001 check is gated by `STD_H1_CANCEL_KEEPS_WRITE_HALF`.
 4. **D12 Observability**: Increments `http_server_ws_active_connections` on entering the upgrade callback, decrements on exit (including early error), logs session open/close events (route, `trace_id`, close code, bytes/reason sanitized, no payload contents), and links an internal `Span` (`parent = &info.span_context`)!
 5. **`Router.cx` Minor Fix**: Allow `App.ws` / `App.ws_route` to share one `RouteMeta` helper and enforce `App.validate_routes()` error capture identically to `.route_with_meta`.
+
+### 4.3 Origin Policy (CSWSH, S3 audit #2)
+
+Browsers attach cookies to cross-site WebSocket handshakes, so a cookie-authenticated WS route without an Origin check is open to cross-site WebSocket hijacking. weft owns the decision in `dispatch_ws_upgrade` and rejects with `403` ProblemDetails **before** `101`; std receives an empty `allowed_origins` (its exact-match list would reject same-origin and Origin-less clients).
+
+| Request | Default | Knob |
+|---|---|---|
+| `Origin` same as `Host` (RFC 6454 tuple: host case-insensitive, port defaulted from the Origin scheme) | allow | - |
+| no `Origin` (non-browser client) | allow | `require_origin_header()` -> 403 |
+| `Origin: null` | 403 | allowlist `"null"` explicitly |
+| cross-origin | 403 | `with_allowed_origin("https://app.example")` (additive to same-origin) |
+| malformed / multiple `Origin` or multiple `Host` | 403 | - |
+| anything | allow | `allow_any_origin()` |
+
+- Allowlist entries are normalized at build (`scheme://host[:port]`, default port dropped, host lowercased); `*` is a `ConfigError` pointing at `allow_any_origin()`; non-origin strings are a `ConfigError`.
+- `allow_any_origin()` on a route while any cookie-session scheme is registered -> `ConfigError(.policy_violation)` at `build()` / `validate_routes()` (either registration order) unless `allow_any_origin_with_cookie_auth()` acks it. Route meta tags: `auth::WS_ANY_ORIGIN_TAG`, `auth::WS_ANY_ORIGIN_COOKIE_ACK_TAG`; check lives in `auth::validate_auth_route`.
+- Scheme limitation: std's `Request` drops `:scheme` and carries no is-secure flag, so same-origin compares host + port only (scheme supplies the default port). Origin `https://h:80` matches a plain-HTTP `Host: h:80`; harmless for CSWSH (attacker still needs the victim's host). Std follow-up: expose request scheme.
+- H2: `:authority` is copied into `Host` by std, so the same check covers RFC 8441 upgrades.
 
 ---
 
@@ -851,10 +880,10 @@ pub fn HostBuilder.enable_openapi(self: &mut Self, cfg: OpenApiConfig): &mut Sel
 pub fn HostBuilder.openapi_register_schema<T: meta::Record + OpenApiSchema>(self: &mut Self): &mut Self from self;
 
 // WebSocket
-pub fn HostBuilder.ws<F: FnMut(&mut WsSession, &Context): void + Share + Transfer>(
+pub fn HostBuilder.ws<F: Fn(&mut WsSession, &Context): void + Share + Transfer>(
     self: &mut Self, pattern: StringView, handler: F
 ): &mut Self from self;
-pub fn HostBuilder.ws_with<F: FnMut(&mut WsSession, &Context): void + Share + Transfer>(
+pub fn HostBuilder.ws_with<F: Fn(&mut WsSession, &Context): void + Share + Transfer>(
     self: &mut Self, pattern: StringView, cfg: WsRouteConfig, handler: F
 ): &mut Self from self;
 ```
