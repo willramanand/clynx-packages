@@ -3213,12 +3213,18 @@ pub fn AuthFilter.before(
     }
 
     var scheme_filter = ArrayList<String>.new();
+    // Fail closed: an `auth.schemes` tag whose list is empty (raw `""` / `","`) names no scheme,
+    // so nothing can satisfy it (rejected at build by `validate_auth_route`; this guards
+    // hand-wired Apps that skip validation).
+    var schemes_unsatisfiable = false;
     if let st = fctx.tag("auth.schemes") {
         scheme_filter = split_csv_trimmed(st);
+        schemes_unsatisfiable = scheme_filter.is_empty();
     }
 
+    // Same predicate as `route_has_explicit_auth` (the OpenAPI spec uses that one).
     let explicit_req = (fctx.tag("auth.required") != null)
-        || !scheme_filter.is_empty()
+        || (fctx.tag("auth.schemes") != null)
         || (fctx.tag("auth.roles_all") != null)
         || (fctx.tag("auth.roles_any") != null)
         || (fctx.tag("auth.scopes") != null)
@@ -3246,6 +3252,14 @@ pub fn AuthFilter.before(
                 let must_auth = explicit_req || reg_ref.require_auth_by_default;
                 if (!must_auth) {
                     return null;
+                }
+                if (schemes_unsatisfiable) {
+                    let ch = combined_challenge(reg_ref, scheme_filter.as_slice());
+                    return AuthError.unauthorized(
+                        .missing_credentials,
+                        ch.view(),
+                        "Route auth.schemes lists no scheme; no credential can satisfy it"
+                    ).to_response(&*ctx);
                 }
                 if (principal(&*ctx) == null) {
                     match run_candidate_schemes(reg_ref, &*ctx, scheme_filter.as_slice()) {
@@ -3315,6 +3329,10 @@ pub fn AuthFilter.before(
 
             if let roles_all_tag = fctx.tag("auth.roles_all") {
                 let req_roles = split_csv_trimmed(roles_all_tag);
+                if (req_roles.is_empty()) {
+                    return AuthError.forbidden(.insufficient_role, "Route auth.roles_all lists no role")
+                        .to_response(&*ctx);
+                }
                 var ri: usize = 0;
                 while (ri < req_roles.len()) {
                     if (!p.has_role(req_roles[ri].view())) {
@@ -3326,26 +3344,29 @@ pub fn AuthFilter.before(
             }
 
             if let roles_any_tag = fctx.tag("auth.roles_any") {
+                // Empty list (raw tag) -> no accepted role -> 403 (fail closed).
                 let any_roles = split_csv_trimmed(roles_any_tag);
-                if (!any_roles.is_empty()) {
-                    var found = false;
-                    var ri: usize = 0;
-                    while (ri < any_roles.len()) {
-                        if (p.has_role(any_roles[ri].view())) {
-                            found = true;
-                            break;
-                        }
-                        ri += 1;
+                var found = false;
+                var ri: usize = 0;
+                while (ri < any_roles.len()) {
+                    if (p.has_role(any_roles[ri].view())) {
+                        found = true;
+                        break;
                     }
-                    if (!found) {
-                        return AuthError.forbidden(.insufficient_role, "Caller lacks any accepted role")
-                            .to_response(&*ctx);
-                    }
+                    ri += 1;
+                }
+                if (!found) {
+                    return AuthError.forbidden(.insufficient_role, "Caller lacks any accepted role")
+                        .to_response(&*ctx);
                 }
             }
 
             if let scopes_tag = fctx.tag("auth.scopes") {
                 let req_scopes = split_csv_trimmed(scopes_tag);
+                if (req_scopes.is_empty()) {
+                    return AuthError.forbidden(.insufficient_scope, "Route auth.scopes lists no scope")
+                        .to_response(&*ctx);
+                }
                 var si: usize = 0;
                 while (si < req_scopes.len()) {
                     if (!p.has_scope(req_scopes[si].view())) {
@@ -3358,6 +3379,10 @@ pub fn AuthFilter.before(
 
             if let policy_tag = fctx.tag("auth.policy") {
                 let pols = split_csv_trimmed(policy_tag);
+                if (pols.is_empty()) {
+                    return AuthError.forbidden(.policy_denied, "Route auth.policy lists no policy")
+                        .to_response(&*ctx);
+                }
                 var pi: usize = 0;
                 while (pi < pols.len()) {
                     if let cb = reg_ref.find_policy(pols[pi].view()) {
@@ -3413,6 +3438,14 @@ pub fn validate_auth_route(
                 "controller route was mounted without AuthFilter; install the AuthRegistry before registering controllers"
             )
         );
+    }
+    // A list tag whose CSV is empty (raw `""`, `","`, `" "`) still counts as an auth requirement
+    // (spec + AuthFilter) but names nothing: a typo, never intent. Reject it at build.
+    if let empty_key = empty_auth_list_tag(meta) {
+        var msg = String.from("route tag '");
+        msg.push_str(empty_key);
+        msg.push_str("' lists no entries (empty or separators only)");
+        return err(ConfigError.of(.policy_violation, pattern, msg.view()));
     }
     let is_anon = if let a = meta.get_tag("auth.anonymous") { eq_sv(a, "true") } else { false };
     if (is_anon) {
@@ -3487,6 +3520,37 @@ pub fn AuthRegistry.has_ambient_credential_scheme(self: &Self): bool {
         i += 1;
     }
     return false;
+}
+
+/// First auth list tag (`auth.schemes` / `roles_all` / `roles_any` / `scopes` / `policy`) that is
+/// present but whose CSV list is empty after trimming, else null.
+fn empty_auth_list_tag(meta: &RouteMeta): StringView? {
+    if let v = meta.get_tag("auth.schemes") {
+        if (split_csv_trimmed(v).is_empty()) {
+            return "auth.schemes";
+        }
+    }
+    if let v = meta.get_tag("auth.roles_all") {
+        if (split_csv_trimmed(v).is_empty()) {
+            return "auth.roles_all";
+        }
+    }
+    if let v = meta.get_tag("auth.roles_any") {
+        if (split_csv_trimmed(v).is_empty()) {
+            return "auth.roles_any";
+        }
+    }
+    if let v = meta.get_tag("auth.scopes") {
+        if (split_csv_trimmed(v).is_empty()) {
+            return "auth.scopes";
+        }
+    }
+    if let v = meta.get_tag("auth.policy") {
+        if (split_csv_trimmed(v).is_empty()) {
+            return "auth.policy";
+        }
+    }
+    return null;
 }
 
 /// Returns true when `meta` carries an explicit, non-anonymous D11 auth requirement.

@@ -1372,6 +1372,92 @@ fn test_hand_wired_fail_closed_and_with_tag() {
     check(body_has(&r2, "reserved"), "conflict detail says the prefix is reserved");
 }
 
+// --- Verifier B2: empty auth list tags (raw "", ",", " ") ---
+
+fn add_tag_get(app: &mut weft::App, path: StringView, key: StringView, value: StringView) {
+    var m = RouteMeta.new();
+    m.set_tag(key, value);
+    match app.route_with_meta(.get, path, move m, fn(ctx: &mut RequestContext): Response {
+        discard &*ctx;
+        return Response.text(200, "open");
+    }) {
+        ok() => {},
+        err(_) => { fail("route_with_meta tag route"); },
+    }
+}
+
+fn expect_empty_list_rejected(key: StringView, value: StringView) {
+    let k = String.from(key);
+    let v = String.from(value);
+    match TestServer.configure(fn [move k, move v](hb: &mut HostBuilder) {
+        discard hb.add_jwt_auth(jwt_cfg());
+        add_tag_get(hb.app(), "/t", k.view(), v.view());
+    }).start() {
+        ok(s) => {
+            var srv = move s;
+            srv.shutdown();
+            fail("empty auth list tag accepted at build");
+        },
+        err(ce) => {
+            check(ce.detail.view().find("lists no entries") != null, "empty list tag: build error detail");
+            check(ce.detail.view().find(key) != null, "empty list tag: error names the tag");
+        },
+    }
+}
+
+fn dispatch_get_auth(app: &weft::App, path: StringView, authz: StringView): Response {
+    match Request.new(.get, path) {
+        ok(r) => {
+            match (move r).with_header("Authorization", authz) {
+                ok(r2) => { return app.dispatch(move r2); },
+                err(_) => {},
+            }
+        },
+        err(_) => {},
+    }
+    fail("Request build");
+    return Response.text(599, "");
+}
+
+fn test_empty_auth_list_tags() {
+    // D7: rejected at build.
+    expect_empty_list_rejected("auth.schemes", ",");
+    expect_empty_list_rejected("auth.schemes", "");
+    expect_empty_list_rejected("auth.schemes", " ");
+    expect_empty_list_rejected("auth.roles_any", ",");
+    expect_empty_list_rejected("auth.roles_all", " , ");
+    expect_empty_list_rejected("auth.scopes", "");
+    expect_empty_list_rejected("auth.policy", ",");
+
+    // Defense in depth: a hand-wired App (no D7 route checks) still fails closed.
+    var app = weft::App.new();
+    var freg = FilterRegistry.new();
+    freg.add_global<auth::AuthFilter>(auth::AuthFilter {});
+    filter::install_filter_registry(&mut app, move freg);
+    var reg = auth::AuthRegistry.new();
+    match JwtVerifier.new(jwt_cfg()) {
+        ok(v) => { reg.add_scheme(move v); },
+        err(_) => { fail("JwtVerifier.new"); return; },
+    }
+    app.set_extension(move reg);
+    add_tag_get(&mut app, "/schemes-comma", "auth.schemes", ",");
+    add_tag_get(&mut app, "/schemes-empty", "auth.schemes", "");
+    add_tag_get(&mut app, "/roles-any", "auth.roles_any", ",");
+    add_tag_get(&mut app, "/roles-all", "auth.roles_all", " ");
+    add_tag_get(&mut app, "/scopes", "auth.scopes", "");
+    add_tag_get(&mut app, "/policy", "auth.policy", ",");
+    check(dispatch_get(&app, "/schemes-comma").status.code == 401, "auth.schemes=\",\" no creds -> 401");
+    check(dispatch_get(&app, "/schemes-empty").status.code == 401, "auth.schemes=\"\" no creds -> 401");
+    let tok = bearer_for(&user("u1"));
+    var hdr = String.from("Bearer ");
+    hdr.push_str(tok.view());
+    check(dispatch_get_auth(&app, "/schemes-comma", hdr.view()).status.code == 401, "auth.schemes=\",\" valid token -> 401");
+    check(dispatch_get_auth(&app, "/roles-any", hdr.view()).status.code == 403, "empty roles_any -> 403");
+    check(dispatch_get_auth(&app, "/roles-all", hdr.view()).status.code == 403, "empty roles_all -> 403");
+    check(dispatch_get_auth(&app, "/scopes", hdr.view()).status.code == 403, "empty scopes -> 403");
+    check(dispatch_get_auth(&app, "/policy", hdr.view()).status.code == 403, "empty policy -> 403");
+}
+
 // --- Fix round 2: every AuthRegistry path wires AuthFilter (fail closed) ---
 
 fn jwt_registry(): auth::AuthRegistry {
@@ -1890,6 +1976,7 @@ fn main(): i32 {
     test_d7_startup_validation();
     test_reserved_auth_tags();
     test_hand_wired_fail_closed_and_with_tag();
+    test_empty_auth_list_tags();
     test_host_install_auth_registry_wires_filter();
     test_bare_app_install_auth_registry_wires_filter();
     test_bare_app_authorize_without_filter_rejected();

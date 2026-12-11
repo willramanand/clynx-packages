@@ -9,6 +9,7 @@ import std::collection::ArrayList;
 import std::crypto::sha2;
 import std::encoding::base64;
 import std::fmt;
+import std::http;
 import std::http::message::Response;
 import std::io;
 import std::io::stream::Write;
@@ -30,6 +31,8 @@ import weft::auth::Principal;
 import weft::binding;
 import weft::controller as ctrl;
 import weft::di;
+import weft::filter;
+import weft::filter::FilterRegistry;
 import weft::host::HostBuilder;
 import weft::openapi;
 import weft::openapi::DocsUi;
@@ -1079,6 +1082,73 @@ fn test_spec_auth_predicate_matches_auth_filter() {
     }
 }
 
+// --- Empty auth list tags: spec == runtime, fail closed (verifier B2) ---
+
+fn add_app_doc_route(app: &mut weft::App, path: StringView, meta: RouteMeta) {
+    var m = move meta;
+    m.set_tag("openapi.summary", path);
+    match app.route_with_meta(.get, path, move m, fn(ctx: &mut RequestContext): Response {
+        discard &*ctx;
+        return Response.text(200, "r");
+    }) {
+        ok() => {},
+        err(_) => { fail("route_with_meta"); },
+    }
+}
+
+/// Wired by hand (registry as a plain extension, no D7 route checks), so the raw empty-list
+/// tags reach AuthFilter; `HostBuilder` rejects them at build (m3_auth).
+fn empty_list_app(): weft::App {
+    var app = weft::App.new();
+    var freg = FilterRegistry.new();
+    freg.add_global<auth::AuthFilter>(auth::AuthFilter {});
+    filter::install_filter_registry(&mut app, move freg);
+    var reg = auth::AuthRegistry.new();
+    reg.add_scheme(jwt_verifier());
+    app.set_extension(move reg);
+    openapi::install_openapi(&mut app, OpenApiConfig.new("Raw", "1.0.0"));
+    add_app_doc_route(&mut app, "/schemes-empty", raw_tag_meta("auth.schemes", ""));
+    add_app_doc_route(&mut app, "/schemes-comma", raw_tag_meta("auth.schemes", ","));
+    add_app_doc_route(&mut app, "/schemes-space", raw_tag_meta("auth.schemes", " "));
+    add_app_doc_route(&mut app, "/roles-any-empty", raw_tag_meta("auth.roles_any", ","));
+    add_app_doc_route(&mut app, "/roles-all-empty", raw_tag_meta("auth.roles_all", ""));
+    return move app;
+}
+
+fn test_spec_empty_auth_lists_fail_closed() {
+    let app = empty_list_app();
+    var text = String.from("{}");
+    if let doc = openapi::openapi_document(&app) {
+        text = doc.to_json(false);
+    } else {
+        fail("hand-wired spec");
+    }
+    match document::parse(text.view()) {
+        ok(doc) => {
+            let paths = doc.root().get("paths");
+            var names = ArrayList<String>.new();
+            names.push(String.from("/schemes-empty"));
+            names.push(String.from("/schemes-comma"));
+            names.push(String.from("/schemes-space"));
+            names.push(String.from("/roles-any-empty"));
+            names.push(String.from("/roles-all-empty"));
+            var i: usize = 0;
+            while (i < names.len()) {
+                let p = names[i].view();
+                var runtime_401 = false;
+                match http::Request.new(.get, p) {
+                    ok(r) => { runtime_401 = app.dispatch(move r).status.code == 401; },
+                    err(_) => { fail("Request.new"); },
+                }
+                check(runtime_401, "runtime: empty auth list tag without credentials -> 401");
+                check(documented_secured(paths, p), "spec: empty auth list tag documented secured");
+                i += 1;
+            }
+        },
+        err(_) => { fail("spec parse"); },
+    }
+}
+
 fn test_spec_response_shapes() {
     var srv = catalog_server(false);
     let text = fetch_spec(&mut srv);
@@ -1153,6 +1223,7 @@ fn main() {
     test_spec_security_emission();
     test_spec_security_keys_follow_scheme_names();
     test_spec_auth_predicate_matches_auth_filter();
+    test_spec_empty_auth_lists_fail_closed();
     test_spec_response_shapes();
     test_spec_deterministic();
     test_docs_anonymous_under_require_auth_by_default();
