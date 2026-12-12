@@ -26,13 +26,17 @@ diagnostic numbers and specification text still require review.
 **Decision status.** All twelve decisions LD-030–041 were resolved on 2026-12-12. The checkboxes below
 track implementation. Prototype, measurement and deferral decisions retain their stated limits.
 
-**Order.** Close the remaining Windows failures via L-OWN.1 and L6.3. Prioritize soundness
+**Order.** Finish L-OWN.1 and rerun the Windows suite with the L6.3 fix. Prioritize soundness
 (L1.3 → L10.0 → L10.0b, L-OWN.1, LC2 and LC1a) alongside build identity (L1.1), diagnostics and measurement.
-Use at most two builder lanes. G2.7 (`feat/g2.7-p1-deferred-assert`), weft and the std gap sweep stay paused.
+G2.7 (`feat/g2.7-p1-deferred-assert`), weft and the std gap sweep stay paused during the language phase.
+
+**Review.** Run up to three builder lanes in separate worktrees. An independent reviewer checks each
+change. A fresh verifier checks review fixes that touch networking, persistence, security or threading.
+The lead decides open questions, merges by fast-forward and pushes.
 
 **Checks.** Write a design note before multi-file changes. Show each regression on the old compiler,
 then build and run affected tests. Update the manual, feature inventory and approved spec text together.
-Apply G0.10 and L11 from the first break. Independently review each change. Compare cold, warm and edited
+Apply G0.10 and L11 from the first break. Compare cold, warm and edited
 outputs, diagnostics and reachable instances for every cache change. Run full Windows and Linux suites at
 phase boundaries. Use matched quiet hosts for timings. Budget at most 1% added edit time on synthetic
 Vortex for new inference or checking unless a task specifies another limit.
@@ -51,22 +55,22 @@ Vortex for new inference or checking unless a task specifies another limit.
       `char` equality and ordering, and sealed closure scope.
 - [ ] L0.1 Baseline fixes merged through cairn `aa3462387`, including stable Windows debug outputs across
       worker counts (`56b7f15e7`) and the SMTP aggregate `match` return fix. `conformance-5` passed alone
-      and in the full Windows run. Of 199 tests, 194 passed, three failed and two were skipped. Fix df5b
-      in `conformance-2` and `ir-sink-equivalence-4` (L3.4) and E0611 in `doc-examples-std` (L6.3),
-      then rerun the suite.
+      and in the full Windows run. Of 199 tests, 194 passed, three failed and two were skipped. Rerun the
+      full suite on an idle host to verify df5b in `conformance-2` and `ir-sink-equivalence-4` (L3.4)
+      alongside `doc-examples-std` (L6.3).
 - [ ] L0.2 Stage vendors in a clean build directory. Fix SQLite symbol lists per OS and c-ares configuration.
       Pass the Linux suite.
 - [ ] L0.3 Run Linux x64 Release and Fast shards on push. Test the supported Clang patch range. Add macOS later.
-- [ ] L1.1 Implement the revised plan in cairn `docs/architecture/build-identity.md` (`0b6938a1b`).
-      Windows Release omitted 378 repository inputs (116 direct and 262 discovered via dependency records).
-      Derive one ID from CMake target sources, recursive includes (`.inc`, `.def`),
-      doc, LSP, bind-c, vendors, runtime (`cpu.c`, `os_random.c`, `math.cpp`), scripts and settings.
-      Check completeness with `ninja -t inputs` and `ninja -t deps`. Source edits must change the ID, std
-      comment edits must preserve it, and the daemon must reject mismatches. Test a driver paired with a
-      different compiler at the same path, size and timestamp. Require no stale reuse and match a clean build.
-- [ ] L1.3 Make `diagnostic_index.inc` authoritative. Fail on duplicate or missing codes. Include E0001–4,
-      split overloaded E0102/E0204/E0902 cases and lint internal names. Keep E0210 for destructor errors.
-      Reserve E0211, E0865, E0922 and E0923.
+- [ ] L1.1 Cairn `233be4ff5` covers the 378 previously missed Windows build inputs. Ninja audits check
+      both tools against the build graph and dependency records. Compiler edits changed the ID and a std
+      comment left it unchanged. Through `2db395c74` the driver verifies the selected compiler and the
+      daemon rejects requests from another build. Targeted Windows Release and Linux Debug tests passed
+      for matching pairs and equal-size, equal-timestamp swaps at the same path, including a forced
+      shared socket. Record clean, one-source edit and unchanged build times on a quiet host as specified
+      in cairn `docs/architecture/build-identity.md`.
+- [ ] L1.3 Cairn `8d34b17e7` makes `diagnostic_index.inc` authoritative and checks for duplicate or
+      missing codes. E0001–4 remain registered. E0210 still covers destructor errors. E0211, E0865,
+      E0922 and E0923 are reserved. Split overloaded E0102/E0204/E0902 cases and lint messages for internal names.
 - [ ] L10.0 Close the async handoff hole before other async work. Derive Transfer and Share from the signature
       and verify every stored slot. Reject `Shared<u32>` in p14b at `thread::start` (E0863), a non-Transfer
       local held across suspension in a transferable frame (E0865) and handoff of `@task::local`.
@@ -84,8 +88,9 @@ Vortex for new inference or checking unless a task specifies another limit.
       A2/A8 reproducer for callables, closures, loans, reflection, trait lookup, V-024 and C symbols.
       Check the code and span or successful lowering, plus a negative control.
       Fix E9000 when lowering a scalar `match` whose arms all return. Add a regression for that case.
-- [ ] L6.3 Repair the target-specific std doc harness, interface `@fails` checks, public visibility and
-      missing SQL error docs. Clear E0611 on Windows and 943 E0700 plus 37 E0704 on Linux without weakening checks.
+- [ ] L6.3 Cairn `b7fa908a1` selects ABI imports by target, checks interface `@fails` tags and documents
+      public APIs without changing visibility. All eight examples ran and passed on Windows. Linux
+      cross-target generation cleared 943 E0700 and 37 E0704 errors. Run the examples on Linux in L0.2.
 - [ ] L3.5 Implement the SysV variadic register count in fast_x64. Pass Linux phase6a cold std without LLVM fallback.
 - [ ] L-DX.10 Port s01–s27 and their failing variants to `tests/ergonomics/`. Assert exit codes and diagnostics,
       then update each expectation with its owning fix.
@@ -464,15 +469,16 @@ is stable and L is complete. Reconsider async destructors only with G5.1 evidenc
 | i18n | locale data (CLDR), number / date / plural formatting, message catalogs | — |
 | image | png / jpeg / webp / gif codecs (lift veyl png / qoi) | — |
 
-## Order (user 2026-12-08; reordered 2026-12-09)
+## Order (updated 2026-12-12)
 
-0. **NOW (user 2026-12-11): L — language + compiler phase.** Everything below waits until the user says resume.
+0. **L — language + compiler phase.** Work through the ledger and language plan first. Then migrate
+   all Clynx packages before resuming framework and library work below.
 
 1. ~~Finish weft M0 + syn M1~~ → **paused (user 2026-12-09): rest of weft + syn moves after the std sweep (step 3).**
    Done so far: weft E1, syn M0 + S4 + S5 (merged, pushed). Compiler bug fixes found along the way continue anytime.
-2. **std gap sweep: all of G1–G4, max 2 parallel lanes (user 2026-12-09; was 4).** Each lane = own cairn worktree +
-   branch, crew pipeline per item (design doc → builder → reviewer → verifier where net / security / file format).
-   Lanes rebase on cairn main before each merge; `docs/std-index.md` regenerated, never hand-merged.
+2. **Standard library gap sweep (G1–G4).** Follow the three-lane limit and review process above.
+   Keep the two work streams below separate where they share signatures. Rebase each branch on cairn
+   main before merging and regenerate `docs/std-index.md` instead of merging the index by hand.
    - **Lane 1 — runtime + net / security** (everything that touches net / IO signatures, so `std::context` threading
      never races another lane): G1.1 context → G2.4 pem → G3.1 x509 → G3.2 websocket → G3.3 dns → G3.4 smtp →
      G1.5 diag → G1.4 big → G4.1 term.
