@@ -79,7 +79,9 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
       beside `trim_ascii`. Then delete the kept copies (cairn std ~11 `hex_val` copies, weft / syn keeps).
 - [ ] G0.17 Toolchain papercuts (G0.10 sweep): `slice::eq` needs explicit `<u8>` (E0100 "unknown type 'slice'");
       `.compare` needs `import std::ops`; u8 `is_ascii_*` need `import std::string::ascii` under `cruxc doc` only
-      (packages compile without) → one rule; `check --lint` skips `tests/`; `discard name;` silencers hide W0924
+      (packages compile without) → one rule; `check --lint` skips `tests/`; `check --target T --test` never
+      compiles `tests/*.cx` programs → target-gated test code (e.g. posix-only fns) unchecked off-host (G0.10
+      sweep shipped an E0301 there, caught by verifier) → fix = blocker-class; `discard name;` silencers hide W0924
       → warn on them; `crux fmt` leaves long lines; manual discard style inconsistent.
 - [ ] G0.18 cairn std call-form `discard` sweep (863 left, mostly FFI status returns) → audit each: deliberate
       ignore stays, needless goes; all 6 targets checked.
