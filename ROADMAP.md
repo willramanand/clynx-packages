@@ -25,32 +25,29 @@ weft, std gaps.
 - [ ] L0.3 Linux CI (was G0.4): GitHub workflow, Linux x64 Release + Fast shards on push; clang pin → accepted
       patch range (review used 23.1.8 vs pinned 23.1.6 via override). macOS job later.
 
-**L1 — trust the build (review priority 1)**
-- [ ] L1.1 Build identity covers every semantic input. Today `CRUX_IDENTITY_INPUTS` globs `src/*`, lowering,
-      codegen only → misses `compiler/src/**/*.cx` (Clynx frontend), `src/frontend_cx/*`, `runtime/{cpu.c,
-      os_random.c,math.cpp}`. Stale daemon / cache reuse risk. Fix: derive the list from the CMake targets'
-      real `SOURCES` (+ frontend .cx closure + bridge schema + generated tables + enabled features), never a
-      hand glob; two IDs: bootstrap ID (cruxc0) + final ID baked into a tiny final-link object (no cycle).
-      Tests: completeness test (every source of every compiler target ∈ list), frontend-only edit changes ID,
-      daemon rejects mismatched ID, warm == clean build.
-- [ ] L1.2 Receiver field-view divergence: Clynx borrow checker (`compiler/src/borrow`) reports E0202 on valid
-      `w.emit(&w.chunks)` (method writes only `events`); C++ path accepts. Cause: resolved receiver view
-      (defining module + projected field paths) not carried across the bridge. Fix: carry it; diff structured
-      loan sets, not message text. Tests: valid + invalid receiver, cross-module with / without published view,
-      cached caller whose callee changes its view, pg `conn.cx` write_all_nonblocking case; clean = incremental =
-      LSP.
-- [ ] L1.3 Diagnostic code registry: one table (`diagnostic_index.inc`) = only source of codes; test fails on a
-      code used in src / compiler / docs but not registered, or registered twice. Reserve async v2 codes there
-      (async.md proposes E0210 = taken by destructor errors → renumber).
+- [ ] L0.4 Retire the Clynx frontend (user 2026-12-11: one frontend, C++; self-hosting = very long-term goal).
+      Tag `frontend-cx-final` (pushed) first. Remove `compiler/` (81k lines .cx), `src/frontend_cx/` (11.7k bridge),
+      `cruxc0` bootstrap stage, `--frontend` selection, frontend-diff / frontend-cx tests + scripts, internal shadow
+      dumps that only served parity, docs that describe the self-hosted path. C++ lexer / parser / checker /
+      borrow = only path. Keep as C++ regression tests every Clynx-side case that caught a real bug + the review
+      receiver probes (`w.emit(&w.chunks)` OK, `self.chunks +=` → E0202, pg `conn.cx` ~2532 shape, cross-module).
+      Gate: full Windows suite no new failures vs L0.1 baseline; build time of the compiler measured before/after.
 
-**L2 — one semantics, two frontends (review priority 2)**
-- [ ] L2.1 Diff triage tool: group frontend-diff output (233 type, 12 borrow, 7,440 unsupported obs.) by smallest
-      responsible declaration + class (wrong verdict / missing fact / unsupported construct / span / serialization).
-      Output = table in `docs/architecture/frontend-parity.md`; each family → minimized test + owner.
-- [ ] L2.2 Fix families one at a time, verdict bugs first (L1.2 = first family). Count which path actually ran
-      per build (`frontend_path` stat) → parity % tracked; no authority switch on exit-code parity.
-- [ ] L2.3 Feature manifest (`features.toml`): each language feature → parser, both checkers, bridge, snapshot,
-      LSP, lowering, diagnostics, tests. Test: new feature row without both-checker tests fails. Same file feeds L6.1.
+**L1 — trust the build (review priority 1)**
+- [ ] L1.1 Build identity covers every semantic input (single compiler after L0.4 → one ID, no bootstrap ID).
+      Today `CRUX_IDENTITY_INPUTS` hand-globs (non-recursive) `src/*`, lowering, codegen → misses runtime
+      `cpu.c` / `os_random.c` / `math.cpp`, `*.inc`, `src/doc|lsp|bind_c`. Fix: derive from the CMake targets'
+      real `SOURCES` + include closure (ninja `-t inputs` completeness test), embedded runtime + scripts that shape
+      output, build settings. Tests: completeness, source edit changes ID, daemon rejects mismatched ID,
+      warm == clean. Builder survey done (branch `fix/l11-build-identity`, 0 commits) → redo plan for one compiler.
+- [ ] L1.2 → dropped with L0.4 (Clynx-only bug); its probes become C++ regression tests in L0.4.
+- [ ] L1.3 Diagnostic code registry: one table (`diagnostic_index.inc`) = only source of codes; test fails on a
+      code used in src / docs but not registered, or registered twice. Reserve async v2 codes there
+      (E0210 taken by destructor errors → pin errors use E0211; reserve E0211, E0865, E0922, E0923).
+
+**L2 — feature manifest (two-frontend parity work dropped with L0.4)**
+- [ ] L2.3 Feature manifest (`features.toml`): each language feature → parser, checker, borrow, snapshot, LSP,
+      lowering, diagnostics, tests. Test: a feature row without positive + negative tests fails. Feeds L6.1.
 
 **L3 — borrow checker precision**
 - [ ] L3.1 (was G0.6) `&mut` method call through a `&mut` field of `&mut Self` ref struct → E0902. Fix: implicit
@@ -170,9 +167,12 @@ Then G5.1 server (std) resumes.
 - [ ] L11.4 Proof: run the pack on clynx-packages first, then veyl → rhift → vortex-crux (ProjectThoth if user
       adds it); each run's misses fix the guide / fix-its before the next repo.
 
+**L-SH — self-hosting (very long term, user 2026-12-11):** one deliberate port of the C++ frontend to Clynx
+after the language is frozen (spec stable, L phase done); start from tag `frontend-cx-final` for reuse. Not before.
+
 **Disagree with review:** (a) move HTTP out of std → no: user decision = one async server in std (Go / .NET norm);
-fix cost via L5 so unused std costs nothing. SQL already splitting (warp). (b) "postpone self-hosting" → agree
-for authority switch; Clynx frontend work continues only through L2 parity. (c) split `panic.c` → low value,
+fix cost via L5 so unused std costs nothing. SQL already splitting (warp). (b) self-hosting → went further: Clynx frontend
+retired (L0.4), self-hosting very long term. (c) split `panic.c` → low value,
 backlog.
 
 **Order:** L0 → L1 (L1.1 ∥ L1.2) → L2.1 + L4.1 (measure) → L3 ∥ L4.2–4.4 → L5 → L7 → L10; L6 / L8 / L9 fill the
