@@ -96,7 +96,7 @@ struct TrackedField impl binding::BindField {
 
 drop fn TrackedField(self: &mut TrackedField) {
     if let c = &self.counter {
-        discard c.get().drops.fetch_add_wrapping_explicit(1, .acq_rel);
+        c.get().drops.fetch_add_wrapping_explicit(1, .acq_rel);
     }
 }
 
@@ -316,10 +316,10 @@ pub fn DupFormSourceCtrl.ep(self: &Self, ctx: &mut RequestContext, inp: DupFormS
 
 fn test_unified_binding_sources() {
     var srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
-        discard hb.services().add_singleton_instance<RequestTagService>(
+        hb.services().add_singleton_instance<RequestTagService>(
             RequestTagService { env_name: String.from("staging") }
         );
-        discard hb.add_controller<BindCtrl>();
+        hb.add_controller<BindCtrl>();
     }).start() {
         ok(s) => move s,
         err(_) => { assert(false, "BindCtrl failed"); return; },
@@ -334,7 +334,7 @@ fn test_unified_binding_sources() {
         .cookie("sid", "sess-9")
         .json(&BodyPayload { name: String.from("widget"), code: String.from("abc-123") })
         .send();
-    discard r.assert_ok()
+    r.assert_ok()
         .assert_text("id=42,limit=10,tags=2,hdr=cli-v2,sid=sess-9,env=staging,name=widget,code=abc-123");
 
     // 2. Multi-field validation accumulation (422) from JsonBody + @Range Query
@@ -342,7 +342,7 @@ fn test_unified_binding_sources() {
         .query("limit", "999")
         .json(&BodyPayload { name: String.from("  "), code: String.from("INVALID!") })
         .send();
-    discard bad.assert_problem(422, "Validation failed")
+    bad.assert_problem(422, "Validation failed")
         .assert_validation_error("id")
         .assert_validation_error("limit");
 
@@ -350,7 +350,7 @@ fn test_unified_binding_sources() {
     let bad_body = cli.post("/bind/all/7")
         .json(&BodyPayload { name: String.from("  "), code: String.from("BAD!") })
         .send();
-    discard bad_body.assert_problem(422, "Validation failed")
+    bad_body.assert_problem(422, "Validation failed")
         .assert_validation_error("name")
         .assert_validation_error("code");
 
@@ -359,40 +359,40 @@ fn test_unified_binding_sources() {
     fields.push(QueryParam { key: String.from("username"), value: String.from("alice") });
     fields.push(QueryParam { key: String.from("remember_me"), value: String.from("true") });
     let fr = cli.post("/bind/form").form(fields.as_slice()).send();
-    discard fr.assert_ok().assert_text("user=alice,rem=true,w=1.5");
+    fr.assert_ok().assert_text("user=alice,rem=true,w=1.5");
 
     let empty_form = ArrayList<QueryParam>.new();
     let missing_form = cli.post("/bind/form").form(empty_form.as_slice()).send();
-    discard missing_form.assert_problem(422, "Validation failed")
+    missing_form.assert_problem(422, "Validation failed")
         .assert_validation_error("username");
 
     // 5. MultipartForm binding + traversal filename sanitization
     let mp = "--b9\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"../../etc/passwd\"\r\nContent-Type: text/plain\r\n\r\nhello!\r\n--b9--\r\n";
     let mpr = cli.post("/bind/multipart").multipart_bytes("b9", mp.bytes()).send();
-    discard mpr.assert_ok().assert_text("file=passwd,size=6");
+    mpr.assert_ok().assert_text("file=passwd,size=6");
 
     // 6. Streaming bounded with_multipart: within cap -> 200; exceeding cap -> 413
     let small_mp = "--s1\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.txt\"\r\n\r\n12345\r\n--s1--\r\n";
-    discard cli.post("/bind/stream-mp").multipart_bytes("s1", small_mp.bytes()).send()
+    cli.post("/bind/stream-mp").multipart_bytes("s1", small_mp.bytes()).send()
         .assert_ok().assert_text("ok:5");
 
     let big_mp = "--s1\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.txt\"\r\n\r\n01234567890123456789\r\n--s1--\r\n";
     let r413 = cli.post("/bind/stream-mp").multipart_bytes("s1", big_mp.bytes()).send();
-    discard r413.assert_problem(413, "Payload Too Large");
+    r413.assert_problem(413, "Payload Too Large");
 
     // 7. fatal_err (415) MUST take precedence even when route/query errs is non-empty
     let r415_over_errs = cli.post("/bind/all/not-int").text("plain-not-json").send();
-    discard r415_over_errs.assert_status(415);
+    r415_over_errs.assert_status(415);
 
     // 8. @FromForm @Required + @DefaultStr honors default when omitted
     let form_def = cli.post("/bind/form-default-req").form(empty_form.as_slice()).send();
-    discard form_def.assert_ok().assert_text("nick=guest");
+    form_def.assert_ok().assert_text("nick=guest");
 
     // 9. Invalid multipart filenames (empty / traversal-only "..") MUST reject with 400 (not fall through as text)
     let empty_fn_mp = "--b9\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"\"\r\n\r\nhi\r\n--b9--\r\n";
-    discard cli.post("/bind/multipart").multipart_bytes("b9", empty_fn_mp.bytes()).send().assert_status(400);
+    cli.post("/bind/multipart").multipart_bytes("b9", empty_fn_mp.bytes()).send().assert_status(400);
     let dotdot_fn_mp = "--b9\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"..\"\r\n\r\nhi\r\n--b9--\r\n";
-    discard cli.post("/bind/multipart").multipart_bytes("b9", dotdot_fn_mp.bytes()).send().assert_status(400);
+    cli.post("/bind/multipart").multipart_bytes("b9", dotdot_fn_mp.bytes()).send().assert_status(400);
 }
 
 fn run_bind_v2<T: binding::BindFromRequest>(
@@ -445,35 +445,35 @@ fn test_partial_init_drop_rollback() {
 
 fn test_startup_binding_rejects() {
     match TestServer.configure(fn(hb: &mut HostBuilder) {
-        discard hb.add_controller<BadRegexCtrl>();
+        hb.add_controller<BadRegexCtrl>();
     }).start() {
         ok(_) => { assert(false, "expected ConfigError for invalid @Pattern regex"); },
         err(ce) => { discard move ce; },
     }
 
     match TestServer.configure(fn(hb: &mut HostBuilder) {
-        discard hb.add_controller<DualBodyCtrl>();
+        hb.add_controller<DualBodyCtrl>();
     }).start() {
         ok(_) => { assert(false, "expected ConfigError for multiple body consumers"); },
         err(ce) => { discard move ce; },
     }
 
     match TestServer.configure(fn(hb: &mut HostBuilder) {
-        discard hb.add_controller<MissingRouteParamCtrl>();
+        hb.add_controller<MissingRouteParamCtrl>();
     }).start() {
         ok(_) => { assert(false, "expected ConfigError for missing route param"); },
         err(ce) => { discard move ce; },
     }
 
     match TestServer.configure(fn(hb: &mut HostBuilder) {
-        discard hb.add_controller<BadRegexBodyCtrl>();
+        hb.add_controller<BadRegexBodyCtrl>();
     }).start() {
         ok(_) => { assert(false, "expected ConfigError for invalid @Pattern inside JsonBody"); },
         err(ce) => { discard move ce; },
     }
 
     match TestServer.configure(fn(hb: &mut HostBuilder) {
-        discard hb.add_controller<DupFormSourceCtrl>();
+        hb.add_controller<DupFormSourceCtrl>();
     }).start() {
         ok(_) => { assert(false, "expected ConfigError for duplicate @FromForm + @FromFormAs"); },
         err(ce) => { discard move ce; },

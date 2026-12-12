@@ -170,7 +170,7 @@ fn check_stalled_handshake_cancel(): bool {
                 err(_) => { return false; },
             };
             // Hold socket open silently until test releases
-            discard rel_ctx.wait(ms(4000));
+            rel_ctx.wait(ms(4000));
             discard move conn;
             return true;
         }

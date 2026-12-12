@@ -334,7 +334,7 @@ pub fn build_injected<T: meta::Record>(scope: &ServiceScope): T fails ConfigErro
     );
     var total_fields: usize = 0;
     const for <F: InjectField>(f in meta::fields<T>()) {
-        discard f.index();
+        f.index();
         total_fields += 1;
     }
 
@@ -585,7 +585,7 @@ fn ServiceProvider.ensure_singleton_built(self: &Self, desc_idx: usize): void fa
     var should_build = false;
     {
         var g = st.build_mu.lock();
-        discard g.get_mut();
+        g.get_mut();
         let cur = slot.state.load_explicit(.acquire);
         if (cur == SLOT_BUILT) {
             return ok();
@@ -615,14 +615,14 @@ fn ServiceProvider.ensure_singleton_built(self: &Self, desc_idx: usize): void fa
             },
             err(e) => {
                 var g = st.build_mu.lock();
-                discard g.get_mut();
+                g.get_mut();
                 slot.state.store_explicit(SLOT_UNBUILT, .release);
                 return err(move e);
             },
         }
     } else {
         var g = st.build_mu.lock();
-        discard g.get_mut();
+        g.get_mut();
         slot.state.store_explicit(SLOT_UNBUILT, .release);
         return err(
             ConfigError.of(
@@ -647,7 +647,7 @@ fn ServiceProvider.ensure_singleton_built(self: &Self, desc_idx: usize): void fa
             og.get_mut().push(desc_idx);
         }
         var g = st.build_mu.lock();
-        discard g.get_mut();
+        g.get_mut();
         slot.state.store_explicit(SLOT_BUILT, .release);
         return ok();
     }
@@ -807,7 +807,7 @@ fn remove_visiting(list: &mut ArrayList<TypeId>, tid: TypeId) {
     var i: usize = 0;
     while (i < list.len()) {
         if (list[i] == tid) {
-            discard list.swap_remove(i);
+            list.swap_remove(i);
             return;
         }
         i += 1;
@@ -1238,7 +1238,7 @@ fn ServiceCollection.upsert_descriptor(
     } else {
         let idx = self.descriptors.len();
         self.descriptors.push(move desc);
-        discard self.type_index.insert(tid, idx);
+        self.type_index.insert(tid, idx);
         result = idx;
     }
     return result;
@@ -1263,7 +1263,7 @@ fn ServiceCollection.register_shared_aliases<T>(
         transient_factory: null,
         options_wrapper: false,
     };
-    discard self.upsert_descriptor(move arc_desc, skip_if_present, overwrite);
+    self.upsert_descriptor(move arc_desc, skip_if_present, overwrite);
 
     let _opt_cap: u8 = 0;
     let opt_fac: TransientFactoryFn = new fn [move _opt_cap](scope: &ServiceScope): Result<u8*, ConfigError> {
@@ -1283,7 +1283,7 @@ fn ServiceCollection.register_shared_aliases<T>(
         transient_factory: move opt_fac,
         options_wrapper: true,
     };
-    discard self.upsert_descriptor(move opt_desc, skip_if_present, overwrite);
+    self.upsert_descriptor(move opt_desc, skip_if_present, overwrite);
 }
 
 fn ServiceCollection.add_singleton_boxed<T: Share + Transfer>(
@@ -1308,8 +1308,8 @@ fn ServiceCollection.add_singleton_boxed<T: Share + Transfer>(
     if (overwrite) {
         let arc_tid = reflect::type_id<AtomicShared<T>>();
         let opt_tid = reflect::type_id<Options<T>>();
-        discard self.type_index.remove(&arc_tid);
-        discard self.type_index.remove(&opt_tid);
+        self.type_index.remove(&arc_tid);
+        self.type_index.remove(&opt_tid);
     }
     let idx_opt = self.upsert_descriptor(move desc, skip_if_present, overwrite);
     if (idx_opt != null || overwrite) {
@@ -1340,8 +1340,8 @@ fn ServiceCollection.add_scoped_boxed<T>(
     if (overwrite) {
         let arc_tid = reflect::type_id<AtomicShared<T>>();
         let opt_tid = reflect::type_id<Options<T>>();
-        discard self.type_index.remove(&arc_tid);
-        discard self.type_index.remove(&opt_tid);
+        self.type_index.remove(&arc_tid);
+        self.type_index.remove(&opt_tid);
     }
     let idx_opt = self.upsert_descriptor(move desc, skip_if_present, overwrite);
     if (idx_opt != null || overwrite) {
@@ -1372,8 +1372,8 @@ fn ServiceCollection.add_transient_boxed<T>(
     if (overwrite) {
         let arc_tid = reflect::type_id<AtomicShared<T>>();
         let opt_tid = reflect::type_id<Options<T>>();
-        discard self.type_index.remove(&arc_tid);
-        discard self.type_index.remove(&opt_tid);
+        self.type_index.remove(&arc_tid);
+        self.type_index.remove(&opt_tid);
     }
     let idx_opt = self.upsert_descriptor(move desc, skip_if_present, overwrite);
     return ServiceReg { col: move self, node_idx: idx_opt };

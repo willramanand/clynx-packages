@@ -125,12 +125,12 @@ pub fn TkCtrl.echo_cookies(self: &Self, ctx: &mut RequestContext, inp: CookieVie
 }
 
 fn configure_tk(hb: &mut HostBuilder) {
-    discard hb.add_toml_str("[tk]\nbanner = \"base\"\nmax_items = 5\n", "base.toml")
+    hb.add_toml_str("[tk]\nbanner = \"base\"\nmax_items = 5\n", "base.toml")
         .configure<TkSettings>();
-    discard hb.services().add_singleton_instance<GreetService>(
+    hb.services().add_singleton_instance<GreetService>(
         GreetService { label: String.from("prod") }
     );
-    discard hb.add_controller<TkCtrl>();
+    hb.add_controller<TkCtrl>();
 }
 
 fn test_overrides_and_rfc6265_cookie_jar() {
@@ -149,7 +149,7 @@ fn test_overrides_and_rfc6265_cookie_jar() {
     var cli = srv.client();
 
     let pr = cli.get("/tk/ping").send();
-    discard pr.assert_ok();
+    pr.assert_ok();
     let p = pr.assert_json<PingResult>();
     assert(p.banner.view() == "overridden");
     assert(p.max_items == 99);
@@ -157,7 +157,7 @@ fn test_overrides_and_rfc6265_cookie_jar() {
 
     // RFC 6265 CookieJar checks:
     // 1. Ingest Set-Cookie headers
-    discard cli.post("/tk/cookies/set").send().assert_ok();
+    cli.post("/tk/cookies/set").send().assert_ok();
     assert(cli.cookie("evil") == null); // Foreign Domain=evil.com rejected
     assert(cli.cookie("session") != null);
     if let hv = cli.cookie("huge") {
@@ -168,7 +168,7 @@ fn test_overrides_and_rfc6265_cookie_jar() {
 
     // 2. Plain HTTP must NOT send `Secure` cookie (`sec`), and MUST send longest-path (`/tk`) before `/`!
     let echo = cli.get("/tk/cookies/echo").send();
-    discard echo.assert_ok();
+    echo.assert_ok();
     let hdr = echo.text();
     assert(find_sv(hdr, "sec=") == null);
     assert(find_sv(hdr, "evil=") == null);
@@ -184,7 +184,7 @@ fn test_overrides_and_rfc6265_cookie_jar() {
     }
 
     // 3. Max-Age=0 evicts matching cookie
-    discard cli.post("/tk/cookies/clear").send().assert_ok();
+    cli.post("/tk/cookies/clear").send().assert_ok();
     assert(cli.cookie("session") == null);
     let echo2 = cli.get("/tk/cookies/echo").send();
     assert(find_sv(echo2.text(), "session=") == null);
@@ -202,7 +202,7 @@ fn test_live_http_mode_and_clean_drop() {
     assert(srv.base_url().starts_with("http://127.0.0.1:"));
     var cli = srv.client();
     let pr = cli.get("/tk/ping").send();
-    discard pr.assert_ok();
+    pr.assert_ok();
     let p = pr.assert_json<PingResult>();
     assert(p.label.view() == "live");
     // Implicit drop runs shutdown() cleanly without double-shutdown or hang

@@ -2476,6 +2476,6 @@ pub fn register_configured<T: meta::Record + Share + Transfer + ConfigBind>(
     services: &mut ServiceCollection
 ) fails ConfigError {
     let cfg = try snapshot.bind<T>();
-    discard services.replace_singleton_instance<T>(move cfg);
+    services.replace_singleton_instance<T>(move cfg);
     return ok();
 }

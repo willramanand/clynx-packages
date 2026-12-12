@@ -168,9 +168,9 @@ fn run_host_tests(): i32 {
     // DI cycle must fail BEFORE socket bind.
     let port2 = if let p = probe_port_available() { p } else { return 6; };
     var b_cyc = host::Host.builder();
-    discard b_cyc.services().add_scoped(fn(s: &di::ServiceScope): CycSvcA { discard s; return CycSvcA { v: 1 }; }).depends_on<CycSvcB>();
-    discard b_cyc.services().add_scoped(fn(s: &di::ServiceScope): CycSvcB { discard s; return CycSvcB { v: 2 }; }).depends_on<CycSvcA>();
-    discard b_cyc.bind_http_addr(SocketAddr.v4(127, 0, 0, 1, port2));
+    b_cyc.services().add_scoped(fn(s: &di::ServiceScope): CycSvcA { discard s; return CycSvcA { v: 1 }; }).depends_on<CycSvcB>();
+    b_cyc.services().add_scoped(fn(s: &di::ServiceScope): CycSvcB { discard s; return CycSvcB { v: 2 }; }).depends_on<CycSvcA>();
+    b_cyc.bind_http_addr(SocketAddr.v4(127, 0, 0, 1, port2));
     match b_cyc.build() {
         ok(_) => { return 7; },
         err(e) => { if (e.kind != .dependency_cycle) { return 8; } },
@@ -180,7 +180,7 @@ fn run_host_tests(): i32 {
     // Controller @Path mismatch must fail BEFORE socket bind (D7).
     let port3 = if let p = probe_port_available() { p } else { return 10; };
     var b_route = host::Host.builder();
-    discard b_route.services().add_singleton_instance<SingletonHits>(SingletonHits { count: Atomic<i64>.new(0) });
+    b_route.services().add_singleton_instance<SingletonHits>(SingletonHits { count: Atomic<i64>.new(0) });
     discard b_route
         .add_controller<BadRouteCtrl>()
         .bind_http_addr(SocketAddr.v4(127, 0, 0, 1, port3));
@@ -197,7 +197,7 @@ fn run_host_tests(): i32 {
     let r2 = rb_events.clone();
     let r2s = rb_events.clone();
     var b_rb = host::Host.builder();
-    discard b_rb.add_lifecycle(
+    b_rb.add_lifecycle(
         host::LifecycleHook {
             name: String.from("h1"),
             start: new fn [move r1](sp: &di::ServiceProvider, ctx: &Context): Result<void, weft::ConfigError> {
@@ -254,8 +254,8 @@ fn run_host_tests(): i32 {
         .configure_validated<HostCfg>()
         .with_drain_timeout(Duration.from_millis(2000))
         .bind_http("127.0.0.1:0");
-    discard hb.services().add_singleton_instance<SingletonHits>(SingletonHits { count: Atomic<i64>.new(0) });
-    discard hb.services().add_scoped(fn [move sc_cnt](scope: &di::ServiceScope): ScopedStamp {
+    hb.services().add_singleton_instance<SingletonHits>(SingletonHits { count: Atomic<i64>.new(0) });
+    hb.services().add_scoped(fn [move sc_cnt](scope: &di::ServiceScope): ScopedStamp {
         discard scope;
         let v = sc_cnt.get().fetch_add_wrapping_explicit(1, .acq_rel) + 1;
         return ScopedStamp { seq: v };
@@ -376,12 +376,12 @@ fn run_host_tests(): i32 {
         .bind_http("127.0.0.1:0")
         .on_start("pre_s", fn [move ph_s](sp: &di::ServiceProvider, ctx: &Context): Result<void, weft::ConfigError> {
             discard sp; discard ctx;
-            discard ph_s.get().fetch_add_wrapping_explicit(1, .acq_rel);
+            ph_s.get().fetch_add_wrapping_explicit(1, .acq_rel);
             return ok();
         })
         .on_stop("pre_t", fn [move ph_t](sp: &di::ServiceProvider, ctx: &Context) {
             discard sp; discard ctx;
-            discard ph_t.get().fetch_add_wrapping_explicit(10, .acq_rel);
+            ph_t.get().fetch_add_wrapping_explicit(10, .acq_rel);
         });
     var host_pre = match hb_pre.build() { ok(built) => move built, err(_) => { return 43; } };
     let pre_src = CancelSource.new();

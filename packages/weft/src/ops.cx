@@ -294,12 +294,12 @@ pub fn OpsMetrics.clone(self: &Self): Self {
 
 /// Counts one open WebSocket connection (published by `observe_gauges`).
 pub fn OpsMetrics.ws_opened(self: &Self) {
-    discard self.ws_active_connections.get().fetch_add_wrapping_explicit(1, .acq_rel);
+    self.ws_active_connections.get().fetch_add_wrapping_explicit(1, .acq_rel);
 }
 
 /// Counts one closed WebSocket connection (published by `observe_gauges`).
 pub fn OpsMetrics.ws_closed(self: &Self) {
-    discard self.ws_active_connections.get().fetch_sub_wrapping_explicit(1, .acq_rel);
+    self.ws_active_connections.get().fetch_sub_wrapping_explicit(1, .acq_rel);
 }
 
 /// Publishes the current `active_requests` / `ws_active_connections` counts to their gauges.
@@ -427,7 +427,7 @@ fn run_ops_middleware(
 
     if (cfg.metrics_enabled) {
         // Gauge published at scrape time (`observe_gauges`), never per request.
-        discard metrics.active_requests.get().fetch_add_wrapping_explicit(1, .acq_rel);
+        metrics.active_requests.get().fetch_add_wrapping_explicit(1, .acq_rel);
     }
 
     let t0 = Instant.now();
@@ -437,7 +437,7 @@ fn run_ops_middleware(
     let status_code = resp.status.code;
 
     if (cfg.metrics_enabled) {
-        discard metrics.active_requests.get().fetch_sub_wrapping_explicit(1, .acq_rel);
+        metrics.active_requests.get().fetch_sub_wrapping_explicit(1, .acq_rel);
         // OTel semconv http.server.request.duration: seconds, bounded label set.
         // Unknown methods collapse to "_OTHER" so arbitrary verbs cannot mint series.
         let metric_method = if (method_label == "OTHER") { "_OTHER" } else { method_label };
@@ -1011,7 +1011,7 @@ fn atomic_f64_add(a: &Atomic<u64>, delta: f64) {
 fn PromSeries.record(self: &Self, bounds: &ArrayList<f64>, value: metric::MetricValue) {
     match value {
         .counter_u64 { delta } => {
-            discard self.count.fetch_add_wrapping_explicit(delta, .relaxed);
+            self.count.fetch_add_wrapping_explicit(delta, .relaxed);
         },
         .counter_f64 { delta } => {
             // A NaN delta would poison the running total forever.
@@ -1119,7 +1119,7 @@ fn PromStoreInner.ensure_family(self: &mut Self, info: &metric::InstrumentInfo):
             ArrayList<f64>.new()
         };
         fam_idx = self.families.len();
-        discard self.by_name.insert(String.from(name.view()), fam_idx);
+        self.by_name.insert(String.from(name.view()), fam_idx);
         self.families.push(
             PromFamily {
                 name: move name,
@@ -1160,7 +1160,7 @@ fn PromStoreInner.ensure_series(self: &mut Self, fi: usize, key: String): usize 
     if (self.total_series < self.max_series) {
         let fam = &mut self.families[fi];
         let si = fam.series.len();
-        discard fam.index.insert(String.from(key.view()), si);
+        fam.index.insert(String.from(key.view()), si);
         fam.series.push(PromSeries.new(move key, slots));
         self.total_series += 1;
         return si;
@@ -1867,7 +1867,7 @@ fn wait_check(
     let hook = d.on_done(fn [move wake](_r: ContextReason) {
         wake.cancel();
     });
-    discard waker.context().wait(limit);
+    waker.context().wait(limit);
     discard move hook;
     if (d.is_done()) {
         var g = chk.state.get().lock();
@@ -2094,7 +2094,7 @@ bench "on_metric histogram 3 tags 16 routes" (b: &mut test::Bencher) {
         store.on_metric(hist.info(), metric::MetricValue.histogram_f64 { value: 0.0042 }, tags[..]);
         i += 1;
     }
-    discard hint::black_box(store.series_count());
+    hint::black_box(store.series_count());
 }
 
 bench "on_metric gauge no tags" (b: &mut test::Bencher) {
@@ -2107,5 +2107,5 @@ bench "on_metric gauge no tags" (b: &mut test::Bencher) {
         store.on_metric(g.info(), metric::MetricValue.gauge_i64 { value: v }, empty[..]);
         v += 1;
     }
-    discard hint::black_box(store.series_count());
+    hint::black_box(store.series_count());
 }

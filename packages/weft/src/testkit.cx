@@ -281,7 +281,7 @@ pub fn TestHostBuilder.host_builder(self: &mut Self): &mut HostBuilder from self
 /// Adds a highest-precedence inline TOML configuration layer overriding previous TOML sources.
 pub fn TestHostBuilder.override_toml(self: Self, toml: StringView): Self {
     var next = move self;
-    discard next.inner.add_toml_str(toml, "test-override.toml");
+    next.inner.add_toml_str(toml, "test-override.toml");
     return move next;
 }
 
@@ -292,14 +292,14 @@ pub fn TestHostBuilder.override_env(
     pairs: Slice<(String, String)>
 ): Self {
     var next = move self;
-    discard next.inner.add_env_pairs(prefix, pairs);
+    next.inner.add_env_pairs(prefix, pairs);
     return move next;
 }
 
 /// Replaces a singleton registration with a pre-built instance `inst`.
 pub fn TestHostBuilder.replace_singleton_instance<T: Share + Transfer>(self: Self, inst: T): Self {
     var next = move self;
-    discard next.inner.services().replace_singleton_instance<T>(move inst);
+    next.inner.services().replace_singleton_instance<T>(move inst);
     return move next;
 }
 
@@ -309,7 +309,7 @@ pub fn TestHostBuilder.replace_singleton<T: Share + Transfer, F: Fn(&ServiceProv
     f: F
 ): Self {
     var next = move self;
-    discard next.inner.services().replace_singleton<T, F>(move f);
+    next.inner.services().replace_singleton<T, F>(move f);
     return move next;
 }
 
@@ -319,7 +319,7 @@ pub fn TestHostBuilder.replace_scoped<T, F: Fn(&ServiceScope): T + Share + Trans
     f: F
 ): Self {
     var next = move self;
-    discard next.inner.services().replace_scoped<T, F>(move f);
+    next.inner.services().replace_scoped<T, F>(move f);
     return move next;
 }
 
@@ -330,7 +330,7 @@ pub fn TestHostBuilder.replace_scoped<T, F: Fn(&ServiceScope): T + Share + Trans
 pub fn TestHostBuilder.start(self: Self): TestServer fails ConfigError {
     var next = move self;
     if (next.mode == .live_http && !next.inner.has_listeners()) {
-        discard next.inner.bind_http(next.live_addr.view());
+        next.inner.bind_http(next.live_addr.view());
     }
     var built = try next.inner.build();
     let sp = built.service_provider_clone();
@@ -498,7 +498,7 @@ fn CookieJar.remove_expired(self: &mut Self, now_secs: i64) {
             }
         }
         if (expired) {
-            discard self.entries.remove(i);
+            self.entries.remove(i);
         } else {
             i += 1;
         }
@@ -545,7 +545,7 @@ fn CookieJar.upsert_or_delete(
 
     if (delete_now) {
         if let found = idx {
-            discard self.entries.remove(found);
+            self.entries.remove(found);
         }
         return;
     }
@@ -1253,8 +1253,8 @@ pub fn TestResponse.assert_json<T: Decode>(self: &Self): T {
 
 /// Asserts RFC 9457 `application/problem+json` response with `status` and `title` containing `title_substr`.
 pub fn TestResponse.assert_problem(self: &Self, status: u16, title_substr: StringView): &Self from self {
-    discard self.assert_status(status);
-    discard self.assert_content_type("application/problem+json");
+    self.assert_status(status);
+    self.assert_content_type("application/problem+json");
     let opts = JsonOptions.new();
     let document = match doc::parse_bytes(self.body.as_slice(), &opts) {
         ok(d) => move d,
@@ -1279,7 +1279,7 @@ pub fn TestResponse.assert_problem(self: &Self, status: u16, title_substr: Strin
 
 /// Asserts that an RFC 9457 validation response includes field failure `field` in `"errors"` or `"errorDetails"`.
 pub fn TestResponse.assert_validation_error(self: &Self, field: StringView): &Self from self {
-    discard self.assert_content_type("application/problem+json");
+    self.assert_content_type("application/problem+json");
     let opts = JsonOptions.new();
     let document = match doc::parse_bytes(self.body.as_slice(), &opts) {
         ok(d) => move d,

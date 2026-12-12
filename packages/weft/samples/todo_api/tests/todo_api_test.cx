@@ -65,24 +65,24 @@ fn test_crud_behind_api_key() {
     // D11: every write route without a key -> 401 + challenge before binding; a wrong key -> 401;
     // reads stay anonymous. One request per write route, so dropping any RequireRole fails here.
     let unauth = client.post("/api/v1/todos").json(&new_todo("Milk", "milk")).send();
-    discard unauth.assert_problem(401, "Unauthorized").assert_header_contains("WWW-Authenticate", "ApiKey");
+    unauth.assert_problem(401, "Unauthorized").assert_header_contains("WWW-Authenticate", "ApiKey");
     let unauth_put = client.put("/api/v1/todos/1")
         .json(&UpdateTodoDto { title: String.from("Nope"), priority: String.from("low"), completed: true })
         .send();
-    discard unauth_put.assert_problem(401, "Unauthorized").assert_header_contains("WWW-Authenticate", "ApiKey");
+    unauth_put.assert_problem(401, "Unauthorized").assert_header_contains("WWW-Authenticate", "ApiKey");
     let unauth_del = client.delete("/api/v1/todos/1").send();
-    discard unauth_del.assert_problem(401, "Unauthorized").assert_header_contains("WWW-Authenticate", "ApiKey");
+    unauth_del.assert_problem(401, "Unauthorized").assert_header_contains("WWW-Authenticate", "ApiKey");
     let unauth_mp = "--b123\r\nContent-Disposition: form-data; name=\"file\"; filename=\"x.txt\"\r\nContent-Type: text/plain\r\n\r\nx\r\n--b123--\r\n";
     let unauth_up = client.post("/api/v1/todos/1/attachment").multipart_bytes("b123", unauth_mp.bytes()).send();
-    discard unauth_up.assert_problem(401, "Unauthorized").assert_header_contains("WWW-Authenticate", "ApiKey");
+    unauth_up.assert_problem(401, "Unauthorized").assert_header_contains("WWW-Authenticate", "ApiKey");
     let wrong = client.post("/api/v1/todos")
         .header("X-API-Key", "not-the-key-0123456789")
         .json(&new_todo("Milk", "milk"))
         .send();
-    discard wrong.assert_problem(401, "Unauthorized");
-    discard client.get("/api/v1/todos/1").send().assert_ok();
+    wrong.assert_problem(401, "Unauthorized");
+    client.get("/api/v1/todos/1").send().assert_ok();
 
-    discard client.with_default_header("X-API-Key", TEST_KEY);
+    client.with_default_header("X-API-Key", TEST_KEY);
 
     // Validation accumulates every invalid field as RFC 9457 ProblemDetails (D5 + D6).
     let bad = client.post("/api/v1/todos")
@@ -92,13 +92,13 @@ fn test_crud_behind_api_key() {
             slug: String.from("Bad Slug!"),
         })
         .send();
-    discard bad.assert_problem(422, "Validation failed")
+    bad.assert_problem(422, "Validation failed")
         .assert_validation_error("title")
         .assert_validation_error("priority")
         .assert_validation_error("slug");
 
     let created_resp = client.post("/api/v1/todos").json(&new_todo("Ship weft M3", "ship-weft-m3")).send();
-    discard created_resp.assert_created()
+    created_resp.assert_created()
         .assert_header("Location", "/api/v1/todos/2")
         .assert_header_contains("X-Api-Route", "/api/v1/todos");
     let created = created_resp.assert_json<Todo>();
@@ -110,32 +110,32 @@ fn test_crud_behind_api_key() {
         .header("Authorization", "ApiKey test-only-key-0123456789")
         .json(&new_todo("Alt header", "alt-header"))
         .send();
-    discard alt.assert_created();
+    alt.assert_created();
 
-    discard client.post("/api/v1/todos").json(&new_todo("Dup", "ship-weft-m3")).send().assert_problem(409, "Conflict");
-    discard client.get("/api/v1/todos/999").send().assert_problem(404, "Not Found");
+    client.post("/api/v1/todos").json(&new_todo("Dup", "ship-weft-m3")).send().assert_problem(409, "Conflict");
+    client.get("/api/v1/todos/999").send().assert_problem(404, "Not Found");
 
     // D8 negotiation.
-    discard client.get("/api/v1/todos")
+    client.get("/api/v1/todos")
         .accept("text/plain;q=0.9, application/json;q=0.5")
         .send()
         .assert_ok()
         .assert_header_contains("Vary", "Accept")
         .assert_content_type("text/plain")
         .assert_text_contains("Ship weft M3");
-    discard client.get("/api/v1/todos")
+    client.get("/api/v1/todos")
         .accept("application/json")
         .send()
         .assert_ok()
         .assert_header_contains("Vary", "Accept")
         .assert_content_type("application/json")
         .assert_text_contains("ship-weft-m3");
-    discard client.get("/api/v1/todos").accept("application/xml").send().assert_problem(406, "Not Acceptable");
+    client.get("/api/v1/todos").accept("application/xml").send().assert_problem(406, "Not Acceptable");
 
     let upd = client.put("/api/v1/todos/2")
         .json(&UpdateTodoDto { title: String.from("Shipped weft M3"), priority: String.from("high"), completed: true })
         .send();
-    discard upd.assert_ok();
+    upd.assert_ok();
     let updated = upd.assert_json<Todo>();
     check(updated.completed, "update: completed");
     check(updated.title.view() == "Shipped weft M3", "update: title");
@@ -143,12 +143,12 @@ fn test_crud_behind_api_key() {
     // Bounded multipart + filename sanitization (D6).
     let mp_body = "--b123\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nrelease notes\r\n--b123\r\nContent-Disposition: form-data; name=\"file\"; filename=\"../../spec/plan.txt\"\r\nContent-Type: text/plain\r\n\r\nhello multipart\r\n--b123--\r\n";
     let up = client.post("/api/v1/todos/2/attachment").multipart_bytes("b123", mp_body.bytes()).send();
-    discard up.assert_ok();
+    up.assert_ok();
     let att = up.assert_json<AttachmentInfo>();
     check(att.size == 15 && att.filename.view() == "plan.txt", "multipart: sanitized filename");
     check(att.todo_id == 2, "multipart: todo_id");
 
-    discard client.delete("/api/v1/todos/2").send().assert_no_content();
+    client.delete("/api/v1/todos/2").send().assert_no_content();
 
     match srv.services().try_resolve<AuditTrail>() {
         ok(audit) => { check(audit.count() >= 5, "scoped AuditFilter recorded entries"); },
@@ -167,12 +167,12 @@ fn test_api_key_from_config() {
         err(_) => { fail("start with env key"); return; },
     };
     var client = srv.client();
-    discard client.post("/api/v1/todos")
+    client.post("/api/v1/todos")
         .header("X-API-Key", TEST_KEY)
         .json(&new_todo("File key", "file-key"))
         .send()
         .assert_problem(401, "Unauthorized");
-    discard client.post("/api/v1/todos")
+    client.post("/api/v1/todos")
         .header("X-API-Key", "env-only-key-abcdefghijk")
         .json(&new_todo("Env key", "env-key"))
         .send()
@@ -197,7 +197,7 @@ fn test_openapi_spec_and_docs() {
     var srv = if let s = start(.in_memory, 1_700_000_000) { move s } else { fail("start"); return; };
     var client = srv.client();
     let spec = client.get("/openapi.json").send();
-    discard spec.assert_ok().assert_content_type("application/json");
+    spec.assert_ok().assert_content_type("application/json");
     match document::parse(spec.text()) {
         ok(doc) => {
             let root = doc.root();
@@ -221,7 +221,7 @@ fn test_openapi_spec_and_docs() {
         err(_) => { fail("spec: parse"); },
     }
     let docs = client.get("/docs").send();
-    discard docs.assert_ok()
+    docs.assert_ok()
         .assert_content_type("text/html")
         .assert_header_contains("Content-Security-Policy", "default-src 'none'");
 }
@@ -229,12 +229,12 @@ fn test_openapi_spec_and_docs() {
 fn test_health_and_metrics() {
     var srv = if let s = start(.in_memory, 1_700_000_000) { move s } else { fail("start"); return; };
     var client = srv.client();
-    discard client.get("/health/live").send().assert_ok();
-    discard client.get("/health/ready").send().assert_ok().assert_text_contains("healthy");
-    discard client.get("/api/v1/todos/1").send().assert_ok();
-    discard client.get("/api/v1/todos/999").send();
+    client.get("/health/live").send().assert_ok();
+    client.get("/health/ready").send().assert_ok().assert_text_contains("healthy");
+    client.get("/api/v1/todos/1").send().assert_ok();
+    client.get("/api/v1/todos/999").send();
     let m = client.get("/metrics").send();
-    discard m.assert_ok().assert_content_type("text/plain");
+    m.assert_ok().assert_content_type("text/plain");
     let body = m.text();
     check(body.contains("# TYPE http_server_request_duration_seconds histogram"), "metrics: duration histogram");
     check(body.contains("http_route=\"/api/v1/todos/{id}\""), "metrics: route template label, not raw path");
@@ -253,7 +253,7 @@ fn test_ws_origin_policy_in_memory() {
         .header("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
         .header("Sec-WebSocket-Version", "13")
         .send();
-    discard cross.assert_status(403);
+    cross.assert_status(403);
     let same = client.get("/ws/todos")
         .header("Host", "todo.local")
         .header("Origin", "http://todo.local")
@@ -262,7 +262,7 @@ fn test_ws_origin_policy_in_memory() {
         .header("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
         .header("Sec-WebSocket-Version", "13")
         .send();
-    discard same.assert_status(101);
+    same.assert_status(101);
 }
 
 fn ws_base(http_base: StringView): String {
@@ -303,7 +303,7 @@ fn poll(w: &mut websocket::WebSocket, ctx: &Context): bool {
 fn test_live_http_and_change_feed() {
     var srv = if let s = start(.live_http, 1_700_000_123) { move s } else { fail("live start"); return; };
     var client = srv.client();
-    discard client.with_default_header("X-API-Key", TEST_KEY);
+    client.with_default_header("X-API-Key", TEST_KEY);
     let url = ws_base(srv.base_url());
     let ctx = Context.timeout(Duration.from_secs(10));
 
@@ -327,11 +327,11 @@ fn test_live_http_and_change_feed() {
             return;
         },
     };
-    discard client.post("/api/v1/todos").json(&new_todo("Live item", "live-item")).send().assert_created();
+    client.post("/api/v1/todos").json(&new_todo("Live item", "live-item")).send().assert_created();
     let fetched = client.get("/api/v1/todos/2").send();
-    discard fetched.assert_ok();
+    fetched.assert_ok();
     check(fetched.assert_json<Todo>().created_at == 1_700_000_123, "live: fixed clock");
-    discard client.delete("/api/v1/todos/2").send().assert_no_content();
+    client.delete("/api/v1/todos/2").send().assert_no_content();
 
     check(poll(&mut w, &ctx), "ws: send poll");
     if let b = read_batch(&mut w, &ctx) {

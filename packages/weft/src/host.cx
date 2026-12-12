@@ -333,7 +333,7 @@ pub fn HostBuilder.configure_validated<T: meta::Record + Share + Transfer + Conf
         new fn [move _cap](snap: &ConfigSnapshot, svcs: &mut ServiceCollection): void fails ConfigError {
             discard _cap;
             let cfg = try snap.bind_validated<T>();
-            discard svcs.replace_singleton_instance<T>(move cfg);
+            svcs.replace_singleton_instance<T>(move cfg);
             return ok();
         }
     );
@@ -619,7 +619,7 @@ pub fn HostBuilder.openapi_register_schema<T: meta::Record + OpenApiSchema>(
     self.openapi_schema_hooks.push(
         new fn [move _cap](reg: &mut SchemaRegistry) {
             discard _cap;
-            discard reg.register_schema<T>();
+            reg.register_schema<T>();
         }
     );
     return move self;
@@ -633,7 +633,7 @@ pub fn HostBuilder.openapi_register_record<T: meta::Record>(self: &mut Self): &m
     self.openapi_schema_hooks.push(
         new fn [move _cap](reg: &mut SchemaRegistry) {
             discard _cap;
-            discard reg.register_record<T>();
+            reg.register_record<T>();
         }
     );
     return move self;
@@ -975,26 +975,26 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
         health_raw.set_cache_ttl(oc.health_cache_ttl);
     }
     let shared_health = AtomicShared.new(move health_raw);
-    discard self.svcs.try_add_singleton_shared<HealthRegistry>(shared_health.clone());
+    self.svcs.try_add_singleton_shared<HealthRegistry>(shared_health.clone());
 
     let csm_opt = memory::replace(&mut self.cookie_session_mgr, null);
     if let csm = &csm_opt {
-        discard self.svcs.try_add_singleton_shared<CookieSessionManager>(csm.clone());
+        self.svcs.try_add_singleton_shared<CookieSessionManager>(csm.clone());
     }
 
     var shared_auth_opt: AtomicShared<AuthRegistry>? = null;
     if let ar = memory::replace(&mut self.auth_reg, null) {
         let sa = AtomicShared.new(move ar);
-        discard self.svcs.try_add_singleton_shared<AuthRegistry>(sa.clone());
+        self.svcs.try_add_singleton_shared<AuthRegistry>(sa.clone());
         shared_auth_opt = move sa;
     }
 
     var prom_store_opt: AtomicShared<PrometheusMetricStore>? = null;
     if let oc = &self.ops_cfg {
-        discard self.svcs.try_add_singleton_instance<OpsConfig>(oc.clone());
+        self.svcs.try_add_singleton_instance<OpsConfig>(oc.clone());
         if (oc.metrics_enabled) {
             let store = AtomicShared.new(PrometheusMetricStore.new(oc.max_metric_series));
-            discard self.svcs.try_add_singleton_shared<PrometheusMetricStore>(store.clone());
+            self.svcs.try_add_singleton_shared<PrometheusMetricStore>(store.clone());
             prom_store_opt = move store;
         }
     }
@@ -1052,7 +1052,7 @@ pub fn HostBuilder.build(self: &mut Self): Host fails ConfigError {
         || self.app_inner.get_extension<AuthRegistry>() != null) {
         // Any registry (add_*_auth, or install_auth_registry / set_extension via hb.app()) gets
         // exactly one global AuthFilter; a registry without the filter would serve @Authorize open.
-        discard self.filter_reg.ensure_global<AuthFilter>(AuthFilter {});
+        self.filter_reg.ensure_global<AuthFilter>(AuthFilter {});
     } else {
         // No auth configured: without a check, an @Authorize / @Require* route would start and
         // serve unprotected (no AuthFilter). Validate against an empty registry so D7 rejects it.
@@ -1349,15 +1349,15 @@ fn serve_bound_listener(
 ): void fails ConfigError {
     match move listener {
         .http { listener: tcp } => {
-            discard App.serve_with_drain(app, &tcp, ctx, drain);
+            App.serve_with_drain(app, &tcp, ctx, drain);
             return ok();
         },
         .https { listener: tcp, tls_ctx } => {
-            discard App.serve_tls_with_drain(app, &tcp, &tls_ctx, ctx, drain);
+            App.serve_tls_with_drain(app, &tcp, &tls_ctx, ctx, drain);
             return ok();
         },
         .https_reloadable { listener: tcp, tls_holder } => {
-            discard App.serve_tls_reloadable(app, &tcp, &tls_holder, ctx, drain);
+            App.serve_tls_reloadable(app, &tcp, &tls_holder, ctx, drain);
             return ok();
         },
         .h3 { endpoint } => {
@@ -1432,13 +1432,13 @@ fn Host.run_listeners_core(self: &mut Self, ctx: &Context) fails ConfigError {
         let hr_opt: AtomicShared<HealthRegistry>? = if let hr = &self.health_reg { hr.clone() } else { null };
         match thread::Builder.new().name("weft-drain-grace").start(
             fn [move watch_ctx, move serve_wait, move serve_cancel, move stop_flag, move hr_opt, move grace](): i32 {
-                discard watch_ctx.wait(null);
+                watch_ctx.wait(null);
                 if (!stop_flag.get().load_explicit(.acquire)) {
                     if let hr = &hr_opt {
                         hr.get().mark_draining();
                     }
                     // Returns early when the listeners already stopped (serve scope cancelled).
-                    discard serve_wait.wait(grace);
+                    serve_wait.wait(grace);
                 }
                 serve_cancel.cancel();
                 return 0;
@@ -1773,7 +1773,7 @@ fn Host.stop_budget(self: &Self): Duration {
 
 test "stop_budget_sums_grace_drain_and_hook_budget" {
     var b = Host.builder();
-    discard b.with_drain_timeout(Duration.from_secs(7)).with_drain_grace(Duration.from_secs(3));
+    b.with_drain_timeout(Duration.from_secs(7)).with_drain_grace(Duration.from_secs(3));
     match b.build() {
         ok(h) => {
             assert(h.stop_budget().as_millis() == 19000, "2 s + grace 3 s + drain 7 s + hooks 7 s");

@@ -130,7 +130,7 @@ fn test_accept_parsing_bounds_and_vary() {
 
 fn test_http_negotiation_and_custom_codec() {
     var srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
-        discard hb.add_codec<ReportView, fn(&ReportView): Result<ArrayList<u8>, String>>(
+        hb.add_codec<ReportView, fn(&ReportView): Result<ArrayList<u8>, String>>(
             "text/csv",
             fn(rv: &ReportView): ArrayList<u8> fails String {
                 var line = String.from("title\n");
@@ -140,7 +140,7 @@ fn test_http_negotiation_and_custom_codec() {
                 return ok(move bytes);
             }
         );
-        discard hb.add_controller<NegCtrl>();
+        hb.add_controller<NegCtrl>();
     }).start() {
         ok(s) => move s,
         err(_) => { assert(false); return; },
@@ -150,52 +150,52 @@ fn test_http_negotiation_and_custom_codec() {
 
     // Missing Accept defaults to first supported (custom text/csv or built-in JSON)
     let def_r = cli.get("/neg/report").send();
-    discard def_r.assert_ok().assert_header_contains("Vary", "Accept");
+    def_r.assert_ok().assert_header_contains("Vary", "Accept");
 
     // Higher q selects JSON
     let json_r = cli.get("/neg/report").accept("text/plain;q=0.5, application/json;q=0.9").send();
-    discard json_r.assert_ok()
+    json_r.assert_ok()
         .assert_content_type("application/json")
         .assert_header_contains("Vary", "Accept")
         .assert_text_contains("\"title\":\"<Report & Co>\"");
 
     // text/html uses XSS-safe default_html_escape_pre
     let html_r = cli.get("/neg/report").accept("text/html").send();
-    discard html_r.assert_ok()
+    html_r.assert_ok()
         .assert_content_type("text/html")
         .assert_text("<pre>&lt;Report &amp; Co&gt;</pre>");
 
     // Custom registered text/csv codec
     let csv_r = cli.get("/neg/report").accept("text/csv").send();
-    discard csv_r.assert_ok()
+    csv_r.assert_ok()
         .assert_content_type("text/csv")
         .assert_text("title\n<Report & Co>");
 
     // +json suffix fallback maps to application/json
     let vnd_r = cli.get("/neg/report").accept("application/vnd.acme+json").send();
-    discard vnd_r.assert_ok().assert_content_type("application/json");
+    vnd_r.assert_ok().assert_content_type("application/json");
 
     // 406 Not Acceptable when unsupported or q=0
     let r406 = cli.get("/neg/report").accept("application/xml").send();
-    discard r406.assert_problem(406, "Not Acceptable")
+    r406.assert_problem(406, "Not Acceptable")
         .assert_header_contains("Vary", "Accept")
         .assert_text_contains("supported");
 
     // Malformed Accept -> 400
     let r400 = cli.get("/neg/report").accept("text/plain;q=9").send();
-    discard r400.assert_problem(400, "Invalid Accept Header");
+    r400.assert_problem(400, "Invalid Accept Header");
 
     // Varying Origin + Accept preserves both
     let origin_r = cli.get("/neg/with-origin").accept("text/plain").send();
-    discard origin_r.assert_ok().assert_header("Vary", "Accept, Origin");
+    origin_r.assert_ok().assert_header("Vary", "Accept, Origin");
 
     // Multi-byte UTF-8 over text/html and text/plain negotiation
     let utf8_html = cli.get("/neg/utf8").accept("text/html").send();
-    discard utf8_html.assert_ok()
+    utf8_html.assert_ok()
         .assert_content_type("text/html")
         .assert_text("<pre>café 日本語 &amp; &lt;tag&gt;</pre>");
     let utf8_plain = cli.get("/neg/utf8").accept("text/plain").send();
-    discard utf8_plain.assert_ok()
+    utf8_plain.assert_ok()
         .assert_content_type("text/plain")
         .assert_text("café 日本語 & <tag>");
 }

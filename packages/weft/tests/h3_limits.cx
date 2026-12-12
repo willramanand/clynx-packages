@@ -19,7 +19,7 @@ import std::time::Duration;
 import std::time::Instant;
 
 fn push_varint(dst: &mut ArrayList<u8>, v: u64) {
-    discard qpack::encode_varint(dst, v);
+    qpack::encode_varint(dst, v);
 }
 
 fn push_fill(dst: &mut ArrayList<u8>, n: usize) {

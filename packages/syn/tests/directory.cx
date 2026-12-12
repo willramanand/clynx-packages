@@ -288,10 +288,10 @@ fn newline(src: &DirectorySource, dir: &Path): i32 {
 /// Each name fails `invalid_name` on every OS, before any file system call.
 fn bad_names(src: &DirectorySource, dir: &Path): i32 {
     // Files that a bad name would reach if it were joined: `..data`, `.hidden`, `a/b`.
-    discard write(dir, ".hidden", "x".bytes());
-    discard write(dir, "..data", "x".bytes());
+    write(dir, ".hidden", "x".bytes());
+    write(dir, "..data", "x".bytes());
     discard fs::create_dir(dir.view().join("a"));
-    discard write(&dir.view().join("a"), "b", "x".bytes());
+    write(&dir.view().join("a"), "b", "x".bytes());
     let names: StringView[21] = [
         "", ".", "..", "..data", ".hidden", "a/b", "a\\b", "/etc/passwd", "../outside",
         "C:token", "tok en",
@@ -375,7 +375,7 @@ fn fifo(src: &DirectorySource, dir: &Path): i32 {
         err(_e) => {},
     }
     if (!made) {
-        discard io::println("skip: mkfifo not available");
+        io::println("skip: mkfifo not available");
         return 0;
     }
     if (!get_fails(src, "pipe", ErrorKind.untrusted)) {

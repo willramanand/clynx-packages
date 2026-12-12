@@ -1567,7 +1567,7 @@ fn insert_prefix_route(
     }
     var list = ArrayList<usize>.new();
     list.push(route_idx);
-    discard map.insert(String.from(key), move list);
+    map.insert(String.from(key), move list);
 }
 
 fn insert_indexed_route(
@@ -1581,7 +1581,7 @@ fn insert_indexed_route(
     }
     var list = ArrayList<usize>.new();
     list.push(route_idx);
-    discard map.insert(key, move list);
+    map.insert(key, move list);
 }
 
 /// Registers a route with explicit `RouteMeta`, failing immediately on invalid, duplicate, or check-rejected templates.
@@ -2109,7 +2109,7 @@ pub fn App.serve_with_drain(
 /// Runs a bounded concurrent plaintext HTTP/1.1 server loop until `ctx` is done, draining
 /// in-flight connections for up to 10 seconds.
 pub fn App.serve(app: &AtomicShared<App>, listener: &TcpListener, ctx: &Context) {
-    discard App.serve_with_drain(app, listener, ctx, Duration.from_secs(10));
+    App.serve_with_drain(app, listener, ctx, Duration.from_secs(10));
 }
 
 /// Validates routes fail-fast and runs a bounded concurrent HTTPS accept loop until `ctx` is done,
@@ -2170,7 +2170,7 @@ pub fn App.serve_tls(
     tls_ctx: &AtomicShared<ServerContext>,
     ctx: &Context
 ) {
-    discard App.serve_tls_with_drain(app, listener, tls_ctx, ctx, Duration.from_secs(10));
+    App.serve_tls_with_drain(app, listener, tls_ctx, ctx, Duration.from_secs(10));
 }
 
 /// Validates routes fail-fast and runs a bounded concurrent HTTPS accept loop reading the latest

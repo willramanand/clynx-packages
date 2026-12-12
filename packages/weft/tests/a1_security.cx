@@ -569,7 +569,7 @@ fn check_form(): bool {
 
     // End to end through @FromForm: normal -> 200, flood -> 413.
     var srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
-        discard hb.add_controller<FormCtrl>();
+        hb.add_controller<FormCtrl>();
     }).start() {
         ok(s) => move s,
         err(_) => {
@@ -592,7 +592,7 @@ fn check_form(): bool {
         hb.app().set_extension(
             weft::FormLimits { max_params: 2, max_key_bytes: 64, max_value_bytes: 64 }
         );
-        discard hb.add_controller<FormCtrl>();
+        hb.add_controller<FormCtrl>();
     }).start() {
         ok(s) => move s,
         err(_) => {
@@ -663,7 +663,7 @@ fn check_range_target(t: &RangeTarget, path: StringView, tag: StringView): bool 
     let r1 = range_get(t, path, "bytes=2-5", null);
     if (r1.status.code != 206 || !body_is(&r1, "2345") || !header_is(&r1, "Content-Range", "bytes 2-5/16")) {
         ok_all = fail(tag);
-        discard fail("range: single");
+        fail("range: single");
     }
     let r2 = range_get(t, path, "bytes=-100", null);
     if (r2.status.code != 206 || !body_is(&r2, "0123456789ABCDEF") || !header_is(
@@ -672,7 +672,7 @@ fn check_range_target(t: &RangeTarget, path: StringView, tag: StringView): bool 
         "bytes 0-15/16"
     )) {
         ok_all = fail(tag);
-        discard fail("range: oversized suffix");
+        fail("range: oversized suffix");
     }
     // Two disjoint ranges -> 206 multipart/byteranges, parts in request order.
     let r3 = range_get(t, path, "bytes=0-1, 4-5", null);
@@ -687,7 +687,7 @@ fn check_range_target(t: &RangeTarget, path: StringView, tag: StringView): bool 
     }
     if (r3.status.code != 206 || !ct_ok || r3.headers.get("Content-Range") != null) {
         ok_all = fail(tag);
-        discard fail("range: multi status / content-type");
+        fail("range: multi status / content-type");
     } else {
         var want = String.new();
         want.push_str("--");
@@ -699,8 +699,8 @@ fn check_range_target(t: &RangeTarget, path: StringView, tag: StringView): bool 
         want.push_str("--\r\n");
         if (!body_is(&r3, want.view())) {
             ok_all = fail(tag);
-            discard fail("range: multipart body");
-            discard fail(String.from_utf8_lossy(r3.body_bytes()).view());
+            fail("range: multipart body");
+            fail(String.from_utf8_lossy(r3.body_bytes()).view());
         }
     }
     // Overlapping / adjacent ranges coalesce (RFC 9110 §14.6): one part, never more bytes
@@ -708,63 +708,63 @@ fn check_range_target(t: &RangeTarget, path: StringView, tag: StringView): bool 
     let r4 = range_get(t, path, "bytes=0-5, 2-8, 9-9", null);
     if (r4.status.code != 206 || !body_is(&r4, "0123456789") || !header_is(&r4, "Content-Range", "bytes 0-9/16")) {
         ok_all = fail(tag);
-        discard fail("range: overlap coalesce");
+        fail("range: overlap coalesce");
     }
     let r5 = range_get(t, path, "bytes=0-,0-,0-,0-,0-,0-,0-,0-,0-,0-,0-,0-", null);
     if (r5.status.code != 206 || r5.body_bytes().len() != 16) {
         ok_all = fail(tag);
-        discard fail("range: repeated full ranges");
+        fail("range: repeated full ranges");
     }
     // Unsatisfiable members are dropped; all unsatisfiable -> 416.
     let r6 = range_get(t, path, "bytes=0-1, 100-200", null);
     if (r6.status.code != 206 || !body_is(&r6, "01") || !header_is(&r6, "Content-Range", "bytes 0-1/16")) {
         ok_all = fail(tag);
-        discard fail("range: drop unsatisfiable member");
+        fail("range: drop unsatisfiable member");
     }
     let r7 = range_get(t, path, "bytes=100-200, 300-", null);
     if (r7.status.code != 416 || !header_is(&r7, "Content-Range", "bytes */16")) {
         ok_all = fail(tag);
-        discard fail("range: all unsatisfiable");
+        fail("range: all unsatisfiable");
     }
     // More than max_ranges (default 16) members -> Range ignored, full 200.
     let many = "bytes=0-0,2-2,4-4,6-6,8-8,10-10,12-12,14-14,1-1,3-3,5-5,7-7,9-9,11-11,13-13,15-15,0-1";
     let r8 = range_get(t, path, many, null);
     if (r8.status.code != 200 || r8.body_bytes().len() != 16) {
         ok_all = fail(tag);
-        discard fail("range: count bound");
+        fail("range: count bound");
     }
     // Invalid member (last < first) -> whole header ignored.
     let r9 = range_get(t, path, "bytes=0-1, 5-3", null);
     if (r9.status.code != 200) {
         ok_all = fail(tag);
-        discard fail("range: invalid member");
+        fail("range: invalid member");
     }
     // If-Range: a non-matching validator (or a date we never sent) -> full 200.
     let r10 = range_get(t, path, "bytes=2-5", "\"nope\"");
     if (r10.status.code != 200 || r10.body_bytes().len() != 16) {
         ok_all = fail(tag);
-        discard fail("range: if-range mismatch");
+        fail("range: if-range mismatch");
     }
     let r11 = range_get(t, path, "bytes=2-5", "Wed, 21 Oct 2015 07:28:00 GMT");
     if (r11.status.code != 200) {
         ok_all = fail(tag);
-        discard fail("range: if-range date");
+        fail("range: if-range date");
     }
     // A number past u64 is a syntax error, not a huge position: Range ignored, full 200.
     let r13 = range_get(t, path, "bytes=0-99999999999999999999999", null);
     if (r13.status.code != 200 || r13.body_bytes().len() != 16) {
         ok_all = fail(tag);
-        discard fail("range: overflow last-pos");
+        fail("range: overflow last-pos");
     }
     let r14 = range_get(t, path, "bytes=99999999999999999999999-", null);
     if (r14.status.code != 200 || r14.body_bytes().len() != 16) {
         ok_all = fail(tag);
-        discard fail("range: overflow first-pos");
+        fail("range: overflow first-pos");
     }
     let r15 = range_get(t, path, "bytes=-99999999999999999999999", null);
     if (r15.status.code != 200 || r15.body_bytes().len() != 16) {
         ok_all = fail(tag);
-        discard fail("range: overflow suffix");
+        fail("range: overflow suffix");
     }
     if let etag = r1.headers.get("ETag") {
         // If-Range needs a strong match (RFC 9110 §13.1.5): the weak form of our own ETag -> 200.
@@ -773,16 +773,16 @@ fn check_range_target(t: &RangeTarget, path: StringView, tag: StringView): bool 
         let r16 = range_get(t, path, "bytes=2-5", weak.view());
         if (r16.status.code != 200 || r16.body_bytes().len() != 16) {
             ok_all = fail(tag);
-            discard fail("range: if-range weak etag");
+            fail("range: if-range weak etag");
         }
         let r12 = range_get(t, path, "bytes=2-5", etag);
         if (r12.status.code != 206 || !body_is(&r12, "2345")) {
             ok_all = fail(tag);
-            discard fail("range: if-range match");
+            fail("range: if-range match");
         }
     } else {
         ok_all = fail(tag);
-        discard fail("range: no etag");
+        fail("range: no etag");
     }
     return ok_all;
 }

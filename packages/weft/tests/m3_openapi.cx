@@ -62,7 +62,7 @@ const HOSTILE_TITLE: StringView = "Café ☕ </script><script>alert(1)</script>"
 fn docs_server(cfg: OpenApiConfig): TestServer {
     let shared = AtomicShared.new(move cfg);
     match TestServer.configure(fn [move shared](hb: &mut HostBuilder) {
-        discard hb.enable_openapi(shared.get().clone());
+        hb.enable_openapi(shared.get().clone());
     }).start() {
         ok(s) => { return move s; },
         err(ce) => {
@@ -77,15 +77,15 @@ fn test_docs_html_escapes_title_keeps_utf8() {
     var srv = docs_server(OpenApiConfig.new(HOSTILE_TITLE, "1.0.0").with_docs_path("/docs"));
     var cli = srv.client();
     let r = cli.get("/docs").send();
-    discard r.assert_ok().assert_content_type("text/html");
+    r.assert_ok().assert_content_type("text/html");
     let body = r.text();
     check(body.contains("<title>Café ☕ &lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title>"), "docs: title html-escaped, UTF-8 kept");
     check(!body.contains("</script><script>alert"), "docs: no raw </script> breakout");
     check(!body.contains("Caf?"), "docs: non-ASCII not mangled to ?");
     // Builtin explorer: inline script/style pinned by hash, never 'unsafe-inline'.
-    discard r.assert_header_contains("Content-Security-Policy", "script-src 'sha256-");
-    discard r.assert_header_contains("Content-Security-Policy", "style-src 'sha256-");
-    discard r.assert_header_contains("Content-Security-Policy", "frame-ancestors 'none'");
+    r.assert_header_contains("Content-Security-Policy", "script-src 'sha256-");
+    r.assert_header_contains("Content-Security-Policy", "style-src 'sha256-");
+    r.assert_header_contains("Content-Security-Policy", "frame-ancestors 'none'");
     if let csp = r.headers.get("Content-Security-Policy") {
         check(!csp.contains("unsafe-inline"), "builtin docs CSP: no unsafe-inline");
     } else {
@@ -93,7 +93,7 @@ fn test_docs_html_escapes_title_keeps_utf8() {
     }
     // The spec JSON carries the title verbatim (JSON-escaped by the writer, not mangled).
     let spec = cli.get("/openapi.json").send();
-    discard spec.assert_ok();
+    spec.assert_ok();
     match document::parse(spec.text()) {
         ok(doc) => {
             if let t = doc.root().pointer("/info/title").as_str() {
@@ -117,8 +117,8 @@ fn test_swagger_docs_csp_hashes_inline_script() {
     );
     var cli = srv.client();
     let r = cli.get("/docs").send();
-    discard r.assert_ok();
-    discard r.assert_header_contains("Content-Security-Policy", "script-src https://cdn.example.test 'sha256-");
+    r.assert_ok();
+    r.assert_header_contains("Content-Security-Policy", "script-src https://cdn.example.test 'sha256-");
     if let csp = r.headers.get("Content-Security-Policy") {
         check(!csp.contains("script-src https://cdn.example.test 'unsafe-inline'"), "swagger CSP: script not unsafe-inline");
     }
@@ -136,7 +136,7 @@ const PIN_CSS: StringView = "sha384-Sx8T3dMqxbGiUj5O0qBcl1iGr9Gr0eXYbLwtM+dVJm3Z
 fn docs_start_error(cfg: OpenApiConfig): String? {
     let shared = AtomicShared.new(move cfg);
     match TestServer.configure(fn [move shared](hb: &mut HostBuilder) {
-        discard hb.enable_openapi(shared.get().clone());
+        hb.enable_openapi(shared.get().clone());
     }).start() {
         ok(s) => {
             var srv = move s;
@@ -181,7 +181,7 @@ fn test_cdn_docs_require_sri() {
     var unpinned = docs_server(cdn_cfg(.swagger_cdn).allow_unpinned_cdn());
     var ucli = unpinned.client();
     let ur = ucli.get("/docs").send();
-    discard ur.assert_ok();
+    ur.assert_ok();
     check(!ur.text().contains("integrity="), "allow_unpinned_cdn: no integrity attribute");
     unpinned.shutdown();
 
@@ -189,7 +189,7 @@ fn test_cdn_docs_require_sri() {
     var sw = docs_server(cdn_cfg(.swagger_cdn).with_cdn_integrity(PIN_JS, PIN_CSS));
     var scli = sw.client();
     let sr = scli.get("/docs").send();
-    discard sr.assert_ok();
+    sr.assert_ok();
     var want_css = String.from("/swagger-ui.css\" integrity=\"");
     want_css.push_str(PIN_CSS);
     want_css.push_str("\" crossorigin=\"anonymous\">");
@@ -206,7 +206,7 @@ fn test_cdn_docs_require_sri() {
     var sc = docs_server(cdn_cfg(.scalar_cdn).with_cdn_integrity(multi.view(), ""));
     var ccli = sc.client();
     let cr = ccli.get("/docs").send();
-    discard cr.assert_ok();
+    cr.assert_ok();
     var want_sc = String.from("<script src=\"https://cdn.example.test/ui\" integrity=\"");
     want_sc.push_str(multi.view());
     want_sc.push_str("\" crossorigin=\"anonymous\"></script>");
@@ -257,7 +257,7 @@ fn expect_cdn_csp(cfg: OpenApiConfig, origin: StringView, label: StringView) {
     var srv = docs_server(move cfg);
     var cli = srv.client();
     let r = cli.get("/docs").send();
-    discard r.assert_ok();
+    r.assert_ok();
     if let csp = r.headers.get("Content-Security-Policy") {
         // Exact origin, then end of the source (Scalar: `;`) or a hash pin (Swagger: ` 'sha256-`).
         var want_end = String.from("script-src ");
@@ -357,7 +357,7 @@ fn test_docs_csp_hashes_match_served_bodies() {
         var srv = docs_server(cfgs[ci].clone());
         var cli = srv.client();
         let r = cli.get("/docs").send();
-        discard r.assert_ok();
+        r.assert_ok();
         var csp = String.new();
         if let c = r.headers.get("Content-Security-Policy") {
             csp = String.from(c);
@@ -395,9 +395,9 @@ fn test_spec_endpoint_bytes_etag() {
     var srv = docs_server(OpenApiConfig.new("Etag", "2.0.0"));
     var cli = srv.client();
     let r1 = cli.get("/openapi.json").send();
-    discard r1.assert_ok().assert_header("Content-Type", "application/json");
-    discard r1.assert_header("Cache-Control", "no-cache");
-    discard r1.assert_header("X-Content-Type-Options", "nosniff");
+    r1.assert_ok().assert_header("Content-Type", "application/json");
+    r1.assert_header("Cache-Control", "no-cache");
+    r1.assert_header("X-Content-Type-Options", "nosniff");
     var etag = String.new();
     if let e = r1.headers.get("ETag") {
         etag = String.from(e);
@@ -406,42 +406,42 @@ fn test_spec_endpoint_bytes_etag() {
     }
     check(etag.view().starts_with("\""), "spec: strong quoted ETag");
     let r2 = cli.get("/openapi.json").send();
-    discard r2.assert_ok();
+    r2.assert_ok();
     check(r1.text() == r2.text(), "spec: identical bytes across requests");
     if let e2 = r2.headers.get("ETag") {
         check(e2 == etag.view(), "spec: stable ETag");
     }
     let r3 = cli.get("/openapi.json").header("If-None-Match", etag.view()).send();
-    discard r3.assert_status(304);
+    r3.assert_status(304);
     check(r3.text().byte_len() == 0, "spec: 304 has no body");
     let r4 = cli.get("/openapi.json").header("If-None-Match", "\"other\"").send();
-    discard r4.assert_ok();
+    r4.assert_ok();
     // `*` matches any current representation (RFC 9110 13.1.2).
     let r5 = cli.get("/openapi.json").header("If-None-Match", "*").send();
-    discard r5.assert_status(304);
+    r5.assert_status(304);
     // Weak comparison + list: W/"<etag>" inside a list still revalidates.
     var list = String.from("\"a\", W/");
     list.push_str(etag.view());
     list.push_str(", \"b\"");
     let r6 = cli.get("/openapi.json").header("If-None-Match", list.view()).send();
-    discard r6.assert_status(304);
+    r6.assert_status(304);
     if let e6 = r6.headers.get("ETag") {
         check(e6 == etag.view(), "spec: 304 repeats ETag");
     } else {
         fail("spec: 304 without ETag");
     }
     let r7 = cli.get("/openapi.json").header("If-None-Match", "\"a\", W/\"b\"").send();
-    discard r7.assert_ok();
+    r7.assert_ok();
     // HEAD: same headers as GET (the wire servers drop the body; in-memory testkit keeps it).
     let rh = cli.request(.head, "/openapi.json").send();
-    discard rh.assert_ok().assert_header("Content-Type", "application/json");
+    rh.assert_ok().assert_header("Content-Type", "application/json");
     if let eh = rh.headers.get("ETag") {
         check(eh == etag.view(), "spec: HEAD ETag == GET ETag");
     } else {
         fail("spec: HEAD without ETag");
     }
     let rh304 = cli.request(.head, "/openapi.json").header("If-None-Match", etag.view()).send();
-    discard rh304.assert_status(304);
+    rh304.assert_status(304);
     srv.shutdown();
 }
 
@@ -675,9 +675,9 @@ fn configure_catalog(hb: &mut HostBuilder, require_by_default: bool) {
     var reg = auth::AuthRegistry.new();
     reg.require_auth_by_default = require_by_default;
     reg.add_scheme(QueryKeyScheme { unused: false });
-    discard hb.enable_auth(move reg);
-    discard hb.add_jwt_auth(jwt_cfg());
-    discard hb.add_api_key_auth(auth::ApiKeyAuth.new());
+    hb.enable_auth(move reg);
+    hb.add_jwt_auth(jwt_cfg());
+    hb.add_api_key_auth(auth::ApiKeyAuth.new());
     match auth::BasicAuth.new("weft", fn(u: StringView, p: Slice<u8>): Principal? {
         discard u;
         discard p;
@@ -686,12 +686,12 @@ fn configure_catalog(hb: &mut HostBuilder, require_by_default: bool) {
         ok(b) => { discard hb.add_basic_auth(move b); },
         err(_) => { fail("BasicAuth.new"); },
     }
-    discard hb.add_cookie_session(session_mgr());
-    discard hb.services().add_singleton_instance<CatalogSvc>(CatalogSvc { label: String.from("svc") });
-    discard hb.enable_openapi(OpenApiConfig.new("Catalog", "1.2.3").with_docs_path("/docs"));
-    discard hb.openapi_register_record<Item>();
-    discard hb.add_controller<CatalogCtrl>();
-    discard hb.add_controller<InternalCtrl>();
+    hb.add_cookie_session(session_mgr());
+    hb.services().add_singleton_instance<CatalogSvc>(CatalogSvc { label: String.from("svc") });
+    hb.enable_openapi(OpenApiConfig.new("Catalog", "1.2.3").with_docs_path("/docs"));
+    hb.openapi_register_record<Item>();
+    hb.add_controller<CatalogCtrl>();
+    hb.add_controller<InternalCtrl>();
 }
 
 fn catalog_server(require_by_default: bool): TestServer {
@@ -710,7 +710,7 @@ fn catalog_server(require_by_default: bool): TestServer {
 fn fetch_spec(srv: &mut TestServer): String {
     var cli = srv.client();
     let r = cli.get("/openapi.json").send();
-    discard r.assert_ok();
+    r.assert_ok();
     return String.from(r.text());
 }
 
@@ -943,8 +943,8 @@ fn test_spec_security_keys_follow_scheme_names() {
         reg.add_scheme(jwt_verifier());
         reg.add_scheme(jwt_verifier());
         reg.add_scheme(NamedBearerAuthScheme { unused: false });
-        discard hb.enable_auth(move reg);
-        discard hb.enable_openapi(OpenApiConfig.new("Keys", "1.0.0"));
+        hb.enable_auth(move reg);
+        hb.enable_openapi(OpenApiConfig.new("Keys", "1.0.0"));
         add_doc_route(hb, "/by-custom-name", schemes_meta("bearerAuth"));
         add_doc_route(hb, "/by-jwt-name", schemes_meta("Bearer"));
     }).start() {
@@ -989,8 +989,8 @@ fn raw_auth_server(require_by_default: bool): TestServer {
         var reg = auth::AuthRegistry.new();
         reg.require_auth_by_default = require_by_default;
         reg.add_scheme(jwt_verifier());
-        discard hb.enable_auth(move reg);
-        discard hb.enable_openapi(OpenApiConfig.new("Raw", "1.0.0"));
+        hb.enable_auth(move reg);
+        hb.enable_openapi(OpenApiConfig.new("Raw", "1.0.0"));
         add_doc_route(hb, "/plain", RouteMeta.new());
         var anon = RouteMeta.new();
         auth::allow_anonymous(&mut anon);
@@ -1179,15 +1179,15 @@ fn test_spec_deterministic() {
 fn test_docs_anonymous_under_require_auth_by_default() {
     var srv = catalog_server(true);
     var cli = srv.client();
-    discard cli.get("/openapi.json").send().assert_ok().assert_header("Content-Type", "application/json");
-    discard cli.get("/docs").send().assert_ok().assert_content_type("text/html");
-    discard cli.get("/items/7").send().assert_ok();
-    discard cli.get("/internal/x").send().assert_ok();
+    cli.get("/openapi.json").send().assert_ok().assert_header("Content-Type", "application/json");
+    cli.get("/docs").send().assert_ok().assert_content_type("text/html");
+    cli.get("/items/7").send().assert_ok();
+    cli.get("/internal/x").send().assert_ok();
     // Static siblings of /items/{id} win regardless of registration order (router precedence).
-    discard cli.get("/items/hello").send().assert_ok();
+    cli.get("/items/hello").send().assert_ok();
     let hello = cli.get("/items/hello").send();
     check(hello.text() == "hi", "/items/hello -> hello action, not {id}");
-    discard cli.get("/items/secret").send().assert_status(401);
+    cli.get("/items/secret").send().assert_status(401);
     srv.shutdown();
 }
 

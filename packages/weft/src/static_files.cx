@@ -882,7 +882,7 @@ pub fn StaticAssets.add_owned(self: &mut Self, path: StringView, bytes: ArrayLis
     let key = normalize_asset_key(path);
     let etag = etag_from_bytes(bytes.as_slice());
     let mime = String.from(mime_for_path(key.view()));
-    discard self.entries.insert(
+    self.entries.insert(
         move key,
         StaticAssetEntry { data: move bytes, etag: move etag, mime: move mime }
     );

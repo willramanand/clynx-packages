@@ -87,7 +87,7 @@ pub fn H3ItemCtrl.create_item(
 }
 
 fn append_varint_bytes(dst: &mut ArrayList<u8>, v: u64) {
-    discard qpack::encode_varint(dst, v);
+    qpack::encode_varint(dst, v);
 }
 
 fn check_qpack_unit(): i32 {

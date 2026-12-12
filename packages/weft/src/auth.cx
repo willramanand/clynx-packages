@@ -2632,7 +2632,7 @@ pub fn CookieSessionManager.verify_value_at(
         return err(AuthError.unauthorized(.session_tampered, "Cookie realm=\"weft\"", "session payload is not valid UTF-8"));
     }
     while (plain_buf.len() > plain_len) {
-        discard plain_buf.pop();
+        plain_buf.pop();
     }
     let plain_str = match String.from_utf8(move plain_buf) {
         ok(s) => move s,
@@ -3518,7 +3518,7 @@ pub fn install_shared_auth_registry(app: &mut App, shared: AtomicShared<AuthRegi
     }
     var has_freg = false;
     if let fr = app.get_extension_mut<FilterRegistry>() {
-        discard fr.ensure_global<AuthFilter>(AuthFilter {});
+        fr.ensure_global<AuthFilter>(AuthFilter {});
         has_freg = true;
     }
     if (!has_freg) {

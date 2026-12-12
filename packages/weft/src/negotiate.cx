@@ -764,7 +764,7 @@ pub fn CodecRegistry.register_for<T, F: Fn(&T): Result<ArrayList<u8>, String> + 
     }
     var list = ArrayList<TypeCodec>.new();
     list.push(TypeCodec { media: move mt, encode_fn: move boxed });
-    discard self.custom_codecs.insert(tid, move list);
+    self.custom_codecs.insert(tid, move list);
     return true;
 }
 

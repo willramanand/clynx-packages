@@ -84,7 +84,7 @@ fn check_dispatch_ctx(): bool {
 }
 
 fn configure_wait(hb: &mut HostBuilder, saw: AtomicShared<Atomic<i32>>) {
-    discard hb.with_drain_timeout(Duration.from_secs(5));
+    hb.with_drain_timeout(Duration.from_secs(5));
     hb.app().get(
         "/wait",
         fn [move saw](rc: &mut RequestContext): Response {
@@ -150,7 +150,7 @@ fn check_served_cancel(): bool {
 }
 
 fn slow_check(ctx: &Context): HealthCheckResult {
-    discard ctx.wait(Duration.from_millis(2500));
+    ctx.wait(Duration.from_millis(2500));
     return HealthCheckResult.healthy("slow");
 }
 
@@ -190,9 +190,9 @@ fn quiet_ops(): OpsConfig {
 }
 
 fn configure_health(hb: &mut HostBuilder) {
-    discard hb.enable_ops(quiet_ops());
-    discard hb.with_drain_timeout(Duration.from_secs(5));
-    discard hb.add_live_check("slow", Duration.from_secs(3), slow_check);
+    hb.enable_ops(quiet_ops());
+    hb.with_drain_timeout(Duration.from_secs(5));
+    hb.add_live_check("slow", Duration.from_secs(3), slow_check);
 }
 
 // #7 over real HTTP: the liveness endpoint derives its probe Context from the request, so a
@@ -234,7 +234,7 @@ fn check_health_endpoint(): bool {
 // observable without sending this process a signal.
 fn check_service_fallback(): bool {
     var hb = host::Host.builder();
-    discard hb.bind_http("127.0.0.1:0");
+    hb.bind_http("127.0.0.1:0");
     var h = match hb.build() {
         ok(b) => move b,
         err(_) => {

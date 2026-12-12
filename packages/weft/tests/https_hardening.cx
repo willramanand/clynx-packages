@@ -525,7 +525,7 @@ fn check_h1_date_and_h2_nonblocking_and_reload(): bool {
         var sess: nghttp2::nghttp2_session*? = null;
         var cst = new H2Cli { streams: ArrayList<H2StreamRec>.new() };
         unsafe {
-            discard nghttp2::nghttp2_session_callbacks_new(
+            nghttp2::nghttp2_session_callbacks_new(
                 (&raw mut cbs).cast<nghttp2::nghttp2_session_callbacks*>()
             );
             nghttp2::nghttp2_session_callbacks_set_on_header_callback(cbs, on_hdr);
@@ -535,7 +535,7 @@ fn check_h1_date_and_h2_nonblocking_and_reload(): bool {
             if let cp = cbs {
                 cbs_c = cp.cast_const();
             }
-            discard nghttp2::nghttp2_session_client_new(
+            nghttp2::nghttp2_session_client_new(
                 (&raw mut sess).cast<nghttp2::nghttp2_session*>(),
                 cbs_c,
                 memory::transmute<void*>(&raw *cst)
@@ -547,7 +547,7 @@ fn check_h1_date_and_h2_nonblocking_and_reload(): bool {
                     value: 100,
                 }
             ];
-            discard nghttp2::nghttp2_submit_settings(
+            nghttp2::nghttp2_submit_settings(
                 sess,
                 nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8,
                 &raw iv[0],
@@ -557,11 +557,11 @@ fn check_h1_date_and_h2_nonblocking_and_reload(): bool {
 
         // Send stream 1 (/slow) FIRST, wait 30ms so server has dispatched /slow, THEN send stream 3 (/fast).
         let s_slow = submit_get(sess, &mut *cst, "/slow");
-        discard cli_flush(sess, &mut ts);
+        cli_flush(sess, &mut ts);
         thread::sleep(Duration.from_millis(30));
         let t_fast_sent = Instant.now();
         let s_fast = submit_get(sess, &mut *cst, "/fast");
-        discard cli_flush(sess, &mut ts);
+        cli_flush(sess, &mut ts);
 
         var rbuf: u8[8192] = [0; 8192];
         var fast_done_ms: u64 = 99999;
@@ -569,7 +569,7 @@ fn check_h1_date_and_h2_nonblocking_and_reload(): bool {
         var slow_closed = false;
         let t_loop = Instant.now();
         while (!(fast_closed && slow_closed) && t_loop.elapsed() < Duration.from_secs(5)) {
-            discard cli_flush(sess, &mut ts);
+            cli_flush(sess, &mut ts);
             if (!fast_closed) {
                 if let idx_f = find_s(&mut *cst, s_fast) {
                     if (cst.streams[idx_f].closed) {
@@ -594,7 +594,7 @@ fn check_h1_date_and_h2_nonblocking_and_reload(): bool {
                         break;
                     }
                     unsafe {
-                        discard nghttp2::nghttp2_session_mem_recv2(
+                        nghttp2::nghttp2_session_mem_recv2(
                             sess,
                             &raw rbuf[0],
                             n as c_size
@@ -1165,7 +1165,7 @@ fn check_h2_peer_half_close_slow_stream(): bool {
     var sess: nghttp2::nghttp2_session*? = null;
     var cst = new H2Cli { streams: ArrayList<H2StreamRec>.new() };
     unsafe {
-        discard nghttp2::nghttp2_session_callbacks_new(
+        nghttp2::nghttp2_session_callbacks_new(
             (&raw mut cbs).cast<nghttp2::nghttp2_session_callbacks*>()
         );
         nghttp2::nghttp2_session_callbacks_set_on_header_callback(cbs, on_hdr);
@@ -1175,7 +1175,7 @@ fn check_h2_peer_half_close_slow_stream(): bool {
         if let cp = cbs {
             cbs_c = cp.cast_const();
         }
-        discard nghttp2::nghttp2_session_client_new(
+        nghttp2::nghttp2_session_client_new(
             (&raw mut sess).cast<nghttp2::nghttp2_session*>(),
             cbs_c,
             memory::transmute<void*>(&raw *cst)
@@ -1187,7 +1187,7 @@ fn check_h2_peer_half_close_slow_stream(): bool {
                 value: 100,
             }
         ];
-        discard nghttp2::nghttp2_submit_settings(
+        nghttp2::nghttp2_submit_settings(
             sess,
             nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8,
             &raw iv[0],
@@ -1196,7 +1196,7 @@ fn check_h2_peer_half_close_slow_stream(): bool {
     }
 
     let sid = submit_get(sess, &mut *cst, "/slow-half");
-    discard cli_flush(sess, &mut c);
+    cli_flush(sess, &mut c);
     // Let the server read the request and launch the slow worker, then half-close our write half!
     thread::sleep(Duration.from_millis(40));
     discard c.shutdown(.write);
@@ -1217,7 +1217,7 @@ fn check_h2_peer_half_close_slow_stream(): bool {
                     break;
                 }
                 unsafe {
-                    discard nghttp2::nghttp2_session_mem_recv2(
+                    nghttp2::nghttp2_session_mem_recv2(
                         sess,
                         &raw rbuf[0],
                         n as c_size

@@ -221,13 +221,13 @@ fn main(): i32 {
         return 103;
     }
     let c3_i = conns.len() - 1;
-    discard send(
+    send(
         &mut conns[c3_i],
         "POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 20000\r\n\r\n"
     );
-    discard send(&mut conns[c3_i], body.view()[0..7000]);
+    send(&mut conns[c3_i], body.view()[0..7000]);
     thread::sleep(Duration.from_millis(50));
-    discard send(&mut conns[c3_i], body.view()[7000..20000]);
+    send(&mut conns[c3_i], body.view()[7000..20000]);
     let r3 = read_until(&mut conns[c3_i], "bbbbbbbbbb", 2000, 3000);
     if (count_of(&r3, "HTTP/1.1 200") != 1 || count_of(&r3, "bbbbbbbbbb") != 2000) {
         bad = bad | 4;
@@ -240,12 +240,12 @@ fn main(): i32 {
         return 104;
     }
     let c4_i = conns.len() - 1;
-    discard send(
+    send(
         &mut conns[c4_i],
         "POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n"
     );
     thread::sleep(Duration.from_millis(50));
-    discard send(&mut conns[c4_i], "6\r\n world\r\n0\r\n\r\n");
+    send(&mut conns[c4_i], "6\r\n world\r\n0\r\n\r\n");
     let r4 = read_until(&mut conns[c4_i], "hello world", 1, 3000);
     if (count_of(&r4, "HTTP/1.1 200") != 1 || count_of(&r4, "hello world") != 1) {
         bad = bad | 8;
@@ -258,7 +258,7 @@ fn main(): i32 {
         return 105;
     }
     let c5_i = conns.len() - 1;
-    discard send(&mut conns[c5_i], "GET /fast HTTP/1.1\r\nHost: x\r\n\r\n");
+    send(&mut conns[c5_i], "GET /fast HTTP/1.1\r\nHost: x\r\n\r\n");
     let t5 = Instant.now();
     let r5 = read_until(&mut conns[c5_i], "never-there", 1, 4000);
     let ms5 = t5.elapsed().as_millis();
@@ -278,7 +278,7 @@ fn main(): i32 {
         discard i;
         pipe6.push_str("GET /big HTTP/1.1\r\nHost: x\r\n\r\n");
     }
-    discard send(&mut conns[c6_i], pipe6.view());
+    send(&mut conns[c6_i], pipe6.view());
     thread::sleep(Duration.from_millis(200));
     let r6 = read_until(&mut conns[c6_i], "HTTP/1.1 200", 40, 4000);
     if (count_of(&r6, "HTTP/1.1 200") != 40) {
@@ -293,9 +293,9 @@ fn main(): i32 {
         return 107;
     }
     let c7_i = conns.len() - 1;
-    discard send(&mut conns[c7_i], "\r\n\r\n");
+    send(&mut conns[c7_i], "\r\n\r\n");
     thread::sleep(Duration.from_millis(150));
-    discard send(&mut conns[c7_i], "GET /fast HTTP/1.1\r\nHost: x\r\n\r\n");
+    send(&mut conns[c7_i], "GET /fast HTTP/1.1\r\nHost: x\r\n\r\n");
     let r7 = read_until(&mut conns[c7_i], "HTTP/1.1 200", 1, 2000);
     if (count_of(&r7, "HTTP/1.1 200") != 1) {
         bad = bad | 128;

@@ -927,7 +927,7 @@ fn check_h2_conn_window_preserved(): bool {
                 websocket::WsServerConfig.new(),
                 fn [move wctx](_ws: &mut websocket::WebSocket, _c: &Context) {
                     // Exit without reading any of the queued WS DATA frames!
-                    discard wctx.wait(ms(4000));
+                    wctx.wait(ms(4000));
                 }
             );
         }

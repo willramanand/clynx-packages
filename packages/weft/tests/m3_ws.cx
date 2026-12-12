@@ -319,8 +319,8 @@ fn test_origin_any_with_cookie_auth_config_error() {
     }
     // HostBuilder path: build fails.
     let built = TestServer.configure(fn(hb: &mut HostBuilder) {
-        discard hb.add_cookie_session(cookie_mgr());
-        discard hb.ws_with("/w", WsRouteConfig.new().allow_any_origin(), noop_handler);
+        hb.add_cookie_session(cookie_mgr());
+        hb.ws_with("/w", WsRouteConfig.new().allow_any_origin(), noop_handler);
     }).start();
     match move built {
         ok(_) => { fail("HostBuilder any-origin + cookie built"); },
@@ -546,7 +546,7 @@ struct ScopedConn {
 }
 
 drop fn ScopedConn(self: &mut ScopedConn) {
-    discard self.drops.get().fetch_add_wrapping_explicit(1, .acq_rel);
+    self.drops.get().fetch_add_wrapping_explicit(1, .acq_rel);
 }
 
 /// First server frame: what the session saw of its upgrade request.
@@ -722,14 +722,14 @@ fn configure_rooms(
     drops: AtomicShared<Atomic<i64>>,
     admin_entered: AtomicShared<Atomic<bool>>
 ) {
-    discard hb.add_jwt_auth(jwt_cfg());
-    discard hb.services().add_scoped(fn [move next_id, move drops](sc: &ServiceScope): ScopedConn {
+    hb.add_jwt_auth(jwt_cfg());
+    hb.services().add_scoped(fn [move next_id, move drops](sc: &ServiceScope): ScopedConn {
         discard sc;
         let id = next_id.get().fetch_add_wrapping_explicit(1, .acq_rel) + 1;
         return ScopedConn { id: id, drops: drops.clone() };
     });
-    discard hb.ws_with("/rooms/{room}", WsRouteConfig.new().require_auth(), room_handler);
-    discard hb.ws_with("/admin", WsRouteConfig.new().require_role("admin"), fn [move admin_entered](s: &mut WsSession, c: &Context) {
+    hb.ws_with("/rooms/{room}", WsRouteConfig.new().require_auth(), room_handler);
+    hb.ws_with("/admin", WsRouteConfig.new().require_role("admin"), fn [move admin_entered](s: &mut WsSession, c: &Context) {
         admin_entered.get().store_explicit(true, .release);
         discard &*s;
         discard c;
@@ -863,7 +863,7 @@ fn test_h2_extended_connect() {
     let dr = drops.clone();
     let ae = admin_entered.clone();
     var srv = match TestServer.configure(fn [move ni, move dr, move ae, move sctx](hb: &mut HostBuilder) {
-        discard hb.bind_https(addr::SocketAddr.v4(127, 0, 0, 1, 0), sctx.clone());
+        hb.bind_https(addr::SocketAddr.v4(127, 0, 0, 1, 0), sctx.clone());
         configure_rooms(hb, move ni, move dr, move ae);
     }).with_mode(.live_http).start() {
         ok(s) => move s,
@@ -913,8 +913,8 @@ fn test_origin_tls_only_host_rejects_plain_http_origin() {
     let sctx = AtomicShared.new(move pair.0);
     let pin = pair.1;
     var srv = match TestServer.configure(fn [move sctx](hb: &mut HostBuilder) {
-        discard hb.bind_https(addr::SocketAddr.v4(127, 0, 0, 1, 0), sctx.clone());
-        discard hb.ws("/w", fn(s: &mut WsSession, c: &Context) {
+        hb.bind_https(addr::SocketAddr.v4(127, 0, 0, 1, 0), sctx.clone());
+        hb.ws("/w", fn(s: &mut WsSession, c: &Context) {
             discard &*s;
             discard c;
         });
@@ -1000,8 +1000,8 @@ fn test_shutdown_close_1001_h2() {
     let entered = new_flag();
     let en = entered.clone();
     var srv = match TestServer.configure(fn [move en, move sctx](hb: &mut HostBuilder) {
-        discard hb.bind_https(addr::SocketAddr.v4(127, 0, 0, 1, 0), sctx.clone());
-        discard hb.ws("/hold", fn [move en](s: &mut WsSession, c: &Context) {
+        hb.bind_https(addr::SocketAddr.v4(127, 0, 0, 1, 0), sctx.clone());
+        hb.ws("/hold", fn [move en](s: &mut WsSession, c: &Context) {
             en.get().store_explicit(true, .release);
             while (true) {
                 match s.recv(c) {
@@ -1058,7 +1058,7 @@ fn test_shutdown_close_1001() {
     let entered = new_flag();
     let en = entered.clone();
     var srv = match TestServer.configure(fn [move en](hb: &mut HostBuilder) {
-        discard hb.ws("/hold", fn [move en](s: &mut WsSession, c: &Context) {
+        hb.ws("/hold", fn [move en](s: &mut WsSession, c: &Context) {
             en.get().store_explicit(true, .release);
             while (true) {
                 match s.recv(c) {
@@ -1125,7 +1125,7 @@ fn test_active_connection_gauge() {
     var svcs = ServiceCollection.new();
     let cr = created.clone();
     let dr = drops.clone();
-    discard svcs.add_scoped(fn [move cr, move dr](sc: &ServiceScope): ScopedConn {
+    svcs.add_scoped(fn [move cr, move dr](sc: &ServiceScope): ScopedConn {
         discard sc;
         let id = cr.get().fetch_add_wrapping_explicit(1, .acq_rel) + 1;
         return ScopedConn { id: id, drops: dr.clone() };

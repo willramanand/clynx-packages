@@ -36,7 +36,7 @@ pub(pkg) fn MemoryBackend.get(self: &Self, key: StringView): SecretBytes? {
 /// Create or replace (whole value, single step). Caller validated `key` and the size.
 pub(pkg) fn MemoryBackend.put(self: &Self, key: StringView, value: Slice<u8>) {
     var guard = self.entries.lock();
-    discard guard.get_mut().insert(String.from(key), SecretBytes.from_slice(value));
+    guard.get_mut().insert(String.from(key), SecretBytes.from_slice(value));
 }
 
 /// True when an entry was deleted; the old value is wiped as it drops.
@@ -53,7 +53,7 @@ pub(pkg) fn MemoryBackend.remove(self: &Self, key: StringView): bool {
 @build::test
 fn put_spied(backend: &MemoryBackend, key: StringView, value: SecretBytes) {
     var guard = backend.entries.lock();
-    discard guard.get_mut().insert(String.from(key), move value);
+    guard.get_mut().insert(String.from(key), move value);
 }
 
 @build::test

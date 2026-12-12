@@ -167,51 +167,51 @@ fn test_full_filter_pipeline() {
     let l_hold = log.clone();
 
     var srv = match TestServer.configure(fn [move l_gauth, move l_gres, move l_ctrl, move l_a1, move l_a2, move l_hold](hb: &mut HostBuilder) {
-        discard hb.services().add_singleton_instance<LogHolder>(LogHolder { shared: move l_hold });
-        discard hb.services().add_scoped<ScopedMarker, fn(&weft::di::ServiceScope): ScopedMarker>(
+        hb.services().add_singleton_instance<LogHolder>(LogHolder { shared: move l_hold });
+        hb.services().add_scoped<ScopedMarker, fn(&weft::di::ServiceScope): ScopedMarker>(
             fn(_sc: &weft::di::ServiceScope): ScopedMarker {
                 return ScopedMarker { id: 77 };
             }
         );
-        discard hb.services().add_scoped_auto<ScopedHolderAudit>();
+        hb.services().add_scoped_auto<ScopedHolderAudit>();
 
-        discard hb.add_filter(LogTraceFilter {
+        hb.add_filter(LogTraceFilter {
             label: String.from("g_auth"),
             ph: .authorization,
             ord: 0,
             log: move l_gauth,
             block_if_header: String.new(),
         });
-        discard hb.add_filter(LogTraceFilter {
+        hb.add_filter(LogTraceFilter {
             label: String.from("g_res"),
             ph: .resource,
             ord: 0,
             log: move l_gres,
             block_if_header: String.from("X-Block-Res"),
         });
-        discard hb.add_named_filter("ctrl_f", LogTraceFilter {
+        hb.add_named_filter("ctrl_f", LogTraceFilter {
             label: String.from("c_auth"),
             ph: .authorization,
             ord: 0,
             log: move l_ctrl,
             block_if_header: String.from("X-Block-Ctrl"),
         });
-        discard hb.add_named_filter("act_a", LogTraceFilter {
+        hb.add_named_filter("act_a", LogTraceFilter {
             label: String.from("a1"),
             ph: .action,
             ord: 0,
             log: move l_a1,
             block_if_header: String.new(),
         });
-        discard hb.add_named_filter("act_b", LogTraceFilter {
+        hb.add_named_filter("act_b", LogTraceFilter {
             label: String.from("a2"),
             ph: .action,
             ord: 0,
             log: move l_a2,
             block_if_header: String.new(),
         });
-        discard hb.add_named_scoped_filter<ScopedHolderAudit>("scoped_f", .action, 50);
-        discard hb.add_controller<FilterCtrl2>();
+        hb.add_named_scoped_filter<ScopedHolderAudit>("scoped_f", .action, 50);
+        hb.add_controller<FilterCtrl2>();
     }).start() {
         ok(s) => move s,
         err(_) => { assert(false, "FilterCtrl2 failed"); return; },
@@ -224,7 +224,7 @@ fn test_full_filter_pipeline() {
     let ok_r = cli.post("/f2/run")
         .json(&FilterBodyDto { name: String.from("alice") })
         .send();
-    discard ok_r.assert_ok().assert_text("alice");
+    ok_r.assert_ok().assert_text("alice");
     let seq1 = log.get().joined();
     assert(
         seq1.view() ==
@@ -239,7 +239,7 @@ fn test_full_filter_pipeline() {
         .header("X-Block-Ctrl", "1")
         .bytes("application/json", "NOT_VALID_JSON".bytes())
         .send();
-    discard sc_r.assert_status(403).assert_text("blocked");
+    sc_r.assert_status(403).assert_text("blocked");
     let seq2 = log.get().joined();
     assert(seq2.view() == "g_auth:before[admin],c_auth:before(c_arg)[admin],g_auth:after");
 
@@ -249,7 +249,7 @@ fn test_full_filter_pipeline() {
         .header("X-Block-Res", "1")
         .bytes("application/json", "NOT_VALID_JSON".bytes())
         .send();
-    discard res_r.assert_status(403).assert_text("blocked");
+    res_r.assert_status(403).assert_text("blocked");
     let seq3 = log.get().joined();
     assert(
         seq3.view() ==
@@ -260,14 +260,14 @@ fn test_full_filter_pipeline() {
 
 fn test_startup_filter_validation_errors() {
     match TestServer.configure(fn(hb: &mut HostBuilder) {
-        discard hb.add_controller<BadFilterCtrl>();
+        hb.add_controller<BadFilterCtrl>();
     }).start() {
         ok(_) => { assert(false, "expected ConfigError for unknown @UseFilter name"); },
         err(ce) => { discard move ce; },
     }
 
     match TestServer.configure(fn(hb: &mut HostBuilder) {
-        discard hb.add_controller<BadTagsCtrl>();
+        hb.add_controller<BadTagsCtrl>();
     }).start() {
         ok(_) => { assert(false, "expected ConfigError for malformed @Tags"); },
         err(ce) => { discard move ce; },

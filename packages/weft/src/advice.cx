@@ -809,7 +809,7 @@ pub fn ErrorAdviceRegistry.handle<E>(
             return handler(&*ptr, ctx);
         }
     };
-    discard self.handlers.insert(tid, AdviceEntry.problem { cb: move boxed });
+    self.handlers.insert(tid, AdviceEntry.problem { cb: move boxed });
 }
 
 /// Registers a typed handler returning `ProblemDetails` using any `Share + Transfer` closure `F`.
@@ -824,7 +824,7 @@ pub fn ErrorAdviceRegistry.handle_fn<E, F: Fn(&E, &RequestContext): ProblemDetai
             return handler(&*ptr, ctx);
         }
     };
-    discard self.handlers.insert(tid, AdviceEntry.problem { cb: move boxed });
+    self.handlers.insert(tid, AdviceEntry.problem { cb: move boxed });
 }
 
 /// Registers a typed function handler returning a full custom `Response` for error type `E`.
@@ -839,7 +839,7 @@ pub fn ErrorAdviceRegistry.handle_response<E>(
             return handler(&*ptr, ctx);
         }
     };
-    discard self.handlers.insert(tid, AdviceEntry.response { cb: move boxed });
+    self.handlers.insert(tid, AdviceEntry.response { cb: move boxed });
 }
 
 /// Registers a typed handler returning a full custom `Response` using any `Share + Transfer` closure `F`.
@@ -854,7 +854,7 @@ pub fn ErrorAdviceRegistry.handle_response_fn<E, F: Fn(&E, &RequestContext): Res
             return handler(&*ptr, ctx);
         }
     };
-    discard self.handlers.insert(tid, AdviceEntry.response { cb: move boxed });
+    self.handlers.insert(tid, AdviceEntry.response { cb: move boxed });
 }
 
 /// Registers a catch-all fallback handler invoked for unregistered error types.

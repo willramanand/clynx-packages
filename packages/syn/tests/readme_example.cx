@@ -12,7 +12,7 @@ fn demo(): i32 fails syn::Error {
     );
     try store.put("primary/refresh-token", "token".bytes());
     if let saved = try store.get("primary/refresh-token") {
-        discard saved.expose(); // Slice<u8>; `$"{saved}"` prints SecretBytes(redacted)
+        saved.expose(); // Slice<u8>; `$"{saved}"` prints SecretBytes(redacted)
     }
     discard try store.remove("primary/refresh-token");
     return ok(0);

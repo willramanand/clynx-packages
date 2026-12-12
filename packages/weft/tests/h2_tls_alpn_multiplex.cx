@@ -398,7 +398,7 @@ fn main(): i32 {
                 settings_id: nghttp2::nghttp2_settings_id.NGHTTP2_SETTINGS_MAX_CONCURRENT_STREAMS.raw() as i32,
                 value: 100,
             }];
-            discard nghttp2::nghttp2_submit_settings(sess, nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8, &raw iv[0], 1 as c_size);
+            nghttp2::nghttp2_submit_settings(sess, nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8, &raw iv[0], 1 as c_size);
         }
 
         let s_ver = submit_get(sess, &mut *cst, "/api/items/version");

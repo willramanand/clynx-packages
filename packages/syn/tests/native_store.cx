@@ -305,7 +305,7 @@ fn isolation(store: &syn::Store, ns: StringView): i32 {
     match syn::open(other_ns.view()) {
         ok(other) => {
             if (!put_ok(store, "iso", "one".bytes()) || !put_ok(&other, "iso", "two".bytes())) {
-                discard removed(&other, "iso");
+                removed(&other, "iso");
                 return 60;
             }
             let r1 = holds(store, "iso", "one".bytes());
@@ -446,7 +446,7 @@ fn sweep_stale(): u32 {
 }
 @target::os("windows")
 fn native_main(): i32 {
-    discard sweep_stale();
+    sweep_stale();
     let ns = fresh_namespace();
     match syn::open(ns.view()) {
         ok(store) => {

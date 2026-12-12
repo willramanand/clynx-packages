@@ -31,7 +31,7 @@ pub fn ChangeFeed.record(self: &Self, kind: StringView, id: i64) {
     var g = self.inner.lock();
     let st = g.get_mut();
     if (st.events.len() >= FEED_CAPACITY) {
-        discard st.events.remove(0);
+        st.events.remove(0);
     }
     let seq = st.next_seq;
     st.next_seq += 1;

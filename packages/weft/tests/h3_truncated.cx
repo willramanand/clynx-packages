@@ -22,7 +22,7 @@ import std::time::Duration;
 static HITS: Atomic<u32> = Atomic.new(0);
 
 fn push_varint(dst: &mut ArrayList<u8>, v: u64) {
-    discard qpack::encode_varint(dst, v);
+    qpack::encode_varint(dst, v);
 }
 
 fn hdr(name: StringView, value: StringView): qpack::QpackHeader {
@@ -117,7 +117,7 @@ fn main(): i32 {
     app.post(
         "/echo",
         fn(ctx: &mut weft::RequestContext): http::Response {
-            discard HITS.fetch_add_wrapping_explicit(1, .relaxed);
+            HITS.fetch_add_wrapping_explicit(1, .relaxed);
             return match ctx.read_body() {
                 ok(b) => http::Response.text(200, String.from_utf8_lossy(b).view()),
                 err(_) => http::Response.text(500, "read failed"),
@@ -188,7 +188,7 @@ fn main(): i32 {
     }
     // A well-formed request on a new connection still works.
     var ok_wire = truncated_header();
-    discard ok_wire.pop();
+    ok_wire.pop();
     if (send_raw(port, pin, ok_wire.as_slice()) != 200 || HITS.load_explicit(.relaxed) != 1) {
         bad = bad | 8;
     }

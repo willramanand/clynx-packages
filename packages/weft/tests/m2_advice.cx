@@ -123,7 +123,7 @@ fn map_domain_err(e: &DomainErr, _ctx: &RequestContext): ProblemDetails {
 fn test_redaction_and_trace_header() {
     // Production config: 5xx detail redacted, safe X-Request-Id echoed, CRLF rejected.
     var prod_srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
-        discard hb.with_problem_config(ProblemConfig.default())
+        hb.with_problem_config(ProblemConfig.default())
             .on_error<DomainErr>(map_domain_err)
             .add_controller<AdviceCtrl>();
         discard ctrl::register(hb.app(), &AtomicShared.new(LegacyCtrl {}));
@@ -134,56 +134,56 @@ fn test_redaction_and_trace_header() {
     var pc = prod_srv.client();
 
     let r500 = pc.get("/adv/boom").header("X-Request-Id", "req-abc-123").send();
-    discard r500.assert_problem(500, "Database Error")
+    r500.assert_problem(500, "Database Error")
         .assert_header("X-Request-Id", "req-abc-123")
         .assert_text_contains("An unexpected internal error occurred");
     assert(r500.text().find("password=secret") == null);
 
     // Header injection / invalid characters in trace header are discarded
     let bad_trace = pc.get("/adv/boom").header("X-Request-Id", "bad\r\nInjected: 1").send();
-    discard bad_trace.assert_problem(500, "Database Error");
+    bad_trace.assert_problem(500, "Database Error");
     assert(bad_trace.headers.get("X-Request-Id") == null);
     assert(bad_trace.text().find("traceId") == null);
 
     // 409 domain error preserves non-5xx detail + custom extension + instance
     let r409 = pc.get("/adv/conflict").send();
-    discard r409.assert_problem(409, "Conflict")
+    r409.assert_problem(409, "Conflict")
         .assert_text_contains("\"errCode\":\"E_DUP\"")
         .assert_text_contains("\"instance\":\"/adv/conflict\"");
 
     // 404 & 405 normalized ProblemDetails
     let r404 = pc.get("/adv/missing").send();
-    discard r404.assert_problem(404, "Not Found");
+    r404.assert_problem(404, "Not Found");
     let r405 = pc.post("/adv/ok").send();
-    discard r405.assert_problem(405, "Method Not Allowed");
+    r405.assert_problem(405, "Method Not Allowed");
 
     // M0/M1 HttpProblem & IntoHttpError backward compatibility
     let r423 = pc.get("/adv/http-problem").send();
-    discard r423.assert_problem(423, "Locked")
+    r423.assert_problem(423, "Locked")
         .assert_text_contains("resource is locked");
 
     let r418 = pc.get("/legacy-ctrl/teapot").header("X-Request-Id", "leg-418").send();
-    discard r418.assert_status(418)
+    r418.assert_status(418)
         .assert_content_type("application/problem+json")
         .assert_header("X-Request-Id", "leg-418")
         .assert_text_contains("legacy http problem");
 
     // 5xx extensions MUST be redacted in production ProblemConfig
     let r500_ext = pc.get("/adv/secret-ext").send();
-    discard r500_ext.assert_problem(500, "Ext Failure")
+    r500_ext.assert_problem(500, "Ext Failure")
         .assert_text_contains("An unexpected internal error occurred");
     assert(r500_ext.text().find("secret_key") == null);
     assert(r500_ext.text().find("ext-leak-value") == null);
 
     // 5xx HttpProblem detail MUST be redacted in production ProblemConfig
     let hp500 = pc.get("/adv/http-problem-500").send();
-    discard hp500.assert_problem(500, "Backend Oops")
+    hp500.assert_problem(500, "Backend Oops")
         .assert_text_contains("An unexpected internal error occurred");
     assert(hp500.text().find("secret-http-problem-detail") == null);
 
     // Non-5xx ProblemDetails returned directly preserves all extensions via default handler
     let r_prob_ext = pc.get("/adv/prob-ext").send();
-    discard r_prob_ext.assert_problem(422, "Domain Issue")
+    r_prob_ext.assert_problem(422, "Domain Issue")
         .assert_text_contains("\"ticket\":\"INC-42\"")
         .assert_text_contains("\"retry\":3")
         .assert_text_contains("\"recoverable\":true")
@@ -193,7 +193,7 @@ fn test_redaction_and_trace_header() {
     var dev_srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
         var cfg = ProblemConfig.development();
         cfg.trace_header = String.from("X-Trace-Id");
-        discard hb.with_problem_config(move cfg)
+        hb.with_problem_config(move cfg)
             .on_error<DomainErr>(map_domain_err)
             .add_controller<AdviceCtrl>();
     }).start() {
@@ -202,7 +202,7 @@ fn test_redaction_and_trace_header() {
     };
     var dc = dev_srv.client();
     let d500 = dc.get("/adv/boom").header("X-Trace-Id", "tr-999").send();
-    discard d500.assert_problem(500, "Database Error")
+    d500.assert_problem(500, "Database Error")
         .assert_header("X-Trace-Id", "tr-999")
         .assert_text_contains("db password=secret failed");
 }
@@ -256,7 +256,7 @@ fn DomainErr.description_str(self: &Self): StringView {
 
 fn test_on_error_overrides_legacy_err() {
     var srv = match TestServer.configure(fn(hb: &mut HostBuilder) {
-        discard hb.with_problem_config(ProblemConfig.default())
+        hb.with_problem_config(ProblemConfig.default())
             .on_error<LegacyErr>(fn(e: &LegacyErr, _ctx: &RequestContext): ProblemDetails {
                 return ProblemDetails.new(409, "Overridden Legacy")
                     .with_detail(e.detail.view())
@@ -269,7 +269,7 @@ fn test_on_error_overrides_legacy_err() {
     };
     var cli = srv.client();
     let r = cli.get("/legacy-ctrl/teapot").header("X-Request-Id", "ovr-409").send();
-    discard r.assert_problem(409, "Overridden Legacy")
+    r.assert_problem(409, "Overridden Legacy")
         .assert_header("X-Request-Id", "ovr-409")
         .assert_text_contains("legacy http problem")
         .assert_text_contains("\"source\":\"advice\"");

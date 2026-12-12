@@ -197,7 +197,7 @@ pub fn TodoRepoState.delete(self: &Self, id: i64): void fails TodoError {
     var i: usize = 0;
     while (i < st.items.len()) {
         if (st.items[i].id == id) {
-            discard st.items.remove(i);
+            st.items.remove(i);
             return ok();
         }
         i += 1;

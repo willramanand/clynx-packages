@@ -247,16 +247,16 @@ fn test_route_label_invariance() {
     let store = AtomicShared.new(PrometheusMetricStore.new(4096));
     let guard = listener::register_metric_listener_shared(store.clone());
     let app = ops_app(quiet_cfg(), null);
-    discard app.dispatch(get_req("/todos/1"));
-    discard app.dispatch(get_req("/todos/2"));
-    discard app.dispatch(get_req("/boom"));
+    app.dispatch(get_req("/todos/1"));
+    app.dispatch(get_req("/todos/2"));
+    app.dispatch(get_req("/boom"));
     var i: usize = 0;
     while (i < 10000) {
         var path = String.from("/nope/");
         push_usize(&mut path, i);
         path.push_str("?q=");
         push_usize(&mut path, i);
-        discard app.dispatch(get_req(path.view()));
+        app.dispatch(get_req(path.view()));
         i += 1;
     }
     let text = render(&store);
@@ -684,7 +684,7 @@ fn test_access_log_redaction() {
     discard req.headers.append("X-API-Key", "SECRET_APIKEY");
     let r = app.dispatch(move req);
     check(r.status.code == 200, "logged request ok");
-    discard app.dispatch(get_req("/missing"));
+    app.dispatch(get_req("/missing"));
     let text = read_text(p.view());
     let tv = text.view();
     check(tv.contains("\"http.request\""), "access log line written to installed logger");
@@ -763,13 +763,13 @@ fn test_health_timeout_does_not_hang() {
     let c2 = calls.clone();
     // Ignores its Context entirely: before the fix this pinned the probing worker.
     reg.add_ready_fn("hung", Duration.from_millis(150), fn [move c2](_ctx: &Context): HealthCheckResult {
-        discard c2.get().fetch_add_wrapping_explicit(1, .acq_rel);
+        c2.get().fetch_add_wrapping_explicit(1, .acq_rel);
         thread::sleep(Duration.from_millis(1500));
         return HealthCheckResult.healthy("");
     });
     // Honors its Context: returns once the deadline passes.
     reg.add_ready_fn("polite", Duration.from_millis(150), fn(ctx: &Context): HealthCheckResult {
-        discard ctx.wait(Duration.from_secs(10));
+        ctx.wait(Duration.from_secs(10));
         return HealthCheckResult.healthy("late");
     });
     let shared = AtomicShared.new(move reg);
@@ -815,7 +815,7 @@ fn test_health_ttl_cache() {
     reg.set_cache_ttl(Duration.from_secs(30));
     let c2 = calls.clone();
     reg.add_ready_fn("counted", Duration.from_secs(1), fn [move c2](_ctx: &Context): HealthCheckResult {
-        discard c2.get().fetch_add_wrapping_explicit(1, .acq_rel);
+        c2.get().fetch_add_wrapping_explicit(1, .acq_rel);
         return HealthCheckResult.healthy("");
     });
     let shared = AtomicShared.new(move reg);
@@ -830,11 +830,11 @@ fn test_health_ttl_cache() {
     reg0.set_cache_ttl(Duration.from_millis(0));
     let c3 = calls0.clone();
     reg0.add_ready_fn("counted", Duration.from_secs(1), fn [move c3](_ctx: &Context): HealthCheckResult {
-        discard c3.get().fetch_add_wrapping_explicit(1, .acq_rel);
+        c3.get().fetch_add_wrapping_explicit(1, .acq_rel);
         return HealthCheckResult.healthy("");
     });
-    discard reg0.evaluate_ready(&Context.none());
-    discard reg0.evaluate_ready(&Context.none());
+    reg0.evaluate_ready(&Context.none());
+    reg0.evaluate_ready(&Context.none());
     check(calls0.get().load_explicit(.acquire) == 2, "ttl 0: every probe runs the check");
 }
 
@@ -867,7 +867,7 @@ fn configure_default_auth(hb: &mut HostBuilder, metrics_require_auth: bool) {
     var cfg = quiet_cfg();
     cfg.expose_metrics_endpoint = true;
     cfg.metrics_require_auth = metrics_require_auth;
-    discard hb.enable_ops(move cfg);
+    hb.enable_ops(move cfg);
     hb.app().get("/p", fn(_ctx: &mut RequestContext): Response {
         return Response.text(200, "open");
     });
@@ -885,10 +885,10 @@ fn test_ops_endpoints_under_default_auth() {
         },
     };
     var cli = srv.client();
-    discard cli.get("/health/live").send().assert_status(200);
-    discard cli.get("/health/ready").send().assert_status(200);
-    discard cli.get("/metrics").send().assert_status(200);
-    discard cli.get("/p").send().assert_status(401);
+    cli.get("/health/live").send().assert_status(200);
+    cli.get("/health/ready").send().assert_status(200);
+    cli.get("/metrics").send().assert_status(200);
+    cli.get("/p").send().assert_status(401);
     srv.shutdown();
 
     var srv2 = match TestServer.configure(fn(hb: &mut HostBuilder) { configure_default_auth(hb, true); }).start() {
@@ -900,18 +900,18 @@ fn test_ops_endpoints_under_default_auth() {
         },
     };
     var cli2 = srv2.client();
-    discard cli2.get("/health/live").send().assert_status(200);
-    discard cli2.get("/metrics").send().assert_status(401);
-    discard cli2.get("/metrics").header("X-API-Key", "k-123").send().assert_status(200);
+    cli2.get("/health/live").send().assert_status(200);
+    cli2.get("/metrics").send().assert_status(401);
+    cli2.get("/metrics").header("X-API-Key", "k-123").send().assert_status(200);
     srv2.shutdown();
 }
 
 // --- drain_grace ---
 
 fn configure_grace(hb: &mut HostBuilder) {
-    discard hb.enable_ops(quiet_cfg());
-    discard hb.with_drain_grace(Duration.from_millis(1500));
-    discard hb.with_drain_timeout(Duration.from_secs(2));
+    hb.enable_ops(quiet_cfg());
+    hb.with_drain_grace(Duration.from_millis(1500));
+    hb.with_drain_timeout(Duration.from_secs(2));
     hb.app().get("/ping", fn(_ctx: &mut RequestContext): Response {
         return Response.text(200, "pong");
     });
@@ -929,16 +929,16 @@ fn test_drain_grace_window() {
         },
     };
     var cli = srv.client();
-    discard cli.get("/health/ready").send().assert_status(200);
-    discard cli.get("/ping").send().assert_status(200);
+    cli.get("/health/ready").send().assert_status(200);
+    cli.get("/ping").send().assert_status(200);
     let t0 = Instant.now();
     srv.begin_shutdown();
     thread::sleep(Duration.from_millis(150));
     // Inside the grace window: readiness already failing, traffic still served.
-    discard cli.get("/health/ready").send().assert_status(503);
-    discard cli.get("/ping").send().assert_status(200).assert_text("pong");
+    cli.get("/health/ready").send().assert_status(503);
+    cli.get("/ping").send().assert_status(200).assert_text("pong");
     var cli2 = srv.client();
-    discard cli2.get("/ping").send().assert_status(200);
+    cli2.get("/ping").send().assert_status(200);
     srv.shutdown();
     check(t0.elapsed() >= Duration.from_millis(1400), "listeners held open for the grace window");
 }
@@ -948,12 +948,12 @@ fn test_drain_grace_window() {
 fn configure_logged_ws(hb: &mut HostBuilder, logger: jlog::JsonLogger) {
     var cfg = OpsConfig.with_service("m3-ops-test", "1.2.3");
     cfg.log_requests = true;
-    discard hb.enable_ops(move cfg);
-    discard hb.with_logger(move logger);
+    hb.enable_ops(move cfg);
+    hb.with_logger(move logger);
     hb.app().get("/ping", fn(_ctx: &mut RequestContext): Response {
         return Response.text(200, "pong");
     });
-    discard hb.ws("/echo", fn(s: &mut WsSession, c: &Context) {
+    hb.ws("/echo", fn(s: &mut WsSession, c: &Context) {
         while (true) {
             match s.recv(c) {
                 ok(m) => {
@@ -991,7 +991,7 @@ fn test_host_logger_and_ws_logs() {
         },
     };
     var cli = srv.client();
-    discard cli.get("/ping").send().assert_status(200);
+    cli.get("/ping").send().assert_status(200);
     var url = String.from("ws");
     let base = srv.base_url();
     url.push_str(base.slice(4, base.byte_len()));

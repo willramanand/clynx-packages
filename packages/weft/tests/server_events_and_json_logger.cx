@@ -199,7 +199,7 @@ fn run_suite(log_path: StringView): i32 {
         var c_idle = match tcp::TcpStream.connect(&Context.none(), addr::SocketAddr.new(ip, port)) {
             ok(c) => move c, err(_) => { return 6; }
         };
-        discard read_all_str(&mut c_idle);
+        read_all_str(&mut c_idle);
 
         thread::sleep(Duration.from_millis(80));
         tok.cancel();
@@ -288,7 +288,7 @@ fn run_suite(log_path: StringView): i32 {
             ok(c) => move c, err(_) => { return 21; }
         };
         discard io::write_all(&mut bad_cli, "NOT_TLS_HELLO\r\n\r\n".bytes());
-        discard read_all_str(&mut bad_cli);
+        read_all_str(&mut bad_cli);
         var tspins: i32 = 0;
         while (tspins < 100 && !has_event(&evs, .tls_handshake_failed)) {
             thread::sleep(Duration.from_millis(10));
@@ -324,7 +324,7 @@ fn run_suite(log_path: StringView): i32 {
             ok(c) => move c, err(_) => { return 25; }
         };
         discard io::write_all(&mut cli, "BAD_H2_PREFACE_1234567890\r\n\r\n".bytes());
-        discard read_all_str(&mut cli);
+        read_all_str(&mut cli);
         discard (move h_h2).join();
         if (!has_event(&evs, .conn_opened) || !has_event(&evs, .conn_closed)) { return 26; }
         if (!has_event(&evs, .protocol_error)) { return 27; }

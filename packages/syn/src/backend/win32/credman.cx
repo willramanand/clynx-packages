@@ -830,12 +830,12 @@ test "replace is atomic: a concurrent reader sees whole old or new bytes (design
             run.done.store(true);
         }
         if (w != 0) {
-            discard WaitForSingleObject(w, 4294967295);
-            discard CloseHandle(w);
+            WaitForSingleObject(w, 4294967295);
+            CloseHandle(w);
         }
         if (r != 0) {
-            discard WaitForSingleObject(r, 4294967295);
-            discard CloseHandle(r);
+            WaitForSingleObject(r, 4294967295);
+            CloseHandle(r);
         }
     }
     let gone = match remove(ns.view(), "atomic") {
