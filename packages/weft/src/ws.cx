@@ -700,7 +700,7 @@ fn is_rfc_token_local(s: StringView): bool {
     var i: usize = 0;
     while (i < b.len()) {
         let ch = b[i];
-        let is_alnum = (ch >= b'a' && ch <= b'z') || (ch >= b'A' && ch <= b'Z') || (ch >= b'0' && ch <= b'9');
+        let is_alnum = ch.is_ascii_alphanumeric();
         let is_sym = ch == b'!' || ch == b'#' || ch == b'$' || ch == b'%' || ch == b'&' || ch == b'\'' || ch == b'*' || ch == b'+' || ch == b'-' || ch == b'.' || ch == b'^' || ch == b'_' || ch == b'`' || ch == b'|' || ch == b'~';
         if (!is_alnum && !is_sym) {
             return false;
@@ -830,7 +830,7 @@ struct AuthorityParts {
 }
 
 fn is_reg_name_byte(ch: u8): bool {
-    let is_alnum = (ch >= b'a' && ch <= b'z') || (ch >= b'A' && ch <= b'Z') || (ch >= b'0' && ch <= b'9');
+    let is_alnum = ch.is_ascii_alphanumeric();
     // RFC 3986 reg-name: unreserved / pct-encoded / sub-delims.
     return is_alnum || ch == b'-' || ch == b'.' || ch == b'_' || ch == b'~' || ch == b'%'
         || ch == b'!' || ch == b'$' || ch == b'&' || ch == b'\'' || ch == b'(' || ch == b')'
@@ -838,7 +838,7 @@ fn is_reg_name_byte(ch: u8): bool {
 }
 
 fn is_ip_literal_byte(ch: u8): bool {
-    let is_hex = (ch >= b'a' && ch <= b'f') || (ch >= b'A' && ch <= b'F') || (ch >= b'0' && ch <= b'9');
+    let is_hex = ch.is_ascii_hexdigit();
     return is_hex || ch == b':' || ch == b'.';
 }
 
@@ -932,8 +932,8 @@ fn parse_tuple_origin(raw: StringView): TupleOrigin? {
     var i: usize = 0;
     while (i < sb.len()) {
         let ch = sb[i];
-        let is_alpha = (ch >= b'a' && ch <= b'z') || (ch >= b'A' && ch <= b'Z');
-        let ok_ch = is_alpha || (i > 0 && ((ch >= b'0' && ch <= b'9') || ch == b'+' || ch == b'-' || ch == b'.'));
+        let is_alpha = ch.is_ascii_alphabetic();
+        let ok_ch = is_alpha || (i > 0 && (ch.is_ascii_digit() || ch == b'+' || ch == b'-' || ch == b'.'));
         if (!ok_ch) {
             return null;
         }

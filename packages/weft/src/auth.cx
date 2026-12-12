@@ -53,20 +53,11 @@ import std::time::system::SystemTime;
 
 fn split_csv_trimmed(raw: StringView): ArrayList<String> {
     var out = ArrayList<String>.new();
-    let b = raw.bytes();
-    var start: usize = 0;
-    var i: usize = 0;
-    while (i <= b.len()) {
-        if (i == b.len() || b[i] == b',') {
-            unsafe {
-                let seg = StringView.from_utf8_unchecked(b[start..i]).trim_ascii();
-                if (!seg.is_empty()) {
-                    out.push(String.from(seg));
-                }
-            }
-            start = i + 1;
+    for (piece in raw.split(",")) {
+        let seg = piece.trim_ascii();
+        if (!seg.is_empty()) {
+            out.push(String.from(seg));
         }
-        i += 1;
     }
     return move out;
 }

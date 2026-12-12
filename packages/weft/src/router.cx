@@ -252,24 +252,10 @@ fn split_request_segments(path: StringView): ArrayList<String> {
 
 fn split_normalized_segments(raw_path: StringView): ArrayList<String> {
     var out = ArrayList<String>.new();
-    let bytes = raw_path.bytes();
-    var start: usize = 0;
-    var i: usize = 0;
-    while (i <= bytes.len()) {
-        if (i == bytes.len() || bytes[i] == 47) {
-            if (i > start) {
-                var seg_b = ArrayList<u8>.new();
-                seg_b.reserve(i - start);
-                var k = start;
-                while (k < i) {
-                    seg_b.push(bytes[k]);
-                    k += 1;
-                }
-                out.push(String.from_utf8_lossy(seg_b.as_slice()));
-            }
-            start = i + 1;
+    for (seg in raw_path.split("/")) {
+        if (!seg.is_empty()) {
+            out.push(String.from(seg));
         }
-        i += 1;
     }
     return move out;
 }

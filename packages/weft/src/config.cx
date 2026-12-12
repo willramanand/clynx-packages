@@ -26,6 +26,7 @@ import std::meta;
 import std::net::addr;
 import std::net::addr::IpAddr;
 import std::net::addr::SocketAddr;
+import std::slice;
 import std::string;
 import std::string::String;
 import std::string::StringView;
@@ -735,63 +736,20 @@ fn finalize_env_arrays(node: &mut ConfigNode, path: StringView) fails ConfigErro
 
 fn split_nonempty(raw: StringView, sep: StringView, lower_segments: bool, source: StringView): ArrayList<String> fails ConfigError {
     var out = ArrayList<String>.new();
-    let rb = raw.bytes();
-    let sb = sep.bytes();
-    var start: usize = 0;
-    var i: usize = 0;
-    while (i <= rb.len()) {
-        var at_sep = i == rb.len();
-        if (!at_sep && sb.len() > 0 && i + sb.len() <= rb.len()) {
-            var m = true;
-            var j: usize = 0;
-            while (j < sb.len()) {
-                if (rb[i + j] != sb[j]) {
-                    m = false;
-                    break;
-                }
-                j += 1;
-            }
-            if (m) {
-                at_sep = true;
-            }
+    for (seg in raw.split(sep)) {
+        if (seg.is_empty()) {
+            var msg = String.from("malformed empty key segment in '");
+            msg.push_str(source);
+            msg.push_str("'");
+            return err(ConfigError.of(.config_load, source, msg.view()));
         }
-        if (at_sep) {
-            if (i == start) {
-                var msg = String.from("malformed empty key segment in '");
-                msg.push_str(source);
-                msg.push_str("'");
-                return err(ConfigError.of(.config_load, source, msg.view()));
-            }
-            let seg = sv_from_utf8_unchecked(rb[start..i]);
-            if (lower_segments) {
-                out.push(seg.to_ascii_lowercase());
-            } else {
-                out.push(String.from(seg));
-            }
-            if (i == rb.len()) {
-                break;
-            }
-            i += sb.len();
-            start = i;
+        if (lower_segments) {
+            out.push(seg.to_ascii_lowercase());
         } else {
-            i += 1;
+            out.push(String.from(seg));
         }
     }
     return ok(move out);
-}
-
-fn slice_starts_with(hay: Slice<u8>, prefix: Slice<u8>): bool {
-    if (hay.len() < prefix.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < prefix.len()) {
-        if (hay[i] != prefix[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
 }
 
 fn parse_env_pairs_into(prefix: StringView, pairs: Slice<(String, String)>, root: &mut ConfigNode) fails ConfigError {
@@ -799,7 +757,7 @@ fn parse_env_pairs_into(prefix: StringView, pairs: Slice<(String, String)>, root
     var i: usize = 0;
     while (i < pairs.len()) {
         let k = pairs[i].0.view();
-        if (slice_starts_with(k.bytes(), prefix.bytes()) && k.byte_len() > prefix.byte_len()) {
+        if (k.starts_with(prefix) && k.byte_len() > prefix.byte_len()) {
             let tail = sv_from_utf8_unchecked(k.bytes()[prefix.byte_len()..k.byte_len()]);
             let segs = try split_nonempty(tail, "__", true, k);
             let leaf = ConfigNode {
@@ -826,7 +784,7 @@ fn parse_process_env_into(prefix: StringView, root: &mut ConfigNode) fails Confi
     var matched = ArrayList<(String, String)>.new();
     var i: usize = 0;
     while (i < vars.len()) {
-        if (slice_starts_with(vars[i].key.as_bytes(), prefix.bytes())) {
+        if (slice::starts_with<u8>(vars[i].key.as_bytes(), prefix.bytes())) {
             let ks = match vars[i].key.to_str() {
                 ok(s) => String.from(s),
                 err(_) => {
@@ -1118,7 +1076,7 @@ fn parse_duration_str(raw: StringView): Duration? {
         return null;
     }
     var unit_start: usize = 0;
-    while (unit_start < b.len() && b[unit_start] >= b'0' && b[unit_start] <= b'9') {
+    while (unit_start < b.len() && b[unit_start].is_ascii_digit()) {
         unit_start += 1;
     }
     if (unit_start == 0 || unit_start == b.len()) {

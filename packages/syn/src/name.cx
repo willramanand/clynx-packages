@@ -20,7 +20,7 @@ pub const LEAF_MAX_LEN: usize = 128;
 
 /// `[a-z0-9-]`
 fn is_label_byte(b: u8): bool {
-    return (b >= b'a' && b <= b'z') || (b >= b'0' && b <= b'9') || b == b'-';
+    return (b >= b'a' && b <= b'z') || b.is_ascii_digit() || b == b'-';
 }
 
 /// `[a-z0-9._@+:-]`
@@ -30,7 +30,7 @@ fn is_key_byte(b: u8): bool {
 
 /// `[A-Za-z0-9_-]`
 fn is_leaf_first_byte(b: u8): bool {
-    return (b >= b'a' && b <= b'z') || (b >= b'A' && b <= b'Z') || (b >= b'0' && b <= b'9') || b == b'_' || b == b'-';
+    return b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
 }
 
 /// Reverse-DNS namespace: `[a-z0-9-]+(\.[a-z0-9-]+)+`, 3..=128 bytes.
@@ -113,7 +113,7 @@ fn is_device_stem(stem: Slice<u8>): bool {
         return (a == b'c' && b == b'o' && c == b'n') || (a == b'p' && b == b'r' && c == b'n')
             || (a == b'a' && b == b'u' && c == b'x') || (a == b'n' && b == b'u' && c == b'l');
     }
-    let digit = stem[3] >= b'0' && stem[3] <= b'9';
+    let digit = stem[3].is_ascii_digit();
     return digit && ((a == b'c' && b == b'o' && c == b'm') || (a == b'l' && b == b'p' && c == b't'));
 }
 

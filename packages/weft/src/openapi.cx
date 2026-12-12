@@ -157,35 +157,21 @@ fn push_unique_str(dst: &mut ArrayList<String>, val: StringView) {
 }
 
 fn split_csv_into(raw: StringView, dst: &mut ArrayList<String>) {
-    let b = raw.bytes();
-    var start: usize = 0;
-    var i: usize = 0;
-    while (i <= b.len()) {
-        if (i == b.len() || b[i] == b',') {
-            let item = slice_sv(raw, start, i).trim_ascii();
-            if (!item.is_empty()) {
-                push_unique_str(dst, item);
-            }
-            start = i + 1;
+    for (piece in raw.split(",")) {
+        let item = piece.trim_ascii();
+        if (!item.is_empty()) {
+            push_unique_str(dst, item);
         }
-        i += 1;
     }
 }
 
 fn split_pipe_values(raw: StringView): ArrayList<String> {
     var out = ArrayList<String>.new();
-    let b = raw.bytes();
-    var start: usize = 0;
-    var i: usize = 0;
-    while (i <= b.len()) {
-        if (i == b.len() || b[i] == b'|') {
-            let item = slice_sv(raw, start, i).trim_ascii();
-            if (!item.is_empty()) {
-                out.push(String.from(item));
-            }
-            start = i + 1;
+    for (piece in raw.split("|")) {
+        let item = piece.trim_ascii();
+        if (!item.is_empty()) {
+            out.push(String.from(item));
         }
-        i += 1;
     }
     return move out;
 }
@@ -227,7 +213,7 @@ fn short_type_name(full: StringView): String {
     var j: usize = 0;
     while (j < tb.len()) {
         let ch = tb[j];
-        if ((ch >= b'A' && ch <= b'Z') || (ch >= b'a' && ch <= b'z') || (ch >= b'0' && ch <= b'9') || ch == b'_') {
+        if (ch.is_ascii_alphanumeric() || ch == b'_') {
             push_ascii_byte(&mut out, ch);
         } else if (ch == b'<' || ch == b',' || ch == b':') {
             if (j > 0 && tb[j - 1] != b':' && tb[j - 1] != b' ') {
@@ -3387,7 +3373,7 @@ fn validate_cdn_url(url: StringView) fails ConfigError {
     k = 8;
     while (authority_ok && k < host_end) {
         let c = b[k];
-        let host_ch = (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9')
+        let host_ch = c.is_ascii_alphanumeric()
             || c == b'.' || c == b'-';
         if (!host_ch) {
             authority_ok = false;
@@ -3427,7 +3413,7 @@ fn validate_cdn_url(url: StringView) fails ConfigError {
 }
 
 fn is_b64_char(ch: u8): bool {
-    return (ch >= b'A' && ch <= b'Z') || (ch >= b'a' && ch <= b'z') || (ch >= b'0' && ch <= b'9')
+    return ch.is_ascii_alphanumeric()
         || ch == b'+' || ch == b'/' || ch == b'=';
 }
 

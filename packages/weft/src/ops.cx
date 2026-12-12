@@ -619,7 +619,7 @@ fn histogram_bounds_for_unit(unit: StringView): ArrayList<f64> {
 }
 
 fn is_prom_name_byte(ch: u8, allow_colon: bool): bool {
-    return (ch >= b'a' && ch <= b'z') || (ch >= b'A' && ch <= b'Z') || (ch >= b'0' && ch <= b'9') || ch == b'_' || (allow_colon && ch == b':');
+    return ch.is_ascii_alphanumeric() || ch == b'_' || (allow_colon && ch == b':');
 }
 
 fn sanitize_prom_name(raw: StringView, allow_colon: bool, fallback: StringView): String {
@@ -629,7 +629,7 @@ fn sanitize_prom_name(raw: StringView, allow_colon: bool, fallback: StringView):
         out.push_str(fallback);
         return move out;
     }
-    if (b[0] >= b'0' && b[0] <= b'9') {
+    if (b[0].is_ascii_digit()) {
         out.push_str("_");
     }
     var i: usize = 0;
@@ -836,7 +836,7 @@ fn push_prom_label_name(dst: &mut LabelBuf, raw: StringView) {
         dst.push_str("label");
         return;
     }
-    if (b[0] >= b'0' && b[0] <= b'9') {
+    if (b[0].is_ascii_digit()) {
         dst.push_str("_");
     }
     var i: usize = 0;
@@ -881,8 +881,8 @@ fn prom_label_byte(raw: Slice<u8>, lead: usize, i: usize): u8 {
 fn same_prom_label_name(a: StringView, b: StringView): bool {
     let ab = if (a.byte_len() == 0) { "label".bytes() } else { a.bytes() };
     let bb = if (b.byte_len() == 0) { "label".bytes() } else { b.bytes() };
-    let al: usize = if (ab[0] >= b'0' && ab[0] <= b'9') { 1 } else { 0 };
-    let bl: usize = if (bb[0] >= b'0' && bb[0] <= b'9') { 1 } else { 0 };
+    let al: usize = if (ab[0].is_ascii_digit()) { 1 } else { 0 };
+    let bl: usize = if (bb[0].is_ascii_digit()) { 1 } else { 0 };
     let n = ab.len() + al;
     if (n != bb.len() + bl) {
         return false;
