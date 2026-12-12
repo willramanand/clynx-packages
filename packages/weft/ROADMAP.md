@@ -94,6 +94,15 @@ Manual (user, from `samples/todo_api`, `clynx run`):
       into `ref struct` controllers / filters (spike), eager validation, soundness review of `unsafe Share / Transfer`
       on ServiceProvider, lazy scopes, primitive-impl boilerplate (~25 `inject_dep_type_id` impls) → blanket impl
       or std gap row. DI opt-in: weft app without DI must build + run (test).
+      Registration ergonomics (user 2026-12-11, todo_api `main` too verbose): no overloading → ~20 names today
+      (lifetime × instance / shared / copy / auto / factory × err / try). Target: chain on `hb.services()`;
+      per lifetime `singleton(x)` (value or `AtomicShared` via a `ServiceSource` interface, T inferred) /
+      `singleton_with(factory)` / `scoped<T>()` / `transient<T>()` (auto = default); `try_` → `.if_absent()`.
+      `configure<T>()` always validates (drop `_validated`; default no-op validate). App name + version set once
+      (`hb.app_info`) → ops + openapi read it. Configs = chainable `with_*` (OpsConfig like OpenApiConfig), or
+      bound from `[ops]` / `[openapi]`. Auth from config (`[auth.api_keys]` key + principal + roles) → no
+      `early_settings` pre-read. Ready checks resolve services (`ready_check<TodoRepoState>(name, fn(repo, ctx))`)
+      → no store clone + capture. Sweep weft samples / tests / docs.
 - [x] A6 JOSE home (#23): stays in weft `auth.cx` now; moves to `knot` right after warp completes (user 2026-12-11)
 
 ## M4 — Later

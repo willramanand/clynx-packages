@@ -85,6 +85,11 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
       → warn on them; `crux fmt` leaves long lines; gate runs rewrite `clynx.lock` with LF on a CRLF checkout
       (content same) → every worktree shows dirty lockfiles → write lockfiles with stable line endings or
       `.gitattributes eol=lf`; manual discard style inconsistent.
+- [ ] G0.19 Contextual closure typing (found todo_api review 2026-12-11): closure literal must annotate every
+      param + return (`fn [move s](_ctx: &Context): HealthCheckResult { .. }`) even when passed straight to a
+      param whose fn type / `Fn` bound fixes them. Infer params + return from the expected type at the call
+      site only (Rust / C# / Kotlin / Swift norm); `let` closures with no expected type stay annotated; LSP
+      inlay hints show inferred types. Design doc + manual ch18.
 - [ ] G0.18 cairn std call-form `discard` sweep (863 left, mostly FFI status returns) → audit each: deliberate
       ignore stays, needless goes; all 6 targets checked.
 
