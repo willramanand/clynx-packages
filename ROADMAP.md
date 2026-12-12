@@ -71,6 +71,18 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
       stages `vendor-stage` in a fresh build dir.
 - [ ] G0.14 `Duration` ops (found A0 verify): `saturating_add`, `min` / `max`, integer divide / multiply → weft
       watchdog + service `duration_ms_u32` hand-roll today. Sweep both repos after.
+- [ ] G0.15 Borrowck E0902 on temporaries (found G0.10 sweep): `temp().view() == "x"` and `xs[0].0 != "a"` (slice
+      of tuples) fail; binding a local first works. Same family as G0.6. Compiler fix + tests.
+- [ ] G0.16 ASCII / slice std gaps (G0.10 sweep kept private copies for these): `Slice<u8>` ASCII-icase eq,
+      `contains_ignore_ascii_case`, `Slice.contains` / `ArrayList.contains`, `String.push_byte`, public
+      `ascii::hex_value(u8): u8?`, u8 `is_ascii_upper` / `is_ascii_lower`; OWS trim (space / tab only, RFC 9110)
+      beside `trim_ascii`. Then delete the kept copies (cairn std ~11 `hex_val` copies, weft / syn keeps).
+- [ ] G0.17 Toolchain papercuts (G0.10 sweep): `slice::eq` needs explicit `<u8>` (E0100 "unknown type 'slice'");
+      `.compare` needs `import std::ops`; u8 `is_ascii_*` need `import std::string::ascii` under `cruxc doc` only
+      (packages compile without) → one rule; `check --lint` skips `tests/`; `discard name;` silencers hide W0924
+      → warn on them; `crux fmt` leaves long lines; manual discard style inconsistent.
+- [ ] G0.18 cairn std call-form `discard` sweep (863 left, mostly FFI status returns) → audit each: deliberate
+      ignore stays, needless goes; all 6 targets checked.
 
 ## G1 — std: cross-cutting foundations
 
