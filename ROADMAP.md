@@ -58,6 +58,13 @@ weft, std gaps.
       workaround.
 - [ ] L3.2 (was G0.15) E0902 on temporaries (`temp().view() == "x"`, `xs[0].0 != "a"`): temporary lifetime
       extends to end of full expression (C++ / Rust rule). Sweep bound-local workarounds.
+- [ ] L3.4 df5b (found baseline-green): parametric instance cache keyed by spelled name `S<V>` → same param name
+      with different bounds collides → false E0205. Key by resolved param identity + bounds (touches type identity,
+      std snapshot, LSP). Pre-existing (fails at d7e7bb6c5).
+- [ ] L3.5 fast_x64 SysV variadic calls (std `fcntl` since 836a21725 → 2 std CGUs fall back to LLVM on Linux,
+      phase6a std-cold red). Implement SysV variadic ABI (al = vector reg count) in fast backend.
+- [ ] L3.6 `program_import` drops let-type alias spelling (preserve_type_metadata ~L1847) → DWARF typedef lost
+      (Linux debug-info-lldb-vars). Part of L2 parity.
 - [ ] L3.3 E0902 wording: split "conflict demonstrated" (E0202 family) vs "analysis could not establish" (E0902)
       + one legal rewrite in the note (bind owning temporary / explicit reborrow). Fast borrow model seeds stay
       green (2 conservative E0902 today → 0 target).
