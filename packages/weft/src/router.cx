@@ -209,6 +209,27 @@ fn Segment.rank(self: &Self): u8 {
     return 0;
 }
 
+/// `s` without leading and trailing space, tab, CR and LF. Unlike `StringView.trim_ascii`, form
+/// feed (0x0C) stays, so auth, negotiation and OpenAPI parsing keep their exact trim set and an
+/// API key or role claim padded with `\f` still does not match.
+/// Remove at ROADMAP G0.16 (std OWS trim).
+pub(pkg) fn trim_ows_crlf(s: StringView): StringView from s {
+    let b = s.bytes();
+    var start: usize = 0;
+    while (start < b.len() && is_ows_crlf(b[start])) {
+        start += 1;
+    }
+    var end = b.len();
+    while (end > start && is_ows_crlf(b[end - 1])) {
+        end -= 1;
+    }
+    return s.slice(start, end);
+}
+
+fn is_ows_crlf(b: u8): bool {
+    return b == b' ' || b == b'\t' || b == b'\r' || b == b'\n';
+}
+
 // Splits a normalized request path (`Uri.path`) into route segments, unescaping the `%2F` /
 // `%5C` / `%25` that `normalize_path` kept, so an encoded slash stays inside its segment (M6).
 fn split_request_segments(path: StringView): ArrayList<String> {

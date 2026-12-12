@@ -11,6 +11,7 @@ import describe::ResponseShape;
 import describe::ResponseShapes;
 import router::App;
 import router::RequestContext;
+import router::trim_ows_crlf;
 import std::collection::ArrayList;
 import std::encoding::escape;
 import std::fmt;
@@ -131,7 +132,7 @@ fn split_unquoted_owned(s: StringView, delim: u8): ArrayList<String> {
 }
 
 fn unquote_param_value(raw: StringView): String? {
-    let t = raw.trim_ascii();
+    let t = trim_ows_crlf(raw);
     let b = t.bytes();
     if (b.len() == 0) {
         return null;
@@ -176,7 +177,7 @@ fn unquote_param_value(raw: StringView): String? {
 /// Strictly validates RFC 9110 quality value (`q`):
 /// `"0"`, `"1"`, `"0."` + 1..=3 ASCII digits, or `"1."` + 1..=3 `'0'` chars.
 fn parse_qvalue_milli(raw: StringView): u16? {
-    let t = raw.trim_ascii();
+    let t = trim_ows_crlf(raw);
     let b = t.bytes();
     if (b.len() == 0 || b.len() > 5) {
         return null;
@@ -420,15 +421,15 @@ pub fn parse_media_type(header: StringView): MediaType fails NegotiationError {
     if (parts.is_empty()) {
         return err(NegotiationError.invalid_content_type("empty Content-Type"));
     }
-    let main = parts[0].view().trim_ascii();
+    let main = trim_ows_crlf(parts[0].view());
     var slash: usize = 0;
     if let p = find_char_unquoted(main.bytes(), b'/', 0) {
         slash = p;
     } else {
         return err(NegotiationError.invalid_content_type("missing '/' in Content-Type"));
     }
-    let raw_type = main.slice(0, slash).trim_ascii();
-    let raw_sub = main.slice(slash + 1, main.byte_len()).trim_ascii();
+    let raw_type = trim_ows_crlf(main.slice(0, slash));
+    let raw_sub = trim_ows_crlf(main.slice(slash + 1, main.byte_len()));
     if (!is_valid_token(raw_type) || !is_valid_token(raw_sub) || raw_type == "*" || raw_sub == "*") {
         return err(NegotiationError.invalid_content_type("invalid media type token or wildcard"));
     }
@@ -439,7 +440,7 @@ pub fn parse_media_type(header: StringView): MediaType fails NegotiationError {
     var charset: String? = null;
     var pi: usize = 1;
     while (pi < parts.len()) {
-        let param = parts[pi].view().trim_ascii();
+        let param = trim_ows_crlf(parts[pi].view());
         if (param.byte_len() > 0) {
             var eq: usize = 0;
             if let p = find_char_unquoted(param.bytes(), b'=', 0) {
@@ -447,7 +448,7 @@ pub fn parse_media_type(header: StringView): MediaType fails NegotiationError {
             } else {
                 return err(NegotiationError.invalid_content_type("malformed media-type parameter"));
             }
-            let pkey = param.slice(0, eq).trim_ascii();
+            let pkey = trim_ows_crlf(param.slice(0, eq));
             let pval_raw = param.slice(eq + 1, param.byte_len());
             if (!is_valid_token(pkey)) {
                 return err(NegotiationError.invalid_content_type("invalid media-type parameter name"));
@@ -484,7 +485,7 @@ pub fn parse_accept(header: StringView): ArrayList<MediaRange> fails Negotiation
         return err(NegotiationError.invalid_accept("Accept header exceeds 2048 byte limit"));
     }
     var ranges = ArrayList<MediaRange>.new();
-    let trimmed_all = header.trim_ascii();
+    let trimmed_all = trim_ows_crlf(header);
     if (trimmed_all.byte_len() == 0) {
         return ok(move ranges);
     }
@@ -496,20 +497,20 @@ pub fn parse_accept(header: StringView): ArrayList<MediaRange> fails Negotiation
 
     var ri: usize = 0;
     while (ri < items.len()) {
-        let item = items[ri].view().trim_ascii();
+        let item = trim_ows_crlf(items[ri].view());
         if (item.byte_len() == 0) {
             return err(NegotiationError.invalid_accept("empty media range in Accept header"));
         }
         let params = split_unquoted_owned(item, b';');
-        let main = params[0].view().trim_ascii();
+        let main = trim_ows_crlf(params[0].view());
         var slash: usize = 0;
         if let p = find_char_unquoted(main.bytes(), b'/', 0) {
             slash = p;
         } else {
             return err(NegotiationError.invalid_accept("media range missing '/'"));
         }
-        let raw_type = main.slice(0, slash).trim_ascii();
-        let raw_sub = main.slice(slash + 1, main.byte_len()).trim_ascii();
+        let raw_type = trim_ows_crlf(main.slice(0, slash));
+        let raw_sub = trim_ows_crlf(main.slice(slash + 1, main.byte_len()));
         if (!is_valid_token(raw_type) || !is_valid_token(raw_sub)) {
             return err(NegotiationError.invalid_accept("invalid media range token"));
         }
@@ -522,7 +523,7 @@ pub fn parse_accept(header: StringView): ArrayList<MediaRange> fails Negotiation
         var param_count: usize = 0;
         var pi: usize = 1;
         while (pi < params.len()) {
-            let p = params[pi].view().trim_ascii();
+            let p = trim_ows_crlf(params[pi].view());
             if (p.byte_len() == 0) {
                 return err(NegotiationError.invalid_accept("empty media range parameter"));
             }
@@ -532,8 +533,8 @@ pub fn parse_accept(header: StringView): ArrayList<MediaRange> fails Negotiation
             } else {
                 return err(NegotiationError.invalid_accept("media range parameter missing '='"));
             }
-            let k = p.slice(0, eq).trim_ascii();
-            let v_raw = p.slice(eq + 1, p.byte_len()).trim_ascii();
+            let k = trim_ows_crlf(p.slice(0, eq));
+            let v_raw = trim_ows_crlf(p.slice(eq + 1, p.byte_len()));
             if (!is_valid_token(k)) {
                 return err(NegotiationError.invalid_accept("invalid media range parameter name"));
             }
@@ -578,19 +579,19 @@ pub fn parse_accept(header: StringView): ArrayList<MediaRange> fails Negotiation
 /// Appends `token` (e.g. `"Accept"`) to the `Vary` header on `headers` without clobbering existing tokens
 /// such as `Origin`, and skips duplicates case-insensitively (or when `Vary: *` is already set).
 pub fn append_vary(headers: &mut Headers, token: StringView) {
-    let tok = token.trim_ascii();
+    let tok = trim_ows_crlf(token);
     if (tok.byte_len() == 0) {
         return;
     }
     if let existing = headers.get("Vary") {
-        let ex_trim = existing.trim_ascii();
+        let ex_trim = trim_ows_crlf(existing);
         if (ex_trim == "*") {
             return;
         }
         let parts = split_unquoted_owned(ex_trim, b',');
         var pi: usize = 0;
         while (pi < parts.len()) {
-            let p = parts[pi].view().trim_ascii();
+            let p = trim_ows_crlf(parts[pi].view());
             if (p == "*" || p.eq_ignore_ascii_case(tok)) {
                 return;
             }

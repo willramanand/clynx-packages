@@ -15,6 +15,7 @@ import filter::FilterContext;
 import filter::FilterPhase;
 import filter::FilterRegistry;
 import filter::install_filter_registry;
+import router::trim_ows_crlf;
 import router;
 import router::App;
 import router::ConfigError;
@@ -54,7 +55,7 @@ import std::time::system::SystemTime;
 fn split_csv_trimmed(raw: StringView): ArrayList<String> {
     var out = ArrayList<String>.new();
     for (piece in raw.split(",")) {
-        let seg = piece.trim_ascii();
+        let seg = trim_ows_crlf(piece);
         if (!seg.is_empty()) {
             out.push(String.from(seg));
         }
@@ -401,7 +402,7 @@ pub ref struct RequirePolicy {
 }
 
 fn append_csv_tag(meta: &mut RouteMeta, key: StringView, val: StringView) {
-    let trimmed = val.trim_ascii();
+    let trimmed = trim_ows_crlf(val);
     if (trimmed.is_empty()) {
         return;
     }
@@ -1502,7 +1503,7 @@ pub fn JwtVerifier.verify_at(self: &Self, token: StringView, now_unix: i64): Pri
     if (role_node.kind() == JKind.array) {
         for (item in role_node.items()) {
             if let rv = item.as_str() {
-                let t = rv.trim_ascii();
+                let t = trim_ows_crlf(rv);
                 if (!t.is_empty()) {
                     roles.push(String.from(t));
                 }
@@ -1519,7 +1520,7 @@ pub fn JwtVerifier.verify_at(self: &Self, token: StringView, now_unix: i64): Pri
     if (scope_node.kind() == JKind.array) {
         for (item in scope_node.items()) {
             if let sv = item.as_str() {
-                let t = sv.trim_ascii();
+                let t = trim_ows_crlf(sv);
                 if (!t.is_empty()) {
                     scopes.push(String.from(t));
                 }
@@ -1595,7 +1596,7 @@ pub fn JwtVerifier.authenticate(self: &Self, ctx: &RequestContext): AuthResult {
     if let hdr = ctx.req.header("Authorization") {
         if (hdr.starts_with_ignore_ascii_case("Bearer ")) {
             unsafe {
-                let raw = StringView.from_utf8_unchecked(hdr.bytes()[7..hdr.byte_len()]).trim_ascii();
+                let raw = trim_ows_crlf(StringView.from_utf8_unchecked(hdr.bytes()[7..hdr.byte_len()]));
                 return match self.verify(raw) {
                     ok(p) => AuthResult.authenticated { principal: move p },
                     err(e) => AuthResult.invalid { error: move e },
@@ -1967,7 +1968,7 @@ pub fn ApiKeyAuth.security_info(self: &Self): AuthSchemeInfo {
 pub fn ApiKeyAuth.authenticate(self: &Self, ctx: &RequestContext): AuthResult {
     var raw_opt: StringView? = null;
     if let hv = ctx.req.header(self.header_name.view()) {
-        let t = hv.trim_ascii();
+        let t = trim_ows_crlf(hv);
         if (!t.is_empty()) {
             raw_opt = t;
         }
@@ -1976,7 +1977,7 @@ pub fn ApiKeyAuth.authenticate(self: &Self, ctx: &RequestContext): AuthResult {
         if let ah = ctx.req.header("Authorization") {
             if (ah.starts_with_ignore_ascii_case("ApiKey ")) {
                 unsafe {
-                    let t = StringView.from_utf8_unchecked(ah.bytes()[7..ah.byte_len()]).trim_ascii();
+                    let t = trim_ows_crlf(StringView.from_utf8_unchecked(ah.bytes()[7..ah.byte_len()]));
                     if (!t.is_empty()) {
                         raw_opt = t;
                     }
@@ -1986,7 +1987,7 @@ pub fn ApiKeyAuth.authenticate(self: &Self, ctx: &RequestContext): AuthResult {
     }
     if (raw_opt == null && self.allow_query_param) {
         if let qv = ctx.req.query_param(self.query_param_name.view()) {
-            let t = qv.trim_ascii();
+            let t = trim_ows_crlf(qv);
             if (!t.is_empty()) {
                 raw_opt = t;
             }
@@ -2103,7 +2104,7 @@ pub fn BasicAuth.authenticate(self: &Self, ctx: &RequestContext): AuthResult {
     if let ah = ctx.req.header("Authorization") {
         if (ah.starts_with_ignore_ascii_case("Basic ")) {
             unsafe {
-                token_sv = StringView.from_utf8_unchecked(ah.bytes()[6..ah.byte_len()]).trim_ascii();
+                token_sv = trim_ows_crlf(StringView.from_utf8_unchecked(ah.bytes()[6..ah.byte_len()]));
             }
         } else {
             return .absent;
@@ -3226,7 +3227,7 @@ pub fn AuthFilter.before(
                 var csrf_ok = false;
                 if let expected_csrf = p.claim("csrf") {
                     if let got_csrf = ctx.req.header(reg_ref.csrf_header.view()) {
-                        let clean_got = got_csrf.trim_ascii();
+                        let clean_got = trim_ows_crlf(got_csrf);
                         if (!expected_csrf.is_empty() && crypto::constant_time_eq(expected_csrf.bytes(), clean_got.bytes())) {
                             csrf_ok = true;
                         }

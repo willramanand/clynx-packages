@@ -517,6 +517,14 @@ fn test_exp_nbf_skew() {
     let pr = expect_ok(&v, rs.view(), NOW, "roles/scope claims");
     check(pr.has_role("admin") && pr.has_role("ops") && !pr.has_role("root"), "CSV roles");
     check(pr.has_scope("read") && pr.has_scope("write"), "space scopes");
+    // Form feed is not OWS: a role or scope padded with it stays padded and never matches.
+    let ff = sign_raw(&signer, hs_body, "{\"sub\":\"a\",\"exp\":4102444800,\"roles\":[\"\\fadmin\"],\"scope\":[\"\\fread\"]}");
+    let pf = expect_ok(&v, ff.view(), NOW, "form-feed padded array claims");
+    check(!pf.has_role("admin"), "form feed not trimmed from an array role");
+    check(!pf.has_scope("read"), "form feed not trimmed from an array scope");
+    let ff_csv = sign_raw(&signer, hs_body, "{\"sub\":\"a\",\"exp\":4102444800,\"roles\":\"\\fadmin, ops\"}");
+    let pc = expect_ok(&v, ff_csv.view(), NOW, "form-feed padded CSV roles");
+    check(!pc.has_role("admin") && pc.has_role("ops"), "form feed not trimmed from a CSV role");
     if let t = pr.claim("tenant") {
         check(t == "t1", "string claim");
     } else {
@@ -1802,6 +1810,10 @@ fn test_server_api_key() {
     };
     var cli2 = srv2.client();
     cli2.get("/k/me").query("api_key", "k-123").send().assert_ok().assert_text("svc");
+    // Form feed is not OWS: `%0Ck-123` keeps its control byte (malformed), it is not trimmed to
+    // the valid key.
+    cli2.get("/k/me").query("api_key", "\u{C}k-123").send()
+        .assert_problem(401, "Unauthorized").assert_text_contains("invalid API key format");
     srv2.shutdown();
 }
 

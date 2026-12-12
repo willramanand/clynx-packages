@@ -52,6 +52,7 @@ import router::ConfigErrorKind;
 import router::RequestContext;
 import router::RouteMeta;
 import router::RouteTemplate;
+import router::trim_ows_crlf;
 import std::collection::ArrayList;
 import std::collection::array_list;
 import std::crypto::sha2;
@@ -142,7 +143,7 @@ fn push_ascii_byte(out: &mut String, ch: u8) {
 }
 
 fn push_unique_str(dst: &mut ArrayList<String>, val: StringView) {
-    let t = val.trim_ascii();
+    let t = trim_ows_crlf(val);
     if (t.is_empty()) {
         return;
     }
@@ -158,7 +159,7 @@ fn push_unique_str(dst: &mut ArrayList<String>, val: StringView) {
 
 fn split_csv_into(raw: StringView, dst: &mut ArrayList<String>) {
     for (piece in raw.split(",")) {
-        let item = piece.trim_ascii();
+        let item = trim_ows_crlf(piece);
         if (!item.is_empty()) {
             push_unique_str(dst, item);
         }
@@ -168,7 +169,7 @@ fn split_csv_into(raw: StringView, dst: &mut ArrayList<String>) {
 fn split_pipe_values(raw: StringView): ArrayList<String> {
     var out = ArrayList<String>.new();
     for (piece in raw.split("|")) {
-        let item = piece.trim_ascii();
+        let item = trim_ows_crlf(piece);
         if (!item.is_empty()) {
             out.push(String.from(item));
         }
@@ -241,7 +242,7 @@ fn unwrap_generic_1(full: StringView, wrapper_short: StringView): StringView? fr
         i += 1;
     }
     if let lpos = lt {
-        let head = slice_sv(full, 0, lpos).trim_ascii();
+        let head = trim_ows_crlf(slice_sv(full, 0, lpos));
         let hb = head.bytes();
         var last_colon: usize = 0;
         var k: usize = 0;
@@ -257,7 +258,7 @@ fn unwrap_generic_1(full: StringView, wrapper_short: StringView): StringView? fr
             return null;
         }
         if (b.len() > lpos + 1 && b[b.len() - 1] == b'>') {
-            return slice_sv(full, lpos + 1, b.len() - 1).trim_ascii();
+            return trim_ows_crlf(slice_sv(full, lpos + 1, b.len() - 1));
         }
     }
     return null;
@@ -825,7 +826,7 @@ pub fn SchemaRegistry.resolve_by_type(self: &Self, tid: TypeId, full_name: Strin
         return move r;
     }
     // Name-based match for types referenced by `Result<Json<T>, E>` / wrapper reflection
-    let trimmed = full_name.trim_ascii();
+    let trimmed = trim_ows_crlf(full_name);
     var ti: usize = 0;
     while (ti < self.type_bindings.len()) {
         let tb = &self.type_bindings[ti];
@@ -1763,7 +1764,7 @@ pub fn OpenApiRegistry.new(config: OpenApiConfig): Self {
 }
 
 pub fn OpenApiRegistry.register_tag(self: &mut Self, name: StringView, description: StringView) {
-    let t = name.trim_ascii();
+    let t = trim_ows_crlf(name);
     if (t.is_empty()) {
         return;
     }
