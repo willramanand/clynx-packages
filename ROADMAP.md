@@ -195,7 +195,8 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 | skein | templating (text + auto-escaped html), feeds weft D13 views | — |
 | knot | auth tokens: JOSE / JWT, OAuth2 + OIDC client, feeds weft D11 | — |
 | spool | background jobs: queues, retries, cron schedules, durable store | — |
-| loom | CLI framework (subcommands, completion, help) + TUI widgets on `std::term` | — |
+| loom | DI + config + host (extracted from weft, weft A9; user 2026-12-11) | after weft A5 |
+| (name TBD) | CLI framework (subcommands, completion, help) + TUI widgets on `std::term`; named when started | — |
 | tally | OpenTelemetry exporters for `std::diag` (OTLP over http / grpc) | after G1.5 |
 | clients | redis, nats, kafka, amqp, s3-compatible object store (sigv4) — one pkg each | — |
 | i18n | locale data (CLDR), number / date / plural formatting, message catalogs | — |
