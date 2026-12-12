@@ -9,6 +9,149 @@ csv / xml / toml / yaml, websocket, big integers, templating, terminal API, metr
 protobuf / msgpack / cbor. `Uuid` + `Decimal` exist only inside `std::sql::types`. Toolchain: local-path deps only, no
 registry (`cairn/docs/manual/02-toolchain.md:214`).
 
+## L — language + compiler (ACTIVE, user 2026-12-11: pause packages + std, focus here)
+
+Sources: third-party engineering review of cairn `16a3fbaf5` (2026-12-11; md + evidence zip; claims spot-checked
+against code: build-ID omission, shadow-borrow E0202 on valid receiver, summary exclusions, E0210 clash, busy-poll
+`block_on`, manual contradictions → all confirmed) + compiler / language rows moved here from G0 / G5. Every
+item: design note in cairn `docs/architecture/` when multi-file, regression test shown failing on old code,
+migrate-on-change sweep. Lanes: max 2. Paused meanwhile: G2.7 (P1 branch `feat/g2.7-p1-deferred-assert` kept),
+weft, std gaps.
+
+**L0 — green baseline (gate for all L work)**
+- [ ] L0.1 cairn test suite green on Windows (branch `fix/baseline-green`, 8 commits, review + merge).
+- [ ] L0.2 Linux green (was G0.13): sqlite recipe symbol allow-list per OS, c-ares Linux config, script that
+      stages `vendor-stage` in a fresh build dir.
+- [ ] L0.3 Linux CI (was G0.4): GitHub workflow, Linux x64 Release + Fast shards on push; clang pin → accepted
+      patch range (review used 23.1.8 vs pinned 23.1.6 via override). macOS job later.
+
+**L1 — trust the build (review priority 1)**
+- [ ] L1.1 Build identity covers every semantic input. Today `CRUX_IDENTITY_INPUTS` globs `src/*`, lowering,
+      codegen only → misses `compiler/src/**/*.cx` (Clynx frontend), `src/frontend_cx/*`, `runtime/{cpu.c,
+      os_random.c,math.cpp}`. Stale daemon / cache reuse risk. Fix: derive the list from the CMake targets'
+      real `SOURCES` (+ frontend .cx closure + bridge schema + generated tables + enabled features), never a
+      hand glob; two IDs: bootstrap ID (cruxc0) + final ID baked into a tiny final-link object (no cycle).
+      Tests: completeness test (every source of every compiler target ∈ list), frontend-only edit changes ID,
+      daemon rejects mismatched ID, warm == clean build.
+- [ ] L1.2 Receiver field-view divergence: Clynx borrow checker (`compiler/src/borrow`) reports E0202 on valid
+      `w.emit(&w.chunks)` (method writes only `events`); C++ path accepts. Cause: resolved receiver view
+      (defining module + projected field paths) not carried across the bridge. Fix: carry it; diff structured
+      loan sets, not message text. Tests: valid + invalid receiver, cross-module with / without published view,
+      cached caller whose callee changes its view, pg `conn.cx` write_all_nonblocking case; clean = incremental =
+      LSP.
+- [ ] L1.3 Diagnostic code registry: one table (`diagnostic_index.inc`) = only source of codes; test fails on a
+      code used in src / compiler / docs but not registered, or registered twice. Reserve async v2 codes there
+      (async.md proposes E0210 = taken by destructor errors → renumber).
+
+**L2 — one semantics, two frontends (review priority 2)**
+- [ ] L2.1 Diff triage tool: group frontend-diff output (233 type, 12 borrow, 7,440 unsupported obs.) by smallest
+      responsible declaration + class (wrong verdict / missing fact / unsupported construct / span / serialization).
+      Output = table in `docs/architecture/frontend-parity.md`; each family → minimized test + owner.
+- [ ] L2.2 Fix families one at a time, verdict bugs first (L1.2 = first family). Count which path actually ran
+      per build (`frontend_path` stat) → parity % tracked; no authority switch on exit-code parity.
+- [ ] L2.3 Feature manifest (`features.toml`): each language feature → parser, both checkers, bridge, snapshot,
+      LSP, lowering, diagnostics, tests. Test: new feature row without both-checker tests fails. Same file feeds L6.1.
+
+**L3 — borrow checker precision**
+- [ ] L3.1 (was G0.6) `&mut` method call through a `&mut` field of `&mut Self` ref struct → E0902. Fix: implicit
+      reborrow of a `&mut` place on method receiver (Rust two-phase-borrow norm). Then drop weft `WsSession`
+      workaround.
+- [ ] L3.2 (was G0.15) E0902 on temporaries (`temp().view() == "x"`, `xs[0].0 != "a"`): temporary lifetime
+      extends to end of full expression (C++ / Rust rule). Sweep bound-local workarounds.
+- [ ] L3.3 E0902 wording: split "conflict demonstrated" (E0202 family) vs "analysis could not establish" (E0902)
+      + one legal rewrite in the note (bind owning temporary / explicit reborrow). Fast borrow model seeds stay
+      green (2 conservative E0902 today → 0 target).
+
+**L4 — edit loop speed (review priority 3; biggest perf item)**
+Evidence: synthetic Vortex (772k lines, generic-heavy) private edit 5.0 s, rebuilds 1 CGU, repeats 98% of borrow
+work; codegen 27 ms of it → backend / linker can't fix it; checked-body reuse can.
+- [ ] L4.1 Measure: counters for summary rejects by reason (generic, owner generics, instance, closure, async,
+      const, const-for, single-return projection), bodies checked, borrow runs, instances requested vs newly
+      checked, partition keys recomputed; std vs user split. Rename `object_bytes_rehashed` → logical-reuse /
+      digest-hit / bytes-streamed counters. Bench rows added: project default profile, fastest edit profile,
+      edit adding a new generic instance (spec §17). Windows + Linux baseline.
+- [ ] L4.2 Checker effect extraction: checking a body returns an effects record (instances requested, facts
+      supplied, registry writes) instead of mutating program-wide registries → precondition for skipping bodies.
+      Refactor boundary in `checker.cpp` (review §5 table).
+- [ ] L4.3 Cache generic slices: noncapturing generic fn over value types first. Key = body fingerprint +
+      substitutions + layouts + resolved impls + consts + receiver / return deps. Hit → replay recorded effects.
+      Then owners / instances, closures, async state machines last. Clean-shadow verify gates each widening.
+- [ ] L4.4 Early cutoff: changed body rechecked → compare observable consequences (contract, layout, inlined body,
+      instance requests); unchanged → callers untouched (salsa / rust-analyzer red-green model).
+- [ ] L4.5 Metadata + memory: stop rebuilding whole-program manifest / JSON views per edit (no-op spends 138 of
+      146 ms validating input manifest at 1M lines); phase memory sampling at 1 / 4 / default workers (6 GiB peak
+      at 1M lines cold). Target 1: Vortex edit time + borrow work halved; target 2: subsecond.
+- [ ] L4.6 (was G0.5) std snapshot accepts async units. L4.7 (was G0.3) xpkg inline A4–A7 continue.
+- [ ] L4.8 O2 private edit (500–676 ms vs 400 target) + link-only (over target both sizes) profiled; default
+      profile full-debug forces LLVM backend → matched LLVM-only debug full-vs-none A/B before any default change.
+
+**L5 — import cost**
+- [ ] L5.1 Export index: `pub import` re-exports resolve through a compact per-module index → load only the
+      declaration closure used (Go / Rust model). `std::sql::Uuid` today pulls 152 modules + Argon2 vendor demand.
+- [ ] L5.2 Vendor requirements from reachable ops (+ explicit init / link-required markers), not loaded units.
+      Fixtures: pure re-export builds with no vendor archives; real use still links the native lib.
+- [ ] L5.3 Profile why `Uuid.nil().to_u128()` lowers 963 fns; facade vs direct path module counts equal.
+
+**L6 — public contract (spec / manual / tools agree)**
+- [ ] L6.1 One tested feature inventory (L2.3 file) → `capabilities` output (per-subfeature status, target,
+      min version, evidence test), generated spec implementation appendix, README, LSP. Spec keeps human rules;
+      separate fields language edition / compiler version / feature status.
+- [ ] L6.2 Doc limitation rule: every "not yet" in manual pairs with an `expect-error` block → lifting the
+      limit fails the doc build. Fix found contradictions: `i128` (works), `ArrayList` Transfer (works, ch23),
+      README `ref struct` / multi-source / git deps / bind-c claims, ch6 one-vs-many return sources, spec stage
+      table, broken UTF-8 headings, Cairn / Crux / Clynx naming (one alias note).
+- [ ] L6.3 std doc test green: 943 E0700 + 37 E0704 (885 in sql). Fix sources (`@fails Returns ...` →
+      `@fails buffer_too_small ...`; document pg error fields); checker not weakened.
+- [ ] L6.4 Flaky / stale gates: LSP incremental counter test records doc version + analysis generation; perf gate
+      counter schema versioned + pinned toolchain; 3 dead doc links fixed.
+
+**L7 — language ergonomics (moved from G0)**
+- [ ] L7.1 (G0.7) StringView `impl Eq, Order, Hash`; `==` across String / StringView. Sweep weft `eq_sv` copies.
+- [ ] L7.2 (G0.9) `Deref` / `DerefMut` interfaces (design: cairn `docs/architecture/deref.md`; rules as before:
+      receiver + field access only, own methods win + shadow lint, LSP hover shows step).
+- [ ] L7.3 (G0.19) Contextual closure typing from expected type at call site.
+- [ ] L7.4 (G0.11) Borrowing boxed closures: scope-bounded `own FnOnce` (handed to a callee that must finish it
+      before return) → delete `unsafe erase_borrowed_once`.
+- [ ] L7.5 Error context pattern: std `Result` adapters `map_err` + `context(msg)` (library, no syntax; `wraps`
+      stays exact); syntax only if real programs still show nested-match noise.
+- [ ] L7.6 Teaching tables in manual: callback decision table (fn ptr / borrowing closure / moved closure /
+      generic bound / owned erased: lifetime, alloc, dispatch cost); exit-behavior table (return / try / panic /
+      cancel × defer / drop / linear) backed by trace tests; first rejected cross-module receiver call explains
+      published view + offers narrowed receiver signature (LSP hover + docs show effective receiver / result deps).
+
+**L8 — tooling papercuts (moved from G0)**
+- [ ] L8.1 (G0.17) `check --target T --test` compiles test programs (blocker-class); `--lint` covers `tests/`;
+      `slice::eq` type inference; one import rule for u8 ascii methods; `discard name;` silencer warning; fmt long
+      lines; lockfile stable line endings.
+- [ ] L8.2 (G0.8) needless-`discard` lint. L8.3 (G0.12) fmt-cx pointer type argument.
+
+**L9 — safety assurance (review §3)**
+- [ ] L9.1 Trusted-op ledger `docs/architecture/trusted-ops.md`: each compiler-privileged std op (arena fresh
+      `&mut` from `&self`, …) → compiler recognition site, impl, positive + negative test; privilege sealed to
+      listed decls (test).
+- [ ] L9.2 Transfer / Share audit of every `impl unsafe Transfer|Share` (161): compile-fail test with
+      non-transferable element per generic container, shared-allocator positive, drop on other thread.
+- [ ] L9.3 Backend matrix: bounds / overflow / shift / misaligned / cleanup tests through fast x64, LLVM debug,
+      LLVM opt; fallback counted separately from real fast-backend coverage.
+- [ ] L9.4 Unsafe invariant review by invariant class (ownership transfer, ref manufacture, init, growth, sync).
+- [ ] L9.5 Panic across C API: `--deny-panic-from` worked example in manual ch17 + fallible wrapper.
+
+**L10 — async v2 (was G5.A; language part)** — order changed per review: stable frames + scoped tasks before
+new syntax. 1 diag codes reserved (L1.3) → 2 `task::block_on` parks the thread (thread waker, no busy poll;
+`futures::executor` norm) → 3 structured concurrency → 4 lift E0209 via compiler-tracked immovable frames
+(move / swap / replace / projection / cancel all covered) → 5 cancellation trace tests (before first poll, each
+suspension, after partial move, during `try`, after completion) → 6 ambient cancel + async cleanup → 7 syntax
+fill-ins (async fn in interfaces, generators, recursion, closures, `async fn main`) → 8 reactor timer heap.
+Then G5.1 server (std) resumes.
+
+**Disagree with review:** (a) move HTTP out of std → no: user decision = one async server in std (Go / .NET norm);
+fix cost via L5 so unused std costs nothing. SQL already splitting (warp). (b) "postpone self-hosting" → agree
+for authority switch; Clynx frontend work continues only through L2 parity. (c) split `panic.c` → low value,
+backlog.
+
+**Order:** L0 → L1 (L1.1 ∥ L1.2) → L2.1 + L4.1 (measure) → L3 ∥ L4.2–4.4 → L5 → L7 → L10; L6 / L8 / L9 fill the
+second lane between.
+
 ## G0 — Toolchain (cairn) — biggest unlock
 
 - [x] G0.1 Git deps, CPM-style (user 2026-12-08: "like CMake CPM — name the git package + commit / tag / revision in
@@ -36,60 +179,29 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
       later move to own domain = config change + redirect. Needs from user at build time: `wrangler login`
       (interactive); deploy = confirm first. Design doc before build.
 
-- [ ] G0.4 Linux (+ later macOS) CI for cairn: no `.github/workflows` today → F2-class breaks go unseen. Also loosen
-      the exact clang `23.1.1` pin to an accepted patch range (or a documented override); write the Linux build doc.
-- [ ] G0.6 Borrowck (found weft M3 S3, 2026-12-11): `&mut` method call straight through a `&mut` field of a `&mut Self`
-      ref struct fails `E0902: reference liveness could not be established`; explicit reborrow compiles. Repro:
-      `ref struct Session { conn: &mut Conn; }` + `fn Session.bump(self: &mut Self): i32 { let v = self.conn.bump(); return v; }`
-      → E0902; `let c = &mut *self.conn; return c.bump();` OK; field write `self.conn.n += 1` OK. Workaround in
-      `packages/weft/src/ws.cx` (`WsSession`).
-- [ ] G0.7 StringView `==` (user 2026-12-11: weft grew ~16 private `eq_sv` copies, 201 call sites → std gap).
-      `StringView impl Eq, Order, Hash`; `==` across String / StringView. Then weft sweep deletes the copies.
-- [ ] G0.8 Needless-`discard` lint: warn when `discard` wraps a non-fallible, non-linear value. Samples gate on
-      `--lint --deny-warnings`.
-- [ ] G0.9 Deref (user 2026-12-11: `.get()` on every `AtomicShared` / `di::Options` = redundant noise). Slot: after
-      G0.7 + cairn baseline green, before G5.A. Design doc first (cairn `docs/architecture/deref.md`). Clynx
-      interfaces, no super-interfaces today → two std interfaces:
-      `pub interface Deref { type Target; fn deref(self: &Self): &Self.Target from self; }`
-      `pub interface DerefMut { type Target; fn deref_mut(self: &mut Self): &mut Self.Target from self; }`
-      (design doc decides: shared `Target` check across both, or super-interface support). Rules, no black box:
-      auto-deref only on method-call receiver + field access (`self.svc.list(..)`); never argument coercion,
-      never operators; own methods win + shadow lint when both sides define a name; LSP hover shows the step.
-      Impls: `AtomicShared`, `Shared`, `Box`, `di::Options`, lock guards; `DerefMut` only for unique owners +
-      guards. Migrate std / weft / samples, then remove `.get()` (row in `docs/std-migration.md`).
+- [ ] G0.4 → moved to L0.3 (language + compiler phase).
+- [ ] G0.6 → moved to L3.1 (language + compiler phase).
+- [ ] G0.7 → moved to L7.1 (language + compiler phase).
+- [ ] G0.8 → moved to L8.2 (language + compiler phase).
+- [ ] G0.9 → moved to L7.2 (language + compiler phase).
 - [x] G0.10 (catch-up done 2026-12-11: cairn `6bed21aa1`, packages `951e39aa`; rule stays) Migrate-on-change (user 2026-12-11, standing rule): every change that sets a new style / API ships with a
       sweep of clynx-packages + cairn main (std, tests, examples, manual) for old-style usage; brief lists the grep,
       reviewer checks it is empty. Catch-up sweep first (next free lane): private copies of std StringView helpers
       (`eq_sv`, `eq_ascii_icase`, `trim_sv`, `to_lower_ascii`) → `eq_ignore_ascii_case` / `trim_ascii` /
       `starts_with_ignore_ascii_case`; hand-rolled percent-decode → std `percent_decode`; needless `discard` on
       non-fallible calls; unused params not `_`-prefixed. Later rows (G0.7–G0.9) carry their own sweep.
-- [ ] G0.11 Borrowing boxed closures (found A0 verify 2026-12-11): no lifetime-bounded `own FnOnce` → std service
-      needs `unsafe erase_borrowed_once` to hand a borrowing closure to the SCM dispatcher. Language design.
-- [ ] G0.12 fmt-cx can't parse a pointer type argument (`Slot<*mut T>`) → `MainSlotPtr` aliases in service.cx.
-- [ ] G0.13 Linux vendored libs (found baseline-green 2026-12-11): sqlite recipe symbol allow-list Windows-only
-      (~31 POSIX refs refused) → every Linux conformance shard fails; c-ares has no Linux config. Plus: no script
-      stages `vendor-stage` in a fresh build dir.
+- [ ] G0.11 → moved to L7.4 (language + compiler phase).
+- [ ] G0.12 → moved to L8.3 (language + compiler phase).
+- [ ] G0.13 → moved to L0.2 (language + compiler phase).
 - [ ] G0.14 `Duration` ops (found A0 verify): `saturating_add`, `min` / `max`, integer divide / multiply → weft
       watchdog + service `duration_ms_u32` hand-roll today. Sweep both repos after.
-- [ ] G0.15 Borrowck E0902 on temporaries (found G0.10 sweep): `temp().view() == "x"` and `xs[0].0 != "a"` (slice
-      of tuples) fail; binding a local first works. Same family as G0.6. Compiler fix + tests.
+- [ ] G0.15 → moved to L3.2 (language + compiler phase).
 - [ ] G0.16 ASCII / slice std gaps (G0.10 sweep kept private copies for these): `Slice<u8>` ASCII-icase eq,
       `contains_ignore_ascii_case`, `Slice.contains` / `ArrayList.contains`, `String.push_byte`, public
       `ascii::hex_value(u8): u8?`, u8 `is_ascii_upper` / `is_ascii_lower`; OWS trim (space / tab only, RFC 9110)
       beside `trim_ascii`. Then delete the kept copies (cairn std ~11 `hex_val` copies, weft / syn keeps).
-- [ ] G0.17 Toolchain papercuts (G0.10 sweep): `slice::eq` needs explicit `<u8>` (E0100 "unknown type 'slice'");
-      `.compare` needs `import std::ops`; u8 `is_ascii_*` need `import std::string::ascii` under `cruxc doc` only
-      (packages compile without) → one rule; `check --lint` skips `tests/`; `check --target T --test` never
-      compiles `tests/*.cx` programs → target-gated test code (e.g. posix-only fns) unchecked off-host (G0.10
-      sweep shipped an E0301 there, caught by verifier) → fix = blocker-class; `discard name;` silencers hide W0924
-      → warn on them; `crux fmt` leaves long lines; gate runs rewrite `clynx.lock` with LF on a CRLF checkout
-      (content same) → every worktree shows dirty lockfiles → write lockfiles with stable line endings or
-      `.gitattributes eol=lf`; manual discard style inconsistent.
-- [ ] G0.19 Contextual closure typing (found todo_api review 2026-12-11): closure literal must annotate every
-      param + return (`fn [move s](_ctx: &Context): HealthCheckResult { .. }`) even when passed straight to a
-      param whose fn type / `Fn` bound fixes them. Infer params + return from the expected type at the call
-      site only (Rust / C# / Kotlin / Swift norm); `let` closures with no expected type stay annotated; LSP
-      inlay hints show inferred types. Design doc + manual ch18.
+- [ ] G0.17 → moved to L8.1 (language + compiler phase).
+- [ ] G0.19 → moved to L7.3 (language + compiler phase).
 - [ ] G0.18 cairn std call-form `discard` sweep (863 left, mostly FFI status returns) → audit each: deliberate
       ignore stays, needless goes; all 6 targets checked.
 
@@ -162,22 +274,8 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 
 ## G5 — std: async serving (user 2026-12-11: real std fix right after weft M3, no stopgap)
 
-- [ ] G5.0 G0.5 first: std snapshot accepts async units (build-time A/B).
-- [ ] G5.A Async v2 (user 2026-12-11; language still infant → fix model before the server builds on it). Core kept
-      (stackless poll state machines, drop = cancel, borrowing ops). Design doc first: cairn
-      `docs/architecture/async.md` (manual ch26 cites it; missing). Items, each w/ compiler tests + manual:
-      1. Structured concurrency: scoped task groups, join, select; children can't outlive parent → borrow parent
-         data, no `Send` / owned-only bound.
-      2. Ambient cancel: task carries `std::context::Context`, checked at every await; explicit `&Context` stays for
-         sync code. Rename `task::Context` (poll cx) → kill name clash.
-      3. Async cleanup: `async defer` / async drop for linear resources (TLS close_notify, sql cancel, ws close);
-         Context cancel = graceful, drop = abort.
-      4. Lift E0209 (frame borrow across await): op immovable after first poll, compiler-tracked, no `Pin` in API.
-         Measure frequency in weft / async_sql first.
-      5. Fill not-yets: async fn in interfaces, async generators (streams), recursive async (boxed), async
-         closures, `async fn main`.
-      6. Reactor: per-reactor timer heap (drop Windows ~63-handle cap per pending deadline); completion IO later.
-      Supersedes cairn `http-design-review.md` R3 (sync handler pool + opt-in async) → record why there.
+- [ ] G5.0 → moved to L4.6 (language + compiler phase).
+- [ ] G5.A → moved to L10 (language + compiler phase).
 - [ ] G5.1 `std::http` server rework → ONE async-native server (user 2026-12-11: no consumers yet → replace, never two
       impls). Design doc first (cairn `docs/architecture/http-async-server.md`). Every transport (h1 plain + TLS, h2,
       h3, websocket) runs on per-core shards: one `LocalExecutor` per shard over its reactor (futures need no `Send`).
@@ -221,6 +319,8 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 | image | png / jpeg / webp / gif codecs (lift veyl png / qoi) | — |
 
 ## Order (user 2026-12-08; reordered 2026-12-09)
+
+0. **NOW (user 2026-12-11): L — language + compiler phase.** Everything below waits until the user says resume.
 
 1. ~~Finish weft M0 + syn M1~~ → **paused (user 2026-12-09): rest of weft + syn moves after the std sweep (step 3).**
    Done so far: weft E1, syn M0 + S4 + S5 (merged, pushed). Compiler bug fixes found along the way continue anytime.
