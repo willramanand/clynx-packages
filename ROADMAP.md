@@ -26,8 +26,8 @@ diagnostic numbers and specification text still require review.
 **Decision status.** All twelve decisions LD-030–041 were resolved on 2026-12-12. The checkboxes below
 track implementation. Prototype, measurement and deferral decisions retain their stated limits.
 
-**Order.** Add the L0.4 regressions and finish LC2 and L3.7. Collect quiet timings for L1.1 and L3.4
-alongside the remaining L4.1 measurements.
+**Order.** Finish declaration checks (LC2), projected results and the bug sweep (L3.7). Complete the
+L4.1 counters, time a quiet clean build (L1.1) and investigate parallel edit time (L3.4).
 G2.7 (`feat/g2.7-p1-deferred-assert`), weft and the std gap sweep stay paused during the language phase.
 
 **Review.** Run up to three builder lanes in separate worktrees. An independent reviewer checks each
@@ -43,8 +43,8 @@ Vortex for new inference or checking unless a task specifies another limit.
 
 ### Phase 0 — Correctness and baselines
 
-At cairn [`317aa0c70`](https://github.com/willramanand/crux/commit/317aa0c70b5ebabeac525fd1306c6781b244ee86),
-**16 of 22 Phase 0 items are complete.** Full suite results apply to
+At cairn [`90106e600`](https://github.com/willramanand/crux/commit/90106e6004abb85f7d8a05e94b17054d0e0851a8),
+**17 of 22 Phase 0 items are complete.** Full suite results apply to
 the named revisions. See the [detailed roadmap](https://github.com/willramanand/crux/blob/main/docs/architecture/language-simplification-roadmap.md)
 for design notes and the [migration guide](https://github.com/willramanand/crux/blob/main/docs/migration/language.md) for source changes.
 
@@ -56,8 +56,9 @@ for design notes and the [migration guide](https://github.com/willramanand/crux/
       Clean Release builds of `cruxc` and `crux` took 77.18 s before and 36.67 s after (one sample each).
       Windows CTest recorded 171 passes, 26 failures and 2 skips. Every failure reproduced on the baseline
       or passed on retry.
-- [ ] Follow-up to L0.4. Add C++ cases for `aff30bc0b` covering temporary shared borrows of non-places,
-      `char` equality and ordering, and sealed closure scope.
+- [x] L0.4 follow-up. Cairn `3aa975caf` covers temporary shared borrows, `char` equality and ordering,
+      and closure scope in sealed methods from `aff30bc0b`. The parser test passed. All three focused
+      cases passed on both fast and LLVM backends.
 - [x] L0.1 Windows Release at cairn `888abafd9` passed 200 tests with zero failures. Only `editor-grammars`
       and `perf-gate-timed` skipped. Both df5b shards and `doc-examples-std` passed. Baseline fixes include
       deterministic debug outputs (`56b7f15e7`) and the SMTP aggregate `match` return correction (`aa3462387`).
@@ -71,15 +72,17 @@ for design notes and the [migration guide](https://github.com/willramanand/crux/
       at [`448385111`](https://github.com/willramanand/crux/actions/runs/48969460891) and
       [`ad5d0efea`](https://github.com/willramanand/crux/actions/runs/48972791712). Both exposed SQL
       failures at [`27862a816`](https://github.com/willramanand/crux/actions/runs/48975371436).
-      The [`317aa0c70` run](https://github.com/willramanand/crux/actions/runs/48980956421) checks
-      fixes `6397d308d` and `4007a0887`. Add macOS later.
+      After fixes `6397d308d` and `4007a0887`, both versions passed at
+      [`317aa0c70`](https://github.com/willramanand/crux/actions/runs/48980956421) and
+      [`90106e600`](https://github.com/willramanand/crux/actions/runs/48982594368). Add macOS later.
 - [ ] L1.1 Cairn `233be4ff5` covers the 378 previously missed Windows build inputs. Ninja audits check
       both tools against the build graph and dependency records. Compiler edits changed the ID and a std
       comment left it unchanged. Through `2db395c74` the driver verifies the selected compiler and the
       daemon rejects requests from another build. Targeted Windows Release and Linux Debug tests passed
       for matching pairs and equal-size, equal-timestamp swaps at the same path, including a forced
-      shared socket. Record clean, one-source edit and unchanged build times on a quiet host as specified
-      in cairn `docs/architecture/build-identity.md`.
+      shared socket. At `90106e600`, a one-source edit rebuilt in 7.02 s and an unchanged build took
+      0.055 s. Repeat the clean build on a quiet host because other builds overlapped. See cairn
+      `docs/architecture/build-identity.md`.
 - [x] L1.3 Cairn `8d34b17e7` made the diagnostic registry authoritative. Lint, code splits and fixtures
       through `05fae0052` distinguish generic admission, builtin arity, ambiguous borrow origins, unsupported
       partial moves and formatter refusals. The scan fell from 62 internal references to zero.
@@ -94,8 +97,9 @@ for design notes and the [migration guide](https://github.com/willramanand/crux/
 - [x] Hidden `Result` checks through `3a5f42aab` report E0301 at the offending `Holder<T>.finish` call.
       Results hidden by associated type projections remain open under L3.7.
 - [ ] L-OWN.1 (L3.4) Cairn `4c2ca1c68` includes generic scope and snapshot fixes. df5b and p07 pass.
-      The probe snapshot grew 15.2%. The final median CPU ratio was 1.0057 with contention in four
-      of seven pairs. Repeat on a quiet host.
+      The probe snapshot grew 15.2%. Across seven quiet Vortex edit pairs per mode, median CPU and
+      wall time ratios were 1.0044 and 1.0141 in parallel, 1.0053 and 1.0097 in serial. Investigate
+      the parallel wall time increase of 1.41%, above the 1% budget.
 - [ ] LC2 (part of L9.1) Declaration checks now cover the reserved std root, literals, builtins, task
       and interface roles, reflection bounds and descriptors (`a494b880d`), ranges and flags
       (`848d49cd0`), and `Bencher`, `Vec3A` and `Mat3` (`e970f8df0`). Replace remaining name checks,
