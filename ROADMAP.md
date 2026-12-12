@@ -151,6 +151,18 @@ suspension, after partial move, during `try`, after completion) → 6 ambient ca
 fill-ins (async fn in interfaces, generators, recursion, closures, `async fn main`) → 8 reactor timer heap.
 Then G5.1 server (std) resumes.
 
+**L11 — migration guide for consumers (user 2026-12-11; breaking changes allowed, goals win)**
+- [ ] L11.1 Every breaking L change ships, in the same commit, one entry in cairn `docs/migration/language.md`:
+      id, version / commit, what changed + why (1 line), old → new code, grep / regex that finds every old use,
+      rewrite rule (mechanical or judgement), the diagnostic code old code now hits, verify step.
+- [ ] L11.2 Machine fixes: each mechanical change gets a compiler fix-it (`clynx fix --migrate <id|all>` applies
+      them; dry-run diff by default). Judgement cases → diagnostic names the guide entry.
+- [ ] L11.3 Agent pack: `docs/migration/AGENT-BRIEF.md` = self-contained brief to hand any project's agent:
+      pin toolchain → `clynx fix --migrate all` → build → walk remaining diagnostics by guide id → tests →
+      report leftovers as gaps. Ordered entry list, per-entry checklist, no repo-internal context needed.
+- [ ] L11.4 Proof: run the pack on clynx-packages first, then veyl → rhift → vortex-crux (ProjectThoth if user
+      adds it); each run's misses fix the guide / fix-its before the next repo.
+
 **Disagree with review:** (a) move HTTP out of std → no: user decision = one async server in std (Go / .NET norm);
 fix cost via L5 so unused std costs nothing. SQL already splitting (warp). (b) "postpone self-hosting" → agree
 for authority switch; Clynx frontend work continues only through L2 parity. (c) split `panic.c` → low value,
