@@ -57,7 +57,7 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
       never operators; own methods win + shadow lint when both sides define a name; LSP hover shows the step.
       Impls: `AtomicShared`, `Shared`, `Box`, `di::Options`, lock guards; `DerefMut` only for unique owners +
       guards. Migrate std / weft / samples, then remove `.get()` (row in `docs/std-migration.md`).
-- [ ] G0.10 Migrate-on-change (user 2026-12-11, standing rule): every change that sets a new style / API ships with a
+- [x] G0.10 (catch-up done 2026-12-11: cairn `6bed21aa1`, packages `951e39aa`; rule stays) Migrate-on-change (user 2026-12-11, standing rule): every change that sets a new style / API ships with a
       sweep of clynx-packages + cairn main (std, tests, examples, manual) for old-style usage; brief lists the grep,
       reviewer checks it is empty. Catch-up sweep first (next free lane): private copies of std StringView helpers
       (`eq_sv`, `eq_ascii_icase`, `trim_sv`, `to_lower_ascii`) → `eq_ignore_ascii_case` / `trim_ascii` /
@@ -82,7 +82,9 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
       (packages compile without) → one rule; `check --lint` skips `tests/`; `check --target T --test` never
       compiles `tests/*.cx` programs → target-gated test code (e.g. posix-only fns) unchecked off-host (G0.10
       sweep shipped an E0301 there, caught by verifier) → fix = blocker-class; `discard name;` silencers hide W0924
-      → warn on them; `crux fmt` leaves long lines; manual discard style inconsistent.
+      → warn on them; `crux fmt` leaves long lines; gate runs rewrite `clynx.lock` with LF on a CRLF checkout
+      (content same) → every worktree shows dirty lockfiles → write lockfiles with stable line endings or
+      `.gitattributes eol=lf`; manual discard style inconsistent.
 - [ ] G0.18 cairn std call-form `discard` sweep (863 left, mostly FFI status returns) → audit each: deliberate
       ignore stays, needless goes; all 6 targets checked.
 
