@@ -119,7 +119,9 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 - [ ] G2.6 `std::encoding::escape::escape_js_string` (found weft M3 S4): JS string-literal escape safe inside an inline
       HTML `<script>` (`\`, quotes, `<` `>` `&`, C0 + DEL, U+2028 / U+2029 -> `\uXXXX`; UTF-8 kept). weft carries
       `openapi::js_string_escape` until then; swap it for the std call + drop the local copy.
-- [ ] G2.7 Data-format pass (user 2026-12-11: json top-level, toml / xml / csv under `encoding` = history accident —
+- [ ] G2.7 Data-format pass — design done: cairn `docs/architecture/data-formats.md` (10 steps phase a, §10;
+      follow-ups phase b, §13). Step 2 (P1 compiler: deferred `static_assert` + generic const fn) in progress.
+      (user 2026-12-11: json top-level, toml / xml / csv under `encoding` = history accident —
       json landed 11-28, `encoding` made 12-06 for byte codecs, later formats copied it). Design doc first (cairn
       `docs/architecture/data-formats.md`). Decided (user OK 2026-12-11, shared annotations included). Slot: right
       after G0.10 catch-up sweep, before warp / loom grow more format users:
