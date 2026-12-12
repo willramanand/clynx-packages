@@ -18,7 +18,7 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
 
 **Approved direction.** Use one C++ frontend, support breaking changes with migration guidance, keep one
 async HTTP server in std and defer self-hosting. On 2026-12-12 the user approved soundness fixes first
-(LD-008–010), narrow shared reborrows, whole-binding return moves, contextual closure typing, package-local
+(LD-008–010), narrow shared reborrows, moves of returned owned bindings and fields, contextual closure typing, package-local
 receiver inference and effect replay with clean and warm builds in agreement. Borrowed generics and lending
 callables are approved for prototyping. Follow the dated ledger for scope. Other proposed mechanisms,
 diagnostic numbers and specification text still require review.
@@ -26,8 +26,9 @@ diagnostic numbers and specification text still require review.
 **Decision status.** All twelve decisions LD-030–041 were resolved on 2026-12-12. The checkboxes below
 track implementation. Prototype, measurement and deferral decisions retain their stated limits.
 
-**Order.** Finish declaration checks (LC2), projected results and the bug sweep (L3.7). Complete the
-L4.1 counters, time a quiet clean build (L1.1) and investigate parallel edit time (L3.4).
+**Order.** Prioritize L-DX.2 under the revised LD-031 decision. Continue declaration checks (LC2),
+projected results and the bug sweep (L3.7), L4.1 counters, quiet clean build timing (L1.1)
+and the parallel edit time investigation (L3.4).
 G2.7 (`feat/g2.7-p1-deferred-assert`), weft and the std gap sweep stay paused during the language phase.
 
 **Review.** Run up to three builder lanes in separate worktrees. An independent reviewer checks each
@@ -172,9 +173,11 @@ Leave phase 0 with both suites green, known false accepts closed and L4.1 measur
 - [ ] L-OWN.4 (L3.2) Keep temporary owners alive through the full expression, including rvalue field access.
       Test destructor order. Reject escaping views with E0902 and suggest binding the owner.
 - [ ] L-DX.1 Permit `&mut T` to reborrow as `&T` only at known non-generic expected types. Reject writes during the loan.
-- [ ] L-DX.2 Infer moves of whole locals or by-value parameters at return, `ok`/`err` or tail position.
-      Require explicit `move` for fields, including fields of by-value `self` (LD-031). Verify drop order
-      for remaining fields. Changes to `discard` remain proposed.
+- [ ] L-DX.2 Revised LD-031 (2026-12-12) permits legal implicit return moves of owned locals, by-value
+      parameters and their fields, including fields of by-value `self`. Cover arrow results, built-in
+      `ok` and `err` payloads and selected `if` and `match` values. Compare with explicit moves for loan
+      checks, deferred reads and remaining-field drops. Keep ordinary arguments, assignments, aggregates,
+      captures, `discard` and block syntax unchanged.
 - [ ] L-OWN.5 After L-OWN.1 and LC4a, infer borrowing per instance. Retain `ref` on public types with
       literal loans, test escapes and merge duplicate reader types.
 - [ ] L-OWN.6 After LC4a and L-OWN.5, prototype borrowed generic arguments with `Owned` at escapes
