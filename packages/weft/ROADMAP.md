@@ -90,7 +90,7 @@ Manual (user, from `samples/todo_api`, `clynx run`):
 - [ ] A7 Range planner → std conditional (pending cairn): weft `plan_ranges` / `if_range_allows` switch to the std multi-range planner + If-Range helper in `std::http::conditional` once it lands
 - [ ] A8 CORS registration hook: no HostBuilder / App CORS hook exists, so `CorsConfig.validate()` is manual (doc says call at startup); add `HostBuilder.cors(cfg)` that validates -> ConfigError
 - [ ] A9 Extract config + DI + host → own package `loom` (user 2026-12-11: loom = DI / config / host;
-      CLI package gets a new name later). After A5, before D14. Inject by default (drop per-field `@di::Inject`), borrowed `&T` injection
+      CLI package = `cord`). After A5, before D14. Inject by default (drop per-field `@di::Inject`), borrowed `&T` injection
       into `ref struct` controllers / filters (spike), eager validation, soundness review of `unsafe Share / Transfer`
       on ServiceProvider, lazy scopes, primitive-impl boilerplate (~25 `inject_dep_type_id` impls) → blanket impl
       or std gap row. DI opt-in: weft app without DI must build + run (test).
