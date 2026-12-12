@@ -140,11 +140,9 @@ struct PlayerController {
 @ctrl::Route { method: "GET", path: "/{player_id}" }
 fn PlayerController.get_player(
     self: &Self,
-    ctx: &mut weft::RequestContext,
+    _ctx: &mut weft::RequestContext,
     input: GetPlayerInput
 ): ctrl::Json<PlayerView> {
-    discard self;
-    discard &*ctx;
     return ctrl::Json<PlayerView>.ok(PlayerView {
         world_id: input.world_id,
         player_id: input.player_id,
@@ -157,12 +155,10 @@ fn PlayerController.get_player(
 @ctrl::Route { method: "POST", path: "/" }
 fn PlayerController.create_player(
     self: &Self,
-    ctx: &mut weft::RequestContext,
+    _ctx: &mut weft::RequestContext,
     input: CreatePlayerPathInput,
     body: CreatePlayer
 ): ctrl::Created<PlayerView> {
-    discard self;
-    discard &*ctx;
     var loc = String.from("/worlds/7/players/99");
     discard input.world_id;
     return ctrl::Created<PlayerView>.new(loc.view(), PlayerView {
@@ -179,12 +175,10 @@ fn PlayerController.create_player(
 @test_std_http_and_controller::AuditEvent { name: "player.promoted" }
 fn PlayerController.promote(
     self: &Self,
-    ctx: &mut weft::RequestContext,
+    _ctx: &mut weft::RequestContext,
     input: PromotePathInput,
     body: PromoteBody
 ): ctrl::Json<PlayerView> {
-    discard self;
-    discard &*ctx;
     return ctrl::Json<PlayerView>.ok(PlayerView {
         world_id: input.world_id,
         player_id: input.player_id,
@@ -202,18 +196,14 @@ struct AdminController {
 }
 
 @ctrl::Route { method: "GET", path: "/missing-perm" }
-fn AdminController.missing_perm(self: &Self, ctx: &mut weft::RequestContext, input: ctrl::EmptyInput): ctrl::NoContent {
-    discard self;
-    discard &*ctx;
+fn AdminController.missing_perm(self: &Self, _ctx: &mut weft::RequestContext, input: ctrl::EmptyInput): ctrl::NoContent {
     discard move input;
     return ctrl::NoContent {};
 }
 
 @ctrl::Route { method: "DELETE", path: "/users" }
 @test_std_http_and_controller::RequirePermission { perm: "users.delete" }
-fn AdminController.delete_user(self: &Self, ctx: &mut weft::RequestContext, input: ctrl::EmptyInput): ctrl::NoContent {
-    discard self;
-    discard &*ctx;
+fn AdminController.delete_user(self: &Self, _ctx: &mut weft::RequestContext, input: ctrl::EmptyInput): ctrl::NoContent {
     discard move input;
     return ctrl::NoContent {};
 }

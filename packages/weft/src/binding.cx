@@ -1124,44 +1124,34 @@ pub interface BindField {
     }
 
     fn default_from_int(v: i64): Self fails String {
-        discard v;
         return err(String.from("@DefaultInt is not supported for this field type"));
     }
 
     fn default_from_float(v: f64): Self fails String {
-        discard v;
         return err(String.from("@DefaultFloat is not supported for this field type"));
     }
 
     fn default_from_bool(v: bool): Self fails String {
-        discard v;
         return err(String.from("@DefaultBool is not supported for this field type"));
     }
 
     fn resolve_from_ctx(ctx: &RequestContext): Self fails String {
-        discard ctx;
         return err(String.from("@FromServices requires AtomicShared<T> or AtomicShared<T>?"));
     }
 
     fn bind_multipart_from_ctx(ctx: &mut RequestContext, policy: &MultipartPolicy): Self fails BindingError {
-        discard &*ctx;
-        discard &*policy;
         return err(BindingError.bad_request("multipart", "@FromMultipart requires MultipartForm field"));
     }
 
     fn bind_body_from_ctx(ctx: &mut RequestContext): Self fails BindingError {
-        discard &*ctx;
         return err(BindingError.bad_request("body", "@FromBody requires JsonBody<T> field"));
     }
 
     fn resolve_principal_from_ctx(ctx: &RequestContext): Self fails BindingError {
-        discard ctx;
         return err(BindingError.bad_request("principal", "@FromPrincipal requires Principal or Principal?"));
     }
 
     fn collect_body_patterns(owner_field_index: usize, out: &mut ArrayList<CompiledFieldPattern>) fails ConfigError {
-        discard owner_field_index;
-        discard &*out;
         return ok();
     }
 
@@ -1171,14 +1161,9 @@ pub interface BindField {
         patterns: Slice<CompiledFieldPattern>,
         out: &mut ValidationErrors
     ) {
-        discard &*self;
-        discard owner_field_index;
-        discard patterns;
-        discard &*out;
     }
 
     fn is_empty_required(self: &Self): bool {
-        discard &*self;
         return false;
     }
 }
@@ -1449,7 +1434,6 @@ pub fn arc::AtomicShared<T: InjectField>.is_service_field(): bool {
     return true;
 }
 pub fn arc::AtomicShared<T: InjectField>.parse_single(raw: StringView): Self fails String {
-    discard raw;
     return err(String.from("@FromServices field cannot be parsed from string"));
 }
 pub fn arc::AtomicShared<T: InjectField>.resolve_from_ctx(ctx: &RequestContext): Self fails String {
@@ -1471,7 +1455,6 @@ pub fn ServiceRef.is_service_field(): bool {
     return true;
 }
 pub fn ServiceRef.parse_single(raw: StringView): Self fails String {
-    discard raw;
     return err(String.from("@FromServices field cannot be parsed from string"));
 }
 pub fn ServiceRef.resolve_from_ctx(ctx: &RequestContext): Self fails String {
@@ -1486,7 +1469,6 @@ pub fn auth::Principal.is_principal_field(): bool {
     return true;
 }
 pub fn auth::Principal.parse_single(raw: StringView): Self fails String {
-    discard raw;
     return err(String.from("@FromPrincipal field cannot be parsed from string"));
 }
 pub fn auth::Principal.resolve_principal_from_ctx(ctx: &RequestContext): Self fails BindingError {
@@ -1508,7 +1490,6 @@ pub fn MultipartForm.is_multipart_field(): bool {
     return true;
 }
 pub fn MultipartForm.parse_single(raw: StringView): Self fails String {
-    discard raw;
     return err(String.from("@FromMultipart field cannot be parsed from string"));
 }
 pub fn MultipartForm.bind_multipart_from_ctx(ctx: &mut RequestContext, policy: &MultipartPolicy): Self fails BindingError {
@@ -1526,7 +1507,6 @@ pub fn JsonBody.is_body_field(): bool {
 }
 
 pub fn JsonBody.parse_single(raw: StringView): Self fails String {
-    discard raw;
     return err(String.from("@FromBody field cannot be parsed from string"));
 }
 

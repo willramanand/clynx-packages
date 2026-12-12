@@ -7,8 +7,7 @@ import std::string::String;
 import weft::advice::ProblemDetails;
 import weft::router::RequestContext;
 
-pub fn map_todo_error(err: &TodoError, ctx: &RequestContext): ProblemDetails {
-    discard ctx;
+pub fn map_todo_error(err: &TodoError, _ctx: &RequestContext): ProblemDetails {
     return match err {
         .not_found { id } => {
             var storage: u8[64] = [0; 64];

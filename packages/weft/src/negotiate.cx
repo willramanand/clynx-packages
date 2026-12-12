@@ -945,7 +945,6 @@ pub fn CodecRegistry.require_content_type(
     req: &Request,
     expected_essence: StringView
 ): MediaType fails NegotiationError {
-    discard self;
     var supported = ArrayList<String>.new();
     supported.push(String.from(expected_essence));
     var raw_ct: StringView = "";

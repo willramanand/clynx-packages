@@ -103,8 +103,6 @@ pub struct CreateTodoDto impl Decode, Encode, validate::Validate {
 }
 
 pub fn CreateTodoDto.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
-    discard self;
-    discard &*out;
 }
 
 pub struct UpdateTodoDto impl Decode, Encode, validate::Validate {
@@ -116,8 +114,6 @@ pub struct UpdateTodoDto impl Decode, Encode, validate::Validate {
 }
 
 pub fn UpdateTodoDto.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
-    discard self;
-    discard &*out;
 }
 
 pub struct AttachmentInfo impl Encode, Decode {

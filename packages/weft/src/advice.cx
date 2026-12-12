@@ -946,8 +946,7 @@ pub fn install_error_advice(app: &mut App, reg: ErrorAdviceRegistry) {
     let default_cfg = reg.config.clone();
     app.set_extension<ErrorAdviceRegistry>(move reg);
     app.set_unmatched_responder(
-        fn [move default_cfg](ctx: &mut RequestContext, path_matched: bool, allow: StringView): Response {
-            discard allow;
+        fn [move default_cfg](ctx: &mut RequestContext, path_matched: bool, _allow: StringView): Response {
             var pd = ProblemDetails.new(404, "Not Found")
                 .with_detail("No matching route");
             if (path_matched) {
@@ -981,13 +980,11 @@ pub interface IntoActionResult {
 
 message::Response impl IntoActionResult;
 pub fn message::Response.into_action_result(self: Self, ctx: &mut RequestContext): Response {
-    discard &*ctx;
     return move self;
 }
 
 std::string::String impl IntoActionResult;
 pub fn std::string::String.into_action_result(self: Self, ctx: &mut RequestContext): Response {
-    discard &*ctx;
     return Response.text(200, self.view());
 }
 
@@ -998,7 +995,6 @@ pub fn std::string::String.describe_action_result(out: &mut ResponseShapes) {
 
 view::StringView impl IntoActionResult;
 pub fn view::StringView.into_action_result(self: Self, ctx: &mut RequestContext): Response {
-    discard &*ctx;
     return Response.text(200, self);
 }
 

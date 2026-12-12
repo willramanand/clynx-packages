@@ -34,18 +34,14 @@ fn ReportView.render_plain_text(self: &Self): String {
 struct NegCtrl {}
 
 @ctrl::Get { path: "/report" }
-pub fn NegCtrl.report(self: &Self, ctx: &mut RequestContext): negotiate::Negotiated<ReportView> {
-    discard self;
-    discard &*ctx;
+pub fn NegCtrl.report(self: &Self, _ctx: &mut RequestContext): negotiate::Negotiated<ReportView> {
     return negotiate::Negotiated.ok(
         ReportView { title: String.from("<Report & Co>"), count: 1 }
     );
 }
 
 @ctrl::Get { path: "/utf8" }
-pub fn NegCtrl.utf8_ep(self: &Self, ctx: &mut RequestContext): negotiate::Negotiated<ReportView> {
-    discard self;
-    discard &*ctx;
+pub fn NegCtrl.utf8_ep(self: &Self, _ctx: &mut RequestContext): negotiate::Negotiated<ReportView> {
     return negotiate::Negotiated.ok(
         ReportView { title: String.from("café 日本語 & <tag>"), count: 1 }
     );
@@ -53,7 +49,6 @@ pub fn NegCtrl.utf8_ep(self: &Self, ctx: &mut RequestContext): negotiate::Negoti
 
 @ctrl::Get { path: "/with-origin" }
 pub fn NegCtrl.with_origin(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
     var r = negotiate::Negotiated.ok(
         ReportView { title: String.from("Item"), count: 2 }
     ).into_action_result(ctx);

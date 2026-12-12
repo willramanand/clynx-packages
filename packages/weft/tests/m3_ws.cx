@@ -105,9 +105,7 @@ fn bytes_of(fill: u8, n: usize): ArrayList<u8> {
     return move out;
 }
 
-fn noop_handler(s: &mut WsSession, c: &Context) {
-    discard &*s;
-    discard c;
+fn noop_handler(_s: &mut WsSession, _c: &Context) {
 }
 
 /// HTTP/1.1 upgrade request for `path` with `Host: host` and optional Origin headers.
@@ -417,18 +415,14 @@ struct NegotiateLikeScheme impl auth::AuthScheme, unsafe Share, unsafe Transfer 
 }
 
 fn NegotiateLikeScheme.scheme_name(self: &Self): StringView {
-    discard self;
     return "Negotiate";
 }
 
 fn NegotiateLikeScheme.challenge_header(self: &Self): StringView {
-    discard self;
     return "Negotiate";
 }
 
 fn NegotiateLikeScheme.authenticate(self: &Self, ctx: &weft::RequestContext): auth::AuthResult {
-    discard self;
-    discard ctx;
     return .absent;
 }
 
@@ -448,18 +442,14 @@ struct HeaderTokenScheme impl auth::AuthScheme, unsafe Share, unsafe Transfer {
 }
 
 fn HeaderTokenScheme.scheme_name(self: &Self): StringView {
-    discard self;
     return "HeaderToken";
 }
 
 fn HeaderTokenScheme.challenge_header(self: &Self): StringView {
-    discard self;
     return "HeaderToken";
 }
 
 fn HeaderTokenScheme.authenticate(self: &Self, ctx: &weft::RequestContext): auth::AuthResult {
-    discard self;
-    discard ctx;
     return .absent;
 }
 

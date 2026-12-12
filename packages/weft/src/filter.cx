@@ -271,8 +271,6 @@ pub interface ActionFilter {
     /// Runs prior to downstream filters/target. Returning a `Response` short-circuits
     /// downstream execution (`ctx.cancelled = true`); outer `after` hooks still run.
     fn before(self: &Self, ctx: &mut RequestContext, fctx: &FilterContext): Response? {
-        discard &*ctx;
-        discard fctx;
         return null;
     }
 
@@ -294,9 +292,6 @@ pub interface ActionFilter {
 
     /// Runs on produced `Response` (including D5 error responses) while unwinding.
     fn after(self: &Self, ctx: &RequestContext, fctx: &FilterContext, resp: &mut Response) {
-        discard ctx;
-        discard fctx;
-        discard &*resp;
     }
 }
 

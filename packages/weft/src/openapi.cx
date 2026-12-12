@@ -878,91 +878,76 @@ pub interface OpenApiSchema {
 
 bool impl OpenApiField;
 pub fn bool.openapi_schema(reg: &mut SchemaRegistry): SchemaNode {
-    discard &*reg;
     return SchemaNode.boolean();
 }
 
 i8 impl OpenApiField;
 pub fn i8.openapi_schema(reg: &mut SchemaRegistry): SchemaNode {
-    discard &*reg;
     return SchemaNode.integer("int32");
 }
 
 i16 impl OpenApiField;
 pub fn i16.openapi_schema(reg: &mut SchemaRegistry): SchemaNode {
-    discard &*reg;
     return SchemaNode.integer("int32");
 }
 
 i32 impl OpenApiField;
 pub fn i32.openapi_schema(reg: &mut SchemaRegistry): SchemaNode {
-    discard &*reg;
     return SchemaNode.integer("int32");
 }
 
 i64 impl OpenApiField;
 pub fn i64.openapi_schema(reg: &mut SchemaRegistry): SchemaNode {
-    discard &*reg;
     return SchemaNode.integer("int64");
 }
 
 isize impl OpenApiField;
 pub fn isize.openapi_schema(reg: &mut SchemaRegistry): SchemaNode {
-    discard &*reg;
     return SchemaNode.integer("int64");
 }
 
 u8 impl OpenApiField;
 pub fn u8.openapi_schema(reg: &mut SchemaRegistry): SchemaNode {
-    discard &*reg;
     return SchemaNode.integer("int32");
 }
 
 u16 impl OpenApiField;
 pub fn u16.openapi_schema(reg: &mut SchemaRegistry): SchemaNode {
-    discard &*reg;
     return SchemaNode.integer("int32");
 }
 
 u32 impl OpenApiField;
 pub fn u32.openapi_schema(reg: &mut SchemaRegistry): SchemaNode {
-    discard &*reg;
     return SchemaNode.integer("int32");
 }
 
 u64 impl OpenApiField;
 pub fn u64.openapi_schema(reg: &mut SchemaRegistry): SchemaNode {
-    discard &*reg;
     return SchemaNode.integer("int64");
 }
 
 usize impl OpenApiField;
 pub fn usize.openapi_schema(reg: &mut SchemaRegistry): SchemaNode {
-    discard &*reg;
     return SchemaNode.integer("int64");
 }
 
 f32 impl OpenApiField;
 pub fn f32.openapi_schema(reg: &mut SchemaRegistry): SchemaNode {
-    discard &*reg;
     return SchemaNode.number("float");
 }
 
 f64 impl OpenApiField;
 pub fn f64.openapi_schema(reg: &mut SchemaRegistry): SchemaNode {
-    discard &*reg;
     return SchemaNode.number("double");
 }
 
 std::string::String impl OpenApiField;
 pub fn std::string::String.openapi_schema(reg: &mut SchemaRegistry): SchemaNode {
-    discard &*reg;
     return SchemaNode.string();
 }
 
 view::StringView impl OpenApiField;
 pub fn view::StringView.openapi_schema(reg: &mut SchemaRegistry): SchemaNode {
-    discard &*reg;
     return SchemaNode.string();
 }
 
@@ -1190,7 +1175,6 @@ fn apply_extracted_constraints(
 /// validation attributes (`@Required`, `@Length`, `@TrimmedLength`, `@NonBlank`, `@Range`,
 /// `@FloatRange`, `@Positive`, `@OneOf`, `@Email`, `@Pattern`), and `@Default*`.
 pub fn default_record_schema<T: meta::Record>(reg: &mut SchemaRegistry): SchemaNode {
-    discard &*reg;
     var obj = SchemaNode.object();
     const for <ref F>(f in meta::fields<T>()) {
         if (!f.has<FromServices>() && !f.has<FromPrincipal>() && !f.has<JsonSkip>()) {
@@ -3807,8 +3791,7 @@ fn mount_openapi_endpoints_cfg(app: &mut App, cfg: OpenApiConfig) fails ConfigEr
                 .get,
                 (*dp).view(),
                 move docs_meta,
-                fn [move shared_html, move shared_csp](ctx: &mut RequestContext): Response {
-                    discard &*ctx;
+                fn [move shared_html, move shared_csp](_ctx: &mut RequestContext): Response {
                     var bytes = ArrayList<u8>.new();
                     bytes.extend_from_slice(shared_html.get().view().bytes());
                     var resp = Response.bytes(

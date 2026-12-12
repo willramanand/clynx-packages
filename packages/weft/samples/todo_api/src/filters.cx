@@ -10,12 +10,10 @@ import weft::router::RequestContext;
 pub struct RequestIdFilter impl filter::ActionFilter {}
 
 pub fn RequestIdFilter.phase(self: &Self): filter::FilterPhase {
-    discard self;
     return .resource;
 }
 
 pub fn RequestIdFilter.order(self: &Self): i32 {
-    discard self;
     return -100;
 }
 
@@ -25,8 +23,6 @@ pub fn RequestIdFilter.after(
     fctx: &filter::FilterContext,
     resp: &mut Response
 ) {
-    discard self;
-    discard fctx;
     if (!resp.headers.contains("X-Api-Route")) {
         discard resp.headers.set("X-Api-Route", ctx.route_pattern.view());
     }
@@ -38,12 +34,10 @@ pub struct AuditFilter impl di::InjectField, filter::ActionFilter {
 }
 
 pub fn AuditFilter.phase(self: &Self): filter::FilterPhase {
-    discard self;
     return .action;
 }
 
 pub fn AuditFilter.order(self: &Self): i32 {
-    discard self;
     return 10;
 }
 
@@ -53,6 +47,5 @@ pub fn AuditFilter.after(
     fctx: &filter::FilterContext,
     resp: &mut Response
 ) {
-    discard ctx;
     self.trail.get().record(fctx.route().pattern.view(), resp.status.code);
 }

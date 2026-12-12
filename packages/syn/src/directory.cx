@@ -397,7 +397,6 @@ struct Scripted impl Attempt {
 
 @build::test
 fn Scripted.attempt(self: &mut Self, src: &DirectorySource, path: PathView, again: &mut bool): SecretBytes? fails Error {
-    discard src;
     discard path;
     self.calls += 1;
     if (self.calls == 1) {

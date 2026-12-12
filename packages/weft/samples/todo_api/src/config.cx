@@ -35,6 +35,4 @@ pub struct AuthSettings impl wcfg::ConfigBind, validate::Validate {
 }
 
 pub fn AuthSettings.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
-    discard self;
-    discard &*out;
 }

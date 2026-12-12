@@ -343,7 +343,6 @@ pub fn NoContent.into_response(self: Self): Response {
 
 /// Converts `NoContent` into an action `Response`.
 pub fn NoContent.into_action_result(self: Self, ctx: &mut RequestContext): Response {
-    discard &*ctx;
     return (move self).into_response();
 }
 
@@ -382,7 +381,6 @@ pub fn Json.into_response(self: Self): Response {
 
 /// Serializes `self.value` into an action `Response`.
 pub fn Json.into_action_result(self: Self, ctx: &mut RequestContext): Response {
-    discard &*ctx;
     return (move self).into_response();
 }
 
@@ -417,7 +415,6 @@ pub fn Created.into_response(self: Self): Response {
 
 /// Serializes `self.value` into a `201 Created` action `Response`.
 pub fn Created.into_action_result(self: Self, ctx: &mut RequestContext): Response {
-    discard &*ctx;
     return (move self).into_response();
 }
 
@@ -670,8 +667,6 @@ pub interface FromParam {
     }
     /// Populates a repeated query parameter list from all matching `raw_values`.
     fn bind_repeated_param(dst: &mut Self, raw_values: &ArrayList<String>): void fails HttpProblem {
-        discard &*dst;
-        discard raw_values;
         return ok();
     }
 }
@@ -1514,8 +1509,7 @@ fn collect_attr_filters(
     return ok();
 }
 
-fn conv_res<R: IntoResponse>(r: R, c: &mut RequestContext): Response {
-    discard &*c;
+fn conv_res<R: IntoResponse>(r: R, _c: &mut RequestContext): Response {
     return (move r).into_response();
 }
 

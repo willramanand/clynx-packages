@@ -107,13 +107,10 @@ fn check_onion_middleware_and_security_cors(): bool {
     let ac_hook = after_calls.clone();
     app.add_after_hook(
         fn [move ac_hook](
-            ctx: &weft::RequestContext,
-            out: &weft::PipelineOutcome,
-            resp: &http::Response
+            _ctx: &weft::RequestContext,
+            _out: &weft::PipelineOutcome,
+            _resp: &http::Response
         ) {
-            discard ctx;
-            discard out;
-            discard resp;
             ac_hook.get().fetch_add_wrapping_explicit(1, .acq_rel);
         }
     );

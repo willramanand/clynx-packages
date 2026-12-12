@@ -42,44 +42,32 @@ struct OkDto impl Encode, Decode {
 struct AdviceCtrl {}
 
 @ctrl::Get { path: "/boom" }
-pub fn AdviceCtrl.boom(self: &Self, ctx: &mut RequestContext): ctrl::Json<OkDto> fails DomainErr {
-    discard self;
-    discard &*ctx;
+pub fn AdviceCtrl.boom(self: &Self, _ctx: &mut RequestContext): ctrl::Json<OkDto> fails DomainErr {
     return err(DomainErr.boom { msg: String.from("db password=secret failed") });
 }
 
 @ctrl::Get { path: "/conflict" }
-pub fn AdviceCtrl.conflict(self: &Self, ctx: &mut RequestContext): ctrl::Json<OkDto> fails DomainErr {
-    discard self;
-    discard &*ctx;
+pub fn AdviceCtrl.conflict(self: &Self, _ctx: &mut RequestContext): ctrl::Json<OkDto> fails DomainErr {
     return err(DomainErr.conflict { code: String.from("E_DUP") });
 }
 
 @ctrl::Get { path: "/http-problem" }
-pub fn AdviceCtrl.http_prob(self: &Self, ctx: &mut RequestContext): ctrl::Json<OkDto> fails HttpProblem {
-    discard self;
-    discard &*ctx;
+pub fn AdviceCtrl.http_prob(self: &Self, _ctx: &mut RequestContext): ctrl::Json<OkDto> fails HttpProblem {
     return err(HttpProblem.with_detail(423, "Locked", "resource is locked"));
 }
 
 @ctrl::Get { path: "/http-problem-500" }
-pub fn AdviceCtrl.http_prob_500(self: &Self, ctx: &mut RequestContext): ctrl::Json<OkDto> fails HttpProblem {
-    discard self;
-    discard &*ctx;
+pub fn AdviceCtrl.http_prob_500(self: &Self, _ctx: &mut RequestContext): ctrl::Json<OkDto> fails HttpProblem {
     return err(HttpProblem.with_detail(500, "Backend Oops", "secret-http-problem-detail"));
 }
 
 @ctrl::Get { path: "/secret-ext" }
-pub fn AdviceCtrl.secret_ext_ep(self: &Self, ctx: &mut RequestContext): ctrl::Json<OkDto> fails DomainErr {
-    discard self;
-    discard &*ctx;
+pub fn AdviceCtrl.secret_ext_ep(self: &Self, _ctx: &mut RequestContext): ctrl::Json<OkDto> fails DomainErr {
     return err(DomainErr.secret_ext { leak: String.from("ext-leak-value") });
 }
 
 @ctrl::Get { path: "/prob-ext" }
-pub fn AdviceCtrl.prob_ext_ep(self: &Self, ctx: &mut RequestContext): ctrl::Json<OkDto> fails ProblemDetails {
-    discard self;
-    discard &*ctx;
+pub fn AdviceCtrl.prob_ext_ep(self: &Self, _ctx: &mut RequestContext): ctrl::Json<OkDto> fails ProblemDetails {
     return err(
         ProblemDetails.new(422, "Domain Issue")
             .with_detail("bad ref")
@@ -94,16 +82,12 @@ pub fn AdviceCtrl.prob_ext_ep(self: &Self, ctx: &mut RequestContext): ctrl::Json
 struct LegacyCtrl {}
 
 @ctrl::Get { path: "/teapot" }
-pub fn LegacyCtrl.teapot(self: &Self, ctx: &mut RequestContext): ctrl::Json<OkDto> fails LegacyErr {
-    discard self;
-    discard &*ctx;
+pub fn LegacyCtrl.teapot(self: &Self, _ctx: &mut RequestContext): ctrl::Json<OkDto> fails LegacyErr {
     return err(LegacyErr { detail: String.from("legacy http problem") });
 }
 
 @ctrl::Get { path: "/ok" }
-pub fn AdviceCtrl.ok_ep(self: &Self, ctx: &mut RequestContext): ctrl::Json<OkDto> {
-    discard self;
-    discard &*ctx;
+pub fn AdviceCtrl.ok_ep(self: &Self, _ctx: &mut RequestContext): ctrl::Json<OkDto> {
     return ctrl::Json.ok(OkDto { ok: true });
 }
 

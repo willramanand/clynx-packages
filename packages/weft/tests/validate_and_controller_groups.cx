@@ -87,7 +87,6 @@ struct AdminUsersCtrl {
 
 @ctrl::Get { path: "/list" }
 pub fn AdminUsersCtrl.list(self: &Self, ctx: &mut weft::RequestContext): http::Response {
-    discard self;
     append_trace(ctx, "handler");
     let tr = ctx.get_item("trace") ?? "";
     return http::Response.text(200, tr);
@@ -101,7 +100,6 @@ pub fn AdminUsersCtrl.create_article(
     inp: UserPathInput,
     body: ArticleForm
 ): ctrl::Json<ArticleOut> {
-    discard self;
     discard inp;
     append_trace(ctx, "handler");
     let tr = String.from(ctx.get_item("trace") ?? "");
@@ -115,7 +113,6 @@ struct AdminAuditCtrl {
 
 @ctrl::Get { path: "/logs" }
 pub fn AdminAuditCtrl.logs(self: &Self, ctx: &mut weft::RequestContext): http::Response {
-    discard self;
     let tr = ctx.get_item("trace") ?? "";
     return http::Response.text(200, tr);
 }

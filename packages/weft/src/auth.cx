@@ -1587,7 +1587,6 @@ pub fn JwtVerifier.scheme_name(self: &Self): StringView {
 }
 
 pub fn JwtVerifier.challenge_header(self: &Self): StringView {
-    discard self;
     return "Bearer realm=\"weft\"";
 }
 
@@ -1961,7 +1960,6 @@ pub fn ApiKeyAuth.scheme_name(self: &Self): StringView {
 }
 
 pub fn ApiKeyAuth.challenge_header(self: &Self): StringView {
-    discard self;
     return "ApiKey realm=\"weft\"";
 }
 
@@ -2091,7 +2089,6 @@ pub fn BasicAuth.new<F: Fn(StringView, Slice<u8>): Principal? + Share + Transfer
 }
 
 pub fn BasicAuth.scheme_name(self: &Self): StringView {
-    discard self;
     return "Basic";
 }
 
@@ -2716,7 +2713,6 @@ pub fn CookieSessionManager.scheme_name(self: &Self): StringView {
 }
 
 pub fn CookieSessionManager.challenge_header(self: &Self): StringView {
-    discard self;
     return "Cookie realm=\"weft\"";
 }
 
@@ -3114,12 +3110,10 @@ fn combined_challenge(reg: &AuthRegistry, explicit_schemes: Slice<String>): Stri
 pub struct AuthFilter impl ActionFilter, unsafe Share, unsafe Transfer {}
 
 pub fn AuthFilter.phase(self: &Self): FilterPhase {
-    discard self;
     return .authorization;
 }
 
 pub fn AuthFilter.order(self: &Self): i32 {
-    discard self;
     return -1000;
 }
 
@@ -3128,7 +3122,6 @@ pub fn AuthFilter.before(
     ctx: &mut RequestContext,
     fctx: &FilterContext
 ): Response? {
-    discard self;
     ctx.mark_auth_ran();
     if let conflict = fctx.tag("auth.conflict") {
         return ProblemDetails.new(500, "Configuration Error")

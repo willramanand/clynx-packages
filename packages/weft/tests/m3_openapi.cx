@@ -493,17 +493,14 @@ struct QueryKeyScheme impl auth::AuthScheme, unsafe Share, unsafe Transfer {
 }
 
 fn QueryKeyScheme.scheme_name(self: &Self): StringView {
-    discard self;
     return "QueryKey";
 }
 
 fn QueryKeyScheme.challenge_header(self: &Self): StringView {
-    discard self;
     return "QueryKey";
 }
 
 fn QueryKeyScheme.security_info(self: &Self): auth::AuthSchemeInfo {
-    discard self;
     return auth::AuthSchemeInfo {
         kind: .api_key_query,
         name: String.from("QueryKey"),
@@ -514,8 +511,6 @@ fn QueryKeyScheme.security_info(self: &Self): auth::AuthSchemeInfo {
 }
 
 fn QueryKeyScheme.authenticate(self: &Self, ctx: &RequestContext): auth::AuthResult {
-    discard self;
-    discard ctx;
     return .absent;
 }
 
@@ -547,8 +542,6 @@ struct CreateItem impl Decode, Encode, validate::Validate {
 }
 
 fn CreateItem.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
-    discard self;
-    discard &*out;
 }
 
 struct TreeNode impl Decode, Encode, validate::Validate {
@@ -557,8 +550,6 @@ struct TreeNode impl Decode, Encode, validate::Validate {
 }
 
 fn TreeNode.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
-    discard self;
-    discard &*out;
 }
 
 struct ShowInput impl binding::BindFromRequest {
@@ -581,51 +572,37 @@ struct CatalogCtrl {}
 
 @ctrl::Get { path: "/{id}" }
 @auth::AllowAnonymous
-pub fn CatalogCtrl.show(self: &Self, ctx: &mut RequestContext, input: ShowInput): ctrl::Json<Item> {
-    discard self;
-    discard &*ctx;
+pub fn CatalogCtrl.show(self: &Self, _ctx: &mut RequestContext, input: ShowInput): ctrl::Json<Item> {
     return ctrl::Json<Item>.ok(Item { id: input.id, name: String.from(input.svc.get().label.view()) });
 }
 
 @ctrl::Post { path: "" }
-pub fn CatalogCtrl.create(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput, body: CreateItem): ctrl::Created<Item> {
-    discard self;
-    discard &*ctx;
-    discard _q;
+pub fn CatalogCtrl.create(self: &Self, _ctx: &mut RequestContext, _q: ctrl::EmptyInput, body: CreateItem): ctrl::Created<Item> {
     return ctrl::Created<Item>.new("/items/1", Item { id: 1, name: move body.name });
 }
 
 @ctrl::Delete { path: "/{id}" }
 @auth::RequireRole { roles: "admin" }
-pub fn CatalogCtrl.remove(self: &Self, ctx: &mut RequestContext, input: ShowInput): ctrl::NoContent {
-    discard self;
-    discard &*ctx;
+pub fn CatalogCtrl.remove(self: &Self, _ctx: &mut RequestContext, input: ShowInput): ctrl::NoContent {
     discard move input;
     return ctrl::NoContent {};
 }
 
 @ctrl::Get { path: "/{id}/maybe" }
 @auth::AllowAnonymous
-pub fn CatalogCtrl.maybe(self: &Self, ctx: &mut RequestContext, input: ShowInput): Result<ctrl::Json<Item>, advice::HttpProblem> {
-    discard self;
-    discard &*ctx;
+pub fn CatalogCtrl.maybe(self: &Self, _ctx: &mut RequestContext, input: ShowInput): Result<ctrl::Json<Item>, advice::HttpProblem> {
     return ok(ctrl::Json<Item>.ok(Item { id: input.id, name: String.from("m") }));
 }
 
 @ctrl::Get { path: "/hello" }
 @auth::AllowAnonymous
-pub fn CatalogCtrl.hello(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput): String {
-    discard self;
-    discard &*ctx;
-    discard _q;
+pub fn CatalogCtrl.hello(self: &Self, _ctx: &mut RequestContext, _q: ctrl::EmptyInput): String {
     return String.from("hi");
 }
 
 @ctrl::Get { path: "/{id}/neg" }
 @auth::AllowAnonymous
-pub fn CatalogCtrl.neg(self: &Self, ctx: &mut RequestContext, input: ShowInput): weft::Negotiated<weft::NegotiatedJson<Item>> {
-    discard self;
-    discard &*ctx;
+pub fn CatalogCtrl.neg(self: &Self, _ctx: &mut RequestContext, input: ShowInput): weft::Negotiated<weft::NegotiatedJson<Item>> {
     return weft::Negotiated<weft::NegotiatedJson<Item>>.ok(
         weft::NegotiatedJson<Item>.new(Item { id: input.id, name: String.from("n") })
     );
@@ -633,28 +610,20 @@ pub fn CatalogCtrl.neg(self: &Self, ctx: &mut RequestContext, input: ShowInput):
 
 @ctrl::Post { path: "/tree" }
 @auth::AllowAnonymous
-pub fn CatalogCtrl.tree(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput, body: TreeNode): Response {
-    discard self;
-    discard &*ctx;
-    discard _q;
+pub fn CatalogCtrl.tree(self: &Self, _ctx: &mut RequestContext, _q: ctrl::EmptyInput, body: TreeNode): Response {
     discard move body;
     return Response.text(200, "ok");
 }
 
 @ctrl::Get { path: "/files/{*rest}" }
 @auth::AllowAnonymous
-pub fn CatalogCtrl.file(self: &Self, ctx: &mut RequestContext, input: FileInput): Response {
-    discard self;
-    discard &*ctx;
+pub fn CatalogCtrl.file(self: &Self, _ctx: &mut RequestContext, input: FileInput): Response {
     return Response.text(200, input.rest.view());
 }
 
 @ctrl::Get { path: "/secret" }
 @openapi::HideFromDocs
-pub fn CatalogCtrl.secret(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput): Response {
-    discard self;
-    discard &*ctx;
-    discard _q;
+pub fn CatalogCtrl.secret(self: &Self, _ctx: &mut RequestContext, _q: ctrl::EmptyInput): Response {
     return Response.text(200, "s");
 }
 
@@ -664,10 +633,7 @@ pub fn CatalogCtrl.secret(self: &Self, ctx: &mut RequestContext, _q: ctrl::Empty
 struct InternalCtrl {}
 
 @ctrl::Get { path: "/x" }
-pub fn InternalCtrl.x(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput): Response {
-    discard self;
-    discard &*ctx;
-    discard _q;
+pub fn InternalCtrl.x(self: &Self, _ctx: &mut RequestContext, _q: ctrl::EmptyInput): Response {
     return Response.text(200, "x");
 }
 
@@ -881,17 +847,14 @@ struct NamedBearerAuthScheme impl auth::AuthScheme, unsafe Share, unsafe Transfe
 }
 
 fn NamedBearerAuthScheme.scheme_name(self: &Self): StringView {
-    discard self;
     return "bearerAuth";
 }
 
 fn NamedBearerAuthScheme.challenge_header(self: &Self): StringView {
-    discard self;
     return "bearerAuth";
 }
 
 fn NamedBearerAuthScheme.security_info(self: &Self): auth::AuthSchemeInfo {
-    discard self;
     return auth::AuthSchemeInfo {
         kind: .api_key_header,
         name: String.from("bearerAuth"),
@@ -902,8 +865,6 @@ fn NamedBearerAuthScheme.security_info(self: &Self): auth::AuthSchemeInfo {
 }
 
 fn NamedBearerAuthScheme.authenticate(self: &Self, ctx: &RequestContext): auth::AuthResult {
-    discard self;
-    discard ctx;
     return .absent;
 }
 

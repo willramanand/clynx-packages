@@ -80,8 +80,7 @@ struct TkCtrl impl di::InjectField {
 }
 
 @ctrl::Get { path: "/ping" }
-pub fn TkCtrl.ping(self: &Self, ctx: &mut RequestContext): ctrl::Json<PingResult> {
-    discard &*ctx;
+pub fn TkCtrl.ping(self: &Self, _ctx: &mut RequestContext): ctrl::Json<PingResult> {
     return ctrl::Json.ok(
         PingResult {
             banner: String.from(self.cfg.get().banner.view()),
@@ -92,9 +91,7 @@ pub fn TkCtrl.ping(self: &Self, ctx: &mut RequestContext): ctrl::Json<PingResult
 }
 
 @ctrl::Post { path: "/cookies/set" }
-pub fn TkCtrl.set_cookies(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
-    discard &*ctx;
+pub fn TkCtrl.set_cookies(self: &Self, _ctx: &mut RequestContext): Response {
     var resp = Response.text(200, "ok");
     // Root path cookie, deeper /tk path cookie, foreign domain (must be rejected), and Secure cookie
     discard resp.headers.append("Set-Cookie", "pref=root; Path=/");
@@ -107,9 +104,7 @@ pub fn TkCtrl.set_cookies(self: &Self, ctx: &mut RequestContext): Response {
 }
 
 @ctrl::Post { path: "/cookies/clear" }
-pub fn TkCtrl.clear_cookies(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
-    discard &*ctx;
+pub fn TkCtrl.clear_cookies(self: &Self, _ctx: &mut RequestContext): Response {
     var resp = Response.text(200, "cleared");
     discard resp.headers.append("Set-Cookie", "session=gone; Path=/tk; Max-Age=0");
     return move resp;
@@ -117,8 +112,6 @@ pub fn TkCtrl.clear_cookies(self: &Self, ctx: &mut RequestContext): Response {
 
 @ctrl::Get { path: "/cookies/echo" }
 pub fn TkCtrl.echo_cookies(self: &Self, ctx: &mut RequestContext, inp: CookieView): Response {
-    discard self;
-    discard &*ctx;
     discard move inp;
     let raw: StringView = if let h = ctx.req.header("Cookie") { h } else { "NONE" };
     return Response.text(200, raw);

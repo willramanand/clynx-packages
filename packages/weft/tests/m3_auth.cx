@@ -531,7 +531,6 @@ fn test_exp_nbf_skew() {
 
 /// HS256 signature over arbitrary header/payload JSON via a probe signer whose output we re-sign.
 fn sign_raw(signer: &JwtSigner, header: StringView, payload: StringView): String {
-    discard signer;
     var signing = base64::encode_url_nopad(header.bytes());
     signing.push_str(".");
     signing.push_str(base64::encode_url_nopad(payload.bytes()).view());
@@ -801,8 +800,6 @@ struct AuthBody impl Decode, Encode, validate::Validate {
     pub name: String;
 }
 fn AuthBody.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
-    discard self;
-    discard &*out;
 }
 
 struct WhoInput impl binding::BindFromRequest {
@@ -820,9 +817,7 @@ struct MaybeWhoInput impl binding::BindFromRequest {
 struct SecureCtrl {}
 
 @ctrl::Get { path: "/me" }
-pub fn SecureCtrl.me(self: &Self, ctx: &mut RequestContext, input: WhoInput): Response {
-    discard self;
-    discard &*ctx;
+pub fn SecureCtrl.me(self: &Self, _ctx: &mut RequestContext, input: WhoInput): Response {
     var out = String.from(input.me.subject.view());
     out.push_str("|");
     out.push_str(input.me.scheme.view());
@@ -830,51 +825,37 @@ pub fn SecureCtrl.me(self: &Self, ctx: &mut RequestContext, input: WhoInput): Re
 }
 
 @ctrl::Post { path: "/write" }
-pub fn SecureCtrl.write(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput, body: AuthBody): Response {
-    discard self;
-    discard &*ctx;
-    discard _q;
+pub fn SecureCtrl.write(self: &Self, _ctx: &mut RequestContext, _q: ctrl::EmptyInput, body: AuthBody): Response {
     return Response.text(200, body.name.view());
 }
 
 @ctrl::Post { path: "/admin" }
 @auth::RequireRole { roles: "admin" }
-pub fn SecureCtrl.admin(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput, body: AuthBody): Response {
-    discard self;
-    discard &*ctx;
-    discard _q;
+pub fn SecureCtrl.admin(self: &Self, _ctx: &mut RequestContext, _q: ctrl::EmptyInput, body: AuthBody): Response {
     return Response.text(200, body.name.view());
 }
 
 @ctrl::Get { path: "/any" }
 @auth::RequireAnyRole { roles: "ops, admin" }
-pub fn SecureCtrl.any(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
-    discard &*ctx;
+pub fn SecureCtrl.any(self: &Self, _ctx: &mut RequestContext): Response {
     return Response.text(200, "any");
 }
 
 @ctrl::Get { path: "/scoped" }
 @auth::RequireScope { scopes: "todo:read" }
-pub fn SecureCtrl.scoped(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
-    discard &*ctx;
+pub fn SecureCtrl.scoped(self: &Self, _ctx: &mut RequestContext): Response {
     return Response.text(200, "scoped");
 }
 
 @ctrl::Get { path: "/tenant" }
 @auth::RequirePolicy { name: "tenant.t1" }
-pub fn SecureCtrl.tenant(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
-    discard &*ctx;
+pub fn SecureCtrl.tenant(self: &Self, _ctx: &mut RequestContext): Response {
     return Response.text(200, "tenant");
 }
 
 @ctrl::Get { path: "/open" }
 @auth::AllowAnonymous
-pub fn SecureCtrl.open_page(self: &Self, ctx: &mut RequestContext, input: MaybeWhoInput): Response {
-    discard self;
-    discard &*ctx;
+pub fn SecureCtrl.open_page(self: &Self, _ctx: &mut RequestContext, input: MaybeWhoInput): Response {
     if let p = &input.me {
         return Response.text(200, p.subject.view());
     }
@@ -883,9 +864,7 @@ pub fn SecureCtrl.open_page(self: &Self, ctx: &mut RequestContext, input: MaybeW
 
 @ctrl::Post { path: "/anon-post" }
 @auth::AllowAnonymous
-pub fn SecureCtrl.anon_post(self: &Self, ctx: &mut RequestContext, input: MaybeWhoInput, body: AuthBody): Response {
-    discard self;
-    discard &*ctx;
+pub fn SecureCtrl.anon_post(self: &Self, _ctx: &mut RequestContext, input: MaybeWhoInput, body: AuthBody): Response {
     var out = String.from(body.name.view());
     out.push_str("|");
     if let p = &input.me {
@@ -901,16 +880,13 @@ pub fn SecureCtrl.anon_post(self: &Self, ctx: &mut RequestContext, input: MaybeW
 struct BasicCtrl {}
 
 @ctrl::Get { path: "/me" }
-pub fn BasicCtrl.me(self: &Self, ctx: &mut RequestContext, input: WhoInput): Response {
-    discard self;
-    discard &*ctx;
+pub fn BasicCtrl.me(self: &Self, _ctx: &mut RequestContext, input: WhoInput): Response {
     return Response.text(200, input.me.subject.view());
 }
 
 @ctrl::Get { path: "/handler-require" }
 @auth::AllowAnonymous
 pub fn SecureCtrl.handler_require(self: &Self, ctx: &mut RequestContext): Response fails auth::AuthError {
-    discard self;
     let p = try auth::require_principal(&*ctx);
     return ok(Response.text(200, p.subject.view()));
 }
@@ -920,9 +896,7 @@ struct BadPolicyCtrl {}
 
 @ctrl::Get { path: "/x" }
 @auth::RequirePolicy { name: "missing.policy" }
-pub fn BadPolicyCtrl.x(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
-    discard &*ctx;
+pub fn BadPolicyCtrl.x(self: &Self, _ctx: &mut RequestContext): Response {
     return Response.text(200, "never");
 }
 
@@ -931,9 +905,7 @@ struct BadSchemeCtrl {}
 
 @ctrl::Get { path: "/x" }
 @auth::Authorize { schemes: "Kerberos" }
-pub fn BadSchemeCtrl.x(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
-    discard &*ctx;
+pub fn BadSchemeCtrl.x(self: &Self, _ctx: &mut RequestContext): Response {
     return Response.text(200, "never");
 }
 
@@ -943,9 +915,7 @@ struct ConflictCtrl {}
 @ctrl::Get { path: "/x" }
 @auth::AllowAnonymous
 @auth::Authorize { schemes: "" }
-pub fn ConflictCtrl.x(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
-    discard &*ctx;
+pub fn ConflictCtrl.x(self: &Self, _ctx: &mut RequestContext): Response {
     return Response.text(200, "never");
 }
 
@@ -954,9 +924,7 @@ pub fn ConflictCtrl.x(self: &Self, ctx: &mut RequestContext): Response {
 struct NeedsAuthCtrl {}
 
 @ctrl::Get { path: "/x" }
-pub fn NeedsAuthCtrl.x(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
-    discard &*ctx;
+pub fn NeedsAuthCtrl.x(self: &Self, _ctx: &mut RequestContext): Response {
     return Response.text(200, "never");
 }
 
@@ -1240,9 +1208,7 @@ fn test_d7_startup_validation() {
 struct TagAnonCtrl {}
 
 @ctrl::Get { path: "/x" }
-pub fn TagAnonCtrl.x(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
-    discard &*ctx;
+pub fn TagAnonCtrl.x(self: &Self, _ctx: &mut RequestContext): Response {
     return Response.text(200, "open");
 }
 
@@ -1252,9 +1218,7 @@ struct TagRolesCtrl {}
 @ctrl::Get { path: "/x" }
 @auth::RequireRole { roles: "admin" }
 @filter::Tags { entries: "team=core, Auth.roles_all=user" }
-pub fn TagRolesCtrl.x(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
-    discard &*ctx;
+pub fn TagRolesCtrl.x(self: &Self, _ctx: &mut RequestContext): Response {
     return Response.text(200, "admin-only");
 }
 
@@ -1263,9 +1227,7 @@ struct TagOkCtrl {}
 
 @ctrl::Get { path: "/x" }
 @filter::Tags { entries: "team=core, authz=none" }
-pub fn TagOkCtrl.x(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
-    discard &*ctx;
+pub fn TagOkCtrl.x(self: &Self, _ctx: &mut RequestContext): Response {
     return Response.text(200, "tagged");
 }
 
@@ -1772,9 +1734,7 @@ fn test_jwt_audience_policy() {
 struct KeyCtrl {}
 
 @ctrl::Get { path: "/me" }
-pub fn KeyCtrl.me(self: &Self, ctx: &mut RequestContext, input: WhoInput): Response {
-    discard self;
-    discard &*ctx;
+pub fn KeyCtrl.me(self: &Self, _ctx: &mut RequestContext, input: WhoInput): Response {
     return Response.text(200, input.me.subject.view());
 }
 
@@ -1851,9 +1811,7 @@ struct DavCtrl {}
 
 // "OTHER" = weft's catch-all `.other` route (custom / extension methods such as PROPPATCH).
 @ctrl::Route { method: "OTHER", path: "/x" }
-pub fn DavCtrl.x(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
-    discard &*ctx;
+pub fn DavCtrl.x(self: &Self, _ctx: &mut RequestContext): Response {
     return Response.text(200, "dav");
 }
 

@@ -62,10 +62,9 @@ pub struct TodoController impl di::InjectField {
 @openapi::Summary { text: "List todos" }
 pub fn TodoController.list(
     self: &Self,
-    ctx: &mut RequestContext,
+    _ctx: &mut RequestContext,
     q: ListQuery
 ): Negotiated<TodoListView> fails TodoError {
-    discard &*ctx;
     discard &q.tag;
     let view = try self.svc.get().list(q.page, q.limit);
     return ok(Negotiated.ok(move view));
@@ -75,10 +74,9 @@ pub fn TodoController.list(
 @openapi::Summary { text: "Get one todo" }
 pub fn TodoController.get_one(
     self: &Self,
-    ctx: &mut RequestContext,
+    _ctx: &mut RequestContext,
     input: GetTodoInput
 ): ctrl::Json<Todo> fails TodoError {
-    discard &*ctx;
     let item = try self.svc.get().get(input.id);
     return ok(ctrl::Json.ok(move item));
 }
@@ -88,12 +86,10 @@ pub fn TodoController.get_one(
 @auth::RequireRole { roles: "writer" }
 pub fn TodoController.create(
     self: &Self,
-    ctx: &mut RequestContext,
+    _ctx: &mut RequestContext,
     _q: ctrl::EmptyInput,
     body: CreateTodoDto
 ): ctrl::Created<Todo> fails TodoError {
-    discard &*ctx;
-    discard _q;
     let todo = try self.svc.get().create(move body);
     let loc = String.from(todo.location.view());
     return ok(ctrl::Created.new(loc.view(), move todo));
@@ -104,11 +100,10 @@ pub fn TodoController.create(
 @auth::RequireRole { roles: "writer" }
 pub fn TodoController.update(
     self: &Self,
-    ctx: &mut RequestContext,
+    _ctx: &mut RequestContext,
     input: GetTodoInput,
     body: UpdateTodoDto
 ): ctrl::Json<Todo> fails TodoError {
-    discard &*ctx;
     let updated = try self.svc.get().update(input.id, move body);
     return ok(ctrl::Json.ok(move updated));
 }
@@ -118,10 +113,9 @@ pub fn TodoController.update(
 @auth::RequireRole { roles: "writer" }
 pub fn TodoController.remove(
     self: &Self,
-    ctx: &mut RequestContext,
+    _ctx: &mut RequestContext,
     input: GetTodoInput
 ): ctrl::NoContent fails TodoError {
-    discard &*ctx;
     try self.svc.get().delete(input.id);
     return ok(ctrl::NoContent {});
 }
@@ -131,10 +125,9 @@ pub fn TodoController.remove(
 @auth::RequireRole { roles: "writer" }
 pub fn TodoController.upload_attachment(
     self: &Self,
-    ctx: &mut RequestContext,
+    _ctx: &mut RequestContext,
     input: UploadInput
 ): ctrl::Json<AttachmentInfo> fails TodoError {
-    discard &*ctx;
     if let file = input.form.file("file") {
         let note: String? = if let n = input.form.field("note") {
             String.from(n)

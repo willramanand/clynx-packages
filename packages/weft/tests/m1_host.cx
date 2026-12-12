@@ -73,9 +73,7 @@ pub fn ApiCtrl.info(self: &Self, ctx: &mut weft::RequestContext): http::Response
 }
 
 @ctrl::Get { path: "/slow" }
-pub fn ApiCtrl.slow(self: &Self, ctx: &mut weft::RequestContext): http::Response {
-    discard self;
-    discard &*ctx;
+pub fn ApiCtrl.slow(self: &Self, _ctx: &mut weft::RequestContext): http::Response {
     thread::sleep(Duration.from_millis(80));
     return http::Response.text(200, "drained-ok");
 }
@@ -86,8 +84,7 @@ struct ScopedCtrl impl di::InjectField {
 }
 
 @ctrl::Get { path: "/seq" }
-pub fn ScopedCtrl.seq(self: &Self, ctx: &mut weft::RequestContext): http::Response {
-    discard &*ctx;
+pub fn ScopedCtrl.seq(self: &Self, _ctx: &mut weft::RequestContext): http::Response {
     var storage: u8[64] = [0; 64];
     var buf = fmt::Buffer.over(&mut storage);
     discard buf.try_write($"{self.stamp.get().seq}");
@@ -108,11 +105,9 @@ struct BadRouteCtrl impl di::InjectField {
 @ctrl::Get { path: "/check" }
 pub fn BadRouteCtrl.check(
     self: &Self,
-    ctx: &mut weft::RequestContext,
+    _ctx: &mut weft::RequestContext,
     inp: BadRouteIn
 ): ctrl::NoContent {
-    discard self;
-    discard &*ctx;
     discard move inp;
     return ctrl::NoContent {};
 }

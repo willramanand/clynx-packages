@@ -324,8 +324,7 @@ fn bad_names(src: &DirectorySource, dir: &Path): i32 {
 }
 
 @target::os("windows")
-fn device_files(dir: &Path): i32 {
-    discard dir;
+fn device_files(_dir: &Path): i32 {
     return 0;
 }
 
@@ -351,9 +350,7 @@ fn not_regular(src: &DirectorySource, dir: &Path): i32 {
 }
 
 @target::os("windows")
-fn fifo(src: &DirectorySource, dir: &Path): i32 {
-    discard src;
-    discard dir;
+fn fifo(_src: &DirectorySource, _dir: &Path): i32 {
     return 0;
 }
 
@@ -586,9 +583,7 @@ fn swap_race(src: &DirectorySource, dir: &Path): i32 {
 }
 
 @target::os("windows")
-fn swap_race(src: &DirectorySource, dir: &Path): i32 {
-    discard src;
-    discard dir;
+fn swap_race(_src: &DirectorySource, _dir: &Path): i32 {
     return 0;
 }
 

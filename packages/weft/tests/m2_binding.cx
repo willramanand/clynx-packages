@@ -36,8 +36,6 @@ struct BodyPayload impl Decode, Encode, validate::Validate {
 }
 
 fn BodyPayload.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
-    discard self;
-    discard &*out;
 }
 
 struct EverythingInput impl binding::BindFromRequest {
@@ -130,8 +128,6 @@ struct BadRegexBodyPayload impl Decode, Encode, validate::Validate {
 }
 
 fn BadRegexBodyPayload.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
-    discard self;
-    discard &*out;
 }
 
 struct BadRegexBodyInput impl binding::BindFromRequest {
@@ -174,9 +170,7 @@ struct MissingRouteParamInput impl binding::BindFromRequest {
 struct BindCtrl {}
 
 @ctrl::Post { path: "/all/{item_id}" }
-pub fn BindCtrl.all(self: &Self, ctx: &mut RequestContext, input: EverythingInput): Response {
-    discard self;
-    discard &*ctx;
+pub fn BindCtrl.all(self: &Self, _ctx: &mut RequestContext, input: EverythingInput): Response {
     var storage: u8[256] = [0; 256];
     var buf = fmt::Buffer.over(&mut storage);
     let sid_sv: StringView = if let s = &input.session_id { (*s).view() } else { "none" };
@@ -187,9 +181,7 @@ pub fn BindCtrl.all(self: &Self, ctx: &mut RequestContext, input: EverythingInpu
 }
 
 @ctrl::Post { path: "/form" }
-pub fn BindCtrl.form_ep(self: &Self, ctx: &mut RequestContext, input: FormInput): Response {
-    discard self;
-    discard &*ctx;
+pub fn BindCtrl.form_ep(self: &Self, _ctx: &mut RequestContext, input: FormInput): Response {
     var storage: u8[128] = [0; 128];
     var buf = fmt::Buffer.over(&mut storage);
     discard buf.try_write($"user={input.username.view()},rem={input.remember},w={input.weight}");
@@ -197,9 +189,7 @@ pub fn BindCtrl.form_ep(self: &Self, ctx: &mut RequestContext, input: FormInput)
 }
 
 @ctrl::Post { path: "/form-default-req" }
-pub fn BindCtrl.form_def_req(self: &Self, ctx: &mut RequestContext, input: FormDefaultRequiredInput): Response {
-    discard self;
-    discard &*ctx;
+pub fn BindCtrl.form_def_req(self: &Self, _ctx: &mut RequestContext, input: FormDefaultRequiredInput): Response {
     var storage: u8[64] = [0; 64];
     var buf = fmt::Buffer.over(&mut storage);
     discard buf.try_write($"nick={input.nick.view()}");
@@ -207,9 +197,7 @@ pub fn BindCtrl.form_def_req(self: &Self, ctx: &mut RequestContext, input: FormD
 }
 
 @ctrl::Post { path: "/multipart" }
-pub fn BindCtrl.mp_ep(self: &Self, ctx: &mut RequestContext, input: MultipartInput): Response {
-    discard self;
-    discard &*ctx;
+pub fn BindCtrl.mp_ep(self: &Self, _ctx: &mut RequestContext, input: MultipartInput): Response {
     var fname: StringView = "none";
     var fsize: usize = 0;
     if let f = input.form.file("doc") {
@@ -224,7 +212,6 @@ pub fn BindCtrl.mp_ep(self: &Self, ctx: &mut RequestContext, input: MultipartInp
 
 @ctrl::Post { path: "/stream-mp" }
 pub fn BindCtrl.stream_mp(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
     var pol = binding::MultipartPolicy.default();
     pol.max_file_bytes = 8;
     pol.max_total_bytes = 256;
@@ -267,9 +254,7 @@ pub fn BindCtrl.stream_mp(self: &Self, ctx: &mut RequestContext): Response {
 @ctrl::Controller { prefix: "/bad-regex" }
 struct BadRegexCtrl {}
 @ctrl::Get { path: "/" }
-pub fn BadRegexCtrl.ep(self: &Self, ctx: &mut RequestContext, inp: BadRegexInput): Response {
-    discard self;
-    discard &*ctx;
+pub fn BadRegexCtrl.ep(self: &Self, _ctx: &mut RequestContext, inp: BadRegexInput): Response {
     discard move inp;
     return Response.text(200, "never");
 }
@@ -277,9 +262,7 @@ pub fn BadRegexCtrl.ep(self: &Self, ctx: &mut RequestContext, inp: BadRegexInput
 @ctrl::Controller { prefix: "/dual-body" }
 struct DualBodyCtrl {}
 @ctrl::Post { path: "/" }
-pub fn DualBodyCtrl.ep(self: &Self, ctx: &mut RequestContext, inp: DualBodyInput): Response {
-    discard self;
-    discard &*ctx;
+pub fn DualBodyCtrl.ep(self: &Self, _ctx: &mut RequestContext, inp: DualBodyInput): Response {
     discard move inp;
     return Response.text(200, "never");
 }
@@ -287,9 +270,7 @@ pub fn DualBodyCtrl.ep(self: &Self, ctx: &mut RequestContext, inp: DualBodyInput
 @ctrl::Controller { prefix: "/missing-route-param" }
 struct MissingRouteParamCtrl {}
 @ctrl::Get { path: "/static" }
-pub fn MissingRouteParamCtrl.ep(self: &Self, ctx: &mut RequestContext, inp: MissingRouteParamInput): Response {
-    discard self;
-    discard &*ctx;
+pub fn MissingRouteParamCtrl.ep(self: &Self, _ctx: &mut RequestContext, inp: MissingRouteParamInput): Response {
     discard move inp;
     return Response.text(200, "never");
 }
@@ -297,9 +278,7 @@ pub fn MissingRouteParamCtrl.ep(self: &Self, ctx: &mut RequestContext, inp: Miss
 @ctrl::Controller { prefix: "/bad-body-regex" }
 struct BadRegexBodyCtrl {}
 @ctrl::Post { path: "/" }
-pub fn BadRegexBodyCtrl.ep(self: &Self, ctx: &mut RequestContext, inp: BadRegexBodyInput): Response {
-    discard self;
-    discard &*ctx;
+pub fn BadRegexBodyCtrl.ep(self: &Self, _ctx: &mut RequestContext, inp: BadRegexBodyInput): Response {
     discard move inp;
     return Response.text(200, "never");
 }
@@ -307,9 +286,7 @@ pub fn BadRegexBodyCtrl.ep(self: &Self, ctx: &mut RequestContext, inp: BadRegexB
 @ctrl::Controller { prefix: "/dup-form-src" }
 struct DupFormSourceCtrl {}
 @ctrl::Post { path: "/" }
-pub fn DupFormSourceCtrl.ep(self: &Self, ctx: &mut RequestContext, inp: DupFormSourceInput): Response {
-    discard self;
-    discard &*ctx;
+pub fn DupFormSourceCtrl.ep(self: &Self, _ctx: &mut RequestContext, inp: DupFormSourceInput): Response {
     discard move inp;
     return Response.text(200, "never");
 }

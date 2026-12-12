@@ -161,8 +161,6 @@ pub interface InjectField {
         consumer: StringView,
         field: StringView
     ): Self fails ConfigError {
-        discard consumer;
-        discard field;
         return scope.resolve_owned<Self>();
     }
 }
@@ -182,8 +180,6 @@ pub fn arc::AtomicShared<T: InjectField>.inject_resolve(
     consumer: StringView,
     field: StringView
 ): Self fails ConfigError {
-    discard consumer;
-    discard field;
     return scope.resolve_owned<Self>();
 }
 
@@ -200,8 +196,6 @@ pub fn Options<T>.inject_resolve(
     consumer: StringView,
     field: StringView
 ): Self fails ConfigError {
-    discard consumer;
-    discard field;
     return scope.resolve_owned<Options<T>>();
 }
 

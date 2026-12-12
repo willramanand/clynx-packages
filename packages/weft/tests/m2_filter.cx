@@ -58,8 +58,6 @@ struct FilterBodyDto impl Decode, Encode, validate::Validate {
     pub name: String;
 }
 fn FilterBodyDto.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {
-    discard self;
-    discard &*out;
 }
 
 @ctrl::Controller { prefix: "/badf" }
@@ -67,9 +65,7 @@ struct BadFilterCtrl {}
 
 @ctrl::Get { path: "/unknown" }
 @filter::UseFilter { name: "does_not_exist", arg: "", order: 0 }
-pub fn BadFilterCtrl.unknown(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
-    discard &*ctx;
+pub fn BadFilterCtrl.unknown(self: &Self, _ctx: &mut RequestContext): Response {
     return Response.text(200, "never");
 }
 
@@ -78,9 +74,7 @@ struct BadTagsCtrl {}
 
 @ctrl::Get { path: "/t" }
 @filter::Tags { entries: "missing_equals" }
-pub fn BadTagsCtrl.t(self: &Self, ctx: &mut RequestContext): Response {
-    discard self;
-    discard &*ctx;
+pub fn BadTagsCtrl.t(self: &Self, _ctx: &mut RequestContext): Response {
     return Response.text(200, "never");
 }
 
@@ -117,9 +111,6 @@ fn LogTraceFilter.before(self: &Self, ctx: &mut RequestContext, fctx: &filter::F
     return null;
 }
 fn LogTraceFilter.after(self: &Self, ctx: &RequestContext, fctx: &filter::FilterContext, resp: &mut Response) {
-    discard ctx;
-    discard fctx;
-    discard &*resp;
     var entry = String.from(self.label.view());
     entry.push_str(":after");
     self.log.get().push(entry.view());
@@ -132,9 +123,6 @@ struct ScopedHolderAudit impl di::InjectField, filter::ActionFilter {
 fn ScopedHolderAudit.phase(self: &Self): filter::FilterPhase { discard self; return .action; }
 fn ScopedHolderAudit.order(self: &Self): i32 { discard self; return 50; }
 fn ScopedHolderAudit.after(self: &Self, ctx: &RequestContext, fctx: &filter::FilterContext, resp: &mut Response) {
-    discard ctx;
-    discard fctx;
-    discard &*resp;
     if (self.marker.get().id == 77) {
         self.holder.get().shared.get().push("scoped:after");
     }
@@ -150,9 +138,7 @@ struct FilterCtrl2 impl di::InjectField {
 @ctrl::Post { path: "/run" }
 @filter::UseFilters { specs: "act_b@20,act_a:custom@10,scoped_f@50" }
 @filter::Tags { entries: "role=admin" }
-pub fn FilterCtrl2.run(self: &Self, ctx: &mut RequestContext, _q: ctrl::EmptyInput, body: FilterBodyDto): Response {
-    discard &*ctx;
-    discard _q;
+pub fn FilterCtrl2.run(self: &Self, _ctx: &mut RequestContext, _q: ctrl::EmptyInput, body: FilterBodyDto): Response {
     self.holder.get().shared.get().push("handler");
     return Response.text(200, body.name.view());
 }

@@ -84,13 +84,13 @@ fn main(): i32 {
         if let p = ctx.req.path_param("rest") { out.push_str(p); }
         return http::Response.text(200, out.view());
     });
-    app.get("/files/special", fn (ctx: &mut weft::RequestContext): http::Response {
+    app.get("/files/special", fn (_ctx: &mut weft::RequestContext): http::Response {
         return http::Response.text(200, "exact-special");
     });
-    app.get("/ping", fn (ctx: &mut weft::RequestContext): http::Response {
+    app.get("/ping", fn (_ctx: &mut weft::RequestContext): http::Response {
         return http::Response.text(200, "pong");
     });
-    app.get("/stream", fn (ctx: &mut weft::RequestContext): http::Response {
+    app.get("/stream", fn (_ctx: &mut weft::RequestContext): http::Response {
         var step: i32 = 0;
         return http::Response.chunked(200, "text/plain", new fn [move step](buf: &mut ArrayList<u8>): http::ChunkPoll {
             step += 1;
@@ -114,12 +114,12 @@ fn main(): i32 {
     });
 
     let browse_ctrl = sync::AtomicShared.new(BrowseController { label: String.from("ctl") });
-    match ctrl::mount(&mut app, &browse_ctrl, move bad_w, fn (c: &BrowseController, ctx: &mut weft::RequestContext, inp: WildInput): http::Response { return http::Response.text(200, ""); }) {
+    match ctrl::mount(&mut app, &browse_ctrl, move bad_w, fn (_c: &BrowseController, _ctx: &mut weft::RequestContext, _inp: WildInput): http::Response { return http::Response.text(200, ""); }) {
         ok() => { return 3; },
         err(_) => {},
     }
     let good_w = ctrl::EndpointSpec { method: .get, path: String.from("/browse/{*path}"), meta: weft::RouteMeta.new() };
-    match ctrl::mount(&mut app, &browse_ctrl, move good_w, fn (c: &BrowseController, ctx: &mut weft::RequestContext, inp: WildInput): http::Response {
+    match ctrl::mount(&mut app, &browse_ctrl, move good_w, fn (c: &BrowseController, _ctx: &mut weft::RequestContext, inp: WildInput): http::Response {
         var out = String.from(c.label.view());
         out.push_str(":");
         out.push_str(inp.path.view());
@@ -184,7 +184,7 @@ fn main(): i32 {
     var cap_limits = http::ServerLimits.default();
     cap_limits.max_connections = 1;
     var cap_app = weft::App.new().with_limits(cap_limits);
-    cap_app.get("/ping", fn (ctx: &mut weft::RequestContext): http::Response {
+    cap_app.get("/ping", fn (_ctx: &mut weft::RequestContext): http::Response {
         return http::Response.text(200, "pong");
     });
     let shared_cap = sync::AtomicShared.new(move cap_app);
