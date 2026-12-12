@@ -16,7 +16,6 @@ pub import repo::AuditTrail;
 pub import repo::Clock;
 pub import repo::TodoRepoState;
 import std::io;
-import std::io::stream::Write;
 import weft::host::Host;
 
 fn main(): i32 {

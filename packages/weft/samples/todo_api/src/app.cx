@@ -45,15 +45,16 @@ struct EarlySettings {
 fn early_settings(hb: &mut HostBuilder): EarlySettings {
     let snap = match hb.config().build() {
         ok(s) => move s,
+        // Fallback: build() reports the same config error, so ignore it here.
         err(_) => { return EarlySettings { api_key: null, access_log: true }; },
     };
     let api_key: String? = match snap.bind_validated<AuthSettings>() {
         ok(s) => move s.api_key,
-        err(_) => null,
+        err(_) => null, // ignored: build() fails on the same AuthSettings error
     };
     let access_log = match snap.bind_validated<TodoSettings>() {
         ok(s) => s.access_log,
-        err(_) => true,
+        err(_) => true, // ignored: build() fails on the same TodoSettings error
     };
     return EarlySettings { api_key: move api_key, access_log: access_log };
 }

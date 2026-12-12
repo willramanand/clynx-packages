@@ -2,7 +2,6 @@ module advice;
 
 import domain::TodoError;
 import std::fmt;
-import std::io::stream::Write;
 import std::string::String;
 import weft::advice::ProblemDetails;
 import weft::router::RequestContext;
