@@ -26,8 +26,8 @@ diagnostic numbers and specification text still require review.
 **Decision status.** All twelve decisions LD-030–041 were resolved on 2026-12-12. The checkboxes below
 track implementation. Prototype, measurement and deferral decisions retain their stated limits.
 
-**Order.** Finish hosted Linux CI, Windows benchmark cleanup and the remaining ownership and LC2 checks.
-Continue the bug sweep. Record quiet timings for L1.1 and L3.4 alongside L4.1 measurements.
+**Order.** Add the L0.4 regressions and finish LC2 and L3.7. Collect quiet timings for L1.1 and L3.4
+alongside the remaining L4.1 measurements.
 G2.7 (`feat/g2.7-p1-deferred-assert`), weft and the std gap sweep stay paused during the language phase.
 
 **Review.** Run up to three builder lanes in separate worktrees. An independent reviewer checks each
@@ -43,7 +43,8 @@ Vortex for new inference or checking unless a task specifies another limit.
 
 ### Phase 0 — Correctness and baselines
 
-This checkpoint covers reviewed work through cairn `4526bedea`. Full suite results apply to
+At cairn [`317aa0c70`](https://github.com/willramanand/crux/commit/317aa0c70b5ebabeac525fd1306c6781b244ee86),
+**16 of 22 Phase 0 items are complete.** Full suite results apply to
 the named revisions. See the [detailed roadmap](https://github.com/willramanand/crux/blob/main/docs/architecture/language-simplification-roadmap.md)
 for design notes and the [migration guide](https://github.com/willramanand/crux/blob/main/docs/migration/language.md) for source changes.
 
@@ -60,14 +61,18 @@ for design notes and the [migration guide](https://github.com/willramanand/crux/
 - [x] L0.1 Windows Release at cairn `888abafd9` passed 200 tests with zero failures. Only `editor-grammars`
       and `perf-gate-timed` skipped. Both df5b shards and `doc-examples-std` passed. Baseline fixes include
       deterministic debug outputs (`56b7f15e7`) and the SMTP aggregate `match` return correction (`aa3462387`).
-- [ ] L0.1 follow-up. At `fc692fab0`, Windows Release recorded 202 passes, one failure and two skips.
-      `bench-builds` hit WinError 5 removing `c3-O0/out/app.exe` and passed alone. Fix intermittent
-      cleanup and repeat the full suite.
+- [x] L0.1 follow-up. Windows Release at `4007a0887` passed 203 tests in 2,711.58 s with zero failures
+      and two skips. The run included `bench-builds` after the cleanup fix (`ae11a674c`) and HTTP
+      shutdown after the readiness fix (`2978543d4`).
 - [x] L0.2 Native Linux at `961fa087e` passed 198 tests with zero failures. Only `editor-grammars` and
       `perf-gate-timed` skipped. Linux stages eleven vendors offline with platform-specific SQLite
       imports and Linux c-ares configuration.
-- [ ] L0.3 In progress. Verify Linux x64 Release and Fast shards on push in hosted CI. Test the supported
-      Clang patch range. Add macOS later.
+- [x] L0.3 Each push builds Linux x64 Release and runs Fast on Clang 23.1.6 and 23.1.7. Both passed
+      at [`448385111`](https://github.com/willramanand/crux/actions/runs/48969460891) and
+      [`ad5d0efea`](https://github.com/willramanand/crux/actions/runs/48972791712). Both exposed SQL
+      failures at [`27862a816`](https://github.com/willramanand/crux/actions/runs/48975371436).
+      The [`317aa0c70` run](https://github.com/willramanand/crux/actions/runs/48980956421) checks
+      fixes `6397d308d` and `4007a0887`. Add macOS later.
 - [ ] L1.1 Cairn `233be4ff5` covers the 378 previously missed Windows build inputs. Ninja audits check
       both tools against the build graph and dependency records. Compiler edits changed the ID and a std
       comment left it unchanged. Through `2db395c74` the driver verifies the selected compiler and the
@@ -85,27 +90,27 @@ for design notes and the [migration guide](https://github.com/willramanand/crux/
       and at each suspension. Tests check exactly one rollback and storage limits after frame layout.
 - [x] List cleanup through `f64dcaa6d` destroys initialized slots in place. Forced instance rechecking
       now passes for `ArrayList.drop_range_and_free`.
-- [ ] Enforce DF.4b during normal checking when a generic body abandons a `<linear T>` value.
-- [ ] Resolve a separate hidden `Result` obligation in `Holder<T>.finish`. An ordinary build accepts
-      `Holder<Result<i32, i32>>`. Forced instance rechecking reports E9000 wrapping E0301.
+- [x] DF.4b. Ordinary checking rejects abandoned `<linear T>` values in generic bodies (`98aae0a4e`).
+- [x] Hidden `Result` checks through `3a5f42aab` report E0301 at the offending `Holder<T>.finish` call.
+      Results hidden by associated type projections remain open under L3.7.
 - [ ] L-OWN.1 (L3.4) Cairn `4c2ca1c68` includes generic scope and snapshot fixes. df5b and p07 pass.
       The probe snapshot grew 15.2%. The final median CPU ratio was 1.0057 with contention in four
       of seven pairs. Repeat on a quiet host.
-- [ ] LC2 (part of L9.1) Cairn reserves the std root and binds twelve struct and enum roles through
-      `454cfaa7c`, literal traits and builtin dispatch through `ed7b553c4`, nineteen interfaces at
-      `ddd83aece` and local task roles through `4526bedea`. Both p01 and p02 fail with E0116.
-      Migrate `meta::Record`, `meta::Enum`, descriptors, ranges, flags and remaining name checks.
-      Keep an untrusted twin test for every role.
+- [ ] LC2 (part of L9.1) Declaration checks now cover the reserved std root, literals, builtins, task
+      and interface roles, reflection bounds and descriptors (`a494b880d`), ranges and flags
+      (`848d49cd0`), and `Bencher`, `Vec3A` and `Mat3` (`e970f8df0`). Replace remaining name checks,
+      including architecture and SIMD roles. Test an untrusted twin for every role.
 - [x] LC1a Cairn `c8f442d79` visits each shared marker obligation once per query. Depth-24 p06 dropped
       from 6.36 CPU seconds to under 0.3. Verdicts matched on 193 inputs and both std targets.
 - [x] L10.11a The reactor timer heap through `4932f0084` preserves Windows wakes during mixed waits.
       Focused Windows and Linux tests completed 1,000 concurrent deadlines and 10,000 sleeps.
       Raw Windows wait handles remain capped. Custom reactors need `register_timer` and `waker`.
-- [ ] L3.7 (includes L-DX.5) Fixed scalar and nested terminating matches through `4241a9859`, s09
-      owned callback borrowing at `961fa087e`, generic name lookup and callback shadowing through
-      `f54fc943d`, false E0301 on callback signatures at `52cab39a4` and s19 local task results through
-      `4526bedea`. Finish remaining A2/A8 cases for callables, closures, loans, reflection, trait lookup,
-      V-024 and C symbols. Check the code and span or successful lowering, plus a negative control.
+- [ ] L3.7 (includes L-DX.5) Earlier fixes covered terminating matches, s09, lookup and s19. New fixes
+      cover callable `fails`, `own` type arguments, closure results and E0414 through `6e83b5346`,
+      wildcard matches and nested cleanup through `a7c75b8cd`, and forced `iter::count` and
+      `PgConn.copy_in` loan checks through `053946363`. Check projected results such as `I.Item`
+      and null substitution in normal and forced builds. Finish the A2/A8 bug sweep with exact
+      diagnostics or successful lowering and negative controls.
 - [x] L6.3 Cairn `b7fa908a1` selects ABI imports by target, checks interface `@fails` tags and documents
       public APIs without changing visibility. `doc-examples-std` passed natively on Windows `888abafd9`
       and Linux `993d1b926`.
@@ -114,10 +119,11 @@ for design notes and the [migration guide](https://github.com/willramanand/crux/
 - [x] L-DX.10 Cairn `f71f36773` added 27 scenarios and 22 variants. Keep all 49 fixtures and update exit
       and diagnostic expectations with each fix. s09 now lowers on both backends and s19 accepts a
       handled fallible task.
-- [ ] L4.1 Record Windows and Linux baselines for default, fastest edit and new-instance builds. Count summary
-      rejects by reason, effects preventing reuse, checked bodies, borrow runs, requested and new instances,
-      and partition keys by std versus user code. Split `object_bytes_rehashed` into logical reuse, digest
-      hits and bytes streamed. Show the first blocking effect in `--explain-cache` and test all seven A6 cases.
+- [ ] L4.1 Object counters through `74cc9e17a` distinguish reused bytes, digest hits and streamed bytes.
+      One-body 10k edits had 20 hits and zero streamed bytes on both hosts. Add counters by std and user
+      code for summary rejects, blocking effects, checked bodies, borrow runs, requested and new instances,
+      and partition keys. Explain the first blocking effect in `--explain-cache`, test all seven A6 cases
+      and record quiet Windows and Linux baselines for default, fastest edit and new-instance builds.
 
 Leave phase 0 with both suites green, known false accepts closed and L4.1 measurements recorded.
 
