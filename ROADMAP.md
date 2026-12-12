@@ -23,8 +23,8 @@ receiver inference and effect replay with clean and warm builds in agreement. Bo
 callables are approved for prototyping. Follow the dated ledger for scope. Other proposed mechanisms,
 diagnostic numbers and specification text still require review.
 
-**Four open decisions.** Preserve current behavior for field moves from by-value `self` (LD-031), closures
-bound by untyped `let` (LD-032), `BufWriter` completion (LD-035) and public Copy/Plain assertions (LD-041).
+**Decision status.** All twelve decisions LD-030–041 were resolved on 2026-12-12. The checkboxes below
+track implementation. Prototype, measurement and deferral decisions retain their stated limits.
 
 **Order.** Close the remaining Windows failures via L-OWN.1 and L6.3. Prioritize soundness
 (L1.3 → L10.0 → L10.0b, L-OWN.1, LC2 and LC1a) alongside build identity (L1.1), diagnostics and measurement.
@@ -124,8 +124,9 @@ Leave phase 0 with both suites green, known false accepts closed and L4.1 measur
       safety docs and show explicit opt-outs in E0863.
 - [ ] LC4a After LC3, audit unsafe containers, erased owners and handoffs for escapes, drop order, affinity
       and bounds. Require negative and positive owner tests and exact drop counts before L-OWN.5/6 or L-DX.6.
-- [ ] LC6 Await LD-041 on public Copy and Plain assertions. Test generic exports, private field changes,
-      declaration errors and migration fixes if approved.
+- [ ] LC6 Publish Copy and Plain only through checked opt-in assertions (LD-041). Keep private inference,
+      allow conditional generic assertions and reject unsafe overrides. Test private field changes and
+      declaration errors. Preview migration changes to avoid publishing accidental guarantees.
 - [ ] L7.12 Consolidate `pub(std)` into `pub(pkg)`, move inline hints to `@codegen`, free unused reserved
       words and resolve intrinsic language items without imports. Test each migration.
 
@@ -137,7 +138,8 @@ Leave phase 0 with both suites green, known false accepts closed and L4.1 measur
       Test destructor order. Reject escaping views with E0902 and suggest binding the owner.
 - [ ] L-DX.1 Permit `&mut T` to reborrow as `&T` only at known non-generic expected types. Reject writes during the loan.
 - [ ] L-DX.2 Infer moves of whole locals or by-value parameters at return, `ok`/`err` or tail position.
-      Verify unchanged drop order. Field moves stay explicit pending LD-031. Changes to `discard` remain proposed.
+      Require explicit `move` for fields, including fields of by-value `self` (LD-031). Verify drop order
+      for remaining fields. Changes to `discard` remain proposed.
 - [ ] L-OWN.5 After L-OWN.1 and LC4a, infer borrowing per instance. Retain `ref` on public types with
       literal loans, test escapes and merge duplicate reader types.
 - [ ] L-OWN.6 After LC4a and L-OWN.5, prototype borrowed generic arguments with `Owned` at escapes
@@ -182,8 +184,9 @@ then target subsecond edits. Verify every step against clean builds on Vortex, c
 
 ### Phase 4 — Callables and cleanup
 
-- [ ] L7.3 Infer closure parameters and returns from expected callable types and typed bindings after
-      L3.7. Test generic return inference and missing context. Untyped bindings await LD-032.
+- [ ] L7.3 After L3.7, infer closure parameters from immediate context only. Without context, require
+      typed parameters and infer the result from the expression (LD-032). Never infer from later calls
+      or silently assume `void`. Test missing context, generic results and reordered calls.
 - [ ] L7.8 Proposed separately from closure typing. Infer captures from body moves and owning contexts.
       Reject mutation of inferred copies.
 - [ ] L7.4 Replace `erase_borrowed_once` with scoped `&mut FnOnce`. Test zero, one and two calls,
@@ -196,6 +199,9 @@ then target subsecond edits. Verify every step against clean builds on Vortex, c
       and reject incomplete linear fields.
 - [ ] L-DX.3 Derive Eq, Hash and Order through opt-in `const for` defaults. Test missing field capabilities.
 - [ ] L-DX.6 After LC4a, test owned interface values and `std::any` downcasts for single drop and Transfer safety.
+- [ ] LD-035 Make `BufWriter` linear. On failure, `finish` must return the writer and unwritten tail.
+      Provide explicit `abort`. Prevent implicit retries on error, cancellation or drop. Test short writes
+      and flush failures. Document durability separately from completion.
 - [ ] L7.6 Teach callback lifetimes, allocation and dispatch. Back the design §8 cleanup matrix with traces.
       Show views, result origins, capabilities, captures, allocations and suspension lifetimes in LSP hovers.
 
