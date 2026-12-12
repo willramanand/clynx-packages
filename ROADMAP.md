@@ -22,7 +22,7 @@ user review before changing language semantics or the normative spec. LD-030–0
 the affected choices. They include error traces (LD-033), let-else (LD-034), buffered writer cleanup
 (LD-035), borrowed error payloads (LD-039) and the `new` keyword (LD-040).
 
-**Order.** Finish L0.4 first. Then rebase L0.1 and replan L1.1 for one compiler. Prioritize soundness
+**Order.** Finish the Windows baseline (L0.1) and implement the L1.1 plan. Prioritize soundness
 (L1.3 → L10.0 → L10.0b, L-OWN.1, LC2 and LC1a) alongside build identity, diagnostics and measurement.
 Use at most two builder lanes. G2.7 (`feat/g2.7-p1-deferred-assert`), weft and the std gap sweep stay paused.
 
@@ -35,24 +35,29 @@ Vortex for new inference or checking unless a task specifies another limit.
 
 ### Phase 0 — Correctness and baselines
 
-- [ ] L0.4 Retire `compiler/`, `src/frontend_cx/`, `cruxc0`, `cxfront`, `--frontend` and comparison-only
-      scripts and dumps. Tag `frontend-cx-final` verified at `16a3fbaf5`. The original 550 cases matched.
-      Of 841 additional package and Vortex files, 18 exposed stale `closure_outer` names, fixed in the lane.
-      Keep C++ syntax and receiver regressions (L-OWN.2), including two-phase autoref, view-only loans,
+- [x] L0.4 Retired the Clynx frontend, bootstrap, `--frontend` and comparison tools in cairn `8747b17a8`.
+      Verified archive tag `frontend-cx-final` at `16a3fbaf5`. The original 550 cases matched.
+      Of 841 additional package and Vortex files, 18 exposed stale `closure_outer` names. Parser fix and
+      regression shipped in `6258f654e`. C++ syntax and receiver tests (L-OWN.2) cover two-phase autoref, view-only loans,
       E0202 on overlap, the pg `conn.cx` call, cross-module views and edits that widen or narrow a callee's view.
-      Record clean build times. Windows Release CTest must show no new failures against `16a3fbaf5` before merge.
+      Clean Release builds of `cruxc` and `crux` took 77.18 s before and 36.67 s after (one sample each).
+      Windows CTest recorded 171 passes, 26 failures and 2 skips. Every failure reproduced on the baseline
+      or passed on retry.
 - [ ] Follow-up to L0.4. Add C++ cases for `aff30bc0b` covering temporary shared borrows of non-places,
       `char` equality and ordering, and sealed closure scope.
-- [ ] L0.1 Rebase `fix/baseline-green` (27 paused commits), reword the WIP and isolate backend-specific
-      assertions from sink overrides. Rerun `conformance-5` alone, then pass the full idle Windows suite.
+- [ ] L0.1 Rebased `fix/baseline-green` after L0.4. Windows debug outputs now stay identical across worker
+      counts (`56b7f15e7`). Verify backend-specific assertions under sink overrides, rerun `conformance-5`
+      alone and pass the full idle Windows suite.
 - [ ] L0.2 Stage vendors in a clean build directory. Fix SQLite symbol lists per OS and c-ares configuration.
       Pass the Linux suite.
 - [ ] L0.3 Run Linux x64 Release and Fast shards on push. Test the supported Clang patch range. Add macOS later.
-- [ ] L1.1 Replan `fix/l11-build-identity`. The L0.4 Windows Release check found 116 repository inputs
-      missing from the ID list. Derive one ID from CMake target sources, recursive includes (`.inc`, `.def`),
+- [ ] L1.1 Implement the revised plan in cairn `docs/architecture/build-identity.md` (`0b6938a1b`).
+      Windows Release omitted 378 repository inputs (116 direct and 262 discovered via dependency records).
+      Derive one ID from CMake target sources, recursive includes (`.inc`, `.def`),
       doc, LSP, bind-c, vendors, runtime (`cpu.c`, `os_random.c`, `math.cpp`), scripts and settings.
       Check completeness with `ninja -t inputs` and `ninja -t deps`. Source edits must change the ID, std
-      comment edits must preserve it, and the daemon must reject mismatches.
+      comment edits must preserve it, and the daemon must reject mismatches. Test a driver paired with a
+      different compiler at the same path, size and timestamp. Require no stale reuse and match a clean build.
 - [ ] L1.3 Make `diagnostic_index.inc` authoritative. Fail on duplicate or missing codes. Include E0001–4,
       split overloaded E0102/E0204/E0902 cases and lint internal names. Keep E0210 for destructor errors.
       Reserve E0211, E0865, E0922 and E0923.
@@ -72,6 +77,7 @@ Vortex for new inference or checking unless a task specifies another limit.
 - [ ] L3.7 (includes L-DX.5) Replace incorrect E0901 fallbacks with E0100 and import hints. Port every
       A2/A8 reproducer for callables, closures, loans, reflection, trait lookup, V-024 and C symbols.
       Check the code and span or successful lowering, plus a negative control.
+      Fix E9000 when lowering a scalar `match` whose arms all return. Add a regression for that case.
 - [ ] L6.3 Repair the target-specific std doc harness, interface `@fails` checks, public visibility and
       missing SQL error docs. Clear E0611 on Windows and 943 E0700 plus 37 E0704 on Linux without weakening checks.
 - [ ] L3.5 Implement the SysV variadic register count in fast_x64. Pass Linux phase6a cold std without LLVM fallback.
@@ -88,8 +94,9 @@ Leave phase 0 with both suites green, known false accepts closed and L4.1 measur
 
 - [ ] L6.7 After user approval, add the Complexity and Inference Principle, criteria F1–F8 and the
       Inference-Publication Rule to the spec. Test the criteria on a fix and a rejected feature.
-- [ ] L11.1 Include an entry in cairn `docs/migration/language.md` with every breaking commit, even in
-      phase 0. Record ID, revision, reason, old and new examples, search patterns, rewrite, diagnostic and verification.
+- [ ] L11.1 The guide in cairn `docs/migration/language.md` started with L0.4. Add an entry with every
+      breaking commit. Record ID, revision, reason, old and new examples, search patterns, rewrite,
+      diagnostic and verification.
 - [ ] L3.3 Give diagnostics a kind, rule, origins and fixes. Distinguish a demonstrated conflict (E0202)
       from insufficient proof (E0902). Offer a legal rewrite and `clynx explain`. Test JSON and LSP actions,
       replace message parsing and reduce conservative borrow-model failures from two to zero.
