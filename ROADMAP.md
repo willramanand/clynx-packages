@@ -26,8 +26,8 @@ diagnostic numbers and specification text still require review.
 **Decision status.** All twelve decisions LD-030–041 were resolved on 2026-12-12. The checkboxes below
 track implementation. Prototype, measurement and deferral decisions retain their stated limits.
 
-**Order.** Finish the Linux baseline and remaining LC2 checks. Record quiet timings for L1.1 and L3.4
-alongside L4.1 measurements. Continue the bug sweep and regression corpus in parallel.
+**Order.** Finish hosted Linux CI, Windows benchmark cleanup and the remaining ownership and LC2 checks.
+Continue the bug sweep. Record quiet timings for L1.1 and L3.4 alongside L4.1 measurements.
 G2.7 (`feat/g2.7-p1-deferred-assert`), weft and the std gap sweep stay paused during the language phase.
 
 **Review.** Run up to three builder lanes in separate worktrees. An independent reviewer checks each
@@ -43,7 +43,7 @@ Vortex for new inference or checking unless a task specifies another limit.
 
 ### Phase 0 — Correctness and baselines
 
-This checkpoint includes reviewed work through local cairn `4932f0084`. Full suite results apply to
+This checkpoint covers reviewed work through cairn `4526bedea`. Full suite results apply to
 the named revisions. See the [detailed roadmap](https://github.com/willramanand/crux/blob/main/docs/architecture/language-simplification-roadmap.md)
 for design notes and the [migration guide](https://github.com/willramanand/crux/blob/main/docs/migration/language.md) for source changes.
 
@@ -60,10 +60,14 @@ for design notes and the [migration guide](https://github.com/willramanand/crux/
 - [x] L0.1 Windows Release at cairn `888abafd9` passed 200 tests with zero failures. Only `editor-grammars`
       and `perf-gate-timed` skipped. Both df5b shards and `doc-examples-std` passed. Baseline fixes include
       deterministic debug outputs (`56b7f15e7`) and the SMTP aggregate `match` return correction (`aa3462387`).
-- [ ] L0.2 Linux stages eleven vendors offline, with platform-specific SQLite imports and Linux c-ares
-      configuration. At `993d1b926`, 191 passed, four failed and two skipped. Test fixes through `11a306b4b`
-      cover std roots, filesystem timestamps and LSP prewarm cancellation. Full Linux rerun pending.
-- [ ] L0.3 Run Linux x64 Release and Fast shards on push. Test the supported Clang patch range. Add macOS later.
+- [ ] L0.1 follow-up. At `fc692fab0`, Windows Release recorded 202 passes, one failure and two skips.
+      `bench-builds` hit WinError 5 removing `c3-O0/out/app.exe` and passed alone. Fix intermittent
+      cleanup and repeat the full suite.
+- [x] L0.2 Native Linux at `961fa087e` passed 198 tests with zero failures. Only `editor-grammars` and
+      `perf-gate-timed` skipped. Linux stages eleven vendors offline with platform-specific SQLite
+      imports and Linux c-ares configuration.
+- [ ] L0.3 In progress. Verify Linux x64 Release and Fast shards on push in hosted CI. Test the supported
+      Clang patch range. Add macOS later.
 - [ ] L1.1 Cairn `233be4ff5` covers the 378 previously missed Windows build inputs. Ninja audits check
       both tools against the build graph and dependency records. Compiler edits changed the ID and a std
       comment left it unchanged. Through `2db395c74` the driver verifies the selected compiler and the
@@ -79,29 +83,37 @@ for design notes and the [migration guide](https://github.com/willramanand/crux/
       preserves Transfer checks. Rhift `809023cf` marks five frame loops `@task::local`.
 - [x] L10.0b Through `8e8acdc7e`, cancellation requires rollback for live linear values before polling
       and at each suspension. Tests check exactly one rollback and storage limits after frame layout.
-- [ ] Investigate the pre-existing E9000 in `ArrayList.drop_range_and_free` under forced instance rechecking.
+- [x] List cleanup through `f64dcaa6d` destroys initialized slots in place. Forced instance rechecking
+      now passes for `ArrayList.drop_range_and_free`.
+- [ ] Enforce DF.4b during normal checking when a generic body abandons a `<linear T>` value.
+- [ ] Resolve a separate hidden `Result` obligation in `Holder<T>.finish`. An ordinary build accepts
+      `Holder<Result<i32, i32>>`. Forced instance rechecking reports E9000 wrapping E0301.
 - [ ] L-OWN.1 (L3.4) Cairn `4c2ca1c68` includes generic scope and snapshot fixes. df5b and p07 pass.
       The probe snapshot grew 15.2%. The final median CPU ratio was 1.0057 with contention in four
       of seven pairs. Repeat on a quiet host.
-- [ ] LC2 (part of L9.1) Through `454cfaa7c`, the compiler reserves the std root and binds twelve struct
-      and enum roles by origin. Both p01 and p02 fail with E0116. Migrate literal traits, builtin dispatch
-      and other name checks separately. Retain an untrusted twin test for every role.
+- [ ] LC2 (part of L9.1) Cairn reserves the std root and binds twelve struct and enum roles through
+      `454cfaa7c`, literal traits and builtin dispatch through `ed7b553c4`, nineteen interfaces at
+      `ddd83aece` and local task roles through `4526bedea`. Both p01 and p02 fail with E0116.
+      Migrate `meta::Record`, `meta::Enum`, descriptors, ranges, flags and remaining name checks.
+      Keep an untrusted twin test for every role.
 - [x] LC1a Cairn `c8f442d79` visits each shared marker obligation once per query. Depth-24 p06 dropped
       from 6.36 CPU seconds to under 0.3. Verdicts matched on 193 inputs and both std targets.
 - [x] L10.11a The reactor timer heap through `4932f0084` preserves Windows wakes during mixed waits.
       Focused Windows and Linux tests completed 1,000 concurrent deadlines and 10,000 sleeps.
       Raw Windows wait handles remain capped. Custom reactors need `register_timer` and `waker`.
-- [ ] L3.7 (includes L-DX.5) Replace incorrect E0901 fallbacks with E0100 and import hints. Port every
-      A2/A8 reproducer for callables, closures, loans, reflection, trait lookup, V-024 and C symbols.
-      Check the code and span or successful lowering, plus a negative control.
-      Fix E9000 when lowering a scalar `match` whose arms all return. Add a regression for that case.
+- [ ] L3.7 (includes L-DX.5) Fixed scalar and nested terminating matches through `4241a9859`, s09
+      owned callback borrowing at `961fa087e`, generic name lookup and callback shadowing through
+      `f54fc943d`, false E0301 on callback signatures at `52cab39a4` and s19 local task results through
+      `4526bedea`. Finish remaining A2/A8 cases for callables, closures, loans, reflection, trait lookup,
+      V-024 and C symbols. Check the code and span or successful lowering, plus a negative control.
 - [x] L6.3 Cairn `b7fa908a1` selects ABI imports by target, checks interface `@fails` tags and documents
       public APIs without changing visibility. `doc-examples-std` passed natively on Windows `888abafd9`
       and Linux `993d1b926`.
 - [x] L3.5 Cairn `0390834d3` sets the SysV variadic register count. All 73 cold phase6a units used fast_x64
       on Linux without loading LLVM.
-- [ ] L-DX.10 Port s01–s27 and their failing variants to `tests/ergonomics/`. Assert exit codes and diagnostics,
-      then update each expectation with its owning fix.
+- [x] L-DX.10 Cairn `f71f36773` added 27 scenarios and 22 variants. Keep all 49 fixtures and update exit
+      and diagnostic expectations with each fix. s09 now lowers on both backends and s19 accepts a
+      handled fallible task.
 - [ ] L4.1 Record Windows and Linux baselines for default, fastest edit and new-instance builds. Count summary
       rejects by reason, effects preventing reuse, checked bodies, borrow runs, requested and new instances,
       and partition keys by std versus user code. Split `object_bytes_rehashed` into logical reuse, digest
