@@ -439,9 +439,7 @@ fn check_h3(bad: &mut i32): bool {
         s_held,
         Duration.from_secs(5)
     ) {
-        ok(r) => r.status.code == 200 && String.from_utf8_lossy(r.body_bytes()) ==
-            "released"
-        ,
+        ok(r) => r.status.code == 200 && String.from_utf8_lossy(r.body_bytes()) == "released",
         err(_) => false,
     };
     if (!held) {
@@ -454,9 +452,7 @@ fn check_h3(bad: &mut i32): bool {
         },
     };
     let slow = match client.send(&Context.none(), &r_slow, Duration.from_secs(3)) {
-        ok(r) => r.status.code == 200 && String.from_utf8_lossy(r.body_bytes()) ==
-            "hello-world"
-        ,
+        ok(r) => r.status.code == 200 && String.from_utf8_lossy(r.body_bytes()) == "hello-world",
         err(_) => false,
     };
     if (!fast || !held || !slow) {

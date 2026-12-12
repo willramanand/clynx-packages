@@ -1321,8 +1321,8 @@ fn node_as_u64(node: &ConfigNode, path: StringView, redacted: bool): u64 fails C
 
 bool impl ConfigBind;
 pub fn bool.default_config(): Self { return false; }
-pub fn bool.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(false); }
-pub fn bool.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn bool.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(false); }
+pub fn bool.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn bool.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     match &node.value {
         .bool_val { value } => {
@@ -1345,8 +1345,8 @@ pub fn bool.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Se
 
 i8 impl ConfigBind;
 pub fn i8.default_config(): Self { return 0; }
-pub fn i8.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
-pub fn i8.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn i8.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(0); }
+pub fn i8.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn i8.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     let v = try node_as_i64(node, path, redacted);
     if (v < -128 || v > 127) {
@@ -1357,8 +1357,8 @@ pub fn i8.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self
 
 i16 impl ConfigBind;
 pub fn i16.default_config(): Self { return 0; }
-pub fn i16.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
-pub fn i16.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn i16.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(0); }
+pub fn i16.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn i16.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     let v = try node_as_i64(node, path, redacted);
     if (v < -32768 || v > 32767) {
@@ -1369,8 +1369,8 @@ pub fn i16.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Sel
 
 i32 impl ConfigBind;
 pub fn i32.default_config(): Self { return 0; }
-pub fn i32.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
-pub fn i32.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn i32.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(0); }
+pub fn i32.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn i32.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     let v = try node_as_i64(node, path, redacted);
     if (v < -2147483648 || v > 2147483647) {
@@ -1381,16 +1381,16 @@ pub fn i32.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Sel
 
 i64 impl ConfigBind;
 pub fn i64.default_config(): Self { return 0; }
-pub fn i64.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
-pub fn i64.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn i64.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(0); }
+pub fn i64.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn i64.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     return node_as_i64(node, path, redacted);
 }
 
 isize impl ConfigBind;
 pub fn isize.default_config(): Self { return 0; }
-pub fn isize.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
-pub fn isize.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn isize.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(0); }
+pub fn isize.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn isize.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     let v = try node_as_i64(node, path, redacted);
     return ok(v as isize);
@@ -1398,8 +1398,8 @@ pub fn isize.bind_config(node: &ConfigNode, path: StringView, redacted: bool): S
 
 u8 impl ConfigBind;
 pub fn u8.default_config(): Self { return 0; }
-pub fn u8.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
-pub fn u8.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn u8.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(0); }
+pub fn u8.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn u8.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     let v = try node_as_u64(node, path, redacted);
     if (v > 255) {
@@ -1410,8 +1410,8 @@ pub fn u8.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self
 
 u16 impl ConfigBind;
 pub fn u16.default_config(): Self { return 0; }
-pub fn u16.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
-pub fn u16.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn u16.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(0); }
+pub fn u16.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn u16.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     let v = try node_as_u64(node, path, redacted);
     if (v > 65535) {
@@ -1422,8 +1422,8 @@ pub fn u16.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Sel
 
 u32 impl ConfigBind;
 pub fn u32.default_config(): Self { return 0; }
-pub fn u32.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
-pub fn u32.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn u32.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(0); }
+pub fn u32.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn u32.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     let v = try node_as_u64(node, path, redacted);
     if (v > 4294967295) {
@@ -1434,16 +1434,16 @@ pub fn u32.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Sel
 
 u64 impl ConfigBind;
 pub fn u64.default_config(): Self { return 0; }
-pub fn u64.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
-pub fn u64.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn u64.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(0); }
+pub fn u64.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn u64.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     return node_as_u64(node, path, redacted);
 }
 
 usize impl ConfigBind;
 pub fn usize.default_config(): Self { return 0; }
-pub fn usize.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0); }
-pub fn usize.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn usize.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(0); }
+pub fn usize.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn usize.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     let v = try node_as_u64(node, path, redacted);
     return ok(v as usize);
@@ -1451,8 +1451,8 @@ pub fn usize.bind_config(node: &ConfigNode, path: StringView, redacted: bool): S
 
 f64 impl ConfigBind;
 pub fn f64.default_config(): Self { return 0.0; }
-pub fn f64.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0.0); }
-pub fn f64.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn f64.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(0.0); }
+pub fn f64.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn f64.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     var v: f64 = 0.0;
     match &node.value {
@@ -1482,8 +1482,8 @@ pub fn f64.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Sel
 
 f32 impl ConfigBind;
 pub fn f32.default_config(): Self { return 0.0; }
-pub fn f32.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(0.0); }
-pub fn f32.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn f32.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(0.0); }
+pub fn f32.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn f32.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     let v = try f64.bind_config(node, path, redacted);
     if (v > 3.4028234663852886e+38 || v < -3.4028234663852886e+38) {
@@ -1533,8 +1533,8 @@ fn sv_less(a: StringView, b: StringView): bool {
 
 std::string::String impl ConfigBind;
 pub fn std::string::String.default_config(): Self { return String.new(); }
-pub fn std::string::String.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(String.new()); }
-pub fn std::string::String.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn std::string::String.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(String.new()); }
+pub fn std::string::String.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn std::string::String.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     match &node.value {
         .str_val { value } => {
@@ -1566,8 +1566,8 @@ pub fn std::string::String.bind_config(node: &ConfigNode, path: StringView, reda
 
 duration::Duration impl ConfigBind;
 pub fn duration::Duration.default_config(): Self { return Duration.from_secs(0); }
-pub fn duration::Duration.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(Duration.from_secs(0)); }
-pub fn duration::Duration.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn duration::Duration.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(Duration.from_secs(0)); }
+pub fn duration::Duration.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn duration::Duration.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     match &node.value {
         .int_val { value } => {
@@ -1602,8 +1602,8 @@ pub fn duration::Duration.bind_config(node: &ConfigNode, path: StringView, redac
 
 addr::SocketAddr impl ConfigBind;
 pub fn addr::SocketAddr.default_config(): Self { return SocketAddr.v4(127, 0, 0, 1, 0); }
-pub fn addr::SocketAddr.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(SocketAddr.v4(127, 0, 0, 1, 0)); }
-pub fn addr::SocketAddr.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn addr::SocketAddr.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(SocketAddr.v4(127, 0, 0, 1, 0)); }
+pub fn addr::SocketAddr.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn addr::SocketAddr.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     let s = try std::string::String.bind_config(node, path, redacted);
     return match SocketAddr.parse(s.view()) {
@@ -1614,8 +1614,8 @@ pub fn addr::SocketAddr.bind_config(node: &ConfigNode, path: StringView, redacte
 
 addr::IpAddr impl ConfigBind;
 pub fn addr::IpAddr.default_config(): Self { return IpAddr.v4 { addr: addr::Ipv4Addr.localhost() }; }
-pub fn addr::IpAddr.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(IpAddr.v4 { addr: addr::Ipv4Addr.localhost() }); }
-pub fn addr::IpAddr.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) { discard prefix; discard &*out; }
+pub fn addr::IpAddr.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(IpAddr.v4 { addr: addr::Ipv4Addr.localhost() }); }
+pub fn addr::IpAddr.collect_secrets(_prefix: StringView, _out: &mut ArrayList<String>) {}
 pub fn addr::IpAddr.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {
     let s = try std::string::String.bind_config(node, path, redacted);
     return match IpAddr.parse(s.view()) {
@@ -1626,7 +1626,7 @@ pub fn addr::IpAddr.bind_config(node: &ConfigNode, path: StringView, redacted: b
 
 Option<T: ConfigBind> impl ConfigBind;
 pub fn Option<T: ConfigBind>.default_config(): Self { return null; }
-pub fn Option<T: ConfigBind>.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(null); }
+pub fn Option<T: ConfigBind>.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(null); }
 pub fn Option<T: ConfigBind>.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) {
     T.collect_secrets(prefix, out);
 }
@@ -1725,7 +1725,7 @@ fn bind_array_list<T: ConfigBind>(
 
 array_list::ArrayList<T: ConfigBind> impl ConfigBind;
 pub fn array_list::ArrayList<T: ConfigBind>.default_config(): Self { return ArrayList<T>.new(); }
-pub fn array_list::ArrayList<T: ConfigBind>.bind_missing(path: StringView, redacted: bool): Self fails ConfigError { discard path; discard redacted; return ok(ArrayList<T>.new()); }
+pub fn array_list::ArrayList<T: ConfigBind>.bind_missing(_path: StringView, _redacted: bool): Self fails ConfigError { return ok(ArrayList<T>.new()); }
 pub fn array_list::ArrayList<T: ConfigBind>.collect_secrets(prefix: StringView, out: &mut ArrayList<String>) {
 }
 pub fn array_list::ArrayList<T: ConfigBind>.bind_config(node: &ConfigNode, path: StringView, redacted: bool): Self fails ConfigError {

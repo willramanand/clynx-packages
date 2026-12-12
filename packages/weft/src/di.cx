@@ -327,8 +327,7 @@ pub fn build_injected<T: meta::Record>(scope: &ServiceScope): T fails ConfigErro
         "weft::di auto-wiring requires all fields pub or @meta::fields(\"all\")"
     );
     var total_fields: usize = 0;
-    const for <F: InjectField>(f in meta::fields<T>()) {
-        f.index();
+    const for <F: InjectField>(_f in meta::fields<T>()) {
         total_fields += 1;
     }
 
@@ -578,8 +577,7 @@ fn ServiceProvider.ensure_singleton_built(self: &Self, desc_idx: usize): void fa
 
     var should_build = false;
     {
-        var g = st.build_mu.lock();
-        g.get_mut();
+        let _g = st.build_mu.lock();
         let cur = slot.state.load_explicit(.acquire);
         if (cur == SLOT_BUILT) {
             return ok();
@@ -608,15 +606,13 @@ fn ServiceProvider.ensure_singleton_built(self: &Self, desc_idx: usize): void fa
                 built_box = move sb;
             },
             err(e) => {
-                var g = st.build_mu.lock();
-                g.get_mut();
+                let _g = st.build_mu.lock();
                 slot.state.store_explicit(SLOT_UNBUILT, .release);
                 return err(move e);
             },
         }
     } else {
-        var g = st.build_mu.lock();
-        g.get_mut();
+        let _g = st.build_mu.lock();
         slot.state.store_explicit(SLOT_UNBUILT, .release);
         return err(
             ConfigError.of(
@@ -640,8 +636,7 @@ fn ServiceProvider.ensure_singleton_built(self: &Self, desc_idx: usize): void fa
             var og = st.built_order.lock();
             og.get_mut().push(desc_idx);
         }
-        var g = st.build_mu.lock();
-        g.get_mut();
+        let _g = st.build_mu.lock();
         slot.state.store_explicit(SLOT_BUILT, .release);
         return ok();
     }
