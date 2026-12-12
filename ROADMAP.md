@@ -16,14 +16,18 @@ registry (`cairn/docs/manual/02-toolchain.md:214`).
       `language-simplification-roadmap.md` for task details and gates, and `language-decision-ledger.md` for decisions.
       Probe and appendix IDs refer to the eight notes in `cairn/docs/architecture/lang-review/`.
 
-**Approved direction.** Use one C++ frontend, allow breaking changes with migration support, keep one async
-HTTP server in std and defer self-hosting (LD-001–006). The remaining design choices are proposals. Wait for
-user review before changing language semantics or the normative spec. LD-030–041 remain open and block only
-the affected choices. They include error traces (LD-033), let-else (LD-034), buffered writer cleanup
-(LD-035), borrowed error payloads (LD-039) and the `new` keyword (LD-040).
+**Approved direction.** Use one C++ frontend, support breaking changes with migration guidance, keep one
+async HTTP server in std and defer self-hosting. On 2026-12-12 the user approved soundness fixes first
+(LD-008–010), narrow shared reborrows, whole-binding return moves, contextual closure typing, package-local
+receiver inference and effect replay with clean and warm builds in agreement. Borrowed generics and lending
+callables are approved for prototyping. Follow the dated ledger for scope. Other proposed mechanisms,
+diagnostic numbers and specification text still require review.
 
-**Order.** Finish the Windows baseline (L0.1) and implement the L1.1 plan. Prioritize soundness
-(L1.3 → L10.0 → L10.0b, L-OWN.1, LC2 and LC1a) alongside build identity, diagnostics and measurement.
+**Four open decisions.** Preserve current behavior for field moves from by-value `self` (LD-031), closures
+bound by untyped `let` (LD-032), `BufWriter` completion (LD-035) and public Copy/Plain assertions (LD-041).
+
+**Order.** Close the remaining Windows failures via L-OWN.1 and L6.3. Prioritize soundness
+(L1.3 → L10.0 → L10.0b, L-OWN.1, LC2 and LC1a) alongside build identity (L1.1), diagnostics and measurement.
 Use at most two builder lanes. G2.7 (`feat/g2.7-p1-deferred-assert`), weft and the std gap sweep stay paused.
 
 **Checks.** Write a design note before multi-file changes. Show each regression on the old compiler,
@@ -45,9 +49,11 @@ Vortex for new inference or checking unless a task specifies another limit.
       or passed on retry.
 - [ ] Follow-up to L0.4. Add C++ cases for `aff30bc0b` covering temporary shared borrows of non-places,
       `char` equality and ordering, and sealed closure scope.
-- [ ] L0.1 Rebased `fix/baseline-green` after L0.4. Windows debug outputs now stay identical across worker
-      counts (`56b7f15e7`). Verify backend-specific assertions under sink overrides, rerun `conformance-5`
-      alone and pass the full idle Windows suite.
+- [ ] L0.1 Baseline fixes merged through cairn `aa3462387`, including stable Windows debug outputs across
+      worker counts (`56b7f15e7`) and the SMTP aggregate `match` return fix. `conformance-5` passed alone
+      and in the full Windows run. Of 199 tests, 194 passed, three failed and two were skipped. Fix df5b
+      in `conformance-2` and `ir-sink-equivalence-4` (L3.4) and E0611 in `doc-examples-std` (L6.3),
+      then rerun the suite.
 - [ ] L0.2 Stage vendors in a clean build directory. Fix SQLite symbol lists per OS and c-ares configuration.
       Pass the Linux suite.
 - [ ] L0.3 Run Linux x64 Release and Fast shards on push. Test the supported Clang patch range. Add macOS later.
@@ -108,7 +114,7 @@ Leave phase 0 with both suites green, known false accepts closed and L4.1 measur
       ArrayList Transfer, return origins, defaults, destructors, README support claims, stage tables and encoding.
 - [ ] L2.3 (L6.1) Map features to compiler stages, snapshots, LSP, diagnostics and passing positive and negative
       tests in `features.toml`. Generate capabilities JSON, README and spec status tables. Separate edition,
-      compiler version, target, minimum version and feature status.
+      compiler version, target, minimum version and feature status. Mark `gen fn` experimental (LD-030).
 - [ ] L6.5 Recover or remove dangling decision references. Check document status headers and links.
 - [ ] L6.6 Standardize user-facing names on Clynx across binaries, environment, cache paths, schemas and
       messages. Document prior aliases and test output.
@@ -131,12 +137,12 @@ Leave phase 0 with both suites green, known false accepts closed and L4.1 measur
       Test destructor order. Reject escaping views with E0902 and suggest binding the owner.
 - [ ] L-DX.1 Permit `&mut T` to reborrow as `&T` only at known non-generic expected types. Reject writes during the loan.
 - [ ] L-DX.2 Infer moves of whole locals or by-value parameters at return, `ok`/`err` or tail position.
-      Test `discard` and drop order. Field moves stay explicit pending LD-031.
+      Verify unchanged drop order. Field moves stay explicit pending LD-031. Changes to `discard` remain proposed.
 - [ ] L-OWN.5 After L-OWN.1 and LC4a, infer borrowing per instance. Retain `ref` on public types with
       literal loans, test escapes and merge duplicate reader types.
-- [ ] L-OWN.6 After L-OWN.5, prototype borrowed generic arguments by default with `Owned` at escapes.
-      Retire `<ref T>` and `ref type` only with LC4a closed, no escaping loans and at most 5% extra
-      borrow work on the L4.1 synthetic Vortex benchmark.
+- [ ] L-OWN.6 After LC4a and L-OWN.5, prototype borrowed generic arguments with `Owned` at escapes
+      (LD-017). Prove loans cannot escape and limit additional L4.1 Vortex borrow work to 5%.
+      Changing the default or retiring `<ref T>` and `ref type` requires separate approval.
 - [ ] L-OWN.7 Lint and fix redundant `from` clauses before inferring the union of borrowed inputs.
       Test narrower explicit origins and caller diagnostics.
 - [ ] L-DX.7 Make exclusive iteration yield mutable loans and add iterator defaults after L-OWN.6.
@@ -150,13 +156,15 @@ A private edit in synthetic Vortex repeated 98.1% of cold borrow work. First hal
 then target subsecond edits. Verify every step against clean builds on Vortex, classic and `incremental_fuzz`.
 
 - [ ] L4.2 Record and replay body effects including instance requests, supplied facts and registry writes.
+      For each effect kind, compare clean and warm outputs, diagnostics and requested instances (LD-011).
       Reject corrupt records. Target at least 1,400 summarized units and at most 30% of cold borrow work.
 - [ ] L4.2b Cache partition and instance placement by unit effects. Cut partition time to 20% of baseline.
 - [ ] L4.3 After L4.2 and L-OWN.1, cache instance verdicts by template, substitution, layouts, implementations,
       constants and receiver/result dependencies. Verify progressively from simple generics to closures and async.
 - [ ] L4.4 Separate declaration, layout, exported loan and inline fingerprints. Recheck only affected callers.
 - [ ] L-OWN.8 (rest of L-OWN.2) After L4.4, separate automatic receiver loans from explicit loans.
-      Infer views within packages. Test edited callees, external contracts, fix-its, API diffs and hovers.
+      Infer views within packages. Require explicit external contracts for narrower views (LD-018).
+      Test caller invalidation, package boundaries, fix-its, API diffs and hovers.
 - [ ] L4.5 Avoid rebuilding whole manifests and JSON on edits. On the million-line case, measure no-op
       bytes and peak memory with one worker, four workers and the default count.
 - [ ] L4.6 Trace the SQL UUID snapshot miss. Async support already shipped in v4 (`4a071d4a9`,
@@ -176,7 +184,8 @@ then target subsecond edits. Verify every step against clean builds on Vortex, c
 
 - [ ] L7.3 Infer closure parameters and returns from expected callable types and typed bindings after
       L3.7. Test generic return inference and missing context. Untyped bindings await LD-032.
-- [ ] L7.8 Infer captures from body moves and owning contexts. Reject mutation of inferred copies.
+- [ ] L7.8 Proposed separately from closure typing. Infer captures from body moves and owning contexts.
+      Reject mutation of inferred copies.
 - [ ] L7.4 Replace `erase_borrowed_once` with scoped `&mut FnOnce`. Test zero, one and two calls,
       caller cleanup and cross-thread scope limits.
 - [ ] L-DX.4 Support capture-free `own Fn` with a null environment and zero allocations.
@@ -203,17 +212,26 @@ then target subsecond edits. Verify every step against clean builds on Vortex, c
 - [ ] L5.3 Load declarations first and bodies only for reached std modules. A5 traced excess UUID lowering
       to transitive imports, whole-unit retention and shared code sections.
 - [ ] L5.4 Generate allocation, panic, blocking and thread contracts in docs and hover. Test `--check-conventions`.
+      Document `new T` as explicit allocation and `T.new()` as a constructor call. Flag hidden allocation (LD-040).
 - [ ] L5.5 Align fallible, allocator, duration, iterator, error and encoder names. Test guide rewrites.
 - [ ] L7.1 Implement Eq, Order and Hash for `StringView` and equality with `String`. Remove duplicate helpers.
 - [ ] L7.5 Give `Result` sealed std methods and typed cause-preserving adapters including `map_err`.
       Keep `wraps` exact. LD-016 proposes avoiding an allocating `context(msg)`.
+- [ ] LD-033 After L1.1, add opt-in debug error-return traces. Test propagation. With tracing disabled,
+      require the same generated code, storage and ABI as a trace-free build.
+- [ ] LD-034 Defer let-else until Result adapters ship. Compare nested match counts before and after L7.5.
+      Require a diverging else branch and unchanged cleanup in any proposal.
+- [ ] LD-039 Defer borrowed errors. Require provenance proofs and negative escape tests across `try`,
+      wrapping, temporaries and async suspension.
 - [ ] L5.6 After L7.1 and L7.5, unify streams, buffering and flushing. Remove duplicate cancellation,
       result, conversion and parsing helpers. Test round trips.
 - [ ] LC5 (rest of L9.1) After LC1 and LC2, replace name checks with sealed contracts for regions, fresh loans,
       `NoDrop`, stable storage, scope, foreign symbols and `Unique<T>`. Document each recognition site,
       implementation and positive and negative tests. Exercise user-defined pools and arena invariants.
-- [ ] L5.7 Await LD-038 on moving drivers, protocols and policy libraries to packages after the SQL split
-      and L5.1b. The async HTTP server stays in std.
+- [ ] L5.7 Keep HTTP and general primitives, including the SQL interface and pool, in std (LD-038).
+      Coordinate with the SQL split and L5.1b to move database drivers including SQLite and ODBC, SMTP
+      and policy helpers to first-party packages.
+      Test migration and target coverage. Measure QUIC/H3 import and link costs after L5.1b before deciding placement.
 
 ### Phase 6 — Async and concurrency
 
@@ -230,8 +248,9 @@ G5.1 follows L10 when std work resumes.
       accepted programs and E0211 rejections.
 - [ ] L10.5 After pinning and L7.7, lift E0209. Guarantee frame drop order, test synchronous `defer` across
       suspension under ASan and measure the removal of async SQL locks and atomic wrappers.
-- [ ] L10.6a (L-DX.9) Add safe `join`, `join3`, `select` and `Either` after L10.0. Repeated borrowed
-      selection awaits LD-036.
+- [ ] L10.6a (L-DX.9) Add safe `join`, `join3`, `select` and `Either` after L10.0. Keep repeated borrowed
+      `select` restricted until address stability and progress are proven across cancellation, loss and repoll
+      (LD-036). Test the losing borrow and a repeatedly ready peer.
 - [ ] L10.6b After L10.5, add `async let` children within the frame. Test loan conflicts, drops at
       every state and allocation counts.
 - [ ] L10.6c Add groups, operation paths and the local ready queue. Test cross-thread wakes under TSan.
@@ -240,8 +259,11 @@ G5.1 follows L10 when std work resumes.
 - [ ] L10.8 Shield `defer await` within an executor grace period. Test TLS close notification, synchronous
       fallback on abrupt drop or timeout, and exactly one release.
 - [ ] L10.9 Reject guards and thread-affine tokens across suspension with `@task::not_across_await` and E0923.
-- [ ] L10.10 Add async interface methods, closures pending LD-037, explicitly boxed recursion, async main
-      and streams last. Revisit generators under LD-030.
+- [ ] L10.10 Prototype lending Fn with operations tied to the borrowed environment and reject overlapping
+      mutable calls. Test reuse after the loan ends. Consider AsyncFn only for demonstrated gaps (LD-037).
+      Async interface methods, explicitly boxed recursion, async main and streams remain proposed.
+      Keep generators experimental until streams can share their implementation. Compare frame layouts and
+      cleanup at each suspension (LD-030).
 - [ ] L10.11 (L10.11b–d) Move blocking work and DNS off polling threads. Test channel and job wakeups, bounded
       executor ticks and freestanding builds without a reactor.
 
@@ -373,7 +395,7 @@ is stable and L is complete. Reconsider async destructors only with G5.1 evidenc
 - [x] G3.1 `std::crypto::x509`: parse, chain verify, CSR, self-signed generate (aws-lc). Unblocks mTLS, ACME, dev certs. (`b724568d2`)
 - [x] G3.2 `std::http::websocket` (RFC 6455 client + server upgrade on `std::http::server` Exchange; RFC 8441 over h2). (`d546cf216`)
 - [x] G3.3 `std::net::dns`: resolver for SRV / TXT / MX / CAA, system config, timeouts (beyond `resolve_host`). (`e8d6495a0`)
-- [x] G3.4 `std::net::smtp` client (STARTTLS, AUTH) + MIME message builder. (`9c636dbd9`)
+- [x] G3.4 `std::net::smtp` client (STARTTLS, AUTH) + MIME message builder. (`9c636dbd9`) L5.7 moves SMTP to a package.
 - [ ] G3.5 WebSocket graceful close after cancel (found weft M3 S3): H1 read-timeout / cancel kills socket; needs
       half-close + cancel-safe reads (G5.1). On HTTP/1.1 (TCP + TLS) a cancelled read fires
       `stream_abort_hook` (`std/net/tcp.cx`: `CancelIoEx` + `shutdown(SD_BOTH)` / `SHUT_RDWR`) → write half gone, server
@@ -424,6 +446,7 @@ is stable and L is complete. Reconsider async destructors only with G5.1 evidenc
 | weft | web framework (MVC, DI, config, auth, OpenAPI) | M0 in progress |
 | syn | secret storage | M1 in progress |
 | warp + pg / mysql / mssql | sql framework (Typed SQL Toolkit + Micro-ORM + Migrations: Dapper+ `meta` mapping, dialect query builder, migrations, `with_tx` + `std::diag`) + drivers split from std::sql | design pass (locked 2026-12-10) |
+| SQLite and ODBC drivers, SMTP and policy helpers | First-party packages. The SQL interface and pool stay in std | L5.7 migration and target coverage |
 | shuttle | gRPC + protobuf: `protoc` plugin / `meta` codegen, h2 transport | — |
 | skein | templating (text + auto-escaped html), feeds weft D13 views | — |
 | knot | auth tokens: JOSE / JWT, OAuth2 + OIDC client, feeds weft D11 | — |
@@ -469,7 +492,8 @@ is stable and L is complete. Reconsider async destructors only with G5.1 evidenc
      L4.6 tracks the remaining SQL miss and strict snapshot checks.
 3. **Resume weft + syn on the post-sweep std:** weft M0 E2–E4 (skeleton + move, E3, E4) → rest of weft; syn S6–S8
    (v0.1) → M2+. Built against new std types from the start (context, diag, x509, toml, ...) → less to migrate.
-4. sql split (warp + drivers), incl. `std::context` threading through sql. G0 toolchain separately.
+4. Split warp and database drivers into packages. Keep the SQL interface and pool in std (L5.7).
+   Thread `std::context` through SQL. G0 toolchain separately.
    - **Then knot (user 2026-12-11):** once warp completes, build `knot` next and move weft `auth.cx` JWT / JOSE into
      it (weft depends on knot).
 5. **M — consumer migration (user 2026-12-09): after the G1–G4 sweep + std reworks (vocabulary, context, sql split)
