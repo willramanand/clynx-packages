@@ -26,8 +26,8 @@ diagnostic numbers and specification text still require review.
 **Decision status.** All twelve decisions LD-030–041 were resolved on 2026-12-12. The checkboxes below
 track implementation. Prototype, measurement and deferral decisions retain their stated limits.
 
-**Order.** Finish L-OWN.1 and rerun the Windows suite with the L6.3 fix. Prioritize soundness
-(L1.3 → L10.0 → L10.0b, L-OWN.1, LC2 and LC1a) alongside build identity (L1.1), diagnostics and measurement.
+**Order.** Finish the Linux baseline and remaining LC2 checks. Record quiet timings for L1.1 and L3.4
+alongside L4.1 measurements. Continue the bug sweep and regression corpus in parallel.
 G2.7 (`feat/g2.7-p1-deferred-assert`), weft and the std gap sweep stay paused during the language phase.
 
 **Review.** Run up to three builder lanes in separate worktrees. An independent reviewer checks each
@@ -43,6 +43,10 @@ Vortex for new inference or checking unless a task specifies another limit.
 
 ### Phase 0 — Correctness and baselines
 
+This checkpoint includes reviewed work through local cairn `4932f0084`. Full suite results apply to
+the named revisions. See the [detailed roadmap](https://github.com/willramanand/crux/blob/main/docs/architecture/language-simplification-roadmap.md)
+for design notes and the [migration guide](https://github.com/willramanand/crux/blob/main/docs/migration/language.md) for source changes.
+
 - [x] L0.4 Retired the Clynx frontend, bootstrap, `--frontend` and comparison tools in cairn `8747b17a8`.
       Verified archive tag `frontend-cx-final` at `16a3fbaf5`. The original 550 cases matched.
       Of 841 additional package and Vortex files, 18 exposed stale `closure_outer` names. Parser fix and
@@ -53,13 +57,12 @@ Vortex for new inference or checking unless a task specifies another limit.
       or passed on retry.
 - [ ] Follow-up to L0.4. Add C++ cases for `aff30bc0b` covering temporary shared borrows of non-places,
       `char` equality and ordering, and sealed closure scope.
-- [ ] L0.1 Baseline fixes merged through cairn `aa3462387`, including stable Windows debug outputs across
-      worker counts (`56b7f15e7`) and the SMTP aggregate `match` return fix. `conformance-5` passed alone
-      and in the full Windows run. Of 199 tests, 194 passed, three failed and two were skipped. Rerun the
-      full suite on an idle host to verify df5b in `conformance-2` and `ir-sink-equivalence-4` (L3.4)
-      alongside `doc-examples-std` (L6.3).
-- [ ] L0.2 Stage vendors in a clean build directory. Fix SQLite symbol lists per OS and c-ares configuration.
-      Pass the Linux suite.
+- [x] L0.1 Windows Release at cairn `888abafd9` passed 200 tests with zero failures. Only `editor-grammars`
+      and `perf-gate-timed` skipped. Both df5b shards and `doc-examples-std` passed. Baseline fixes include
+      deterministic debug outputs (`56b7f15e7`) and the SMTP aggregate `match` return correction (`aa3462387`).
+- [ ] L0.2 Linux stages eleven vendors offline, with platform-specific SQLite imports and Linux c-ares
+      configuration. At `993d1b926`, 191 passed, four failed and two skipped. Test fixes through `11a306b4b`
+      cover std roots, filesystem timestamps and LSP prewarm cancellation. Full Linux rerun pending.
 - [ ] L0.3 Run Linux x64 Release and Fast shards on push. Test the supported Clang patch range. Add macOS later.
 - [ ] L1.1 Cairn `233be4ff5` covers the 378 previously missed Windows build inputs. Ninja audits check
       both tools against the build graph and dependency records. Compiler edits changed the ID and a std
@@ -68,30 +71,35 @@ Vortex for new inference or checking unless a task specifies another limit.
       for matching pairs and equal-size, equal-timestamp swaps at the same path, including a forced
       shared socket. Record clean, one-source edit and unchanged build times on a quiet host as specified
       in cairn `docs/architecture/build-identity.md`.
-- [ ] L1.3 Cairn `8d34b17e7` makes `diagnostic_index.inc` authoritative and checks for duplicate or
-      missing codes. E0001–4 remain registered. E0210 still covers destructor errors. E0211, E0865,
-      E0922 and E0923 are reserved. Split overloaded E0102/E0204/E0902 cases and lint messages for internal names.
-- [ ] L10.0 Close the async handoff hole before other async work. Derive Transfer and Share from the signature
-      and verify every stored slot. Reject `Shared<u32>` in p14b at `thread::start` (E0863), a non-Transfer
-      local held across suspension in a transferable frame (E0865) and handoff of `@task::local`.
-      Test valid and generic frames.
-- [ ] L10.0b Treat cancellation as an error exit. Check unpolled arguments and locals at each suspension.
-      Reject linear values with no cleanup path and trace rollback exactly once.
-- [ ] L-OWN.1 (L3.4) Key generic instances by declaring scope, type and bounds. Cover df5b and p07 false
-      accepts and rejections across checking, snapshots and LSP. Measure instance counts and snapshot size.
-- [ ] LC2 (part of L9.1) Seal privileged std declarations by origin. Reserve the std root and reject
-      lookalikes in p01/p02. Test every compiler-recognized declaration against an untrusted twin.
-- [ ] LC1a Memoize `marker_rule` by type. Keep std and test verdicts identical. Target under 0.3 s for p06 at depth 24.
-- [ ] L10.11a Replace the Windows reactor deadline handle limit with a timer heap. Fire 1,000 concurrent
-      deadlines on both hosts.
+- [x] L1.3 Cairn `8d34b17e7` made the diagnostic registry authoritative. Lint, code splits and fixtures
+      through `05fae0052` distinguish generic admission, builtin arity, ambiguous borrow origins, unsupported
+      partial moves and formatter refusals. The scan fell from 62 internal references to zero.
+- [x] L10.0 Through `0942fa32c`, async operations derive Transfer and Share from signatures and check retained
+      slots. E0863 covers invalid handoff and E0865 reports bad slots at suspension. `@task::no_share`
+      preserves Transfer checks. Rhift `809023cf` marks five frame loops `@task::local`.
+- [x] L10.0b Through `8e8acdc7e`, cancellation requires rollback for live linear values before polling
+      and at each suspension. Tests check exactly one rollback and storage limits after frame layout.
+- [ ] Investigate the pre-existing E9000 in `ArrayList.drop_range_and_free` under forced instance rechecking.
+- [ ] L-OWN.1 (L3.4) Cairn `4c2ca1c68` includes generic scope and snapshot fixes. df5b and p07 pass.
+      The probe snapshot grew 15.2%. The final median CPU ratio was 1.0057 with contention in four
+      of seven pairs. Repeat on a quiet host.
+- [ ] LC2 (part of L9.1) Through `454cfaa7c`, the compiler reserves the std root and binds twelve struct
+      and enum roles by origin. Both p01 and p02 fail with E0116. Migrate literal traits, builtin dispatch
+      and other name checks separately. Retain an untrusted twin test for every role.
+- [x] LC1a Cairn `c8f442d79` visits each shared marker obligation once per query. Depth-24 p06 dropped
+      from 6.36 CPU seconds to under 0.3. Verdicts matched on 193 inputs and both std targets.
+- [x] L10.11a The reactor timer heap through `4932f0084` preserves Windows wakes during mixed waits.
+      Focused Windows and Linux tests completed 1,000 concurrent deadlines and 10,000 sleeps.
+      Raw Windows wait handles remain capped. Custom reactors need `register_timer` and `waker`.
 - [ ] L3.7 (includes L-DX.5) Replace incorrect E0901 fallbacks with E0100 and import hints. Port every
       A2/A8 reproducer for callables, closures, loans, reflection, trait lookup, V-024 and C symbols.
       Check the code and span or successful lowering, plus a negative control.
       Fix E9000 when lowering a scalar `match` whose arms all return. Add a regression for that case.
-- [ ] L6.3 Cairn `b7fa908a1` selects ABI imports by target, checks interface `@fails` tags and documents
-      public APIs without changing visibility. All eight examples ran and passed on Windows. Linux
-      cross-target generation cleared 943 E0700 and 37 E0704 errors. Run the examples on Linux in L0.2.
-- [ ] L3.5 Implement the SysV variadic register count in fast_x64. Pass Linux phase6a cold std without LLVM fallback.
+- [x] L6.3 Cairn `b7fa908a1` selects ABI imports by target, checks interface `@fails` tags and documents
+      public APIs without changing visibility. `doc-examples-std` passed natively on Windows `888abafd9`
+      and Linux `993d1b926`.
+- [x] L3.5 Cairn `0390834d3` sets the SysV variadic register count. All 73 cold phase6a units used fast_x64
+      on Linux without loading LLVM.
 - [ ] L-DX.10 Port s01–s27 and their failing variants to `tests/ergonomics/`. Assert exit codes and diagnostics,
       then update each expectation with its owning fix.
 - [ ] L4.1 Record Windows and Linux baselines for default, fastest edit and new-instance builds. Count summary
@@ -246,8 +254,8 @@ then target subsecond edits. Verify every step against clean builds on Vortex, c
 
 ### Phase 6 — Async and concurrency
 
-Use cairn's `docs/architecture/async.md` (`901bb62d2`) with the revised order below. Complete L10.0, L10.0b and L10.11a
-in phase 0. L10.6 splits into library helpers after L10.0 and borrowing children after frame pinning.
+Use cairn's `docs/architecture/async.md` (`901bb62d2`) with the revised order below. Phase 0 covers L10.0,
+L10.0b and L10.11a. L10.6 splits into library helpers after L10.0 and borrowing children after frame pinning.
 G5.1 follows L10 when std work resumes.
 
 - [ ] L10.1 Diagnose unsupported async forms with E0901 and give recursion guidance.
