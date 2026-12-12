@@ -143,6 +143,13 @@ work; codegen 27 ms of it → backend / linker can't fix it; checked-body reuse 
 - [ ] L9.4 Unsafe invariant review by invariant class (ownership transfer, ref manufacture, init, growth, sync).
 - [ ] L9.5 Panic across C API: `--deny-panic-from` worked example in manual ch17 + fallible wrapper.
 
+- [ ] **L10.0 SOUNDNESS (found lang review 2026-12-11, lead re-ran probe):** `async fn` op holding a non-Transfer
+      by-value param / local across `await` (e.g. `Shared<u32>`) passes `Transfer` → `thread::start` accepts it →
+      data race on non-atomic refcount. Cause: op struct at check time has only borrowed params as fields
+      (`checker.cpp:17583-17595`); `async_transform` adds by-value params + locals after bound checks. Probe
+      `C:/repos/tmp/lang-review/async/p14b_transfer_shared`. Fix before any other L10 work; exact rule chosen in
+      the review design (op Transfer from all params + frame-live locals, decided before bound checks).
+
 **L10 — async v2 (was G5.A; language part)** — order changed per review: stable frames + scoped tasks before
 new syntax. 1 diag codes reserved (L1.3) → 2 `task::block_on` parks the thread (thread waker, no busy poll;
 `futures::executor` norm) → 3 structured concurrency → 4 lift E0209 via compiler-tracked immovable frames
