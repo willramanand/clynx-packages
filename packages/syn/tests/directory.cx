@@ -372,7 +372,7 @@ fn fifo(src: &DirectorySource, dir: &Path): i32 {
         err(_e) => {},
     }
     if (!made) {
-        io::println("skip: mkfifo not available");
+        discard io::println("skip: mkfifo not available");
         return 0;
     }
     if (!get_fails(src, "pipe", ErrorKind.untrusted)) {
