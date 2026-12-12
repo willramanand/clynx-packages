@@ -387,6 +387,7 @@ fn main(): i32 {
     return 0;
 }
 
+@task::local
 async fn null_frame_loop_op(
     dev: &mut rhift::Device<rhift::Null>,
     sc: &mut rhift::Swapchain<rhift::Null>,
@@ -424,6 +425,7 @@ async fn null_frame_loop_op(
     return 0;
 }
 
+@task::local
 async fn validated_null_frame_loop_op(
     dev: &mut rhift::Device<rhift::Validated<rhift::Null>>,
     sc: &mut rhift::Swapchain<rhift::Validated<rhift::Null>>,
@@ -459,6 +461,7 @@ async fn validated_null_frame_loop_op(
 }
 
 @target::os("windows")
+@task::local
 async fn d3d12_dcomp_frame_loop_op(
     dev: &mut rhift::Device<D3d12>,
     sc: &mut rhift::Swapchain<D3d12>,

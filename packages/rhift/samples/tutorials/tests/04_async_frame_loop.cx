@@ -1,7 +1,7 @@
 // Tutorial 04: Async Frame Loops with Crux R9 (`OsReactor` + `PresentWait` + `FenceWait`)
 // Demonstrates waiting on GPU fences and swapchains without blocking threads manually:
 //   Step 1. Create `OsReactor.new()`.
-//   Step 2. Write concrete `async fn` per backend (Crux R9: generic `async fn<B>` hits E0901).
+//   Step 2. Mark each frame loop `@task::local` because `PresentWait` must stay on the calling thread.
 //   Step 3. Await `rhift::present_wait(&*sc)`, acquire & present, then await `rhift::fence_wait(&dev.core, sub)`.
 //   Step 4. Combine with `std::task::timer::sleep` inside the same `async fn`.
 //   Step 5. Verify `reactor.len() == 0` after `block_on` completes cleanly with 0 debug messages.
@@ -28,6 +28,7 @@ import std::time::Duration;
 @target::os("windows")
 import rhift::D3d12;
 
+@task::local
 async fn null_frame_loop(
     dev: &mut rhift::Device<Null>,
     sc: &mut rhift::Swapchain<Null>,
@@ -72,6 +73,7 @@ async fn null_frame_loop(
 }
 
 @target::os("windows")
+@task::local
 async fn d3d12_frame_loop(
     dev: &mut rhift::Device<D3d12>,
     sc: &mut rhift::Swapchain<D3d12>,
