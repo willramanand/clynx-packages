@@ -9,174 +9,258 @@ csv / xml / toml / yaml, websocket, big integers, templating, terminal API, metr
 protobuf / msgpack / cbor. `Uuid` + `Decimal` exist only inside `std::sql::types`. Toolchain: local-path deps only, no
 registry (`cairn/docs/manual/02-toolchain.md:214`).
 
-## L — language + compiler (ACTIVE, user 2026-12-11: pause packages + std, focus here)
+## L — language + compiler (active since 2026-12-11)
 
-Sources: third-party engineering review of cairn `16a3fbaf5` (2026-12-11; md + evidence zip; claims spot-checked
-against code: build-ID omission, shadow-borrow E0202 on valid receiver, summary exclusions, E0210 clash, busy-poll
-`block_on`, manual contradictions → all confirmed) + compiler / language rows moved here from G0 / G5. Every
-item: design note in cairn `docs/architecture/` when multi-file, regression test shown failing on old code,
-migrate-on-change sweep. Lanes: max 2. Paused meanwhile: G2.7 (P1 branch `feat/g2.7-p1-deferred-assert` kept),
-weft, std gaps.
+- [x] Publish the seven review documents and eight evidence notes in cairn `23ef6691c`. The review builds
+      on the external assessment of `16a3fbaf5`. See `cairn/docs/architecture/language-review-summary.md`,
+      `language-simplification-roadmap.md` for task details and gates, and `language-decision-ledger.md` for decisions.
+      Probe and appendix IDs refer to the eight notes in `cairn/docs/architecture/lang-review/`.
 
-**L0 — green baseline (gate for all L work)**
-- [ ] L0.1 cairn test suite green on Windows (branch `fix/baseline-green`, 8 commits, review + merge).
-- [ ] L0.2 Linux green (was G0.13): sqlite recipe symbol allow-list per OS, c-ares Linux config, script that
-      stages `vendor-stage` in a fresh build dir.
-- [ ] L0.3 Linux CI (was G0.4): GitHub workflow, Linux x64 Release + Fast shards on push; clang pin → accepted
-      patch range (review used 23.1.8 vs pinned 23.1.6 via override). macOS job later.
+**Approved direction.** Use one C++ frontend, allow breaking changes with migration support, keep one async
+HTTP server in std and defer self-hosting (LD-001–006). The remaining design choices are proposals. Wait for
+user review before changing language semantics or the normative spec. LD-030–041 remain open and block only
+the affected choices. They include error traces (LD-033), let-else (LD-034), buffered writer cleanup
+(LD-035), borrowed error payloads (LD-039) and the `new` keyword (LD-040).
 
-- [ ] L0.4 Retire the Clynx frontend (user 2026-12-11: one frontend, C++; self-hosting = very long-term goal).
-      Tag `frontend-cx-final` (pushed) first. Remove `compiler/` (81k lines .cx), `src/frontend_cx/` (11.7k bridge),
-      `cruxc0` bootstrap stage, `--frontend` selection, frontend-diff / frontend-cx tests + scripts, internal shadow
-      dumps that only served parity, docs that describe the self-hosted path. C++ lexer / parser / checker /
-      borrow = only path. Keep as C++ regression tests every Clynx-side case that caught a real bug + the review
-      receiver probes (`w.emit(&w.chunks)` OK, `self.chunks +=` → E0202, pg `conn.cx` ~2532 shape, cross-module).
-      Gate: full Windows suite no new failures vs L0.1 baseline; build time of the compiler measured before/after.
+**Order.** Finish L0.4 first. Then rebase L0.1 and replan L1.1 for one compiler. Prioritize soundness
+(L1.3 → L10.0 → L10.0b, L-OWN.1, LC2 and LC1a) alongside build identity, diagnostics and measurement.
+Use at most two builder lanes. G2.7 (`feat/g2.7-p1-deferred-assert`), weft and the std gap sweep stay paused.
 
-**L1 — trust the build (review priority 1)**
-- [ ] L1.1 Build identity covers every semantic input (single compiler after L0.4 → one ID, no bootstrap ID).
-      Today `CRUX_IDENTITY_INPUTS` hand-globs (non-recursive) `src/*`, lowering, codegen → misses runtime
-      `cpu.c` / `os_random.c` / `math.cpp`, `*.inc`, `src/doc|lsp|bind_c`. Fix: derive from the CMake targets'
-      real `SOURCES` + include closure (ninja `-t inputs` completeness test), embedded runtime + scripts that shape
-      output, build settings. Tests: completeness, source edit changes ID, daemon rejects mismatched ID,
-      warm == clean. Builder survey done (branch `fix/l11-build-identity`, 0 commits) → redo plan for one compiler.
-- [ ] L1.2 → dropped with L0.4 (Clynx-only bug); its probes become C++ regression tests in L0.4.
-- [ ] L1.3 Diagnostic code registry: one table (`diagnostic_index.inc`) = only source of codes; test fails on a
-      code used in src / docs but not registered, or registered twice. Reserve async v2 codes there
-      (E0210 taken by destructor errors → pin errors use E0211; reserve E0211, E0865, E0922, E0923).
+**Checks.** Write a design note before multi-file changes. Show each regression on the old compiler,
+then build and run affected tests. Update the manual, feature inventory and approved spec text together.
+Apply G0.10 and L11 from the first break. Independently review each change. Compare cold, warm and edited
+outputs, diagnostics and reachable instances for every cache change. Run full Windows and Linux suites at
+phase boundaries. Use matched quiet hosts for timings. Budget at most 1% added edit time on synthetic
+Vortex for new inference or checking unless a task specifies another limit.
 
-**L2 — feature manifest (two-frontend parity work dropped with L0.4)**
-- [ ] L2.3 Feature manifest (`features.toml`): each language feature → parser, checker, borrow, snapshot, LSP,
-      lowering, diagnostics, tests. Test: a feature row without positive + negative tests fails. Feeds L6.1.
+### Phase 0 — Correctness and baselines
 
-**L3 — borrow checker precision**
-- [ ] L3.1 (was G0.6) `&mut` method call through a `&mut` field of `&mut Self` ref struct → E0902. Fix: implicit
-      reborrow of a `&mut` place on method receiver (Rust two-phase-borrow norm). Then drop weft `WsSession`
-      workaround.
-- [ ] L3.2 (was G0.15) E0902 on temporaries (`temp().view() == "x"`, `xs[0].0 != "a"`): temporary lifetime
-      extends to end of full expression (C++ / Rust rule). Sweep bound-local workarounds.
-- [ ] L3.4 df5b (found baseline-green): parametric instance cache keyed by spelled name `S<V>` → same param name
-      with different bounds collides → false E0205. Key by resolved param identity + bounds (touches type identity,
-      std snapshot, LSP). Pre-existing (fails at d7e7bb6c5).
-- [ ] L3.5 fast_x64 SysV variadic calls (std `fcntl` since 836a21725 → 2 std CGUs fall back to LLVM on Linux,
-      phase6a std-cold red). Implement SysV variadic ABI (al = vector reg count) in fast backend.
-- [ ] L3.6 `program_import` drops let-type alias spelling (preserve_type_metadata ~L1847) → DWARF typedef lost
-      (Linux debug-info-lldb-vars). Part of L2 parity.
-- [ ] L3.3 E0902 wording: split "conflict demonstrated" (E0202 family) vs "analysis could not establish" (E0902)
-      + one legal rewrite in the note (bind owning temporary / explicit reborrow). Fast borrow model seeds stay
-      green (2 conservative E0902 today → 0 target).
+- [ ] L0.4 Retire `compiler/`, `src/frontend_cx/`, `cruxc0`, `cxfront`, `--frontend` and comparison-only
+      scripts and dumps. Tag `frontend-cx-final` verified at `16a3fbaf5`. The original 550 cases matched.
+      Of 841 additional package and Vortex files, 18 exposed stale `closure_outer` names, fixed in the lane.
+      Keep C++ syntax and receiver regressions (L-OWN.2), including two-phase autoref, view-only loans,
+      E0202 on overlap, the pg `conn.cx` call, cross-module views and edits that widen or narrow a callee's view.
+      Record clean build times. Windows Release CTest must show no new failures against `16a3fbaf5` before merge.
+- [ ] Follow-up to L0.4. Add C++ cases for `aff30bc0b` covering temporary shared borrows of non-places,
+      `char` equality and ordering, and sealed closure scope.
+- [ ] L0.1 Rebase `fix/baseline-green` (27 paused commits), reword the WIP and isolate backend-specific
+      assertions from sink overrides. Rerun `conformance-5` alone, then pass the full idle Windows suite.
+- [ ] L0.2 Stage vendors in a clean build directory. Fix SQLite symbol lists per OS and c-ares configuration.
+      Pass the Linux suite.
+- [ ] L0.3 Run Linux x64 Release and Fast shards on push. Test the supported Clang patch range. Add macOS later.
+- [ ] L1.1 Replan `fix/l11-build-identity`. The L0.4 Windows Release check found 116 repository inputs
+      missing from the ID list. Derive one ID from CMake target sources, recursive includes (`.inc`, `.def`),
+      doc, LSP, bind-c, vendors, runtime (`cpu.c`, `os_random.c`, `math.cpp`), scripts and settings.
+      Check completeness with `ninja -t inputs` and `ninja -t deps`. Source edits must change the ID, std
+      comment edits must preserve it, and the daemon must reject mismatches.
+- [ ] L1.3 Make `diagnostic_index.inc` authoritative. Fail on duplicate or missing codes. Include E0001–4,
+      split overloaded E0102/E0204/E0902 cases and lint internal names. Keep E0210 for destructor errors.
+      Reserve E0211, E0865, E0922 and E0923.
+- [ ] L10.0 Close the async handoff hole before other async work. Derive Transfer and Share from the signature
+      and verify every stored slot. Reject `Shared<u32>` in p14b at `thread::start` (E0863), a non-Transfer
+      local held across suspension in a transferable frame (E0865) and handoff of `@task::local`.
+      Test valid and generic frames.
+- [ ] L10.0b Treat cancellation as an error exit. Check unpolled arguments and locals at each suspension.
+      Reject linear values with no cleanup path and trace rollback exactly once.
+- [ ] L-OWN.1 (L3.4) Key generic instances by declaring scope, type and bounds. Cover df5b and p07 false
+      accepts and rejections across checking, snapshots and LSP. Measure instance counts and snapshot size.
+- [ ] LC2 (part of L9.1) Seal privileged std declarations by origin. Reserve the std root and reject
+      lookalikes in p01/p02. Test every compiler-recognized declaration against an untrusted twin.
+- [ ] LC1a Memoize `marker_rule` by type. Keep std and test verdicts identical. Target under 0.3 s for p06 at depth 24.
+- [ ] L10.11a Replace the Windows reactor deadline handle limit with a timer heap. Fire 1,000 concurrent
+      deadlines on both hosts.
+- [ ] L3.7 (includes L-DX.5) Replace incorrect E0901 fallbacks with E0100 and import hints. Port every
+      A2/A8 reproducer for callables, closures, loans, reflection, trait lookup, V-024 and C symbols.
+      Check the code and span or successful lowering, plus a negative control.
+- [ ] L6.3 Repair the target-specific std doc harness, interface `@fails` checks, public visibility and
+      missing SQL error docs. Clear E0611 on Windows and 943 E0700 plus 37 E0704 on Linux without weakening checks.
+- [ ] L3.5 Implement the SysV variadic register count in fast_x64. Pass Linux phase6a cold std without LLVM fallback.
+- [ ] L-DX.10 Port s01–s27 and their failing variants to `tests/ergonomics/`. Assert exit codes and diagnostics,
+      then update each expectation with its owning fix.
+- [ ] L4.1 Record Windows and Linux baselines for default, fastest edit and new-instance builds. Count summary
+      rejects by reason, effects preventing reuse, checked bodies, borrow runs, requested and new instances,
+      and partition keys by std versus user code. Split `object_bytes_rehashed` into logical reuse, digest
+      hits and bytes streamed. Show the first blocking effect in `--explain-cache` and test all seven A6 cases.
 
-**L4 — edit loop speed (review priority 3; biggest perf item)**
-Evidence: synthetic Vortex (772k lines, generic-heavy) private edit 5.0 s, rebuilds 1 CGU, repeats 98% of borrow
-work; codegen 27 ms of it → backend / linker can't fix it; checked-body reuse can.
-- [ ] L4.1 Measure: counters for summary rejects by reason (generic, owner generics, instance, closure, async,
-      const, const-for, single-return projection), bodies checked, borrow runs, instances requested vs newly
-      checked, partition keys recomputed; std vs user split. Rename `object_bytes_rehashed` → logical-reuse /
-      digest-hit / bytes-streamed counters. Bench rows added: project default profile, fastest edit profile,
-      edit adding a new generic instance (spec §17). Windows + Linux baseline.
-- [ ] L4.2 Checker effect extraction: checking a body returns an effects record (instances requested, facts
-      supplied, registry writes) instead of mutating program-wide registries → precondition for skipping bodies.
-      Refactor boundary in `checker.cpp` (review §5 table).
-- [ ] L4.3 Cache generic slices: noncapturing generic fn over value types first. Key = body fingerprint +
-      substitutions + layouts + resolved impls + consts + receiver / return deps. Hit → replay recorded effects.
-      Then owners / instances, closures, async state machines last. Clean-shadow verify gates each widening.
-- [ ] L4.4 Early cutoff: changed body rechecked → compare observable consequences (contract, layout, inlined body,
-      instance requests); unchanged → callers untouched (salsa / rust-analyzer red-green model).
-- [ ] L4.5 Metadata + memory: stop rebuilding whole-program manifest / JSON views per edit (no-op spends 138 of
-      146 ms validating input manifest at 1M lines); phase memory sampling at 1 / 4 / default workers (6 GiB peak
-      at 1M lines cold). Target 1: Vortex edit time + borrow work halved; target 2: subsecond.
-- [ ] L4.6 (was G0.5) std snapshot accepts async units. L4.7 (was G0.3) xpkg inline A4–A7 continue.
-- [ ] L4.8 O2 private edit (500–676 ms vs 400 target) + link-only (over target both sizes) profiled; default
-      profile full-debug forces LLVM backend → matched LLVM-only debug full-vs-none A/B before any default change.
+Leave phase 0 with both suites green, known false accepts closed and L4.1 measurements recorded.
 
-**L5 — import cost**
-- [ ] L5.1 Export index: `pub import` re-exports resolve through a compact per-module index → load only the
-      declaration closure used (Go / Rust model). `std::sql::Uuid` today pulls 152 modules + Argon2 vendor demand.
-- [ ] L5.2 Vendor requirements from reachable ops (+ explicit init / link-required markers), not loaded units.
-      Fixtures: pure re-export builds with no vendor archives; real use still links the native lib.
-- [ ] L5.3 Profile why `Uuid.nil().to_u128()` lowers 963 fns; facade vs direct path module counts equal.
+### Phase 1 — Contracts, capabilities and migration
 
-**L6 — public contract (spec / manual / tools agree)**
-- [ ] L6.1 One tested feature inventory (L2.3 file) → `capabilities` output (per-subfeature status, target,
-      min version, evidence test), generated spec implementation appendix, README, LSP. Spec keeps human rules;
-      separate fields language edition / compiler version / feature status.
-- [ ] L6.2 Doc limitation rule: every "not yet" in manual pairs with an `expect-error` block → lifting the
-      limit fails the doc build. Fix found contradictions: `i128` (works), `ArrayList` Transfer (works, ch23),
-      README `ref struct` / multi-source / git deps / bind-c claims, ch6 one-vs-many return sources, spec stage
-      table, broken UTF-8 headings, Cairn / Crux / Clynx naming (one alias note).
-- [ ] L6.3 std doc test green: 943 E0700 + 37 E0704 (885 in sql). Fix sources (`@fails Returns ...` →
-      `@fails buffer_too_small ...`; document pg error fields); checker not weakened.
-- [ ] L6.4 Flaky / stale gates: LSP incremental counter test records doc version + analysis generation; perf gate
-      counter schema versioned + pinned toolchain; 3 dead doc links fixed.
+- [ ] L6.7 After user approval, add the Complexity and Inference Principle, criteria F1–F8 and the
+      Inference-Publication Rule to the spec. Test the criteria on a fix and a rejected feature.
+- [ ] L11.1 Include an entry in cairn `docs/migration/language.md` with every breaking commit, even in
+      phase 0. Record ID, revision, reason, old and new examples, search patterns, rewrite, diagnostic and verification.
+- [ ] L3.3 Give diagnostics a kind, rule, origins and fixes. Distinguish a demonstrated conflict (E0202)
+      from insufficient proof (E0902). Offer a legal rewrite and `clynx explain`. Test JSON and LSP actions,
+      replace message parsing and reduce conservative borrow-model failures from two to zero.
+- [ ] L11.2 Use L3.3 fixes in `clynx fix --migrate <id|all>`. Show a diff by default. Test every mechanical
+      rewrite and point judgment calls to the guide.
+- [ ] L11.3 Write `docs/migration/AGENT-BRIEF.md` with a self-contained checklist for pinning the toolchain,
+      applying fixes in order, building, resolving remaining guide IDs, testing and reporting gaps. Try it on one package.
+- [ ] L6.2 Pair each documented limitation with `expect-error`. Resolve A7 contradictions about `i128`,
+      ArrayList Transfer, return origins, defaults, destructors, README support claims, stage tables and encoding.
+- [ ] L2.3 (L6.1) Map features to compiler stages, snapshots, LSP, diagnostics and passing positive and negative
+      tests in `features.toml`. Generate capabilities JSON, README and spec status tables. Separate edition,
+      compiler version, target, minimum version and feature status.
+- [ ] L6.5 Recover or remove dangling decision references. Check document status headers and links.
+- [ ] L6.6 Standardize user-facing names on Clynx across binaries, environment, cache paths, schemas and
+      messages. Document prior aliases and test output.
+- [ ] LC1 Replace duplicated type queries with one capability computation, a fixpoint for cycles and
+      per-generic formulas. Serialize the result. Check unchanged verdicts and linear work on p06.
+- [ ] LC3 Add `impl not X` and diagnose redundant unsafe assertions. Migrate phantom fields, correct MySql
+      safety docs and show explicit opt-outs in E0863.
+- [ ] LC4a After LC3, audit unsafe containers, erased owners and handoffs for escapes, drop order, affinity
+      and bounds. Require negative and positive owner tests and exact drop counts before L-OWN.5/6 or L-DX.6.
+- [ ] LC6 Await LD-041 on public Copy and Plain assertions. Test generic exports, private field changes,
+      declaration errors and migration fixes if approved.
+- [ ] L7.12 Consolidate `pub(std)` into `pub(pkg)`, move inline hints to `@codegen`, free unused reserved
+      words and resolve intrinsic language items without imports. Test each migration.
 
-**L7 — language ergonomics (moved from G0)**
-- [ ] L7.1 (G0.7) StringView `impl Eq, Order, Hash`; `==` across String / StringView. Sweep weft `eq_sv` copies.
-- [ ] L7.2 (G0.9) `Deref` / `DerefMut` interfaces (design: cairn `docs/architecture/deref.md`; rules as before:
-      receiver + field access only, own methods win + shadow lint, LSP hover shows step).
-- [ ] L7.3 (G0.19) Contextual closure typing from expected type at call site.
-- [ ] L7.4 (G0.11) Borrowing boxed closures: scope-bounded `own FnOnce` (handed to a callee that must finish it
-      before return) → delete `unsafe erase_borrowed_once`.
-- [ ] L7.5 Error context pattern: std `Result` adapters `map_err` + `context(msg)` (library, no syntax; `wraps`
-      stays exact); syntax only if real programs still show nested-match noise.
-- [ ] L7.6 Teaching tables in manual: callback decision table (fn ptr / borrowing closure / moved closure /
-      generic bound / owned erased: lifetime, alloc, dispatch cost); exit-behavior table (return / try / panic /
-      cancel × defer / drop / linear) backed by trace tests; first rejected cross-module receiver call explains
-      published view + offers narrowed receiver signature (LSP hover + docs show effective receiver / result deps).
+### Phase 2 — Ownership and borrowing
 
-**L8 — tooling papercuts (moved from G0)**
-- [ ] L8.1 (G0.17) `check --target T --test` compiles test programs (blocker-class); `--lint` covers `tests/`;
-      `slice::eq` type inference; one import rule for u8 ascii methods; `discard name;` silencer warning; fmt long
-      lines; lockfile stable line endings.
-- [ ] L8.2 (G0.8) needless-`discard` lint. L8.3 (G0.12) fmt-cx pointer type argument.
+- [ ] L-OWN.3 (L3.1) Reborrow mutable places through mutable fields. Keep E0202 on overlap and remove
+      workarounds including weft `WsSession`.
+- [ ] L-OWN.4 (L3.2) Keep temporary owners alive through the full expression, including rvalue field access.
+      Test destructor order. Reject escaping views with E0902 and suggest binding the owner.
+- [ ] L-DX.1 Permit `&mut T` to reborrow as `&T` only at known non-generic expected types. Reject writes during the loan.
+- [ ] L-DX.2 Infer moves of whole locals or by-value parameters at return, `ok`/`err` or tail position.
+      Test `discard` and drop order. Field moves stay explicit pending LD-031.
+- [ ] L-OWN.5 After L-OWN.1 and LC4a, infer borrowing per instance. Retain `ref` on public types with
+      literal loans, test escapes and merge duplicate reader types.
+- [ ] L-OWN.6 After L-OWN.5, prototype borrowed generic arguments by default with `Owned` at escapes.
+      Retire `<ref T>` and `ref type` only with LC4a closed, no escaping loans and at most 5% extra
+      borrow work on the L4.1 synthetic Vortex benchmark.
+- [ ] L-OWN.7 Lint and fix redundant `from` clauses before inferring the union of borrowed inputs.
+      Test narrower explicit origins and caller diagnostics.
+- [ ] L-DX.7 Make exclusive iteration yield mutable loans and add iterator defaults after L-OWN.6.
+- [ ] L-DX.8 Resolve methods through the receiver's defining module after L7.12. Test ambiguity.
+- [ ] L7.2 Limit `Deref` and `DerefMut` to receivers and fields. Own methods win. Lint shadowing, show
+      steps in hover and never acquire a lock implicitly.
 
-**L9 — safety assurance (review §3)**
-- [ ] L9.1 Trusted-op ledger `docs/architecture/trusted-ops.md`: each compiler-privileged std op (arena fresh
-      `&mut` from `&self`, …) → compiler recognition site, impl, positive + negative test; privilege sealed to
-      listed decls (test).
-- [ ] L9.2 Transfer / Share audit of every `impl unsafe Transfer|Share` (161): compile-fail test with
-      non-transferable element per generic container, shared-allocator positive, drop on other thread.
-- [ ] L9.3 Backend matrix: bounds / overflow / shift / misaligned / cleanup tests through fast x64, LLVM debug,
-      LLVM opt; fallback counted separately from real fast-backend coverage.
-- [ ] L9.4 Unsafe invariant review by invariant class (ownership transfer, ref manufacture, init, growth, sync).
-- [ ] L9.5 Panic across C API: `--deny-panic-from` worked example in manual ch17 + fallible wrapper.
+### Phase 3 — Incremental checking and builds
 
-- [ ] **L10.0 SOUNDNESS (found lang review 2026-12-11, lead re-ran probe):** `async fn` op holding a non-Transfer
-      by-value param / local across `await` (e.g. `Shared<u32>`) passes `Transfer` → `thread::start` accepts it →
-      data race on non-atomic refcount. Cause: op struct at check time has only borrowed params as fields
-      (`checker.cpp:17583-17595`); `async_transform` adds by-value params + locals after bound checks. Probe
-      `C:/repos/tmp/lang-review/async/p14b_transfer_shared`. Fix before any other L10 work; exact rule chosen in
-      the review design (op Transfer from all params + frame-live locals, decided before bound checks).
+A private edit in synthetic Vortex repeated 98.1% of cold borrow work. First halve edit time and borrow work,
+then target subsecond edits. Verify every step against clean builds on Vortex, classic and `incremental_fuzz`.
 
-**L10 — async v2 (was G5.A; language part)** — order changed per review: stable frames + scoped tasks before
-new syntax. 1 diag codes reserved (L1.3) → 2 `task::block_on` parks the thread (thread waker, no busy poll;
-`futures::executor` norm) → 3 structured concurrency → 4 lift E0209 via compiler-tracked immovable frames
-(move / swap / replace / projection / cancel all covered) → 5 cancellation trace tests (before first poll, each
-suspension, after partial move, during `try`, after completion) → 6 ambient cancel + async cleanup → 7 syntax
-fill-ins (async fn in interfaces, generators, recursion, closures, `async fn main`) → 8 reactor timer heap.
-Then G5.1 server (std) resumes.
+- [ ] L4.2 Record and replay body effects including instance requests, supplied facts and registry writes.
+      Reject corrupt records. Target at least 1,400 summarized units and at most 30% of cold borrow work.
+- [ ] L4.2b Cache partition and instance placement by unit effects. Cut partition time to 20% of baseline.
+- [ ] L4.3 After L4.2 and L-OWN.1, cache instance verdicts by template, substitution, layouts, implementations,
+      constants and receiver/result dependencies. Verify progressively from simple generics to closures and async.
+- [ ] L4.4 Separate declaration, layout, exported loan and inline fingerprints. Recheck only affected callers.
+- [ ] L-OWN.8 (rest of L-OWN.2) After L4.4, separate automatic receiver loans from explicit loans.
+      Infer views within packages. Test edited callees, external contracts, fix-its, API diffs and hovers.
+- [ ] L4.5 Avoid rebuilding whole manifests and JSON on edits. On the million-line case, measure no-op
+      bytes and peak memory with one worker, four workers and the default count.
+- [ ] L4.6 Trace the SQL UUID snapshot miss. Async support already shipped in v4 (`4a071d4a9`,
+      `e866aef8b`, tests `c331e48d2`). Keep strict rejection of incomplete snapshots.
+      Require warm hits for eligible SQL imports and identical diagnostics and behavior with snapshots off.
+- [ ] L4.7 Complete cross-package inlining A4–A7 before SQL split phase B. Preserve producer fingerprints
+      and compare clean and edited builds for correctness and speed.
+- [ ] L4.8 Profile optimized private edits (400 ms target) and linking on idle Windows, including 1,570
+      objects. Compare full and no debug info on LLVM before changing defaults.
+- [ ] L4.9 Extend checked snapshots to packages after L4.2–4.4 and L-OWN.8. Validate each hydrated field.
+- [ ] L4.10 Parallelize body checking with `BodyResult`. Verify identical output at one and many workers under TSan.
+- [ ] L1.4 Generate `--emit-deps` from the no-op manifest after L1.1. Cover every opened input.
+- [ ] Daemon follow-up to L0.4. Restore warm parsed AST reuse lost with the retired codec. Measure reparsing
+      first, then test a bounded C++ codec for complete round trips, invalidation and safe rejection of malformed data.
 
-**L11 — migration guide for consumers (user 2026-12-11; breaking changes allowed, goals win)**
-- [ ] L11.1 Every breaking L change ships, in the same commit, one entry in cairn `docs/migration/language.md`:
-      id, version / commit, what changed + why (1 line), old → new code, grep / regex that finds every old use,
-      rewrite rule (mechanical or judgement), the diagnostic code old code now hits, verify step.
-- [ ] L11.2 Machine fixes: each mechanical change gets a compiler fix-it (`clynx fix --migrate <id|all>` applies
-      them; dry-run diff by default). Judgement cases → diagnostic names the guide entry.
-- [ ] L11.3 Agent pack: `docs/migration/AGENT-BRIEF.md` = self-contained brief to hand any project's agent:
-      pin toolchain → `clynx fix --migrate all` → build → walk remaining diagnostics by guide id → tests →
-      report leftovers as gaps. Ordered entry list, per-entry checklist, no repo-internal context needed.
-- [ ] L11.4 Proof: run the pack on clynx-packages first, then veyl → rhift → vortex-crux (ProjectThoth if user
-      adds it); each run's misses fix the guide / fix-its before the next repo.
+### Phase 4 — Callables and cleanup
 
-**L-SH — self-hosting (very long term, user 2026-12-11):** one deliberate port of the C++ frontend to Clynx
-after the language is frozen (spec stable, L phase done); start from tag `frontend-cx-final` for reuse. Not before.
+- [ ] L7.3 Infer closure parameters and returns from expected callable types and typed bindings after
+      L3.7. Test generic return inference and missing context. Untyped bindings await LD-032.
+- [ ] L7.8 Infer captures from body moves and owning contexts. Reject mutation of inferred copies.
+- [ ] L7.4 Replace `erase_borrowed_once` with scoped `&mut FnOnce`. Test zero, one and two calls,
+      caller cleanup and cross-thread scope limits.
+- [ ] L-DX.4 Support capture-free `own Fn` with a null environment and zero allocations.
+- [ ] L7.9 Support generic function values, generic C exports outside headers and `ffi::callback`. Verify the C ABI.
+- [ ] L7.10 Support `fails` in callable types, lint excess bounds and redundant `ref`, then update std call sites.
+- [ ] L7.7 Check and run `defer` at each exit. Reject escaping control flow and suspension. Test exit-time values.
+- [ ] L7.11 Restrict `consume self;` to the type's module. Skip only the outer drop, clean fields once
+      and reject incomplete linear fields.
+- [ ] L-DX.3 Derive Eq, Hash and Order through opt-in `const for` defaults. Test missing field capabilities.
+- [ ] L-DX.6 After LC4a, test owned interface values and `std::any` downcasts for single drop and Transfer safety.
+- [ ] L7.6 Teach callback lifetimes, allocation and dispatch. Back the design §8 cleanup matrix with traces.
+      Show views, result origins, capabilities, captures, allocations and suspension lifetimes in LSP hovers.
 
-**Disagree with review:** (a) move HTTP out of std → no: user decision = one async server in std (Go / .NET norm);
-fix cost via L5 so unused std costs nothing. SQL already splitting (warp). (b) self-hosting → went further: Clynx frontend
-retired (L0.4), self-hosting very long term. (c) split `panic.c` → low value,
-backlog.
+### Phase 5 — Import cost and std consolidation
 
-**Order:** L0 → L1 (L1.1 ∥ L1.2) → L2.1 + L4.1 (measure) → L3 ∥ L4.2–4.4 → L5 → L7 → L10; L6 / L8 / L9 fill the
-second lane between.
+- [ ] L5.0 Emit per-function COMDAT sections in fast_x64 and discard unused sections. Target a `Uuid.nil()`
+      O0 executable under 250 KB with valid PDB lines and no bcrypt import.
+- [ ] L5.1a Import leaf modules inside std, split `crypto::kdf` and lint facade imports. Target at most
+      25 modules for direct UUID use.
+- [ ] L5.1b Derive vendor demand from reachable calls and explicit initialization or link requirements.
+      Bound `@link::library` names and counts. Verify pure re-exports need no archives and real calls still link.
+- [ ] L5.2 Index re-exports after L5.1a and the L4.6 SQL investigation. Keep SQL UUID imports within two
+      modules of direct use and preserve coherence.
+- [ ] L5.3 Load declarations first and bodies only for reached std modules. A5 traced excess UUID lowering
+      to transitive imports, whole-unit retention and shared code sections.
+- [ ] L5.4 Generate allocation, panic, blocking and thread contracts in docs and hover. Test `--check-conventions`.
+- [ ] L5.5 Align fallible, allocator, duration, iterator, error and encoder names. Test guide rewrites.
+- [ ] L7.1 Implement Eq, Order and Hash for `StringView` and equality with `String`. Remove duplicate helpers.
+- [ ] L7.5 Give `Result` sealed std methods and typed cause-preserving adapters including `map_err`.
+      Keep `wraps` exact. LD-016 proposes avoiding an allocating `context(msg)`.
+- [ ] L5.6 After L7.1 and L7.5, unify streams, buffering and flushing. Remove duplicate cancellation,
+      result, conversion and parsing helpers. Test round trips.
+- [ ] LC5 (rest of L9.1) After LC1 and LC2, replace name checks with sealed contracts for regions, fresh loans,
+      `NoDrop`, stable storage, scope, foreign symbols and `Unique<T>`. Document each recognition site,
+      implementation and positive and negative tests. Exercise user-defined pools and arena invariants.
+- [ ] L5.7 Await LD-038 on moving drivers, protocols and policy libraries to packages after the SQL split
+      and L5.1b. The async HTTP server stays in std.
+
+### Phase 6 — Async and concurrency
+
+Use cairn's `docs/architecture/async.md` (`901bb62d2`) with the revised order below. Complete L10.0, L10.0b and L10.11a
+in phase 0. L10.6 splits into library helpers after L10.0 and borrowing children after frame pinning.
+G5.1 follows L10 when std work resumes.
+
+- [ ] L10.1 Diagnose unsupported async forms with E0901 and give recursion guidance.
+- [ ] L10.2 Park `block_on` by default. Offer explicit spin and custom parking. Test at most three polls
+      in p11, stale wakes under ASan and freestanding linkage. Migrate rhift.
+- [ ] L10.3 In parallel with L10.2, migrate `task::Context` to `task::Cx` and split waker support.
+- [ ] L10.4 Track `pin` and `fixed` through moves, swaps, replacement, projections and cancellation.
+      Audit std holders and safe slot spawning. Require a proof sketch and at least 25 cases covering both
+      accepted programs and E0211 rejections.
+- [ ] L10.5 After pinning and L7.7, lift E0209. Guarantee frame drop order, test synchronous `defer` across
+      suspension under ASan and measure the removal of async SQL locks and atomic wrappers.
+- [ ] L10.6a (L-DX.9) Add safe `join`, `join3`, `select` and `Either` after L10.0. Repeated borrowed
+      selection awaits LD-036.
+- [ ] L10.6b After L10.5, add `async let` children within the frame. Test loan conflicts, drops at
+      every state and allocation counts.
+- [ ] L10.6c Add groups, operation paths and the local ready queue. Test cross-thread wakes under TSan.
+- [ ] L10.7 Propagate cancellation through `Cx.scope`, root and leaf operations, deadlines, shields and checkpoints.
+      Trace cancellation before polling, at each suspension, after partial moves, during `try` and after completion.
+- [ ] L10.8 Shield `defer await` within an executor grace period. Test TLS close notification, synchronous
+      fallback on abrupt drop or timeout, and exactly one release.
+- [ ] L10.9 Reject guards and thread-affine tokens across suspension with `@task::not_across_await` and E0923.
+- [ ] L10.10 Add async interface methods, closures pending LD-037, explicitly boxed recursion, async main
+      and streams last. Revisit generators under LD-030.
+- [ ] L10.11 (L10.11b–d) Move blocking work and DNS off polling threads. Test channel and job wakeups, bounded
+      executor ticks and freestanding builds without a reactor.
+
+### Phase 7 — Validation and hardening
+
+- [ ] LC4 (L9.2 and L9.4) After LC4a and LC5, audit 173 unsafe opt-ins and 1,798 unsafe blocks by invariant.
+      Enforce SAFETY tags. Recheck containers with non-transferable elements, shared allocators and cross-thread drops.
+- [ ] LC7 Remove remaining special cases for hooks, linking, const construction, derivation and tests.
+      Require zero remaining category D name checks.
+- [ ] LC8 After LC3 and LC4, mark thread-affine types explicitly. Test conditional Transfer for `InteriorMut`
+      without structural Share. Reject `MainThread` handoff.
+- [ ] L9.3 Test bounds, overflow, shifts, alignment and cleanup on fast x64 and debug and optimized LLVM.
+      Report backend fallbacks separately.
+- [ ] L9.5 Show `--deny-panic-from` and a fallible C wrapper in a buildable manual example.
+- [ ] L6.4 Track LSP document versions and analysis generations, version performance counters, pin the
+      toolchain and repair dead links. Require 20 stable runs.
+- [ ] L8.1 Check test programs with `check --target T --test` and lint `tests/`. Fix `slice::eq` inference,
+      u8 ASCII imports, long-line formatting and lockfile line endings. Verify repeatability.
+- [ ] L8.2 Measure redundant `discard` use before adding a lint. Test silenced names.
+- [ ] L8.3 Round-trip pointer type arguments through fmt-cx twice without drift.
+- [ ] L11.4 Run the agent pack on clynx-packages, veyl, rhift and vortex-crux in order. Build and test each.
+      Repair guide and fix-it gaps before continuing. Include ProjectThoth only if requested.
+
+**Long term.** L-SH revisits a single deliberate Clynx port from `frontend-cx-final` after the specification
+is stable and L is complete. Reconsider async destructors only with G5.1 evidence after L10.8. Splitting
+`panic.c` remains a low-priority backlog item.
 
 ## G0 — Toolchain (cairn) — biggest unlock
 
@@ -206,7 +290,7 @@ second lane between.
       (interactive); deploy = confirm first. Design doc before build.
 
 - [ ] G0.4 → moved to L0.3 (language + compiler phase).
-- [ ] G0.6 → moved to L3.1 (language + compiler phase).
+- [ ] G0.6 → moved to L-OWN.3 (formerly L3.1).
 - [ ] G0.7 → moved to L7.1 (language + compiler phase).
 - [ ] G0.8 → moved to L8.2 (language + compiler phase).
 - [ ] G0.9 → moved to L7.2 (language + compiler phase).
@@ -221,7 +305,7 @@ second lane between.
 - [ ] G0.13 → moved to L0.2 (language + compiler phase).
 - [ ] G0.14 `Duration` ops (found A0 verify): `saturating_add`, `min` / `max`, integer divide / multiply → weft
       watchdog + service `duration_ms_u32` hand-roll today. Sweep both repos after.
-- [ ] G0.15 → moved to L3.2 (language + compiler phase).
+- [ ] G0.15 → moved to L-OWN.4 (formerly L3.2).
 - [ ] G0.16 ASCII / slice std gaps (G0.10 sweep kept private copies for these): `Slice<u8>` ASCII-icase eq,
       `contains_ignore_ascii_case`, `Slice.contains` / `ArrayList.contains`, `String.push_byte`, public
       `ascii::hex_value(u8): u8?`, u8 `is_ascii_upper` / `is_ascii_lower`; OWS trim (space / tab only, RFC 9110)
@@ -300,7 +384,7 @@ second lane between.
 
 ## G5 — std: async serving (user 2026-12-11: real std fix right after weft M3, no stopgap)
 
-- [ ] G5.0 → moved to L4.6 (language + compiler phase).
+- [x] G5.0 Async std snapshots shipped in snapshot format v4. See L4.6 for the SQL follow-up.
 - [ ] G5.A → moved to L10 (language + compiler phase).
 - [ ] G5.1 `std::http` server rework → ONE async-native server (user 2026-12-11: no consumers yet → replace, never two
       impls). Design doc first (cairn `docs/architecture/http-async-server.md`). Every transport (h1 plain + TLS, h2,
@@ -367,16 +451,15 @@ second lane between.
      window, never during parallel lane builds; only quiet-window numbers count.
    - Consumers (vortex-crux, ProjectThoth, veyl, rhift) migrate via `docs/std-migration.md`; breaking changes fine
      (user 2026-12-08: language + std in infancy).
-   - **G0.3 cross-package inlining (user: must not regress):** measure whether non-generic hot fns (e.g. sql
+   - **G0.3 cross-package inlining (continued in L4.7, no regressions):** measure whether non-generic hot fns (e.g. sql
      `ColReader`) inline across package boundaries. If not → compiler change (e.g. cross-package inline summaries /
      `@inline` bodies exported in package metadata). Constraint: no language-feature break, no build-time slowdown
      (measure clean + incremental build times A/B). Must land before sql split phase B.
      Measured: dep callees >192 B not inlined (std gets 700 B) → 793 B loop helper 1.34x slower cross-unit;
      `--lto=thin` is really full LTO (3.4x clean). Plan = copy model v2, cairn `docs/architecture/xpkg-inline.md`
-     (A1-A7). A1-A3 merged (dep budget parked 192); quiet-host perf window running → C1 / C3 decisions.
-   - **G0.5 std snapshot covers async std (found 2026-12-08):** `serialize_std_snapshot` refuses any std unit with
-     async fns → programs using `std::net::async_tcp` etc. never get the warm std snapshot (slower builds). Lift
-     refusal; drop audit (`CRUX_INTERNAL_STD_SNAPSHOT_STRICT`) then guards async op env instances. Build-time A/B.
+     (A1-A7). A1-A3 merged (dep budget parked 192); L4.7 requires quiet-host measurements for C1 / C3 decisions.
+   - **G0.5 async std snapshots** shipped in cairn `4a071d4a9` with tests in `c331e48d2`.
+     L4.6 tracks the remaining SQL miss and strict snapshot checks.
 3. **Resume weft + syn on the post-sweep std:** weft M0 E2–E4 (skeleton + move, E3, E4) → rest of weft; syn S6–S8
    (v0.1) → M2+. Built against new std types from the start (context, diag, x509, toml, ...) → less to migrate.
 4. sql split (warp + drivers), incl. `std::context` threading through sql. G0 toolchain separately.
